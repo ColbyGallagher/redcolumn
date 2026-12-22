@@ -3,10 +3,14 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { desktop } from '../desktop/host';
 import { projectRoleLabel } from '../review/ProjectMembersPanel';
 import { serverWorkspace, type ServerWorkspace } from '../review/serverWorkspace';
+import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { useServerWorkspace } from '../review/useServerWorkspace';
+import { AccountSecurityPanel } from './AccountSecurityPanel';
+import { normalizeMfaCode } from './accountSecurity';
 import { describeAuthError, describeSignOutFailure } from './authErrors';
-import { ServerClientError, type InvitePreview } from './client';
+import { MfaRequiredError, ServerClientError, type InvitePreview } from './client';
 import { clearInviteFromUrl, type ServerModeConfig } from './config';
+import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
 import { SignInForm } from './SignInForm';
 import './connect.css';
 
@@ -58,6 +62,11 @@ export function ConnectView({
   const [existingAccount, setExistingAccount] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  /** Set when signing in to accept an invitation needs the account's second step. */
+  const [inviteChallenge, setInviteChallenge] = useState<string | null>(null);
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteCodeMode, setInviteCodeMode] = useState<MfaCodeMode>('authenticator');
+  const [showSecurity, setShowSecurity] = useState(false);
 
   // Check the current session each time this screen appears.
   useEffect(() => {
@@ -121,6 +130,8 @@ export function ConnectView({
     setPassword('');
     setConfirmPassword('');
     setExistingAccount(false);
+    setInviteChallenge(null);
+    setInviteCode('');
     clearInviteFromUrl();
   };
 
@@ -152,10 +163,14 @@ export function ConnectView({
     setSubmitting(true);
     try {
       if (signInToAccept) {
-        const signedIn = await client.login(invitePreview.email ?? email.trim(), password);
+        const signedIn = inviteChallenge
+          ? await client.verifyMfa(inviteChallenge, normalizeMfaCode(inviteCode, inviteCodeMode))
+          : await client.login(invitePreview.email ?? email.trim(), password);
         noteSignIn();
         workspace.signedIn(signedIn);
         setPassword('');
+        setInviteChallenge(null);
+        setInviteCode('');
         const acceptedUser = await client.acceptInvite(inviteToken);
         setConfirmPassword('');
         workspace.signedIn(acceptedUser);
@@ -177,8 +192,17 @@ export function ConnectView({
       workspace.signedIn(acceptedUser);
       dismissInvite();
     } catch (err) {
+      if (err instanceof MfaRequiredError) {
+        setPassword('');
+        setInviteChallenge(err.challengeToken);
+        return;
+      }
       if (err instanceof ServerClientError && err.code === 'account_exists') {
         switchInviteAccountMode(true);
+      }
+      if (inviteChallenge && err instanceof ServerClientError && err.code === 'invalid_challenge') {
+        setInviteChallenge(null);
+        setInviteCode('');
       }
       setFormError(describeAuthError(err));
     } finally {
@@ -187,6 +211,7 @@ export function ConnectView({
   };
 
   const handleLogout = async () => {
+    if (!(await settleDraftsBeforeSignOut(workspace))) return;
     setSubmitting(true);
     try {
       await workspace.signOut();
@@ -263,6 +288,16 @@ export function ConnectView({
                 <p className="connect-muted">
                   {msg('Signed in as {name} ({email}).', { name: user.name, email: user.email })}
                 </p>
+              ) : signInToAccept && inviteChallenge ? (
+                <>
+                  <p className="connect-muted">{msg('Two-factor authentication is on for this account.')}</p>
+                  <MfaCodeField
+                    mode={inviteCodeMode}
+                    onModeChange={setInviteCodeMode}
+                    value={inviteCode}
+                    onChange={setInviteCode}
+                  />
+                </>
               ) : signInToAccept ? (
                 <>
                   <p className="connect-muted">
@@ -439,7 +474,14 @@ export function ConnectView({
               </button>
             </div>
           ) : (
-            config.auth.local && <SignInForm workspace={workspace} onSigningIn={noteSignIn} />
+            (config.auth.local || (config.authProviders?.length ?? 0) > 0) && (
+              <SignInForm
+                workspace={workspace}
+                authProviders={config.authProviders}
+                localAuth={config.auth.local}
+                onSigningIn={noteSignIn}
+              />
+            )
           )}
 
           <div className="connect-divider">
@@ -460,6 +502,19 @@ export function ConnectView({
   }
 
   // 3. Signed in: the Projects panel lists the projects, and opens them in this area.
+  if (showSecurity) {
+    return (
+      <AccountSecurityPanel
+        client={client}
+        onClose={() => setShowSecurity(false)}
+        onSignedOut={() => {
+          setShowSecurity(false);
+          void handleLogout();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="connect-screen">
       <div className="connect-card">
@@ -475,6 +530,9 @@ export function ConnectView({
         <div className="connect-actions">
           <button type="button" className="btn primary" onClick={onShowProjects}>
             {msg('Show projects')}
+          </button>
+          <button type="button" className="btn" onClick={() => setShowSecurity(true)}>
+            {msg('Account security')}
           </button>
           <button type="button" className="btn" onClick={() => void handleLogout()} disabled={submitting}>
             {msg('Sign out')}

@@ -1,4 +1,4 @@
-import { msg } from '@nb/i18n';
+import { escapeRegExp, msg } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { searchText, type PageText, type SearchHit, type SheetInfo } from '@nb/sheets';
@@ -93,7 +93,8 @@ const SNIPPET_CONTEXT = 40;
 
 /** A regular expression for the query with the case and whole-word options. */
 function matcher(query: string, o: SearchOptions): RegExp {
-  const esc = query.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+  // Each run of white space in the query matches any run of white space.
+  const esc = query.split(/\s+/).map(escapeRegExp).join('\\s+');
   return new RegExp(o.wholeWord ? `(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])` : esc, o.caseSensitive ? 'u' : 'iu');
 }
 
@@ -143,7 +144,7 @@ interface Props {
 
 /** Find text in the document, the open documents, recent files or a folder, as in Bluebeam's Search panel. */
 export function SearchPanel({ activeId, activeKey, currentPage, sheets, sources, memory, focusToken, onResults, onOpen, onRedactAll, countTools = [], onApplyCount, readOnly }: Props) {
-  const { zoomToSearchResults } = useSettings();
+  const { zoomToSearchResults, centreSearchResults } = useSettings();
   const saved = memory.current;
   const [query, setQuery] = useState(saved?.query ?? '');
   const [scope, setScope] = useState<SearchScope>(saved?.scope ?? 'document');
@@ -526,6 +527,10 @@ export function SearchPanel({ activeId, activeKey, currentPage, sheets, sources,
         <label className="field search-opt" title={msg('Zoom in on a search result when clicking it (off keeps your current zoom)')}>
           <input type="checkbox" checked={zoomToSearchResults} onChange={(e) => settings.set({ zoomToSearchResults: e.target.checked })} />
           {msg('Zoom to Search Results')}
+        </label>
+        <label className="field search-opt" title={msg('Centre the view on a search result when clicking it (off only moves the view when the match is out of sight, and does not zoom)')}>
+          <input type="checkbox" checked={centreSearchResults} onChange={(e) => settings.set({ centreSearchResults: e.target.checked })} />
+          {msg('Centre on Search Results')}
         </label>
       </div>
       <button className="search-results-head" aria-expanded={showResults} onClick={() => setShowResults(!showResults)}>

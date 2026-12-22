@@ -1,7 +1,8 @@
 import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useRef, useState } from 'react';
-import { PAGE_SIZES, presetFor } from '../documents/pageSizes';
+import { settings } from '../settings/settings';
+import { PAGE_SIZES, defaultPreset, presetFor } from '../documents/pageSizes';
 import { BUILTIN_TEMPLATES } from '../documents/builtinTemplates';
 
 export interface BlankPagesRequest {
@@ -42,8 +43,10 @@ const BLANK = 'blank';
 /** Choose a page size, orientation and count for a new PDF or for blank pages, or a template to start from. */
 export function NewPdfDialog({ mode, current, onApply, onCancel, templates = [], openDoc, onTemplate, onKeepOpenDoc, onImport, onRemoveTemplate }: Props) {
   const [source, setSource] = useState(BLANK);
-  const [size, setSize] = useState(current ? SAME : 'letter');
-  const [landscape, setLandscape] = useState(false);
+  // New PDFs start from the sizes chosen in Preferences; Insert Blank Pages starts from the current page.
+  const [size, setSize] = useState(current ? SAME : mode === 'new' ? defaultPreset(settings.get().newPdfSize).id : 'letter');
+  const [landscape, setLandscape] = useState(mode === 'new' && settings.get().newPdfLandscape);
+  const [saveDefault, setSaveDefault] = useState(false);
   const [custom, setCustom] = useState({ w: '8.5', h: '11', unit: 'in' as 'in' | 'mm' });
   const [count, setCount] = useState(1);
   const [where, setWhere] = useState<'after' | 'before' | 'end'>('after');
@@ -86,7 +89,10 @@ export function NewPdfDialog({ mode, current, onApply, onCancel, templates = [],
           if (!valid) return;
           if (library) onTemplate?.({ kind: 'library', id: library.id });
           else if (builtin) onTemplate?.({ kind: 'builtin', id: builtin.id, count });
-          else onApply({ width, height, count, at });
+          else {
+            if (mode === 'new' && saveDefault && size !== CUSTOM && size !== SAME) settings.set({ newPdfSize: size, newPdfLandscape: landscape });
+            onApply({ width, height, count, at });
+          }
         }}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -191,6 +197,15 @@ export function NewPdfDialog({ mode, current, onApply, onCancel, templates = [],
                       {keyed(msgParts('{input} Landscape', { input: <input type="radio" name="np-orient" checked={landscape} onChange={() => setLandscape(true)} /> }))}
                     </label>
                   </div>
+                </>
+              )}
+              {mode === 'new' && size !== CUSTOM && (
+                <>
+                  <span />
+                  <label className="check">
+                    <input type="checkbox" checked={saveDefault} onChange={(e) => setSaveDefault(e.target.checked)} />
+                    {msg('Set as default size/orientation')}
+                  </label>
                 </>
               )}
             </>

@@ -55,8 +55,11 @@ test('Esc leaves Select window, and Current view prints one sheet', async ({ app
   const d = dialog(app);
   await d.getByRole('button', { name: 'Select window' }).click();
   await expect(d).toBeHidden();
+  // Keys go to the page while it is hidden, not to the button that was pressed.
+  expect(await app.page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(false);
   await app.page.keyboard.press('Escape');
   await expect(d).toBeVisible();
+  await expect(d.getByRole('button', { name: 'Select window' })).toBeFocused();
   await d.getByRole('radio', { name: 'Current view' }).check();
   await expect(sheetCount(app)).toHaveText('Sheet 1 of 1');
 });
@@ -81,6 +84,7 @@ test('the desktop app prints straight to the chosen printer', async ({ app }) =>
   await expect(printer).toHaveValue('e2e-b');
   await printer.selectOption('e2e-a');
   await d.getByRole('spinbutton', { name: 'Copies' }).fill('3');
+  await d.getByRole('combobox', { name: 'Two-sided' }).selectOption({ label: 'Flip on long edge' });
   await d.getByRole('button', { name: 'Print', exact: true }).click();
-  await expect.poll(() => app.printSettings(), { timeout: 30_000 }).toEqual({ deviceName: 'e2e-a', copies: 3, width: 595, height: 842, greyscale: false });
+  await expect.poll(() => app.printSettings(), { timeout: 30_000 }).toEqual({ deviceName: 'e2e-a', copies: 3, width: 595, height: 842, greyscale: false, duplex: 'long-edge' });
 });

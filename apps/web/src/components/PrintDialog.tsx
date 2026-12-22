@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { arrangements, DEFAULT_SETUP, defaultColumns, layoutSheets, PAPER_SIZES, PER_SHEET, type PrintSetup, type PrintSource, type Rect, type Scaling, type Sheet } from '../documents/printLayout';
 import { parsePageRange, printPdfBytes, sheetsPdf } from '../documents/printPdf';
 import { desktop, type PrinterList } from '../desktop/host';
@@ -65,6 +65,21 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
   useEffect(() => {
     if (selection) setWhich('window');
   }, [selection]);
+
+  // Hiding for Select window must not leave the keys with the button just pressed (Esc would close
+  // Print instead of ending the pick); back again, the focus returns to it.
+  const form = useRef<HTMLFormElement>(null);
+  const hiddenFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (hidden && focused instanceof HTMLElement && form.current?.contains(focused)) {
+      hiddenFocus.current = focused;
+      focused.blur();
+    } else if (!hidden && hiddenFocus.current) {
+      if (hiddenFocus.current.isConnected) hiddenFocus.current.focus();
+      hiddenFocus.current = null;
+    }
+  }, [hidden]);
 
   // A browser cannot list printers; the desktop app can.
   const host = desktop();
@@ -136,11 +151,14 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
   return (
     <div className="modal-backdrop" style={hidden ? { display: 'none' } : undefined} onMouseDown={onClose}>
       <form
+        ref={form}
         className="modal print-dialog"
         role="dialog"
         aria-label={msg('Print')}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
+          // Hidden, its keys are the page's: Esc ends Select window and brings it back.
+          if (hidden) return;
           e.stopPropagation();
           if (e.key === 'Escape') onClose();
         }}
@@ -153,7 +171,7 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
             .then(async (bytes) => {
               // Print the vector PDF directly to the chosen printer; fall back to rasterized pages if native vector printing fails.
               if (host && printer) {
-                const job = { deviceName: printer, copies: setup.copies, greyscale: setup.greyscale };
+                const job = { deviceName: printer, copies: setup.copies, greyscale: setup.greyscale, ...(setup.duplex ? { duplex: setup.duplex } : {}) };
                 const first = sheets[0];
                 if (first) {
                   try {
@@ -264,6 +282,15 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
                 <label className="row">
                   {msg('Copies')}
                   <input type="number" min={1} max={999} step={1} required value={setup.copies || ''} onChange={(e) => set({ copies: Number(e.target.value) })} />
+                </label>
+                <label className="row">
+                  {msg('Two-sided')}
+                  <select value={setup.duplex} onChange={(e) => set({ duplex: e.target.value as PrintSetup['duplex'] })}>
+                    <option value="">{msg('Printer setting')}</option>
+                    <option value="one-sided">{msg('Off')}</option>
+                    <option value="long-edge">{msg('Flip on long edge')}</option>
+                    <option value="short-edge">{msg('Flip on short edge')}</option>
+                  </select>
                 </label>
               </fieldset>
             )}

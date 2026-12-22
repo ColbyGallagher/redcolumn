@@ -245,6 +245,7 @@ export const RIBBON_ICONS: Record<string, ReactNode> = {
   'view.syncDocument': ic('M3 6a5 5 0 0 1 9-1.5M13 10a5 5 0 0 1-9 1.5M12 1.5v3h-3M4 14.5v-3h3'),
   'view.syncPage': ic('M5 3h6v10H5zM2 8h1.5M12.5 8H14'),
   'view.unsplit': ic('M1.5 2.5h13v11h-13z'),
+  'view.splitSame': ic('M1.5 2.5h13v11h-13zM8 2.5v11M3.5 5.5h3M9.5 5.5h3'),
   'view.modelOnDrawings': ic('M1.5 4.5h9v9h-9z', <path d="M8 2.5 11.5 1l3 1.5v4L11.5 8 8 6.5z" />),
   'view.syncModel': ic('M1.5 2.5h5v11h-5zM9.5 2.5h5v11h-5z', <path d="M5 8h6M9.5 6.5 11 8 9.5 9.5M6.5 6.5 5 8l1.5 1.5" />),
   'view.stitched': ic('M1.5 3.5h6v9h-6zM8.5 3.5h6v9h-6zM7 6h2M7 8h2M7 10h2'),
@@ -355,6 +356,8 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 
 const TAB_KEY = 'rc.ribbonTab';
+/** The tab strip's spacing, roomiest first (data-fit on .rb-tabs, styles.css). */
+const TAB_FIT_LEVELS = ['roomy', 'compact', 'tight'] as const;
 
 function savedTab(): TabId {
   try {
@@ -1510,6 +1513,45 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
     return () => ro.disconnect();
   }, [showBody, recomputeCollapse]);
 
+  // Tabs narrow their padding before any name is cut to "…" (as Office's tabs do): the closest fit
+  // without truncation wins, and only when even the tightest is not enough do names shorten.
+  // Only with Preferences › Keep the Toolbar on One Row; otherwise the tabs keep their usual spacing.
+  const { toolbarOneRow } = useSettings();
+  const tabNames = tabs.map((t) => t.label).join('\n');
+  useLayoutEffect(() => {
+    const strip = tabsRef.current;
+    if (!strip) return;
+    if (!toolbarOneRow) {
+      delete strip.dataset.fit;
+      return;
+    }
+    const fit = () => {
+      // While the search is being typed in it is wider for a moment; fit again when it is left.
+      if (strip.querySelector(':focus-within > input')) return;
+      const tabEls = [...strip.querySelectorAll<HTMLElement>('.rb-tab')];
+      // No animation while trying each spacing, so each is measured as it ends up.
+      strip.dataset.fitting = '';
+      for (const level of TAB_FIT_LEVELS) {
+        strip.dataset.fit = level;
+        if (!tabEls.some((el) => el.scrollWidth > el.clientWidth + 0.5)) break;
+      }
+      delete strip.dataset.fitting;
+    };
+    fit();
+    const refit = () => requestAnimationFrame(fit);
+    strip.addEventListener('focusout', refit);
+    if (typeof ResizeObserver === 'undefined') return () => strip.removeEventListener('focusout', refit);
+    // The strip, and what shares it: the search arrives later (a portal) and widens as it is used.
+    // Only the end of a fit is seen by the observer, so a fit that changes nothing does not refit.
+    const ro = new ResizeObserver(fit);
+    ro.observe(strip);
+    for (const el of strip.children) ro.observe(el);
+    return () => {
+      ro.disconnect();
+      strip.removeEventListener('focusout', refit);
+    };
+  }, [tabNames, slot, toolbarOneRow]);
+
   const properties = (
     <StyleControls
       {...toolbar}
@@ -2156,6 +2198,9 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
                 <Cmd id="view.split" />
                 <Cmd id="view.splitHorizontal" />
                 <Cmd id="view.unsplit" />
+              </Stack>
+              <Stack>
+                <Cmd id="view.splitSame" />
               </Stack>
               <Stack>
                 <Cmd id="view.syncDocument" label={msg('Sync Document')} />

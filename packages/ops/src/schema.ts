@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { MAX_BATCH_SIZE } from './apply.ts';
-import { ITEM_KINDS, PLACEMENT_METHODS, PLACEMENT_STATES, RESPONSE_KINDS } from './entities.ts';
+import { ITEM_KINDS, PLACEMENT_METHODS, PLACEMENT_STATES, PLACEMENT_UNFOUND_REASONS, RESPONSE_KINDS } from './entities.ts';
 import { CONTENT_KEYS, type GeometryKey, MARKUP_TYPE_IDS } from './fieldGroups.ts';
 import type { Operation } from './operations.ts';
 import { readsVersion } from './protocol.ts';
@@ -107,6 +107,7 @@ export const OperationSchema = v.pipe(
       method: v.picklist(PLACEMENT_METHODS),
       confidence: v.nullable(Fraction),
       state: v.picklist(PLACEMENT_STATES),
+      reason: v.optional(v.picklist(PLACEMENT_UNFOUND_REASONS)),
     }),
   ),
   op(
@@ -118,6 +119,7 @@ export const OperationSchema = v.pipe(
           method: v.optional(v.picklist(PLACEMENT_METHODS)),
           confidence: v.optional(v.nullable(Fraction)),
           state: v.optional(v.picklist(PLACEMENT_STATES)),
+          reason: v.optional(v.picklist(PLACEMENT_UNFOUND_REASONS)),
         }),
       ),
     }),

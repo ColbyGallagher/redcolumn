@@ -4,6 +4,7 @@ import type { HatchSet } from './hatchSet';
 import type { LineSet } from './lineSet';
 import type { Markup, MarkupStyle, MarkupType } from './model';
 import { COUNT_STYLE_TO_PDF } from './countSymbol';
+import { InflateLimitError, inflateBounded, MAX_INFLATED_BYTES } from './inflateBounded';
 import { countMarkerOutline } from './geometry';
 import { daFontName, isNamedFont } from './fonts';
 import type { LineEnding } from './style';
@@ -408,10 +409,6 @@ const latin1 = (b: Uint8Array) => {
 };
 const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
-async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
 
 /** A PDF stream object as text: its dictionary (with /Length) and its bytes. */
 const streamObject = (d: PdfDict, bytes: Uint8Array) => `${pdfText({ ...d, Length: bytes.length })}\nstream\n${latin1(bytes)}\nendstream`;
@@ -457,6 +454,9 @@ async function imageObjects(url: string): Promise<[string, string][] | null> {
   const colorType = bytes[25]!;
   const channels = ({ 0: 1, 2: 3, 4: 2, 6: 4 } as Record<number, number>)[colorType];
   if (depth !== 8 || !channels || bytes[28] !== 0) return null;
+  // Filtered rows (one filter byte each): the most the zlib stream may unpack to.
+  const rowsBytes = h * (w * channels + 1);
+  if (rowsBytes > MAX_INFLATED_BYTES) return null;
   const idat: Uint8Array[] = [];
   for (let i = 8; i + 8 <= bytes.length; ) {
     const len = view.getUint32(i);
@@ -464,7 +464,12 @@ async function imageObjects(url: string): Promise<[string, string][] | null> {
     i += 12 + len;
   }
   const { removePredictor } = await import('./pdfExtras');
-  const raw = removePredictor(await inflate(new Uint8Array(await new Blob(idat as BlobPart[]).arrayBuffer())), 15, w, channels);
+  const rows = await inflateBounded(new Uint8Array(await new Blob(idat as BlobPart[]).arrayBuffer()), { limit: rowsBytes }).catch((err: unknown) => {
+    if (err instanceof InflateLimitError) return null;
+    throw err;
+  });
+  if (!rows) return null;
+  const raw = removePredictor(rows, 15, w, channels);
   const colors = colorType === 0 || colorType === 4 ? 1 : 3;
   const hasAlpha = channels === 2 || channels === 4;
   const color = new Uint8Array(w * h * colors);

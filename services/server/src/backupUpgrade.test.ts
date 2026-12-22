@@ -3,7 +3,6 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
@@ -30,6 +29,7 @@ import { createDb, type DbHandle } from './db.ts';
 import { checkMigrations, DEFAULT_MIGRATIONS_DIR, listMigrationFiles, runMigrations } from './migrate.ts';
 import { ensureReaderRole, READER_ROLE } from './syncFeed.ts';
 import { blankPdf, FrameInbox } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
@@ -238,7 +238,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
     if (typeof tools === 'string' && process.env.CI) {
       throw new Error(`CI requires pg_dump and pg_restore for backup/restore tests: ${tools}`);
     }
-    tempRoot = await mkdtemp(join(tmpdir(), 'rc-backup-upgrade-'));
+    tempRoot = makeTempDir('rc-backup-upgrade-');
   });
 
   after(async () => {
@@ -570,7 +570,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         outDir: backupDir,
         execPgDump: tools.dump,
       });
-      assert.equal(manifest.schemaVersion, '0007');
+      assert.equal(manifest.schemaVersion, '0012');
       const backedUpAssets = manifest.rowCounts?.assets ?? 0;
       assert.ok(backedUpAssets >= 1);
       assert.ok(manifest.blobs.length >= 1);
@@ -635,7 +635,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
     }
   });
 
-  it('restores a backup taken at schema 0005 into a newer server (0007), migrates forward, verifies, and serves all fixture data', async (t) => {
+  it('restores a backup taken at schema 0005 into a newer server (0008), migrates forward, verifies, and serves all fixture data', async (t) => {
     if (typeof tools === 'string') return t.skip(tools);
 
     const mig0005Dir = await createMigrationsPrefixDir(tempRoot, '0005');
@@ -830,7 +830,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
       await rm(blobDir, { recursive: true, force: true });
       await mkdir(blobDir, { recursive: true });
 
-      // Restore into clean DB using the CURRENT server (migrations 0001..0007)
+      // Restore into clean DB using the CURRENT server (migrations 0001..0008)
       const restored = await runRestore({
         databaseUrl: dbInfo.url,
         pool: handle.pool,
@@ -842,13 +842,23 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
       assert.deepEqual(restored.verification.migrations.pending, [
         '0006_access_checks_once_per_query.sql',
         '0007_desktop_auth.sql',
+        '0008_auth_hardening.sql',
+        '0009_release_batches.sql',
+        '0010_notifications.sql',
+        '0011_revision_sheet_matches.sql',
+        '0012_derived_revisions.sql',
       ]);
 
-      // Upgrade restored DB to latest schema (0007) and refresh reader role grants
+      // Upgrade restored DB to latest schema (0012) and refresh reader role grants
       const migrated = await runMigrations(handle.pool);
       assert.deepEqual(migrated.appliedNow, [
         '0006_access_checks_once_per_query.sql',
         '0007_desktop_auth.sql',
+        '0008_auth_hardening.sql',
+        '0009_release_batches.sql',
+        '0010_notifications.sql',
+        '0011_revision_sheet_matches.sql',
+        '0012_derived_revisions.sql',
       ]);
       await ensureReaderRole(handle.pool);
 
@@ -990,7 +1000,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
     }
   });
 
-  it('upgrades in-place from an earlier migration set (0005 -> 0007), passes verify, and serves fixture entities', async () => {
+  it('upgrades in-place from an earlier migration set (0005 -> 0008), passes verify, and serves fixture entities', async () => {
     const mig0005Dir = await createMigrationsPrefixDir(tempRoot, '0005');
     const dbInfo = await createFreshDatabase('inplace_upgrade');
     const handle = dbInfo.handle;
@@ -1061,11 +1071,16 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         [pageId, revisionId],
       );
 
-      // Upgrade in-place from 0005 to 0007
+      // Upgrade in-place from 0005 to 0012
       const res = await runMigrations(handle.pool);
       assert.deepEqual(res.appliedNow, [
         '0006_access_checks_once_per_query.sql',
         '0007_desktop_auth.sql',
+        '0008_auth_hardening.sql',
+        '0009_release_batches.sql',
+        '0010_notifications.sql',
+        '0011_revision_sheet_matches.sql',
+        '0012_derived_revisions.sql',
       ]);
       await ensureReaderRole(handle.pool);
 

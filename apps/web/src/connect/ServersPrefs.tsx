@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { desktop, type DesktopServersState } from '../desktop/host';
 import { MANAGED_NOTE } from '../desktop/policy';
 import { serverWorkspace } from '../review/serverWorkspace';
+import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { notifyDesktopServerChanged } from './desktopServer';
 import './connect.css';
 
@@ -102,6 +103,7 @@ export function ServersPrefs() {
     setError(null);
     try {
       if (state.selectedOrigin === origin) {
+        if (!(await settleDraftsBeforeSignOut(serverWorkspace))) return;
         await serverWorkspace.signOut();
       } else {
         await bridge.signOut(origin);

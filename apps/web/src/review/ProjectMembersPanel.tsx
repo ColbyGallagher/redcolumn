@@ -8,6 +8,13 @@ import {
   type ServerClient,
   type ServerProjectSummary,
 } from '../connect/client';
+import { AccessChangeConfirmDialog } from './AccessChangeConfirmDialog';
+import {
+  needsAccessConfirmation,
+  previewMemberAccess,
+  type AccessChangePreview,
+  type MemberChangeAction,
+} from './accessPreview';
 import './review.css';
 
 export interface ProjectMembersPanelProps {
@@ -79,6 +86,11 @@ export function ProjectMembersPanel({
   const [invites, setInvites] = useState<PendingProjectInvite[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [pendingChange, setPendingChange] = useState<{
+    userId: string;
+    action: MemberChangeAction;
+    preview: AccessChangePreview;
+  } | null>(null);
 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<ProjectRole>('reviewer');
@@ -113,12 +125,13 @@ export function ProjectMembersPanel({
   useEffect(() => {
     setLoading(true);
     setError(null);
+    setPendingChange(null);
     void refreshMembers().finally(() => setLoading(false));
   }, [refreshMembers]);
 
   const isAdmin = callerRole === 'project_admin';
 
-  const handleRoleChange = async (userId: string, nextRole: ProjectRole) => {
+  const executeRoleChange = async (userId: string, nextRole: ProjectRole) => {
     setBusyUserId(userId);
     setError(null);
     try {
@@ -127,9 +140,52 @@ export function ProjectMembersPanel({
       if (userId === currentUserId) {
         setCallerRole(updated.role);
       }
+      setPendingChange(null);
       // A demotion also withdraws the invitations that member had made.
       await refreshMembers();
     } catch (err) {
+      setPendingChange(null);
+      setError(describeMemberError(err));
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleRoleChange = async (userId: string, nextRole: ProjectRole) => {
+    const current = members.find((m) => m.userId === userId);
+    if (current && current.role === nextRole) return;
+    setBusyUserId(userId);
+    setError(null);
+    try {
+      const preview = await previewMemberAccess(project.id, userId, { action: 'update_role', role: nextRole });
+      if (needsAccessConfirmation(preview)) {
+        setPendingChange({ userId, action: { action: 'update_role', role: nextRole }, preview });
+        setBusyUserId(null);
+        return;
+      }
+    } catch (err) {
+      setError(describeMemberError(err));
+      setBusyUserId(null);
+      return;
+    }
+    await executeRoleChange(userId, nextRole);
+  };
+
+  const executeRemove = async (userId: string) => {
+    setBusyUserId(userId);
+    setError(null);
+    try {
+      await client.removeProjectMember(project.id, userId);
+      setPendingChange(null);
+      if (userId === currentUserId) {
+        accessLostRef.current?.();
+        return;
+      }
+      setMembers((prev) => prev.filter((m) => m.userId !== userId));
+      // Removal also withdraws pending invitations made by or sent to that member.
+      await refreshMembers();
+    } catch (err) {
+      setPendingChange(null);
       setError(describeMemberError(err));
     } finally {
       setBusyUserId(null);
@@ -140,19 +196,18 @@ export function ProjectMembersPanel({
     setBusyUserId(userId);
     setError(null);
     try {
-      await client.removeProjectMember(project.id, userId);
-      if (userId === currentUserId) {
-        accessLostRef.current?.();
+      const preview = await previewMemberAccess(project.id, userId, { action: 'remove' });
+      if (needsAccessConfirmation(preview)) {
+        setPendingChange({ userId, action: { action: 'remove' }, preview });
+        setBusyUserId(null);
         return;
       }
-      setMembers((prev) => prev.filter((m) => m.userId !== userId));
-      // Removal also withdraws pending invitations made by or sent to that member.
-      await refreshMembers();
     } catch (err) {
       setError(describeMemberError(err));
-    } finally {
       setBusyUserId(null);
+      return;
     }
+    await executeRemove(userId);
   };
 
   const handleCreateInvite = async (e: FormEvent) => {
@@ -352,6 +407,20 @@ export function ProjectMembersPanel({
             </div>
           )}
         </>
+      )}
+      {pendingChange && (
+        <AccessChangeConfirmDialog
+          preview={pendingChange.preview}
+          busy={busyUserId === pendingChange.userId}
+          onCancel={() => setPendingChange(null)}
+          onConfirm={() => {
+            if (pendingChange.action.action === 'remove') {
+              void executeRemove(pendingChange.userId);
+            } else {
+              void executeRoleChange(pendingChange.userId, pendingChange.action.role);
+            }
+          }}
+        />
       )}
     </section>
   );

@@ -25,7 +25,7 @@ const windowListeners = new Map<string, Set<WinListener>>();
     windowListeners.get(type)?.delete(fn);
   },
 };
-const { MarkupTools, PICKBOX_CURSOR } = await import('./MarkupTools');
+const { MarkupTools, PICKBOX_CURSOR, templateAt } = await import('./MarkupTools');
 
 /** Presses or releases Ctrl the way the page tracks modifier keys (hover has no event of its own). */
 function holdCtrl(down: boolean) {
@@ -37,6 +37,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 
 const viewer = {
   zoomFor: () => 1,
+  isPlaced: () => true,
   invalidate() {},
   setNavTool() {},
   mapPoint: (_from: number, _to: number, p: Point) => p,
@@ -192,6 +193,78 @@ test('measurements get the same arrow and text size at any zoom', async (t) => {
       await h.store.destroy();
     }
   }
+});
+
+/** A stamp with a fixed picture shape, so its width / height is exactly `aspect` whatever the locale or date. */
+const fixedStamp = (aspect: number) => ({ id: 'fixed', name: 'Seal', lines: ['Seal'], color: '#000000', frame: 'none' as const, art: { image: PNG, aspect, texts: [] } });
+
+/** Draws a stamp of the given shape from `from` to `to` and returns its box as [x, y, w, h]. */
+async function dragStamp(aspect: number, from: Point, to: Point): Promise<number[]> {
+  const h = await setup({ defaultStamp: () => fixedStamp(aspect) });
+  h.tools.setTool('stamp');
+  drag(h.tools, from, to);
+  const b = boundsOf(h.store.all()[0]!.points);
+  await h.store.destroy();
+  return [b.x, b.y, b.w, b.h];
+}
+
+function near(actual: number[], expected: number[], label: string) {
+  assert.ok(actual.length === expected.length && actual.every((v, i) => Math.abs(v - expected[i]!) < 1e-6), `${label}: got ${actual}, expected ${expected}`);
+}
+
+test('a dragged stamp fits inside the dragged box, keeping its shape', async () => {
+  // A stamp twice as wide as it is tall. Expected boxes are worked out by hand: the largest 2:1 box inside the dragged one, from where the drag began.
+  // (A drag along one axis only gives a zero-size box, so it is treated as a click, as in the drawing tools generally.)
+  near(await dragStamp(2, [100, 200], [260, 300]), [100, 200, 160, 80], 'width-limited: 160 × 100 box holds 160 × 80');
+  near(await dragStamp(2, [100, 200], [260, 250]), [100, 200, 100, 50], 'height-limited: 160 × 50 box holds 100 × 50');
+  near(await dragStamp(2, [300, 400], [240, 300]), [240, 370, 60, 30], 'up and left, width-limited: 60 × 100 box holds 60 × 30');
+  near(await dragStamp(2, [300, 400], [140, 350]), [200, 350, 100, 50], 'up and left, height-limited: 160 × 50 box holds 100 × 50');
+  near(await dragStamp(2, [300, 200], [140, 250]), [200, 200, 100, 50], 'left and down, height-limited');
+  // A stamp twice as tall as it is wide.
+  near(await dragStamp(0.5, [100, 200], [260, 300]), [100, 200, 50, 100], 'tall stamp, height-limited: 160 × 100 box holds 50 × 100');
+  near(await dragStamp(0.5, [100, 200], [140, 400]), [100, 200, 40, 80], 'tall stamp, width-limited: 40 × 200 box holds 40 × 80');
+});
+
+test('a stamp placed by a click stays on the page', async () => {
+  // The fake page is 612 × 792, at zoom 1 a click puts a 200-wide stamp (200 × 100 here) centred on it, moved in from the edge if needed.
+  const cases: [Point, number[]][] = [
+    [[300, 400], [200, 350, 200, 100]],
+    [[600, 400], [412, 350, 200, 100]],
+    [[5, 400], [0, 350, 200, 100]],
+    [[300, 790], [200, 692, 200, 100]],
+    [[300, 2], [200, 0, 200, 100]],
+  ];
+  for (const [at, expected] of cases) {
+    const h = await setup({ defaultStamp: () => fixedStamp(2) });
+    h.tools.setTool('stamp');
+    click(h.tools, at);
+    const b = boundsOf(h.store.all()[0]!.points);
+    near([b.x, b.y, b.w, b.h], expected, `click at ${at}`);
+    await h.store.destroy();
+  }
+});
+
+test('a stamp placed by a click that is larger than the page shrinks to fit, keeping its shape', async (t) => {
+  const original = viewer.zoomFor;
+  t.after(() => void (viewer.zoomFor = original));
+  // Zoomed out to 0.1 the usual 200 px stamp is 2000 page points wide.
+  viewer.zoomFor = () => 0.1;
+  // 2:1 stamp, 2000 × 1000: the page width (612) is the tighter limit, so it scales by 612 / 2000 to 612 × 306,
+  // centred on the click (300, 400) vertically, and pushed in from the left edge.
+  let h = await setup({ defaultStamp: () => fixedStamp(2) });
+  h.tools.setTool('stamp');
+  click(h.tools, [300, 400]);
+  let b = boundsOf(h.store.all()[0]!.points);
+  near([b.x, b.y, b.w, b.h], [0, 247, 612, 306], 'wide stamp limited by page width');
+  await h.store.destroy();
+  // 1:2 stamp, 2000 × 4000: the page height (792) is the tighter limit, so it scales by 792 / 4000 to 396 × 792,
+  // centred on x = 300, filling the page vertically.
+  h = await setup({ defaultStamp: () => fixedStamp(0.5) });
+  h.tools.setTool('stamp');
+  click(h.tools, [300, 400]);
+  b = boundsOf(h.store.all()[0]!.points);
+  near([b.x, b.y, b.w, b.h], [102, 0, 396, 792], 'tall stamp limited by page height');
+  await h.store.destroy();
 });
 
 test('a tiny drag or stray click does not leave an empty shape', async () => {
@@ -567,6 +640,130 @@ test('nudgeScreen turns screen steps into page space by zoom, rotation, page and
     settings.set({ snapToGrid: prefs.snapToGrid });
   }
   await h.store.destroy();
+});
+
+test('a selected line hanging over a page edge is adjusted from the part on the next page', async () => {
+  const h = await setup();
+  await drawWith(h, 'line');
+  const [a] = h.store.all();
+  // Page 0 is 792 tall: the line runs from y 700 on it to y 850, 58 below its edge, which is 58 down page 1.
+  h.store.update(a!.id, { points: [[100, 700], [100, 850]] });
+  h.tools.setTool('select');
+  h.tools.select([a!.id]);
+  const v = viewer as unknown as { mapPoint: (from: number, to: number, p: Point) => Point };
+  const was = v.mapPoint;
+  const onPage = (t: Tools, kind: 'down' | 'move' | 'up', p: Point) =>
+    kind === 'down' ? t.pointerDown(pointer(), p, 1) : kind === 'move' ? t.pointerMove(pointer(), p, 1) : t.pointerUp(pointer({ buttons: 0 }), p, 1);
+  try {
+    // Page 1 starts where page 0 ends: a point at y on page 1 is y + 792 on page 0, and the reverse.
+    v.mapPoint = (from, to, p) => (from === to ? p : from === 1 ? [p[0], p[1] + 792] : [p[0], p[1] - 792]);
+    // The end handle, seen on page 1, drags the end.
+    onPage(h.tools, 'down', [100, 58]);
+    onPage(h.tools, 'move', [140, 108]);
+    onPage(h.tools, 'up', [140, 108]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 700], [140, 900]], 'the end moved to page 0 point (140, 900)');
+    // The stroke on page 1 (page 0 y 800) moves the whole line.
+    onPage(h.tools, 'down', [120, 8]);
+    onPage(h.tools, 'move', [150, 8]);
+    onPage(h.tools, 'up', [150, 8]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'the whole line moved 30 right');
+    // A page that is not laid out with page 0 (single-page view) never routes to it.
+    const vp = viewer as unknown as { isPlaced: (i: number) => boolean };
+    vp.isPlaced = (i) => i !== 0;
+    onPage(h.tools, 'down', [150, 8]);
+    onPage(h.tools, 'move', [180, 8]);
+    onPage(h.tools, 'up', [180, 8]);
+    vp.isPlaced = () => true;
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'an unplaced page leaves it alone');
+    // A press nowhere near it on page 1 still starts nothing on the line.
+    onPage(h.tools, 'down', [500, 400]);
+    onPage(h.tools, 'up', [500, 400]);
+    assert.deepEqual(h.store.get(a!.id)?.points, [[130, 700], [170, 900]], 'empty page 1 leaves it alone');
+  } finally {
+    v.mapPoint = was;
+  }
+  await h.store.destroy();
+});
+
+/** Runs `body` with page 1 laid out straight under page 0 (792 tall), as in a continuous view. */
+async function withOverhang(body: (h: Harness, a: Markup, onPage: (kind: 'down' | 'move' | 'up', p: Point) => void) => Promise<void> | void) {
+  const h = await setup();
+  await drawWith(h, 'line');
+  const [a] = h.store.all();
+  h.store.update(a!.id, { points: [[100, 700], [100, 850]] });
+  h.tools.setTool('select');
+  h.tools.select([a!.id]);
+  const v = viewer as unknown as { mapPoint: (from: number, to: number, p: Point) => Point };
+  const was = v.mapPoint;
+  v.mapPoint = (from, to, p) => (from === to ? p : from === 1 ? [p[0], p[1] + 816] : [p[0], p[1] - 816]);
+  const onPage = (kind: 'down' | 'move' | 'up', p: Point) =>
+    kind === 'down' ? h.tools.pointerDown(pointer(), p, 1) : kind === 'move' ? h.tools.pointerMove(pointer(), p, 1) : h.tools.pointerUp(pointer({ buttons: 0 }), p, 1);
+  try {
+    await body(h, a!, onPage);
+  } finally {
+    v.mapPoint = was;
+    await h.store.destroy();
+  }
+}
+
+test('a press on the overhang picks a markup drawn on the next page over the selected line', async () => {
+  await withOverhang((h, a, onPage) => {
+    // Page 1 starts 24 below page 0's edge, so the line crosses page 1 at x 100 from y -24 down to y 34.
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    onPage('up', [130, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[130, 700], [130, 850]], 'with nothing on page 1 the stroke moves the line');
+  });
+  await withOverhang(async (h, a, onPage) => {
+    // A line of its own on page 1, over the spot where the overhang crosses it.
+    await drawWith(h, 'line');
+    const b = h.store.all().find((m) => m.id !== a.id)!;
+    h.store.update(b.id, { pageIndex: 1, points: [[80, 10], [120, 10]] });
+    h.tools.setTool('select');
+    h.tools.select([a.id]);
+    onPage('down', [100, 10]);
+    onPage('move', [130, 40]);
+    onPage('up', [130, 40]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'the selected line stayed put');
+  });
+});
+
+test('a locked line, and a press with the line not laid out with it, are not taken onto its page', async () => {
+  await withOverhang((h, a, onPage) => {
+    h.store.update(a.id, { locked: true });
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    onPage('up', [130, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'locked');
+  });
+});
+
+test('Escape in an overhang drag lets go of it, and the next gesture starts fresh', async () => {
+  await withOverhang((h, a, onPage) => {
+    onPage('down', [100, 10]);
+    onPage('move', [130, 10]);
+    h.tools.cancel();
+    onPage('move', [160, 10]);
+    onPage('up', [160, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[100, 700], [100, 850]], 'cancelled drag restores the line and later moves do nothing');
+    assert.equal((h.tools as unknown as { overhang: unknown }).overhang, null);
+  });
+});
+
+test('two selected lines hanging over a page edge move together from the next page, and the cursor shows it', async () => {
+  await withOverhang(async (h, a, onPage) => {
+    await drawWith(h, 'line');
+    const b = h.store.all().find((m) => m.id !== a.id)!;
+    h.store.update(b.id, { points: [[200, 700], [200, 850]] });
+    h.tools.setTool('select');
+    h.tools.select([a.id, b.id]);
+    assert.equal(h.tools.hover([200, 10], 1), 'move', 'hovering the overhang shows the move cursor');
+    onPage('down', [200, 10]);
+    onPage('move', [220, 10]);
+    onPage('up', [220, 10]);
+    assert.deepEqual(h.store.get(a.id)?.points, [[120, 700], [120, 850]]);
+    assert.deepEqual(h.store.get(b.id)?.points, [[220, 700], [220, 850]]);
+  });
 });
 
 test('nudgeScreen gives each page its own offset', async () => {
@@ -1768,6 +1965,40 @@ test('a connector end dragged onto another shape drops the route set by hand', a
   assert.equal(k.connect?.bends, undefined);
 });
 
+test('Connect Shapes reads shapes in one column top to bottom, even when clicks left them a hair apart', async () => {
+  const h = await setup();
+  // A, then B to its right, then C under B: placed by clicks, so C's x is a hundred-thousandth off B's.
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  h.store.add(shape('a', 200, 200));
+  h.store.add(shape('b', 450.00002, 200));
+  h.store.add(shape('c', 450.00001, 400));
+  h.tools.setTool('select');
+  h.tools.select(['a', 'b', 'c']);
+  // Spread more across (250) than down (200): left to right, and B before C, the one beneath it.
+  assert.equal(h.tools.connectSelected(), 2);
+  const joins = h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`);
+  assert.deepEqual(joins.sort(), ['a>b', 'b>c']);
+});
+
+test('Connect Shapes: shapes less than a point apart are in line, a point apart or more are not', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const joins = async (dy: number) => {
+    const h = await setup();
+    // Spread down (300) beats spread across (50), so rows run top to bottom and x breaks ties in a row.
+    h.store.add(shape('a', 100, 100));
+    h.store.add(shape('b', 50, 100 + dy));
+    h.store.add(shape('c', 100, 400));
+    h.tools.setTool('select');
+    h.tools.select(['a', 'b', 'c']);
+    h.tools.connectSelected();
+    return h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`).sort();
+  };
+  // b is 0.5 below a: in line, so the left one (b) comes first.
+  assert.deepEqual(await joins(0.5), ['a>c', 'b>a']);
+  // b is a full point below a: a real row apart, so a is first.
+  assert.deepEqual(await joins(1), ['a>b', 'b>c']);
+});
+
 test('Area, Volume and Perimeter: dragging makes a four-point rectangle in one motion and keeps the tool', async () => {
   for (const type of ['area', 'volume', 'perimeter'] as const) {
     const h = await setup();
@@ -2953,6 +3184,127 @@ test('pickboxCursor replaces the cursor in select mode and snapping tools only w
   }
 });
 
+/** A drawing whose line work is a 100 by 80 box with its top-left corner at (300, 300), loaded for snapping. */
+async function boxDrawing(h: Harness) {
+  const box = [300, 300, 400, 300, 400, 300, 400, 380, 400, 380, 300, 380, 300, 380, 300, 300];
+  h.tools.setSnapSource(async () => new SnapIndex(new Float32Array(box)));
+  h.tools.setSnap(true);
+  // snapIndexFor is private; calling it starts the index loading now rather than on the first draw.
+  (h.tools as unknown as { snapIndexFor(page: number): unknown }).snapIndexFor(0);
+  await settle();
+}
+
+test('a moved markup snaps the point it was grabbed by onto the drawing, for any kind of markup', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const area = put(h, 'area', [[100, 100], [200, 100], [200, 180], [100, 180]]);
+  const line = put(h, 'line', [[100, 500], [180, 500]]);
+  h.tools.setTool('select');
+  // Pressed (not yet selected) on the top edge beside its top-left corner, dropped 3 right and 3 up of the drawing's box corner.
+  // Grip (100, 100) + pointer's (203, 197) = (303, 297), 4.2 from the corner (300, 300) and within the
+  // 10 pt snap radius: it snaps there, so the area moves (200, 200).
+  h.tools.select([]);
+  drag(h.tools, [101, 100], [304, 297]);
+  assert.deepEqual(h.store.get(area.id)!.points, [[300, 300], [400, 300], [400, 380], [300, 380]]);
+  // The line's right end (180, 500), grabbed close by, lands on the box's bottom-right corner: the pointer's
+  // (218, -117) takes it to (398, 383), which snaps to (400, 380), so the line moves (220, -120).
+  h.tools.select([]);
+  drag(h.tools, [178, 500], [396, 383]);
+  assert.deepEqual(h.store.get(line.id)!.points, [[320, 380], [400, 380]]);
+  await h.store.destroy();
+});
+
+test('a Ctrl-dragged copy snaps onto the drawing and onto the markup it was copied from', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const rect = put(h, 'rect', [[100, 100], [160, 140]]);
+  h.tools.setTool('select');
+  h.tools.select([]);
+  // Top-left corner to 2 off the drawing's corner (300, 300): (100, 100) + (202, 202) = (302, 302) snaps to
+  // (300, 300), so the copy moves (200, 200).
+  drag(h.tools, [101, 100], [303, 302], { ctrlKey: true });
+  // Then the original's top-left corner to 2 off its own top-right corner (160, 100): (100, 100) + (62, -2)
+  // = (162, 98) snaps to (160, 100), so the copy moves (60, 0).
+  h.tools.select([]);
+  drag(h.tools, [101, 100], [163, 98], { ctrlKey: true });
+  const copies = h.store.all().filter((m) => m.id !== rect.id);
+  assert.deepEqual(copies.map((m) => m.points), [[[300, 300], [360, 340]], [[160, 100], [220, 140]]]);
+  assert.deepEqual(h.store.get(rect.id)!.points, [[100, 100], [160, 140]], 'the original stays');
+  await h.store.destroy();
+});
+
+test('a markup moved away can be snapped back onto the drawing where it was', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const area = put(h, 'area', [[300, 300], [400, 300], [400, 380], [300, 380]]);
+  h.tools.setTool('select');
+  h.tools.select([]);
+  // Moved by accident, well clear of the drawing; a move does not snap to the markup's own old place. The
+  // grip, the top edge's middle (350, 300), goes to (380, 330): 30 from the box's top and 20 from its right
+  // side, outside the snap radius, so the area moves (30, 30) as dropped.
+  drag(h.tools, [350, 300], [380, 330]);
+  assert.deepEqual(h.store.get(area.id)!.points, [[330, 330], [430, 330], [430, 410], [330, 410]]);
+  h.tools.select([]);
+  // Dragged back by its top edge's middle (380, 330) to (352, 302), 2.8 from the box's top middle (350, 300):
+  // it snaps there, so the area moves (-30, -30) back to where it was.
+  drag(h.tools, [380, 330], [352, 302]);
+  assert.deepEqual(h.store.get(area.id)!.points, [[300, 300], [400, 300], [400, 380], [300, 380]]);
+  await h.store.destroy();
+});
+
+test('moving with Alt or Shift held does not snap', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const rect = put(h, 'rect', [[100, 100], [160, 140]]);
+  h.tools.setTool('select');
+  h.tools.select([]);
+  // Alt: moved by the pointer's (203, 197) exactly, though (303, 297) is within reach of the corner (300, 300).
+  drag(h.tools, [101, 100], [304, 297], { altKey: true });
+  assert.deepEqual(h.store.get(rect.id)!.points, [[303, 297], [363, 337]]);
+  h.tools.select([]);
+  // Shift keeps to the axis travelled further: 1 across, 10 down is straight down 10, a real drag (over the
+  // 4 px threshold). The grip (303, 297) goes to (303, 307), 7.6 from the corner (300, 300): within reach, so
+  // only Shift explains it staying where the pointer put it.
+  drag(h.tools, [304, 297], [305, 307], { shiftKey: true });
+  assert.deepEqual(h.store.get(rect.id)!.points, [[303, 307], [363, 347]]);
+  await h.store.destroy();
+});
+
+test('a Ctrl-dragged copy shorter than the snap radius is made, not snapped onto the markup it was copied from', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const line = put(h, 'line', [[100, 100], [180, 100]]);
+  h.tools.setTool('select');
+  h.tools.select([]);
+  // Grabbed beside its left end (100, 100) and pulled 6 straight down: the grip goes to (100, 106), 6 from
+  // its own end on the original, inside the 10 pt snap radius. That would be a copy moved (0, 0), so it
+  // is left unsnapped and the copy lands 6 below the original.
+  drag(h.tools, [101, 100], [101, 106], { ctrlKey: true });
+  const copies = h.store.all().filter((m) => m.id !== line.id);
+  assert.deepEqual(copies.map((m) => m.points), [[[100, 106], [180, 106]]]);
+  assert.deepEqual(h.store.get(line.id)!.points, [[100, 100], [180, 100]], 'the original stays');
+  await h.store.destroy();
+});
+
+test('Escape or a cancelled pointer during a snapped drag takes the snap marker away', async () => {
+  const h = await setup();
+  await boxDrawing(h);
+  const rect = put(h, 'rect', [[100, 100], [160, 140]]);
+  const snapHit = () => (h.tools as unknown as { snapHit: unknown }).snapHit;
+  h.tools.setTool('select');
+  h.tools.select([]);
+  for (const cancel of [() => h.tools.cancel(), () => h.tools.pointerCancel()]) {
+    // Grip (100, 100) + (203, 197) = (303, 297): 4.2 from the box corner, so it snaps and shows a marker.
+    press(h.tools, [101, 100]);
+    for (let i = 1; i <= 5; i++) move(h.tools, [101 + (203 * i) / 5, 100 + (197 * i) / 5]);
+    assert.ok(snapHit(), 'the marker shows while snapped');
+    cancel();
+    assert.equal(snapHit(), null, 'and goes when the drag is abandoned');
+    assert.deepEqual(h.store.get(rect.id)!.points, [[100, 100], [160, 140]], 'nothing moved');
+  }
+  await h.store.destroy();
+});
+
 test('Shift+Space steps down through the markups stacked under the pointer', async () => {
   const h = await setup();
   const { store, tools } = h;
@@ -2972,7 +3324,8 @@ test('Shift+Space steps down through the markups stacked under the pointer', asy
   // The one picked is what a drag moves and a right-click takes, though another is above it.
   tools.selectNextUnderPointer();
   assert.equal(tools.markupAt([150, 150], 0)!.id, middle);
-  drag(tools, [150, 150], [160, 150]);
+  // Alt: a 10 pt drag would otherwise snap straight back onto the centre of the two boxes it sits on.
+  drag(tools, [150, 150], [160, 150], { altKey: true });
   assert.deepEqual(selected(), [middle]);
   assert.equal(boundsOf(store.get(middle!)!.points).x, 110);
   assert.equal(boundsOf(store.get(top!)!.points).x, 100);
@@ -2990,4 +3343,67 @@ test('Shift+Space steps down through the markups stacked under the pointer', asy
   const grouped = [0, 1, 2].map(() => (tools.selectNextUnderPointer(), selected().sort()));
   const both = [middle!, top!].sort();
   assert.deepEqual(grouped, [both, [bottom], both]);
+});
+
+test('the preview of a tool that places a copy is where placing puts it, curves included', async () => {
+  const { store, tools } = await setup();
+  // A triangle whose first side bows: its points span x 0 to 40 and y 0 to 20, middle (20, 10).
+  const bowed: Markup = {
+    id: 'bowed', type: 'polygon', pageIndex: 0, points: [[0, 20], [40, 20], [20, 0]], curves: [[[10, 30], [30, 30]], null, null],
+    style: { ...DEFAULT_STYLES.polygon }, status: 'none', author: 'Tester', createdAt: 0, modifiedAt: 0,
+  };
+  // Centred on (300, 200): everything moves by (280, 190), the curve's handles with the points.
+  const expected = { points: [[280, 210], [320, 210], [300, 190]], curves: [[[290, 220], [310, 220]], null, null] };
+  const [preview] = templateAt([bowed], [300, 200]);
+  assert.deepEqual({ points: preview!.points, curves: preview!.curves }, expected);
+  tools.placeTemplate([bowed], 0, [300, 200]);
+  const [placed] = store.all();
+  assert.deepEqual({ points: placed!.points, curves: placed!.curves }, expected);
+  await store.destroy();
+});
+
+test('Connect Shapes: rows do not chain, so a shape a point or more past the first starts a new row', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const h = await setup();
+  // Rows run top to bottom (spread down 301.2 beats across 100). Centres 100, 100.6 and 101.2 down:
+  // b is 0.6 from a (same row, left of a comes first), c is 1.2 from a but only 0.6 from b.
+  // Chaining through b would put all three in one row, ordered by x: c, b, a.
+  h.store.add(shape('a', 300, 100));
+  h.store.add(shape('b', 200, 100.6));
+  h.store.add(shape('c', 100, 101.2));
+  h.store.add(shape('d', 200, 401.2));
+  h.tools.setTool('select');
+  h.tools.select(['a', 'b', 'c', 'd']);
+  h.tools.connectSelected();
+  const joins = h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`).sort();
+  // First row {b, a} left to right, then c (a new row), then d.
+  assert.deepEqual(joins, ['a>c', 'b>a', 'c>d']);
+});
+
+test('Connect Shapes: a tolerance of 0 still groups shapes that are exactly in line', async () => {
+  const shape = (id: string, x: number, y: number): Markup => ({ id, type: 'flowShape', flowShape: 'process', pageIndex: 0, points: [[x - 60, y - 30], [x + 60, y + 30]], style: { ...DEFAULT_STYLES.flowShape }, status: 'none', author: 'Tester', createdAt: 1, modifiedAt: 1 });
+  const before = settings.get().connectInLineTolerance;
+  try {
+    const joins = async (tolerance: number, dy: number) => {
+      settings.set({ connectInLineTolerance: tolerance });
+      const h = await setup();
+      h.store.add(shape('a', 100, 100));
+      h.store.add(shape('b', 50, 100 + dy));
+      h.store.add(shape('c', 100, 400));
+      h.tools.setTool('select');
+      h.tools.select(['a', 'b', 'c']);
+      h.tools.connectSelected();
+      return h.store.all().filter((m) => m.type === 'connector').map((m) => `${m.connect?.from?.id}>${m.connect?.to?.id}`).sort();
+    };
+    // Exactly level: one row, the left one (b) first.
+    assert.deepEqual(await joins(0, 0), ['a>c', 'b>a']);
+    // A hair apart is a different row at 0, and the same row at the default.
+    assert.deepEqual(await joins(0, 0.5), ['a>b', 'b>c']);
+    assert.deepEqual(await joins(1, 0.5), ['a>c', 'b>a']);
+    // A larger tolerance joins rows that are further apart: 3 pt apart is one row at 5, two at 1.
+    assert.deepEqual(await joins(5, 3), ['a>c', 'b>a']);
+    assert.deepEqual(await joins(1, 3), ['a>b', 'b>c']);
+  } finally {
+    settings.set({ connectInLineTolerance: before });
+  }
 });
