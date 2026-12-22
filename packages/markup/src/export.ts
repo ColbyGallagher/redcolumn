@@ -2511,9 +2511,10 @@ function upgradeViewport(viewport: PDFObject | undefined) {
 /**
  * Writes the page's scale and viewports as Bluebeam's /VP when they differ from what the file
  * already says, so Bluebeam measures at the same scale. A /VP that already says it is kept, with
- * what an older redcolumn left out of its own entries added.
+ * what an older redcolumn left out of its own entries added, unless the save appends (`appending`,
+ * a signed file): there a change nobody made could break a certification or stop the save.
  */
-function writeViewports(doc: PDFDocument, page: PDFPage, pageIndex: number, scale: Scale | null, viewports: readonly Viewport[], geoRegions: readonly GeoRegion[] | null = null) {
+function writeViewports(doc: PDFDocument, page: PDFPage, pageIndex: number, scale: Scale | null, viewports: readonly Viewport[], geoRegions: readonly GeoRegion[] | null = null, appending = false) {
   const matrix = pageMatrix(page);
   const existing = page.node.lookupMaybe(PDFName.of('VP'), PDFArray);
   // Map registrations (geospatial PDFs) are not scales: they stay as the file has them, unless
@@ -2540,7 +2541,7 @@ function writeViewports(doc: PDFDocument, page: PDFPage, pageIndex: number, scal
       current.viewports.length === viewports.length &&
       viewports.every((v) => current.viewports.some((c) => sameScale(c.scale, v.scale) && near(c.rect.x, v.rect.x) && near(c.rect.y, v.rect.y) && near(c.rect.w, v.rect.w) && near(c.rect.h, v.rect.h)));
     if (same && !geoRegions) {
-      for (let i = 0; i < existing.size(); i++) upgradeViewport(existing.lookup(i));
+      if (!appending) for (let i = 0; i < existing.size(); i++) upgradeViewport(existing.lookup(i));
       return;
     }
   } else if (!scale && !viewports.length && !geo.length) return;
@@ -2822,7 +2823,7 @@ export async function exportWithAnnotations(original: ArrayBuffer, markups: read
   if (options.portals) writePortals(doc, options.portals);
   if (options.aiReview) writeAiReview(doc, options.aiReview);
   if (options.pageScales || options.viewports?.length || (options.geo && Object.keys(options.geo).length)) {
-    pages.forEach((page, i) => writeViewports(doc, page, i, options.pageScales?.[i] ?? null, (options.viewports ?? []).filter((v) => v.pageIndex === i), options.geo?.[i] ?? null));
+    pages.forEach((page, i) => writeViewports(doc, page, i, options.pageScales?.[i] ?? null, (options.viewports ?? []).filter((v) => v.pageIndex === i), options.geo?.[i] ?? null, !!options.open));
   }
   const layerRefs = addMarkupLayers(doc, written);
 

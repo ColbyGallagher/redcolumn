@@ -135,8 +135,8 @@ test("another program's records stay as they are", async () => {
   }
 });
 
-test('a save that appends to the file writes only the upgraded page, and nothing the next time', async () => {
-  // What a save through `open` (a signed file) has changed, by object.
+test('a save that appends to a signed file leaves an old scale as it is: nobody changed it', async () => {
+  // A certified file may allow no changes, and the app refuses a save that adds any. What a save through `open` (a signed file) has changed, by object.
   const changes = async (bytes: ArrayBuffer) => {
     const changed: string[] = [];
     const out = await resave(bytes, {
@@ -156,7 +156,8 @@ test('a save that appends to the file writes only the upgraded page, and nothing
     });
     return { out, changed };
   };
-  const first = await changes(await fileWith(wholePage(oldMeasure('mm', '1:100', X_100_MM))));
-  assert.deepEqual(first.changed, ['page']);
-  assert.deepEqual((await changes(first.out)).changed, []);
+  const old = await fileWith(wholePage(oldMeasure('mm', '1:100', X_100_MM)));
+  const { out, changed } = await changes(old);
+  assert.deepEqual(changed, []);
+  assert.equal(await vpText(out), await vpText(old));
 });
