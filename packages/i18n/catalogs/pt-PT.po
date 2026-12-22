@@ -3208,8 +3208,8 @@ msgid "Connect Shapes"
 msgstr "Ligar formas"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Convert Drawing Again… (Experimental)"
-msgstr "Converter desenho novamente… (Experimental)"
+msgid "Convert Drawing Again…"
+msgstr "Converter desenho novamente…"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert to Cloud"
@@ -5840,10 +5840,6 @@ msgstr "Detalhes"
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Drawing conversion"
 msgstr "Conversão de desenho"
-
-#: apps/web/src/components/CadReportBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Experimental"
-msgstr ""
 
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Hide Details"
@@ -12614,6 +12610,10 @@ msgstr "Apagar marcações inteiras"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Exclude Filtered Markups on Export"
 msgstr "Excluir marcações filtradas ao exportar"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Experimental"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Export PDF as Image Colourspace"
