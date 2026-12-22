@@ -25,7 +25,7 @@ const windowListeners = new Map<string, Set<WinListener>>();
     windowListeners.get(type)?.delete(fn);
   },
 };
-const { MarkupTools, PICKBOX_CURSOR } = await import('./MarkupTools');
+const { MarkupTools, PICKBOX_CURSOR, templateAt } = await import('./MarkupTools');
 
 /** Presses or releases Ctrl the way the page tracks modifier keys (hover has no event of its own). */
 function holdCtrl(down: boolean) {
@@ -3343,6 +3343,23 @@ test('Shift+Space steps down through the markups stacked under the pointer', asy
   const grouped = [0, 1, 2].map(() => (tools.selectNextUnderPointer(), selected().sort()));
   const both = [middle!, top!].sort();
   assert.deepEqual(grouped, [both, [bottom], both]);
+});
+
+test('the preview of a tool that places a copy is where placing puts it, curves included', async () => {
+  const { store, tools } = await setup();
+  // A triangle whose first side bows: its points span x 0 to 40 and y 0 to 20, middle (20, 10).
+  const bowed: Markup = {
+    id: 'bowed', type: 'polygon', pageIndex: 0, points: [[0, 20], [40, 20], [20, 0]], curves: [[[10, 30], [30, 30]], null, null],
+    style: { ...DEFAULT_STYLES.polygon }, status: 'none', author: 'Tester', createdAt: 0, modifiedAt: 0,
+  };
+  // Centred on (300, 200): everything moves by (280, 190), the curve's handles with the points.
+  const expected = { points: [[280, 210], [320, 210], [300, 190]], curves: [[[290, 220], [310, 220]], null, null] };
+  const [preview] = templateAt([bowed], [300, 200]);
+  assert.deepEqual({ points: preview!.points, curves: preview!.curves }, expected);
+  tools.placeTemplate([bowed], 0, [300, 200]);
+  const [placed] = store.all();
+  assert.deepEqual({ points: placed!.points, curves: placed!.curves }, expected);
+  await store.destroy();
 });
 
 test('Connect Shapes: rows do not chain, so a shape a point or more past the first starts a new row', async () => {

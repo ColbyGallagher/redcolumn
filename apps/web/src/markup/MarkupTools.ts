@@ -74,7 +74,6 @@ import {
   stampAspect,
   stampColor,
   shapeBounds,
-  translated,
   moved,
   circleBox,
   polarPoint,
@@ -300,6 +299,17 @@ const DRAG_PX = 4;
 const CALIBRATE_STYLE: MarkupStyle = { stroke: '#2563eb', fill: null, width: 1, opacity: 1 };
 const MATCH_LINE_STYLE: MarkupStyle = { stroke: '#dc2626', fill: null, width: 2, opacity: 1, dash: 'dashed' };
 const REGION_STYLE: MarkupStyle = { stroke: '#2563eb', fill: '#2563eb', width: 1, opacity: 1, fillOpacity: 0.08, dash: 'dashed' };
+
+/**
+ * A tool's stored markups moved so their bounds are centred on `at`, where a click there places
+ * them: the whole geometry moves (curve handles, cut-outs, ...), not only the points.
+ */
+export function templateAt(template: readonly Markup[], at: Point): Markup[] {
+  const b = boundsOf(template.flatMap((m) => m.points));
+  const dx = at[0] - (b.x + b.w / 2);
+  const dy = at[1] - (b.y + b.h / 2);
+  return template.map((m) => ({ ...m, ...moved(m, dx, dy) }));
+}
 
 /** A finished count or open line being continued: new points go into the stored markup, one undo step each. */
 type ResumeState = { id: string; base: number; origin: Point };
@@ -3185,11 +3195,9 @@ export class MarkupTools implements ViewerOverlay {
     if (g?.kind === 'lasso' && g.pageIndex === pageIndex) drawSelectionOutline(ctx, g.path, zoom, true);
     const template = this.state.preset?.template;
     if (template && this.ghost?.pageIndex === pageIndex) {
-      const b = boundsOf(template.flatMap((m) => m.points));
-      const [x, y] = this.ghost.at;
       ctx.save();
       ctx.globalAlpha = 0.5;
-      for (const m of template) drawMarkup(ctx, { ...m, points: translated(m, x - (b.x + b.w / 2), y - (b.y + b.h / 2)) }, zoom, scale);
+      for (const m of templateAt(template, this.ghost.at)) drawMarkup(ctx, m, zoom, scale);
       ctx.restore();
     }
   }
