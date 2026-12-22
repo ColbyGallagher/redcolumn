@@ -186,6 +186,8 @@ export interface Settings {
   toolChestMode: 'copy' | 'style';
   /** After placing a Tool Library copy, keep the tool armed to place more (Esc to stop). */
   toolChestSticky: boolean;
+  /** The Quick Tools column beside the page (keys ` and 1 to 0 run its tools). */
+  quickToolsColumn: boolean;
   /** Ask before deleting markups with the Delete key. */
   confirmDelete: boolean;
   /** Pressing Ctrl+Z / Undo while drawing a polyline, polygon or measurement removes the last placed point instead of undoing the previous markup. */
@@ -237,9 +239,26 @@ export interface Settings {
   toolPreviews: boolean;
   /** Connect Shapes: shapes within this many points of a line count as in line (points). */
   connectInLineTolerance: number;
+  /** Hot folder: a file is taken once it has not changed for this many seconds. */
+  hotFolderSettleSeconds: number;
+  /** Hot folder: also look this often (seconds), for drives that report no changes; 0: only when the folder changes. */
+  hotFolderPollSeconds: number;
   /** Eraser size, and whether it deletes whole markups (annotation eraser) rather than parts of strokes. */
   eraserSize: 'small' | 'medium' | 'large';
   eraserWhole: boolean;
+  /** Smart Fill: openings up to this wide are closed, as typed: screen pixels (a number), or a length with a unit on a scaled page. Empty: automatic. */
+  fillGap: string;
+  // Tools › Smart Fill
+  /** Scanned pages: ink marks smaller than this each way (points) are not walls. */
+  fillSpeckSize: number;
+  /** Scanned pages are read at this resolution (dots per inch)... */
+  fillScanDpi: number;
+  /** ...but never more than this many pixels along the longer side. */
+  fillScanMaxSide: number;
+  /** Scanned pages: a pixel is ink when this much darker than its surroundings, in percent... */
+  fillInkContrast: number;
+  /** ...and by at least this many grey levels (of 255). */
+  fillInkLevels: number;
   /**
    * Offset: the distance copies are made at, as typed in the page's units (empty: through the
    * clicked point), and how many copies each click makes.
@@ -545,6 +564,7 @@ export const DEFAULT_SETTINGS: Settings = {
   linkClick: 'preview',
   toolChestMode: 'copy',
   toolChestSticky: false,
+  quickToolsColumn: true,
   confirmDelete: false,
   undoRemovesLastPoint: true,
   importShxText: false,
@@ -569,8 +589,16 @@ export const DEFAULT_SETTINGS: Settings = {
   reuseTool: true,
   toolPreviews: true,
   connectInLineTolerance: 1,
+  hotFolderSettleSeconds: 2,
+  hotFolderPollSeconds: 0,
   eraserSize: 'medium',
   eraserWhole: false,
+  fillGap: '',
+  fillSpeckSize: 9,
+  fillScanDpi: 150,
+  fillScanMaxSide: 2400,
+  fillInkContrast: 15,
+  fillInkLevels: 16,
   offsetDistance: '',
   offsetCount: 1,
   filletRadius: '',
@@ -742,6 +770,13 @@ export const DEFAULT_SETTINGS: Settings = {
  */
 export const TUNING_LIMITS = {
   connectInLineTolerance: { min: 0, max: 72, whole: false },
+  fillSpeckSize: { min: 0, max: 144, whole: false },
+  fillScanDpi: { min: 36, max: 600, whole: true },
+  fillScanMaxSide: { min: 500, max: 10_000, whole: true },
+  fillInkContrast: { min: 1, max: 90, whole: false },
+  fillInkLevels: { min: 0, max: 255, whole: true },
+  hotFolderSettleSeconds: { min: 1, max: 600, whole: false },
+  hotFolderPollSeconds: { min: 0, max: 3600, whole: false },
 } as const satisfies Partial<Record<NumKeyOf<Settings>, { min: number; max: number; whole: boolean }>>;
 
 type NumKeyOf<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];

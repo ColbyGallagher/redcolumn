@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { METERS_PER_UNIT, SnapIndex, measureValue, pathLengthArcs, polygonAreaArcs } from '@nb/measure';
-import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
+import { DEFAULT_STAMPS, DEFAULT_STYLES, MARKUP_TYPES, MarkupStore, TYPE_INFO, threadReplies, boundsOf, labelMoveKnob, rotatePoint, rotationCentre, rotateHandle, turnedPoints, type Assembly, type Markup, type MarkupType, type Point, type WordBox } from '@nb/markup';
 import type { TileViewer } from '../viewer/TileViewer';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import { frameRect, groupFrame, groupHandles } from './groupBox';
@@ -25,7 +25,7 @@ const windowListeners = new Map<string, Set<WinListener>>();
     windowListeners.get(type)?.delete(fn);
   },
 };
-const { MarkupTools, PICKBOX_CURSOR, templateAt } = await import('./MarkupTools');
+const { MarkupTools, PICKBOX_CURSOR, curveFlagsWith, templateAt } = await import('./MarkupTools');
 
 /** Presses or releases Ctrl the way the page tracks modifier keys (hover has no event of its own). */
 function holdCtrl(down: boolean) {
@@ -3345,6 +3345,45 @@ test('Shift+Space steps down through the markups stacked under the pointer', asy
   assert.deepEqual(grouped, [both, [bottom], both]);
 });
 
+test('Pick Line started from the Measurement tab creates a length and asks for a scale first', async () => {
+  const scalePrompts: { page: number; tool: string }[] = [];
+  const h = await setup({ onScaleRequired: (page, tool) => scalePrompts.push({ page, tool }) });
+  const prevReuse = settings.get().reuseTool;
+  settings.set({ reuseTool: true });
+  try {
+    const index = new SnapIndex(new Float32Array([0, 0, 80, 0, 80, 0, 80, 100, 80, 100, 0, 100]));
+    h.tools.setSnapSource(async () => index);
+    h.tools.setTool('pickLine');
+    h.tools.setPickOrigin('measure');
+    assert.equal(h.tools.getState().pickAs, 'length');
+    h.tools.hover([40, 1], 0);
+    await settle();
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.deepEqual(scalePrompts, [{ page: 0, tool: 'pickLine' }]);
+    assert.equal(h.store.all().length, 0);
+    h.store.setScale([0], { metersPerPoint: METERS_PER_UNIT.ft / 10, unit: 'ft', label: '10 pt = 1 ft', feetInches: true, precision: 2 });
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(h.store.all()[0]!.type, 'length');
+    // Chain promotes to polylength.
+    h.tools.cycleVectorPick(1);
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(h.store.all()[1]!.type, 'polylength');
+    // The Markup tab starts simple markups again, but an explicit Create as choice wins over either tab.
+    h.tools.setPickOrigin('markup');
+    assert.equal(h.tools.getState().pickAs, 'line');
+    h.tools.setPickAs('area');
+    h.tools.setPickOrigin('measure');
+    assert.equal(h.tools.getState().pickAs, 'area');
+    h.tools.setPickOrigin('markup');
+    assert.equal(h.tools.getState().pickAs, 'area');
+  } finally {
+    settings.set({ reuseTool: prevReuse });
+  }
+});
+
 test('the preview of a tool that places a copy is where placing puts it, curves included', async () => {
   const { store, tools } = await setup();
   // A triangle whose first side bows: its points span x 0 to 40 and y 0 to 20, middle (20, 10).
@@ -3406,4 +3445,39 @@ test('Connect Shapes: a tolerance of 0 still groups shapes that are exactly in l
   } finally {
     settings.set({ connectInLineTolerance: before });
   }
+});
+
+test('dragging a point of a turned three-point arc starts its frame over, so its middle and grip follow the new points', async () => {
+  const h = await setup();
+  // A top half of a circle, from (100, 110) over (110, 100) to (120, 110), turned a quarter about its middle (110, 105).
+  // A quarter turn clockwise sends an offset (dx, dy) from the middle to (-dy, dx): (-10, 5) to (-5, -10),
+  // (0, -5) to (5, 0) and (10, 5) to (-5, 10).
+  const flat = put(h, 'arc', [[100, 110], [110, 100], [120, 110]]);
+  h.store.update(flat.id, turnedPoints(flat, 90));
+  const arc = h.store.get(flat.id)!;
+  assert.deepEqual(arc.points, [[105, 95], [115, 105], [105, 115]]);
+  assert.equal(arc.pointsTurn, 90);
+  h.tools.setTool('select');
+  h.tools.select([arc.id]);
+  // The first point is pulled up 10 to (105, 85).
+  drag(h.tools, [105, 95], [105, 85]);
+  const after = h.store.get(arc.id)!;
+  assert.deepEqual(after.points, [[105, 85], [115, 105], [105, 115]]);
+  // Its turn is forgotten, as on a freshly drawn arc: the middle of the points' box, x 105 to 115 and y 85 to 115.
+  assert.equal(after.pointsTurn, undefined);
+  assert.deepEqual(rotationCentre(after), [110, 100]);
+  // And its grip sits straight above that middle, level with the top of the points.
+  const knob = rotateHandle(after, 1)!;
+  assert.equal(knob.at[0], 110);
+  assert.ok(knob.at[1] < 85 - 17, `${knob.at}`);
+  await h.store.destroy();
+});
+
+test('curveFlagsWith: one flag per segment, so the markup walls add 1 each, not 4', () => {
+  // Two line-work segments, the second a curve, then 3 markup walls (12 coordinates).
+  const flags = curveFlagsWith(Uint8Array.from([0, 1]), 12);
+  assert.deepEqual([...flags], [0, 1, 0, 0, 0]);
+  // doorSwings reads one flag per segment: segments.length / 4 of them, nothing past the end.
+  assert.equal(flags.length, (2 * 4 + 12) / 4);
+  assert.deepEqual([...curveFlagsWith(Uint8Array.from([1]), 0)], [1]);
 });
