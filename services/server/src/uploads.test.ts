@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { after, before, beforeEach, describe, it } from 'node:test';
@@ -23,6 +22,7 @@ import { loadConfig, type ServerConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import { parseSheetSuggestions, readPdfMetadataFromBlob } from './pdfJob.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 interface GeneratedPageSpec {
   width: number;
@@ -229,7 +229,7 @@ describe('BlobStore unit tests', () => {
   let tmpDir: string;
 
   before(async () => {
-    tmpDir = await mkdtemp(join(tmpdir(), 'rc-blob-unit-'));
+    tmpDir = makeTempDir('rc-blob-unit-');
   });
 
   after(async () => {
@@ -524,7 +524,7 @@ describe('document uploads & PDF inspection (Postgres 17)', { skip: !DATABASE_UR
 
     dbHandle = createDb(isolatedUrl);
     await runMigrations(dbHandle.pool);
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-upload-it-'));
+    blobDir = makeTempDir('rc-upload-it-');
     const config = makeConfig(isolatedUrl, blobDir);
     server = buildServer({ config, db: dbHandle.db, pool: dbHandle.pool });
     baseUrl = await server.app.listen({ host: '127.0.0.1', port: 0 });
@@ -1372,25 +1372,42 @@ describe('document uploads & PDF inspection (Postgres 17)', { skip: !DATABASE_UR
     ).json()) as { state: string };
     assert.equal(dupDocStatus.state, 'failed');
 
-    // Duplicate revisionLabel on an existing documentId must return 409 and mark upload failed.
-    const dupRevStart = await fetch(`${baseUrl}/api/projects/${projectId}/uploads`, {
+    const startRevision = (revisionLabel: string) =>
+      fetch(`${baseUrl}/api/projects/${projectId}/uploads`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, origin: baseUrl },
+        body: JSON.stringify({
+          filename: 'dup-rev.pdf',
+          totalBytes: pdf.byteLength,
+          expectedSha256: sha256,
+          documentId: bodyA.documentId,
+          revisionLabel,
+        }),
+      });
+    // A revisionLabel the document already has is refused before any bytes are sent.
+    const taken = await startRevision('1');
+    assert.equal(taken.status, 409);
+    assert.deepEqual(await taken.json(), { error: 'revision_label_conflict' });
+
+    // Duplicate revisionLabel made while an upload is under way must return 409 and mark it failed.
+    const sendRevision = async () => {
+      const started = await startRevision('2');
+      assert.equal(started.status, 201);
+      const { uploadId } = (await started.json()) as { uploadId: string };
+      await fetch(`${baseUrl}/api/projects/${projectId}/uploads/${uploadId}/chunks`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream', 'x-upload-offset': '0', cookie, origin: baseUrl },
+        body: toBody(pdf),
+      });
+      return uploadId;
+    };
+    const firstRevUploadId = await sendRevision();
+    const dupRevUploadId = await sendRevision();
+    const firstRevComplete = await fetch(`${baseUrl}/api/projects/${projectId}/uploads/${firstRevUploadId}/complete`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', cookie, origin: baseUrl },
-      body: JSON.stringify({
-        filename: 'dup-rev.pdf',
-        totalBytes: pdf.byteLength,
-        expectedSha256: sha256,
-        documentId: bodyA.documentId,
-        revisionLabel: '1',
-      }),
+      headers: { cookie, origin: baseUrl },
     });
-    assert.equal(dupRevStart.status, 201);
-    const { uploadId: dupRevUploadId } = (await dupRevStart.json()) as { uploadId: string };
-    await fetch(`${baseUrl}/api/projects/${projectId}/uploads/${dupRevUploadId}/chunks`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/octet-stream', 'x-upload-offset': '0', cookie, origin: baseUrl },
-      body: toBody(pdf),
-    });
+    assert.equal(firstRevComplete.status, 201);
     const dupRevComplete = await fetch(`${baseUrl}/api/projects/${projectId}/uploads/${dupRevUploadId}/complete`, {
       method: 'POST',
       headers: { cookie, origin: baseUrl },

@@ -67,7 +67,7 @@ test.describe('apply stitching to other sheets', () => {
     await app.cmd('view.stitched');
 
     // One undo takes the copies away again.
-    await app.page.keyboard.press('Control+z');
+    await app.page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await manual(app)).lines.length).toBe(2);
   });
 

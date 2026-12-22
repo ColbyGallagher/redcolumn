@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { printTicketXml, type JobSettings } from './printOptions';
+import { makeTempDir } from './safe';
 
 /**
  * Prints a PDF directly to a Windows printer as vector graphics using the built-in WinRT PDF
@@ -380,7 +380,7 @@ try {
  * `outputFile` is optional (used by tests to print to a file without a Save prompt).
  */
 export async function printPdfWindows(file: string, settings: JobSettings, outputFile = ''): Promise<void> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-winprint-'));
+  const dir = makeTempDir('redcolumn-winprint-');
   const scriptPath = path.join(dir, 'print.ps1');
   try {
     await fs.writeFile(scriptPath, WIN_PRINT_SCRIPT, 'utf8');

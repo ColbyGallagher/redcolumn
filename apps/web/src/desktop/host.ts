@@ -95,6 +95,8 @@ export interface PrintJobSettings {
   width: number;
   height: number;
   greyscale: boolean;
+  /** Two-sided printing; left out, the printer's own setting. */
+  duplex?: 'one-sided' | 'long-edge' | 'short-edge';
 }
 
 export interface RedcolumnDesktop {
@@ -136,7 +138,7 @@ export interface RedcolumnDesktop {
   /** With settings, prints straight to the named printer; without, the system's print dialog opens. */
   finishPrint(job: string, settings?: PrintJobSettings): Promise<void>;
   listPrinters(): Promise<PrinterList>;
-  /** Opens the printer's own settings window (Windows). */
+  /** Opens the printer's own settings: Printing Preferences on Windows, Printers & Scanners on a Mac. */
   printerProperties(name: string): Promise<void>;
   cancelPrint(job: string): Promise<void>;
   /** Checks now (Help › Check for Updates) and answers once the check is done. */

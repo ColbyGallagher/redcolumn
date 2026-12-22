@@ -1,7 +1,9 @@
-import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, type PDFObject } from 'pdf-lib';
+import { decodePdfStream } from './inflateBounded';
 import { DYNAMIC_FIELD_NAMES, type StampArt, type StampArtText, type StampDef, type StampField } from './stamp';
 import { sanitizeStampDef } from './stampLibrary';
 import { unescapeXml } from './xml';
+import { escapeRegExp } from '@nb/sheets';
 
 /**
  * Bluebeam Revu's stamps are PDF files: one page whose FreeText annotations are the stamp's text
@@ -138,7 +140,7 @@ function appearanceText(annot: PDFDict): { text: string; font: string; size: num
   const n = ap?.get(PDFName.of('N'));
   const stream = n instanceof PDFRef ? annot.context.lookup(n) : n;
   if (!(stream instanceof PDFRawStream)) return null;
-  const src = new TextDecoder('latin1').decode(decodePDFRawStream(stream).decode().subarray(0, MAX_STRING));
+  const src = new TextDecoder('latin1').decode(decodePdfStream(stream).subarray(0, MAX_STRING));
   const block = /BT([\s\S]*?)ET/.exec(src)?.[1];
   if (!block) return null;
   const font = /\/(\S+)\s+([\d.]+)\s+Tf/.exec(block);
@@ -216,7 +218,7 @@ function fieldScripts(d: PDFDict, cache: Map<PDFDict, string>): string {
       for (const key of ['C', 'F', 'K']) {
         const action = aa instanceof PDFDict ? aa.lookup(PDFName.of(key)) : undefined;
         const js = action instanceof PDFDict ? action.lookup(PDFName.of('JS')) : undefined;
-        if (js instanceof PDFRawStream) parts.push(new TextDecoder('latin1').decode(decodePDFRawStream(js).decode().subarray(0, MAX_SCRIPT)));
+        if (js instanceof PDFRawStream) parts.push(new TextDecoder('latin1').decode(decodePdfStream(js).subarray(0, MAX_SCRIPT)));
         else if (js) parts.push(textOf(js).slice(0, MAX_SCRIPT));
       }
       own = parts.join('\n').slice(0, MAX_SCRIPT);
@@ -252,7 +254,7 @@ function jsString(src: string, i: number): { value: string; end: number } | null
 
 /** The string given for `key:` in an object literal in a script. */
 function jsNamed(src: string, key: string): string | undefined {
-  const at = new RegExp(`\\b${key}\\s*:`).exec(src);
+  const at = new RegExp(`\\b${escapeRegExp(key)}\\s*:`).exec(src);
   return at ? jsString(src, at.index + at[0].length)?.value : undefined;
 }
 
@@ -446,7 +448,7 @@ export async function parseStampPdf(bytes: Uint8Array | ArrayBuffer, fallbackNam
     }
     const appearance = appearanceText(d);
     const rc = d.get(PDFName.of('RC'));
-    const rich = rc instanceof PDFRawStream ? new TextDecoder('utf-8').decode(decodePDFRawStream(rc).decode()) : textOf(rc);
+    const rich = rc instanceof PDFRawStream ? new TextDecoder('utf-8').decode(decodePdfStream(rc)) : textOf(rc);
     const text = revuFields(rich ? richText(rich) : (appearance?.text ?? textOf(d.get(PDFName.of('Contents')))));
     if (!text.trim()) return;
     const da = parseDa(textOf(d.get(PDFName.of('DA')), MAX_DA));

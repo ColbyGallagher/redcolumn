@@ -98,6 +98,7 @@ export const MARKUP_FIELD_GROUPS = {
   ai: 'prop',
   capture: 'prop',
   attachment: 'prop',
+  popup: 'prop',
 
   replies: 'response',
   status: 'status',

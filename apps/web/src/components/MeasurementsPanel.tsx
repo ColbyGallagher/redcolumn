@@ -33,6 +33,8 @@ import {
   type Scale,
 } from '@nb/measure';
 import { toolLabel, type Tool } from '../markup/MarkupTools';
+import { MEASURE_TOOLS } from './ToolBar';
+import { panelToolIcon, type PanelMeasureTool } from './measurePanelTools';
 import { shortcutLabel } from '../commands/shortcuts';
 import { SCALE_GROUPS, unitsFor, useSettings, type UnitSystem } from '../settings/settings';
 import { formatNumber } from '../columns/listColumns';
@@ -63,101 +65,6 @@ function tip(tool: Tool, label = toolLabel(tool)): string {
   return key ? `${label} (${key})` : label;
 }
 
-function Ico({ children }: { children: ReactNode }) {
-  return (
-    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-      {children}
-    </svg>
-  );
-}
-
-function LengthIcon() {
-  return (
-    <Ico>
-      <path d="M2.2 4.2v7.6M13.8 4.2v7.6M2.2 8h11.6" />
-      <path d="M4.3 6.4 2.4 8l1.9 1.6M11.7 6.4 13.6 8l-1.9 1.6" />
-    </Ico>
-  );
-}
-
-function AreaIcon() {
-  return (
-    <Ico>
-      <rect x="3.2" y="3.2" width="9.6" height="9.6" />
-      <path d="M3.6 12.2 12.4 3.6" />
-      <rect x="2" y="2" width="2.1" height="2.1" fill="currentColor" stroke="none" />
-      <rect x="11.9" y="2" width="2.1" height="2.1" fill="currentColor" stroke="none" />
-      <rect x="2" y="11.9" width="2.1" height="2.1" fill="currentColor" stroke="none" />
-      <rect x="11.9" y="11.9" width="2.1" height="2.1" fill="currentColor" stroke="none" />
-    </Ico>
-  );
-}
-
-function PerimeterIcon() {
-  return (
-    <Ico>
-      <path d="M3 12.2 5 4.2 9.2 2.4 13.6 6.2 11.2 13.2Z" />
-    </Ico>
-  );
-}
-
-function DiameterIcon() {
-  return (
-    <Ico>
-      <circle cx="8" cy="8" r="5.3" />
-      <path d="M3.4 8h9.2" />
-      <path d="M5.2 6.6 3.4 8l1.8 1.4M10.8 6.6 12.6 8l-1.8 1.4" />
-    </Ico>
-  );
-}
-
-function AngleIcon() {
-  return (
-    <Ico>
-      <path d="M8 2.4V8h6.2" />
-      <path d="M8 5.1A2.9 2.9 0 0 1 10.9 8" />
-    </Ico>
-  );
-}
-
-function RadiusIcon() {
-  return (
-    <Ico>
-      <circle cx="8" cy="8" r="5.3" />
-      <circle cx="8" cy="8" r="0.7" fill="currentColor" stroke="none" />
-      <path d="M8 8h5" />
-      <path d="M11.2 6.7 13.2 8l-2 1.3" />
-    </Ico>
-  );
-}
-
-function VolumeIcon() {
-  return (
-    <Ico>
-      <path d="M8 1.6 14 4.6 8 7.6 2 4.6Z" />
-      <path d="M2 4.6V11l6 3 6-3V4.6" />
-      <path d="M8 7.6V14" />
-    </Ico>
-  );
-}
-
-function CountIcon() {
-  return (
-    <Ico>
-      <path d="M3.2 3v10M6.1 3v10M9 3v10M11.9 3v10M2.4 11.6 12.6 3.2" />
-    </Ico>
-  );
-}
-
-function FillIcon() {
-  return (
-    <Ico>
-      <rect x="2.4" y="2.4" width="11.2" height="11.2" />
-      <path d="M4 8.2q1.3-1.7 2.6 0t2.6 0 2.6 0" />
-    </Ico>
-  );
-}
-
 function CopyIcon() {
   return (
     <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3">
@@ -185,15 +92,18 @@ function Chevron() {
   );
 }
 
-const TOOLS: { tool: Tool; icon: ReactNode; menu?: { tool: Tool; label: string }[] }[] = [
-  { tool: 'length', icon: <LengthIcon /> },
-  { tool: 'area', icon: <AreaIcon />, menu: [{ tool: 'area', get label() { return msgc('tool', 'Area'); } }, { tool: 'cutout', get label() { return msgc('tool', 'Polygon Cutout'); } }] },
-  { tool: 'perimeter', icon: <PerimeterIcon />, menu: [{ tool: 'perimeter', get label() { return msgc('tool', 'Perimeter'); } }, { tool: 'polylength', get label() { return msgc('tool', 'Polylength'); } }] },
-  { tool: 'diameter', icon: <DiameterIcon /> },
-  { tool: 'angle', icon: <AngleIcon /> },
-  { tool: 'radius', icon: <RadiusIcon />, menu: [{ tool: 'radius', get label() { return msgc('tool', 'Radius'); } }, { tool: 'arcLength', get label() { return msgc('tool', 'Arc Length'); } }] },
-  { tool: 'volume', icon: <VolumeIcon /> },
-  { tool: 'count', icon: <CountIcon /> },
+/** The ribbon's own icon table: a panel button shows exactly the icon its ribbon button does. */
+const RIBBON_ICONS = new Map<string, ReactNode>(MEASURE_TOOLS.map((t) => [t.tool, t.icon]));
+
+const TOOLS: { tool: PanelMeasureTool; menu?: { tool: Tool; label: string }[] }[] = [
+  { tool: 'length' },
+  { tool: 'area', menu: [{ tool: 'area', get label() { return msgc('tool', 'Area'); } }, { tool: 'cutout', get label() { return msgc('tool', 'Polygon Cutout'); } }] },
+  { tool: 'perimeter', menu: [{ tool: 'perimeter', get label() { return msgc('tool', 'Perimeter'); } }, { tool: 'polylength', get label() { return msgc('tool', 'Polylength'); } }] },
+  { tool: 'diameter' },
+  { tool: 'angle' },
+  { tool: 'radius', menu: [{ tool: 'radius', get label() { return msgc('tool', 'Radius'); } }, { tool: 'arcLength', get label() { return msgc('tool', 'Arc Length'); } }] },
+  { tool: 'volume' },
+  { tool: 'count' },
 ];
 
 function useDismiss(open: boolean, close: () => void) {
@@ -220,10 +130,10 @@ function ToolStrip({ tool, onTool }: { tool: Tool; onTool: ((tool: Tool) => void
   const close = () => setMenu(null);
   useDismiss(menu !== null, close);
   const armed = (id: Tool, extra?: { tool: Tool }[]) => tool === id || !!extra?.some((item) => item.tool === tool);
-  const button = (id: Tool, icon: ReactNode, extra?: { tool: Tool; label: string }[]) => (
+  const button = (id: PanelMeasureTool, extra?: { tool: Tool; label: string }[]) => (
     <div key={id} className="ms-split" data-ms-pop={extra ? '' : undefined}>
       <button type="button" className={`ms-tool${armed(id, extra) ? ' on' : ''}`} data-measure-tool={id} title={tip(id)} disabled={!onTool} aria-pressed={armed(id, extra)} onClick={() => onTool?.(id)}>
-        {icon}
+        {panelToolIcon(id, RIBBON_ICONS)}
       </button>
       {extra && (
         <>
@@ -245,9 +155,9 @@ function ToolStrip({ tool, onTool }: { tool: Tool; onTool: ((tool: Tool) => void
   );
   return (
     <div className="ms-tools">
-      {TOOLS.map((t) => button(t.tool, t.icon, t.menu))}
+      {TOOLS.map((t) => button(t.tool, t.menu))}
       <span className="ms-sep" />
-      {button('dynamicFill', <FillIcon />)}
+      {button('dynamicFill')}
     </div>
   );
 }
@@ -790,41 +700,49 @@ function AssemblyPicker({
   );
 }
 
-/** A scale picked from the saved ones and the presets, shown by its label. */
+/** A scale picked from the saved ones and the presets, shown by the one it matches. */
 function ScaleSelect({
-  label,
+  scale,
   ariaLabel,
   disabled,
   saved,
   system,
   onPick,
 }: {
-  label: string;
+  scale: Scale;
   ariaLabel: string;
   disabled: boolean;
   saved: readonly { label: string; scale: Scale }[];
   system: UnitSystem;
   onPick: (scale: Scale) => void;
 }) {
-  const known = SCALE_PRESETS.some((p) => p.label === label) || saved.some((s) => s.label === label);
+  // Saved options carry a `saved:` value, so a saved scale and a preset of the same name stay two choices.
+  const savedHit = saved.find((s) => closeScale(s.scale, scale));
+  const presetHit = SCALE_PRESETS.find((p) => closeScale(p.scale, scale));
+  const value = savedHit ? `saved:${savedHit.label}` : (presetHit?.label ?? '');
   return (
     <select
-      value={known ? label : ''}
+      value={value}
       aria-label={ariaLabel}
       disabled={disabled}
       onChange={(e) => {
-        const preset = SCALE_PRESETS.find((p) => p.label === e.target.value) ?? saved.find((x) => x.label === e.target.value);
-        const next = preset && 'scale' in preset ? preset.scale : undefined;
+        const v = e.target.value;
+        const next = v.startsWith('saved:') ? saved.find((s) => `saved:${s.label}` === v)?.scale : SCALE_PRESETS.find((p) => p.label === v)?.scale;
         if (next) onPick(next);
       }}
     >
-      {!known && <option value="">{label}</option>}
-      {saved.map((s) => (
-        <option key={s.label} value={s.label}>
-          {s.label}
-        </option>
-      ))}
-      {SCALE_PRESETS.filter((p) => SCALE_GROUPS[system].includes(p.group) || p.label === label).map((p) => (
+      {!value && <option value="">{scale.label}</option>}
+      {saved.length > 0 && (
+        <optgroup label={msg('Saved')}>
+          {saved.map((s) => (
+            <option key={s.label} value={`saved:${s.label}`}>
+              {s.label}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {/* A preset a saved scale of the same name and ratio already stands for is listed once. */}
+      {SCALE_PRESETS.filter((p) => (SCALE_GROUPS[system].includes(p.group) || p === presetHit) && !saved.some((s) => s.label === p.label && closeScale(s.scale, p.scale))).map((p) => (
         <option key={p.label} value={p.label}>
           {p.label}
         </option>
@@ -878,7 +796,7 @@ function Viewports({
               onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             />
             <ScaleSelect
-              label={v.scale.label}
+              scale={v.scale}
               ariaLabel={v.scale.yMetersPerPoint != null ? msg('Viewport X scale') : msg('Viewport scale')}
               disabled={!actions}
               saved={saved}
@@ -891,7 +809,7 @@ function Viewports({
             </label>
             {v.scale.yMetersPerPoint != null && (
               <ScaleSelect
-                label={yScaleLabel(v.scale) ?? v.scale.label}
+                scale={{ ...v.scale, metersPerPoint: v.scale.yMetersPerPoint, label: yScaleLabel(v.scale) ?? v.scale.label }}
                 ariaLabel={msg('Viewport Y scale')}
                 disabled={!actions}
                 saved={saved}

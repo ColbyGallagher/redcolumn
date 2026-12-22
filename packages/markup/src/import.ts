@@ -360,6 +360,12 @@ export function importAnnotations(
       const marked = latest((model) => model === 'Marked');
       if (marked) m.checked = marked.state === 'Marked';
     }
+    // Its pop-up window: where another viewer left it, and whether it was open.
+    const popupAt = t?.owned.find((i) => byIndex.get(i)?.subtype === 'Popup');
+    if (popupAt !== undefined) {
+      const p = byIndex.get(popupAt)!;
+      m.popup = { rect: { ...p.rect }, open: rawOf(p)?.Open === true };
+    }
     if (r) {
       const fields = extras ? importColumnData(r.BSIColumnData, extras.columns) : undefined;
       if (fields) m.fields = ours ? { ...m.fields, ...fields } : fields;
@@ -382,10 +388,12 @@ export function importAnnotations(
     // A picture taken of the original's appearance: while the markup still shows it, saving keeps
     // that appearance (vectors and all) rather than the picture.
     const picture = ours ? undefined : a.subtype === 'Stamp' || a.subtype === 'FileAttachment' ? m.image : m.style.countSymbol?.image;
+    const nm = r ? str(r.NM) : null;
     m.pdfAnnot = {
       index: a.index,
       digest: '',
       id: m.id,
+      ...(nm && nm !== m.id ? { nm } : {}),
       ...(part !== null ? { part } : {}),
       ...(t?.owned.length ? { owned: [...t.owned].sort((x, y) => x - y) } : {}),
       status: m.status,

@@ -7,7 +7,6 @@ import type { Kysely } from 'kysely';
 import type pg from 'pg';
 import type { Logger } from 'pino';
 import {
-  authenticateLocalUser,
   createSession,
   EXPECTED_USER_HEADER,
   extractBearerToken,
@@ -22,6 +21,9 @@ import {
   DESKTOP_PUBLIC_AUTH_PATHS,
   registerDesktopAuthRoutes,
 } from './desktopAuth.ts';
+import { registerAccountRoutes } from './accountRoutes.ts';
+import { httpPlacementProvider, type PlacementProvider } from './aiPlacement.ts';
+import { registerAiPlacementRoute } from './aiPlacementRoute.ts';
 import { LocalDiskBlobStore, type BlobStore } from './blobStore.ts';
 import { InProcessBroadcaster, type Broadcaster } from './broadcaster.ts';
 import { isOriginAllowed, type ServerConfig } from './config.ts';
@@ -29,15 +31,27 @@ import { deriveCursorKey } from './cursor.ts';
 import { checkDbConnection, type Database } from './db.ts';
 import { registerDocumentRoutes } from './documentRoutes.ts';
 import { acceptInvite, listAccessibleSessions, previewInvite } from './invites.ts';
+import { beginPasswordSignIn } from './loginFlow.ts';
 import { createLogger } from './logger.ts';
+import { registerNotificationRoutes } from './notificationRoutes.ts';
 import type { NotificationSink } from './notifications.ts';
+import type { NotificationDispatchDeps } from './notificationStore.ts';
+import { deriveOidcStateKey } from './oidc.ts';
+import { registerOidcRoutes } from './oidcRoutes.ts';
 import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts';
 import { OpPipeline, type OpPipelineHooks } from './pipeline.ts';
+import { registerProcessRoutes } from './processRoutes.ts';
 import { registerProjectRoutes } from './projectRoutes.ts';
+import { registerReleaseRoutes } from './releaseRoutes.ts';
+import { registerReleaseJobs } from './releaseStore.ts';
 import { registerReviewRoutes } from './reviewRoutes.ts';
+import { registerScopeRevisionRoutes } from './scopeRevisionRoutes.ts';
+import { registerSheetMatchRoutes } from './sheetMatchRoutes.ts';
 import { ReviewStore } from './reviewStore.ts';
+import { createSmtpTransport, type EmailTransport } from './smtpMailer.ts';
 import { registerStaticWebApp } from './static.ts';
 import { SyncHub, type SyncHubOptions } from './syncHub.ts';
+import { deriveTotpKeys } from './totp.ts';
 import { registerUploadRoutes } from './uploadRoutes.ts';
 import { attachWebSocketServer, type WsHandle } from './ws.ts';
 
@@ -49,6 +63,16 @@ const SERVER_VERSION: string = (() => {
     return '0.0.0';
   }
 })();
+
+/**
+ * Fastify trusts nothing when given a hop count, because a count alone cannot check who is
+ * connecting. So the count is applied here: the peer and the next `hops - 1` addresses are proxies.
+ * It is only safe when the server cannot be reached except through them, as in compose.yaml.
+ */
+function fastifyTrustProxy(trustProxy: ServerConfig['trustProxy']) {
+  if (typeof trustProxy !== 'number') return trustProxy;
+  return (_address: string, hop: number): boolean => hop < trustProxy;
+}
 
 function resolveRequestOrigin(request: FastifyRequest, config: ServerConfig): string {
   if (config.publicOrigin) return config.publicOrigin;
@@ -75,8 +99,16 @@ export interface BuildServerOptions {
   readerRole?: string;
   /** Secret used to derive the AEAD key for opaque stream cursors. */
   cursorSecret?: string;
+  /** Secret used to derive the AEAD key for OIDC transient state cookies. */
+  oidcStateSecret?: string;
+  /** Optional custom fetch implementation for OIDC discovery/token/JWKS calls (used in tests). */
+  oidcFetch?: typeof fetch;
   /** Sink for capturing outbound notifications/emails. */
   notifications?: NotificationSink;
+  /** Optional email transport override (defaults to SMTP when `config.smtp` is set). */
+  emailTransport?: EmailTransport;
+  /** Stands in for the HTTP AI placement provider (used in tests). Unused unless `config.aiPlacement` is set. */
+  placementProvider?: PlacementProvider;
 }
 
 export interface ServerInstance {
@@ -90,6 +122,29 @@ export interface ServerInstance {
 }
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * Headers every response carries. A route that sets one itself keeps its own value (the desktop
+ * sign-in page needs a different Referrer-Policy). Strict-Transport-Security is only for requests
+ * that arrived over HTTPS, as far as this server can tell: set by configuration (cookies are
+ * Secure-only) or by a proxy's X-Forwarded-Proto. A plain-HTTP development server never sends it.
+ */
+export function securityHeadersFor(
+  config: Pick<ServerConfig, 'cookieSecure'>,
+  forwardedProto: string | string[] | undefined,
+): Record<string, string> {
+  const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)?.split(',')[0]?.trim().toLowerCase();
+  const headers: Record<string, string> = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(self), microphone=(self), geolocation=()',
+  };
+  if (config.cookieSecure || proto === 'https') {
+    headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  }
+  return headers;
+}
 
 export function buildServer(options: BuildServerOptions): ServerInstance {
   const { config, db, pool } = options;
@@ -108,6 +163,13 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     hooks: options.pipelineHooks,
   });
 
+  const emailTransport = options.emailTransport ?? (config.smtp ? createSmtpTransport(config.smtp) : undefined);
+  const notificationDeps: NotificationDispatchDeps = {
+    sink: options.notifications,
+    emailTransport,
+    logger,
+  };
+
   const blobStore = options.blobStore ?? new LocalDiskBlobStore(config.blobDir);
   const jobRunner =
     options.jobRunner ??
@@ -115,10 +177,12 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       onError: (err, job) => logger.error({ err, jobId: job.id, jobName: job.name }, 'Background job failed'),
     });
   registerPdfJobs(jobRunner, { db, blobStore, logger });
+  registerReleaseJobs(jobRunner, { db, logger, notifications: notificationDeps, broadcaster });
 
   const app = Fastify({
     loggerInstance: logger,
     genReqId: () => randomUUID(),
+    trustProxy: fastifyTrustProxy(config.trustProxy),
   });
 
   // Support HTML form submissions (e.g. POST /auth/desktop/authorize) without extra dependencies.
@@ -133,6 +197,13 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       }
     },
   );
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    for (const [name, value] of Object.entries(securityHeadersFor(config, request.headers['x-forwarded-proto']))) {
+      if (!reply.hasHeader(name)) reply.header(name, value);
+    }
+    return payload;
+  });
 
   // CORS for the Electron desktop app origin (app://redcolumn). Desktop uses Bearer tokens
   // with credentials omitted; Access-Control-Allow-Credentials is never set.
@@ -206,6 +277,9 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       origin: resolveRequestOrigin(request, config),
       version: SERVER_VERSION,
       auth: { local: true },
+      authProviders: config.oidc
+        ? [{ id: config.oidc.providerId, kind: 'oidc' as const, name: config.oidc.displayName }]
+        : [],
     };
   });
 
@@ -240,6 +314,11 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     });
   }
 
+  const totpKeys = config.totpEncryptionKey ? deriveTotpKeys(config.totpEncryptionKey) : null;
+  const oidcStateKey = deriveOidcStateKey(
+    options.oidcStateSecret ?? config.totpEncryptionKey ?? config.oidc?.clientSecret,
+  );
+
   // Routes opt in to rate limiting with `config.rateLimit`. The limit keys on `request.ip`,
   // which is the socket address unless Fastify's trustProxy is configured.
   app.register(rateLimit, { global: false });
@@ -264,12 +343,29 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
           return reply.code(400).send({ error: 'invalid_request' });
         }
 
-        const user = await authenticateLocalUser(db, email, password);
-        if (!user) {
+        const step = await beginPasswordSignIn(db, config, totpKeys, email, password);
+        if (step.kind === 'invalid') {
+          // A locked account is answered exactly as a wrong password (see lockout.ts).
+          if (step.locked) request.log.warn({ event: 'login_locked' }, 'Sign-in refused: account is locked');
           return reply.code(401).send({ error: 'invalid_credentials' });
         }
+        if (step.kind === 'mfa_unavailable') {
+          return reply.code(503).send({ error: 'totp_unavailable' });
+        }
+        if (step.kind === 'mfa_required') {
+          reply.header('Cache-Control', 'no-store');
+          return reply.code(200).send({
+            mfaRequired: true,
+            challengeToken: step.challengeToken,
+            expiresAt: step.challengeExpiresAt.toISOString(),
+          });
+        }
+        const user = step.user;
 
-        const session = await createSession(db, user.id, config.sessionTtlMs);
+        const session = await createSession(db, user.id, config.sessionTtlMs, {
+          userAgent: request.headers['user-agent'],
+          ipAddress: request.ip,
+        });
         reply.header(
           'Set-Cookie',
           formatSessionCookie(config.sessionCookieName, session.token, {
@@ -363,6 +459,10 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
           name,
           password,
           sessionTtlMs: config.sessionTtlMs,
+          sessionClient: { userAgent: request.headers['user-agent'], ipAddress: request.ip },
+          notifications: options.notifications,
+          emailTransport,
+          logger,
         });
 
         if (!result.ok) {
@@ -403,10 +503,26 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       return reply.code(200).send(data);
     });
 
+    registerAccountRoutes(auth, {
+      config,
+      db,
+      totpKeys,
+      closeSession: (sessionId) => ws.closeSession(sessionId),
+    });
+
     registerDesktopAuthRoutes(auth, {
       config,
       db,
+      totpKeys,
       closeSession: (sessionId) => ws.closeSession(sessionId),
+    });
+
+    registerOidcRoutes(auth, {
+      config,
+      db,
+      stateKey: oidcStateKey,
+      resolveOrigin: (request) => resolveRequestOrigin(request, config),
+      fetchImpl: options.oidcFetch,
     });
 
     // A removed member stops receiving a project's documents at once.
@@ -415,7 +531,17 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
     });
+    registerProcessRoutes(auth, db, config, { notifications: options.notifications, emailTransport, logger, broadcaster });
+    registerReleaseRoutes(auth, { db, config, jobRunner, notifications: notificationDeps, broadcaster });
+    registerNotificationRoutes(auth, { db, config });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
+    const { aiPlacement } = config;
+    if (aiPlacement) {
+      logger.info({ origin: new URL(aiPlacement.url).origin }, 'AI placement is on: drawing content is sent to this service when someone asks');
+      registerAiPlacementRoute(auth, { config, aiPlacement, db, provider: options.placementProvider ?? httpPlacementProvider(aiPlacement) });
+    }
+    registerSheetMatchRoutes(auth, { config, db });
+    registerScopeRevisionRoutes(auth, { config, db, broadcaster });
   });
 
   if (config.webDistDir) {

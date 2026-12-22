@@ -2,6 +2,12 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { hash as argon2Hash, verify as argon2Verify, type Options as Argon2Options } from '@node-rs/argon2';
 import type { Kysely } from 'kysely';
 import type { Database } from './db.ts';
+import {
+  clearFailedLogins,
+  refundLoginAttempt,
+  reserveLoginAttempt,
+  type LockoutPolicy,
+} from './lockout.ts';
 
 export interface UserProfile {
   id: string;
@@ -232,11 +238,100 @@ export async function authenticateLocalUser(
   };
 }
 
+/** The longest user agent kept with a session. */
+export const MAX_USER_AGENT_LENGTH = 256;
+
+/** A request's User-Agent as it is kept: control characters dropped, trimmed, and cut short. */
+export function sanitizeUserAgent(raw: unknown): string | null {
+  const text = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof text !== 'string') return null;
+  // eslint-disable-next-line no-control-regex
+  const clean = text.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, MAX_USER_AGENT_LENGTH).trim();
+  return clean.length > 0 ? clean : null;
+}
+
+export interface SessionClientInfo {
+  userAgent?: string | null;
+  ipAddress?: string | null;
+}
+
+export type CredentialCheck =
+  | { ok: true; user: UserProfile }
+  /** `locked` is for the server log only: callers answer it exactly as a wrong password. */
+  | { ok: false; locked: boolean };
+
+/**
+ * Checks an email and password for a sign-in, with per-account lockout (see lockout.ts).
+ * Reserves a failure slot atomically before running Argon2 so parallel wrong passwords cannot
+ * exceed `policy.maxAttempts` before locking. A success refunds the reservation without clearing
+ * earlier failures: the caller clears them once the whole sign-in is done, so a second factor
+ * still owed cannot be guessed at for free.
+ */
+export async function checkLoginCredentials(
+  db: Kysely<Database>,
+  email: string,
+  password: string,
+  policy: LockoutPolicy,
+): Promise<CredentialCheck> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || !password) return { ok: false, locked: false };
+
+  const attempt = await reserveLoginAttempt(db, { emailLower: normalized }, policy);
+  if (attempt.status === 'not_found') {
+    await verifyPassword(await getDummyHash(), password);
+    return { ok: false, locked: false };
+  }
+  if (attempt.status === 'locked') {
+    await verifyPassword(await getDummyHash(), password);
+    return { ok: false, locked: true };
+  }
+
+  const ok = await verifyPassword(attempt.user.password_hash, password);
+  if (!ok) {
+    return { ok: false, locked: attempt.reservation.lockedByThisAttempt };
+  }
+  await refundLoginAttempt(db, attempt.reservation);
+  return {
+    ok: true,
+    user: {
+      id: attempt.user.id,
+      email: attempt.user.email,
+      name: attempt.user.name,
+      role: attempt.user.role,
+      isAdmin: attempt.user.is_admin,
+    },
+  };
+}
+
+/**
+ * Re-authenticates a signed-in user by current password, respecting `locked_until` and counting
+ * failures against the account lockout policy.
+ */
+export async function verifyAccountPassword(
+  db: Kysely<Database>,
+  userId: string,
+  password: string,
+  policy: LockoutPolicy,
+): Promise<boolean> {
+  if (!password) return false;
+  const attempt = await reserveLoginAttempt(db, { userId }, policy);
+  if (attempt.status !== 'allowed') {
+    await verifyPassword(await getDummyHash(), password);
+    return false;
+  }
+  const ok = await verifyPassword(attempt.user.password_hash, password);
+  if (!ok) return false;
+  await refundLoginAttempt(db, attempt.reservation);
+  return true;
+}
+
+export { clearFailedLogins };
+
 export async function createSession(
   db: Kysely<Database>,
   userId: string,
   ttlMs: number,
-  options: { refreshFamilyId?: string | null } = {},
+  options: { refreshFamilyId?: string | null } & SessionClientInfo = {},
 ): Promise<{ sessionId: string; token: string; expiresAt: Date }> {
   const sessionId = randomUUID();
   const token = generateSessionToken();
@@ -250,6 +345,8 @@ export async function createSession(
       user_id: userId,
       token_hash: tokenHash,
       refresh_family_id: options.refreshFamilyId ?? null,
+      user_agent: sanitizeUserAgent(options.userAgent),
+      ip_address: typeof options.ipAddress === 'string' && options.ipAddress ? options.ipAddress.slice(0, 64) : null,
       expires_at: expiresAt,
       revoked_at: null,
     })
@@ -341,6 +438,9 @@ export async function resetLocalUserPassword(
       .updateTable('users')
       .set({
         password_hash: passwordHash,
+        failed_login_attempts: 0,
+        last_failed_login_at: null,
+        locked_until: null,
         updated_at: now,
       })
       .where('email_lower', '=', normalized)
@@ -364,6 +464,21 @@ export async function resetLocalUserPassword(
       .set({ revoked_at: now })
       .where('user_id', '=', updated.id)
       .where('revoked_at', 'is', null)
+      .execute();
+
+    await trx
+      .updateTable('desktop_auth_codes')
+      .set({ consumed_at: now })
+      .where('user_id', '=', updated.id)
+      .where('consumed_at', 'is', null)
+      .execute();
+
+    // A two-factor challenge opened with the old password must not still sign anyone in.
+    await trx
+      .updateTable('totp_challenges')
+      .set({ consumed_at: now })
+      .where('user_id', '=', updated.id)
+      .where('consumed_at', 'is', null)
       .execute();
 
     return {

@@ -15,6 +15,7 @@ import type pg from 'pg';
 import { resolveDocumentAccess, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
 import { statusEventFromRow } from './issueRows.ts';
+import { withoutPlacementApproval } from './placementApproval.ts';
 
 /*
  * What a client may read of an open document: the document's stream, and what the project's stream
@@ -248,7 +249,7 @@ async function visibleState(trx: Transaction<Database>, streamId: string): Promi
   const markups: Record<string, MarkupRecord> = {};
   for (const row of markupRows) markups[row.id] = row.record_json as MarkupRecord;
   const placements: Record<string, Placement> = {};
-  for (const row of placementRows) placements[row.id] = row.record_json as Placement;
+  for (const row of placementRows) placements[row.id] = withoutPlacementApproval(row.record_json as Placement);
   return { ...emptyState(), markups, placements, ...(await visibleIssues(trx, streamId)) };
 }
 

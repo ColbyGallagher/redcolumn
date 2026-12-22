@@ -1,3 +1,4 @@
+import { escapeRegExp } from './escapeRegExp.ts';
 import { scoreEvidence, type EvidenceKey } from './confidence.ts';
 import type { DetectedLink, Rect } from './links.ts';
 import type { PageText, SheetInfo, Word } from './types.ts';
@@ -240,7 +241,8 @@ export function alignmentTemplateOf(name: string): string | null {
 function templateParts(template: string | null | undefined): RegExp[] | null {
   const parts = template ? upper(template).split(/\s+/).filter(Boolean) : [];
   if (!parts.length) return null;
-  return parts.map((p) => new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/#/g, '\\d').replace(/@/g, '[A-Z]')}$`));
+  // # is a digit and @ a letter; everything else is literal.
+  return parts.map((p) => new RegExp(`^${p.split(/([#@])/).map((c) => (c === '#' ? '\\d' : c === '@' ? '[A-Z]' : escapeRegExp(c))).join('')}$`));
 }
 
 /** What finds alignment names: the listed names, word by word, and the template's form. */

@@ -37,6 +37,8 @@ interface Props {
   pageCount: number;
   currentPage: number;
   pageLabel: (pageIndex: number) => string;
+  /** Each page's label for a new bookmark, with titles a sheet lacks read from its title place (OCR text included). */
+  bookmarkLabels?: () => Promise<string[]>;
   editable: boolean;
   onBookmarks: (tree: Bookmark[]) => void;
   onPlaces: (places: Place[]) => void;
@@ -55,7 +57,7 @@ const newId = () => crypto.randomUUID();
  * Bookmarks panel: the document outline, edited as a tree (add from the current view, rename,
  * nest, reorder, delete, generate from page labels), and the document's Places.
  */
-export function BookmarksPanel({ bookmarks, places, pageCount, currentPage, pageLabel, editable, onBookmarks, onPlaces, onGo, currentView, onEditAction, onFromRegions }: Props) {
+export function BookmarksPanel({ bookmarks, places, pageCount, currentPage, pageLabel, bookmarkLabels, editable, onBookmarks, onPlaces, onGo, currentView, onEditAction, onFromRegions }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -96,9 +98,10 @@ export function BookmarksPanel({ bookmarks, places, pageCount, currentPage, page
     setSelected(b.id);
     setRenaming(b.id);
   };
-  const fromLabels = () => {
+  const fromLabels = async () => {
     if (bookmarks.length && !confirm(msg('Replace the bookmarks with one per page, named by page label?'))) return;
-    onBookmarks(bookmarksFromLabels(Array.from({ length: pageCount }, (_, i) => pageLabel(i)), newId));
+    const labels = (await bookmarkLabels?.().catch(() => null)) ?? Array.from({ length: pageCount }, (_, i) => pageLabel(i));
+    onBookmarks(bookmarksFromLabels(labels, newId));
     setSelected(null);
   };
   const applyTemplate = (t: BookmarkTemplate) => {
@@ -201,7 +204,7 @@ export function BookmarksPanel({ bookmarks, places, pageCount, currentPage, page
           >
             ×
           </button>
-          <button className="btn small" title={msg('Create a bookmark for every page from its page label')} onClick={fromLabels}>
+          <button className="btn small" title={msg('Create a bookmark for every page from its page label')} onClick={() => void fromLabels()}>
             {msg('From labels')}
           </button>
           {onFromRegions && (
