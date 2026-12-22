@@ -260,7 +260,7 @@ test('windowsPowerShell is the System32 one, and a strange SystemRoot is not use
   assert.equal(windowsPowerShell({ windir: 'D:\\WINNT\\' }), 'D:\\WINNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
   // Never a bare name that PATH or the working folder could resolve: anything strange gives the fixed path.
   const fixed = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-  const strange = ['', 'Windows', '..\\x', 'C:\\Win"dows', 'C:\\a;b', '\\\\host\\share', 'C:\\a\nb', 'C:\\Windows\\..\\..\\evil', 'C:\\Windows\\..', 'C:\\Windows\\..\\', 'C:\\Windows\\.', 'C:\\Windows\\...\\evil', 'C:\\Windows\\.. \\evil', 'C:\\Windows\\evil\\..', 'C:/Windows/../evil', 'C:\\Windows/..\\evil'];
+  const strange = ['', 'Windows', '..\\x', 'C:\\Win"dows', 'C:\\a;b', '\\\\host\\share', 'C:\\a\nb', 'C:\\Windows\\..\\..\\evil', 'C:\\Windows\\..', 'C:\\Windows\\..\\', 'C:\\Windows\\.', 'C:\\Windows\\...\\evil', 'C:\\Windows\\.. \\evil', 'C:\\Windows\\evil\\..', 'C:/Windows/../evil', 'C:\\Windows/..\\evil', 'C:\\', 'C:\\\\', 'C:', 'C:\\\\Windows', 'C:\\Windows\\\\System32'];
   for (const root of strange) {
     assert.equal(windowsPowerShell({ SystemRoot: root }), fixed, JSON.stringify(root));
     assert.equal(windowsPowerShell({ windir: root }), fixed, JSON.stringify(root));
@@ -290,6 +290,7 @@ test('spawnRunner passes arguments as they are (no shell) and refuses output bey
 
 /** Waits until the process is gone (a killed process may take a moment to disappear). */
 async function gone(pid: number): Promise<boolean> {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   for (let i = 0; i < 100; i++) {
     try {
       process.kill(pid, 0);
@@ -321,10 +322,20 @@ test('on Windows the program’s own children are stopped with it', { skip: proc
   const pidFile = path.join(dir, 'child.pid');
   const grandFile = path.join(dir, 'grandchild.pid');
   const grand = `require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)`;
-  const parent = `const { spawn } = require('child_process'); spawn(process.execPath, ['-e', ${JSON.stringify(grand)}, ${JSON.stringify(grandFile)}], { stdio: 'ignore' }); ${PID_THEN('setInterval(() => {}, 1000)')}`;
-  await assert.rejects(spawnRunner(process.execPath, ['-e', parent, pidFile], { timeoutMs: 4000 }), /did not answer in time/);
-  assert.ok(await gone(Number(readFileSync(pidFile, 'utf8'))), 'the program is gone');
-  assert.ok(await gone(Number(readFileSync(grandFile, 'utf8'))), 'the program’s child is gone');
+  // The child is detached, so it is not in the program's own job object: only taskkill /T reaches it.
+  const parent = `const { spawn } = require('child_process'); spawn(process.execPath, ['-e', ${JSON.stringify(grand)}, ${JSON.stringify(grandFile)}], { stdio: 'ignore', detached: true }); ${PID_THEN('setInterval(() => {}, 1000)')}`;
+  try {
+    await assert.rejects(spawnRunner(process.execPath, ['-e', parent, pidFile], { timeoutMs: 4000 }), /did not answer in time/);
+    assert.ok(await gone(Number(readFileSync(pidFile, 'utf8'))), 'the program is gone');
+    assert.ok(await gone(Number(readFileSync(grandFile, 'utf8'))), 'the program’s child is gone');
+  } finally {
+    // Whatever the test found, nothing is left running.
+    try {
+      process.kill(Number(readFileSync(grandFile, 'utf8')), 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
 });
 
 test('store programs get limits shorter than the card service client’s, so they never outlive its call', async () => {
@@ -333,6 +344,8 @@ test('store programs get limits shorter than the card service client’s, so the
   const seen: (RunOptions | undefined)[] = [];
   const run: Runner = async (_c, args, options) => {
     seen.push(options);
+    // The first program takes a moment, so what is left for the second shows in its limit.
+    if (args[0] === 'find-identity') await new Promise((r) => setTimeout(r, 60));
     return { code: 0, stdout: Buffer.from(args[0] === 'find-identity' ? `  1) ${'ab'.repeat(20)} "x"\n` : '') };
   };
   await new OsStore({ platform: 'win32', run }).certificates();
@@ -343,7 +356,7 @@ test('store programs get limits shorter than the card service client’s, so the
   assert.equal(winList, LIST_LIMIT_MS);
   assert.equal(keychainIdentities, LIST_LIMIT_MS);
   // The two Keychain programs share one listing's time.
-  assert.ok(keychainCerts! > 0 && keychainCerts! <= LIST_LIMIT_MS);
+  assert.ok(keychainCerts! > 0 && keychainCerts! < LIST_LIMIT_MS, `${keychainCerts}`);
   assert.equal(winSign, SIGN_LIMIT_MS);
   assert.equal(keychainSign, SIGN_LIMIT_MS);
 });

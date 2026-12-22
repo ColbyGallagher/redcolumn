@@ -91,7 +91,8 @@ const DEFAULT_WINDOWS_ROOT = 'C:\\Windows';
 /** Windows' folder, from SystemRoot or windir when that is a plain absolute path without a `..`; otherwise C:\Windows. */
 export function windowsRoot(env: Record<string, string | undefined> = process.env): string {
   const root = env.SystemRoot ?? env.windir;
-  if (!root || !/^[A-Za-z]:\\[A-Za-z0-9 _.()\\-]*$/.test(root)) return DEFAULT_WINDOWS_ROOT;
+  // A drive and at least one folder, each name plain and separated by one backslash (a bare drive would make "C:", which is relative).
+  if (!root || !/^[A-Za-z]:(?:\\[A-Za-z0-9 _.()-]+)+\\*$/.test(root)) return DEFAULT_WINDOWS_ROOT;
   // A folder name of only dots and spaces is "." or ".." (Windows ignores trailing dots and spaces): it would leave Windows' folder.
   if (root.split(/[\\/]/).some((part) => /^[. ]+$/.test(part))) return DEFAULT_WINDOWS_ROOT;
   return root.replace(/\\+$/, '');
@@ -109,15 +110,26 @@ export function windowsKillTree(pid: number, env: Record<string, string | undefi
 
 /** Stops a program for good: SIGKILL, and on Windows (where that reaches only the one process) its children too. */
 function killProgram(child: ChildProcess): void {
-  child.kill('SIGKILL');
-  if (process.platform === 'win32' && child.pid !== undefined) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const killItself = () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  };
+  // On Windows taskkill goes first, while the program is still there to name: once it is killed its children are
+  // no longer found through it. Where taskkill cannot be run or fails, the program itself is killed.
+  if (process.platform === 'win32' && child.pid !== undefined && Number.isSafeInteger(child.pid) && child.pid > 0) {
     const { command, args } = windowsKillTree(child.pid);
     try {
-      spawn(command, args, { shell: false, windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+      const tree = spawn(command, args, { shell: false, windowsHide: true, stdio: 'ignore' });
+      tree.on('error', killItself);
+      tree.on('close', (code) => {
+        if (code !== 0) killItself();
+      });
+      return;
     } catch {
-      // The program itself is already killed.
+      // Falls through to killing the program itself.
     }
   }
+  killItself();
 }
 
 /**
@@ -134,6 +146,8 @@ export const spawnRunner: Runner = (command, args, options = {}) =>
       settled = true;
       clearTimeout(timer);
       finish();
+      // Nothing more is wanted from the program: what it wrote is let go.
+      chunks = [];
     };
     const notStarted = () => new StoreRunError('The system’s store program could not be started.');
     let child: ChildProcess;
@@ -151,7 +165,7 @@ export const spawnRunner: Runner = (command, args, options = {}) =>
     let size = 0;
     let tooMuch = false;
     child.stdout!.on('data', (c: Buffer) => {
-      if (tooMuch) return;
+      if (settled || tooMuch) return;
       size += c.length;
       if (size > MAX_OUTPUT) {
         // Once: what was kept is let go, nothing more is kept, and the program is stopped.
