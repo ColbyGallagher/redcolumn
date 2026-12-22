@@ -23,7 +23,7 @@ import { daFontName, fontKeyword, fontPermissions, isNamedFont, isTrueTypeOutlin
 import type { StoredLink } from './store';
 import type { Bookmark, Place } from './bookmarks';
 import { scaleOfMarkup, type Viewport } from './viewports';
-import { importViewports } from './bluebeam';
+import { importViewports, unitOf } from './bluebeam';
 import { isGeoViewport } from './geo';
 import type { CustomColumn, MarkupStatusDef } from './columns';
 import type { Assembly } from './assemblies';
@@ -2472,9 +2472,46 @@ const sameScale = (a: Scale | null, b: Scale | null) =>
   a === b ||
   (!!a && !!b && a.unit === b.unit && a.feetInches === b.feetInches && Math.abs(a.metersPerPoint / b.metersPerPoint - 1) < 1e-6 && Math.abs(yOf(a) / yOf(b) - 1) < 1e-6);
 
+const hasKeys = (d: PDFDict, required: readonly string[], optional: readonly string[] = []) =>
+  required.every((k) => d.has(PDFName.of(k))) && d.keys().every((k) => [...required, ...optional].some((name) => PDFName.of(name) === k));
+
+/** The only number format of a /Measure list, if it has just the keys redcolumn writes in one. */
+function ownFormat(measure: PDFDict, key: string): { unit: string; factor: number; precision: number } | null {
+  const list = measure.lookup(PDFName.of(key));
+  const f = list instanceof PDFArray && list.size() === 1 ? list.lookup(0) : null;
+  if (!(f instanceof PDFDict) || !hasKeys(f, ['Type', 'U', 'C', 'D']) || f.lookup(PDFName.of('Type')) !== PDFName.of('NumberFormat')) return null;
+  const [u, c, d] = [f.lookup(PDFName.of('U')), f.lookup(PDFName.of('C')), f.lookup(PDFName.of('D'))];
+  if (!(u instanceof PDFString || u instanceof PDFHexString) || !(c instanceof PDFNumber) || !(d instanceof PDFNumber)) return null;
+  return { unit: u.decodeText(), factor: c.asNumber(), precision: d.asNumber() };
+}
+
+/**
+ * Redcolumn up to 0.2.2 wrote viewports with the scale's label as /R ("1:100") and without
+ * /TargetUnitConversion, so Revu takes them as unscaled. Adds what is missing to a /VP entry that
+ * is as redcolumn wrote it: its keys and no others, one number format in each list, all to two
+ * places, and the angle in degrees. Anything else is left alone, including every record with
+ * /TargetUnitConversion, as Revu's have.
+ */
+function upgradeViewport(viewport: PDFObject | undefined) {
+  if (!(viewport instanceof PDFDict) || !hasKeys(viewport, ['Type', 'BBox', 'Measure'], ['Name'])) return;
+  const measure = viewport.lookup(PDFName.of('Measure'));
+  if (!(measure instanceof PDFDict) || !hasKeys(measure, ['Type', 'Subtype', 'R', 'X', 'D', 'A', 'V', 'T'], ['Y'])) return;
+  if (viewport.lookup(PDFName.of('Type')) !== PDFName.of('Viewport') || measure.lookup(PDFName.of('Type')) !== PDFName.of('Measure') || measure.lookup(PDFName.of('Subtype')) !== PDFName.of('RL')) return;
+  const [x, d, a, v, t] = ['X', 'D', 'A', 'V', 'T'].map((key) => ownFormat(measure, key));
+  const y = measure.has(PDFName.of('Y')) ? ownFormat(measure, 'Y') : x;
+  if (!x || !y || !d || !a || !v || !t || [x, y, d, a, v].some((f) => f!.precision !== 100) || d.unit !== x.unit || d.factor !== 1 || t.unit !== '°' || t.factor !== 1) return;
+  const unit = unitOf(x.unit);
+  const label = measure.lookup(PDFName.of('R'));
+  if (!unit || !(x.factor > 0) || !(label instanceof PDFString || label instanceof PDFHexString)) return;
+  const scale: Scale = { metersPerPoint: x.factor * METERS_PER_UNIT[unit], unit, feetInches: false, precision: 2, label: label.decodeText() };
+  measure.set(PDFName.of('R'), PDFString.of(revuScaleText(scale)));
+  measure.set(PDFName.of('TargetUnitConversion'), PDFNumber.of(PAPER_POINT_M / METERS_PER_UNIT[unit]));
+}
+
 /**
  * Writes the page's scale and viewports as Bluebeam's /VP when they differ from what the file
- * already says, so Bluebeam measures at the same scale.
+ * already says, so Bluebeam measures at the same scale. A /VP that already says it is kept, with
+ * what an older redcolumn left out of its own entries added.
  */
 function writeViewports(doc: PDFDocument, page: PDFPage, pageIndex: number, scale: Scale | null, viewports: readonly Viewport[], geoRegions: readonly GeoRegion[] | null = null) {
   const matrix = pageMatrix(page);
@@ -2502,7 +2539,10 @@ function writeViewports(doc: PDFDocument, page: PDFPage, pageIndex: number, scal
       sameScale(current.scale, scale) &&
       current.viewports.length === viewports.length &&
       viewports.every((v) => current.viewports.some((c) => sameScale(c.scale, v.scale) && near(c.rect.x, v.rect.x) && near(c.rect.y, v.rect.y) && near(c.rect.w, v.rect.w) && near(c.rect.h, v.rect.h)));
-    if (same && !geoRegions) return;
+    if (same && !geoRegions) {
+      for (let i = 0; i < existing.size(); i++) upgradeViewport(existing.lookup(i));
+      return;
+    }
   } else if (!scale && !viewports.length && !geo.length) return;
   const entries = [
     ...(scale ? [doc.context.obj({ Type: 'Viewport', BBox: [crop.x, crop.y, crop.x + crop.width, crop.y + crop.height], Measure: measureDict(scale) })] : []),
