@@ -6410,7 +6410,10 @@ export function App() {
       setActivePane('b');
     };
     const onPaneKey = (e: KeyboardEvent) => {
-      noteInput('document', paneWindow);
+      // A modifier on its own (the Alt of Alt+Tab on the way out) is not a use of this window.
+      const modifier = ['Alt', 'Control', 'Shift', 'Meta'].includes(e.key);
+      if (modifier && activePaneRef.current !== 'b') return;
+      if (!modifier) noteInput('document', paneWindow);
       if (activePaneRef.current !== 'b') flushSync(toPaneB);
       onKey(e);
     };

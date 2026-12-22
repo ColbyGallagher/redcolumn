@@ -36,8 +36,8 @@ type W = {
 const win = () => inputWindow() as unknown as W;
 
 /** A handle picked in a second window, copied into this one so that it outlives that window. */
-function own<T>(handle: T): T {
-  if (inputWindow() === window) return handle;
+function own<T>(handle: T, from: Window): T {
+  if (from === window) return handle;
   try {
     return window.structuredClone(handle);
   } catch {
@@ -189,7 +189,9 @@ export async function pickFilesToOpen(multiple = true): Promise<File[] | null> {
   const pick = win().showOpenFilePicker;
   if (!pick) return null;
   try {
-    const handles = (await pick({ multiple, id: 'redcolumn-open', types: PDF_TYPES })).map(own);
+    // Which window is asked, noted now: another may be used while the dialog is open.
+    const from = inputWindow();
+    const handles = (await pick({ multiple, id: 'redcolumn-open', types: PDF_TYPES })).map((h) => own(h, from));
     const files: File[] = [];
     for (const h of handles) {
       const f = await h.getFile();
@@ -258,12 +260,13 @@ export async function saveAsWithPicker(name: string, mime: string, data: Blob | 
   if (!pick) return 'unsupported';
   const ext = /\.[a-z0-9]+$/i.exec(name)?.[0];
   try {
+    const from = inputWindow();
     let handle = await pick({
       suggestedName: name,
       id: 'redcolumn-save',
       ...(ext && mime ? { types: [{ description: `${ext.slice(1).toUpperCase()} file`, accept: { [mime]: [ext] } }] } : {}),
     });
-    handle = own(handle);
+    handle = own(handle, from);
     if (allow && !(await allow(handle))) return null;
     const w = await handle.createWritable();
     await w.write(data);

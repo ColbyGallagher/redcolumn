@@ -326,6 +326,8 @@ test.describe('two views of one document', () => {
       const win = await secondWindow(app);
       await app.page.locator('main.stage canvas').click({ position: { x: 20, y: 20 } });
       await win.evaluate(() => window.dispatchEvent(new Event('focus')));
+      // Alt+Tab back to the app sends the second window a bare Alt: that is not a use of it.
+      await win.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', altKey: true })));
       await app.page.keyboard.press('PageDown');
       await expect.poll(async () => (await app.view()).pageIndex).toBe(1);
       expect(await app.page.evaluate(() => window.__nb.viewerB!.currentPageIndex)).toBe(0);
