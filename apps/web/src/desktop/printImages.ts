@@ -21,7 +21,7 @@ export function printScale(widthPt: number, heightPt: number): number {
  * blank. Pages go across one at a time as PNG (lossless, which keeps thin lines and small text),
  * so a long set never sits in memory all at once.
  */
-export async function printPdfAsImages(bytes: Uint8Array, host: RedcolumnDesktop, printer?: Pick<PrintJobSettings, 'deviceName' | 'copies' | 'greyscale'>): Promise<void> {
+export async function printPdfAsImages(bytes: Uint8Array, host: RedcolumnDesktop, printer?: Pick<PrintJobSettings, 'deviceName' | 'copies' | 'greyscale' | 'duplex'>): Promise<void> {
   const engine = new PdfEngine();
   let job: string | null = null;
   try {
