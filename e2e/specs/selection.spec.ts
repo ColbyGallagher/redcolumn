@@ -97,7 +97,7 @@ test.describe('window and crossing selection', () => {
     expect(await selected(app)).toEqual([line]);
     await app.page.keyboard.press('Escape');
     expect(await selected(app)).toEqual([]);
-    await app.page.keyboard.press('Control+a');
+    await app.page.keyboard.press('ControlOrMeta+a');
     expect(await selected(app)).toEqual([area, line].sort());
     await click([700, 500]);
     expect(await selected(app)).toEqual([]);

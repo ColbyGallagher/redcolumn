@@ -7,20 +7,20 @@ import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChang
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, arrangeUnits, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
+import { perfOverlayOn } from './components/perfOverlay';
 import { SlowDrawingPrompt } from './components/SlowDrawingPrompt';
 import { hipValleySlope } from './markup/slopePicker';
 import { editorContext } from './markup/editorContext';
 import { cutoutBlocker, cutoutTargetOf } from './markup/cutoutTarget';
 import { parseRotationInput } from './markup/rotationInput';
 import { isMarkupTool, MarkupTools, toolLabel, type FormWidgetHit, type TableDraft, type Tool } from './markup/MarkupTools';
-import { ApplyStitchingDialog } from './components/ApplyStitchingDialog';
 import { applyStitching, stitchSourceSheets } from './documents/bulkStitch';
 import { useAssemblies, useEstimating, useResolvedAssemblies, useBookmarks, useColumnSet, useLinks, usePlaces, useViewports, useManualStitch, useMarkups, useScales, useSheets, useStitch, useToolsState, useGeoRegions } from './markup/hooks';
 import { adoptDetected, dragToShift, mergeStitch, moverLine, newMatchLine, lineProblem, nudgeToShift, pairOf, shiftLine, withViewportRegions } from './documents/stitching';
@@ -37,7 +37,6 @@ import { allows, canAddMarkups, policyOf, type RecordEntry } from './studio/prot
 import { myAccess, recordToCsv, type CollabSession, type StudioSnapshot } from './studio/types';
 import { Library } from './components/Library';
 import { MarkupList } from './components/MarkupList';
-import { SheetSyncDialog } from './components/SheetSyncDialog';
 import { ReportsDialog, type ReportRequest } from './components/ReportsDialog';
 import { ManualQuantityDialog, type ManualRequest } from './components/ManualQuantityDialog';
 import { toTable } from './sheetsync/table';
@@ -66,10 +65,6 @@ import { rememberSessionKeys } from './studio/crypto/store';
 import { FirstUseHost, StepUpHost } from './components/StepUpDialog';
 import { TOOL_DRAG_TYPE, ToolChestPanel } from './components/ToolChest';
 import { SignaturesPanel } from './components/SignaturesPanel';
-import { ColumnsDialog } from './components/ColumnsDialog';
-import { AssembliesDialog } from './components/AssembliesDialog';
-import { ItemsDialog } from './components/ItemsDialog';
-import { ProductListsDialog } from './components/ProductListsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { addToLibrary, copyIntoDocument, documentFile, libraryFile } from './assemblies/estimatingLibrary';
 import { estimatingFromJson, estimatingToJson, mergeAssemblies, mergeEstimating, referencedRecords, resolveAssemblies, type TakeoffTemplate } from '@nb/markup';
@@ -78,7 +73,6 @@ import { CommentsTableDialog } from './components/CommentsTableDialog';
 import { commentRows, type CommentRow } from './studio/comments';
 import { LinkPreviews, type LinkPreviewWindow, type PreviewDrawing, type PreviewView } from './components/LinkPreview';
 import { ScriptsDialog } from './components/ScriptsDialog';
-import { TakeoffReview } from './components/TakeoffReview';
 import { SheetScaleReview } from './components/SheetScaleReview';
 import { isNotToScale, scaleReviewRows, type PageScan } from './measure/scaleReview';
 import { pageReadings } from './measure/scaleCheck';
@@ -89,8 +83,8 @@ import { toolLibrary } from './takeoff/toolLibrary';
 import type { MeasureDefaults } from './components/MeasurementsPanel';
 import { itemQuantities, rollup } from './assemblies/quantities';
 import { MarkupSummaryDialog, type SummaryExportRequest } from './components/ExportDialog';
-import { ProfilesDialog } from './components/ProfilesDialog';
-import { PreferencesDialog, type Category as PrefCategory } from './components/PreferencesDialog';
+import { lazyComponent } from './components/lazyComponent';
+import type { Category as PrefCategory } from './components/PreferencesDialog';
 import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits } from './settings/settings';
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
@@ -123,7 +117,6 @@ import { BookmarksPanel, type ViewTarget } from './components/BookmarksPanel';
 import { HyperlinkDialog } from './components/HyperlinkDialog';
 import { TableDialog } from './components/TableDialog';
 import { TableCellEditor } from './components/TableCellEditor';
-import { PrintDialog } from './components/PrintDialog';
 import { SpacesPanel } from './components/SpacesPanel';
 import { SketchBar } from './components/SketchBar';
 import { CadBar } from './components/CadBar';
@@ -145,10 +138,10 @@ import { RevisionsDialog } from './components/RevisionsDialog';
 import { SetsPanel } from './components/SetsPanel';
 import { SecurityDialog } from './components/SecurityDialog';
 import { DigitalIdsDialog, DigitalSignaturesSection, SignDialog, type SignChoice } from './components/DigitalSignatures';
-import { digitalIds, type DigitalIdRecord } from './documents/digitalIds';
+import { digitalIds, type DigitalIdRecord } from './documents/digitalIdStore';
 import type { SignatureCheck } from './documents/pdfSign';
 import { FormsPanel, type NewFieldType } from './components/FormsPanel';
-import { FieldEditor } from './components/FieldEditor';
+import { closeEdit } from './documents/fieldEditCommit';
 import type { FieldChanges, FormField, FormModel } from './documents/forms';
 import { BatchDialog, BATCH_ENGLISH, batchLabel, type BatchKind, type BatchResult, type BatchSpec } from './components/BatchDialog';
 import { drawingSets, type SetSheet, type SheetIndex } from './storage/sets';
@@ -156,7 +149,7 @@ import { fileGroups } from './storage/fileGroups';
 import { CompareResultsPanel, type CompareResults, type CompareStop } from './components/CompareResultsPanel';
 import { JobsBar } from './components/JobsBar';
 import { ToolPreviewCard } from './components/ToolPreviewCard';
-import { isAbort, runJob, startJob, useJobRunning, type JobContext } from './jobs/jobs';
+import { HEAVY, isAbort, runJob, startJob, useJobRunning, useJobWaiting, type JobContext } from './jobs/jobs';
 import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from './components/VisualSearchPanel';
 import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
@@ -180,7 +173,6 @@ import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
-import { RevuMigrationDialog } from './components/RevuMigrationDialog';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
@@ -193,6 +185,7 @@ import { StaplerDialog } from './components/StaplerDialog';
 import { buildStaplerJobs, sourceTokenForOutput, type StaplerJob, type StaplerSource } from './documents/stapler';
 import { tokenHandle } from './desktop/tokens';
 import { BulkInsertDialog, type BulkInsertWhere } from './components/BulkInsertDialog';
+import { insertFileOps } from './documents/insertFiles';
 import { DocumentPropertiesDialog } from './components/DocumentPropertiesDialog';
 import { IMAGE_ACCEPT, imageToPdf, isImageFile, isTiffFile } from './documents/imagePdf';
 import { pdfNameFor, type CadOptions } from './cad/client';
@@ -253,6 +246,9 @@ import { PropertiesPanel } from './components/PropertiesPanel';
 import { SessionsPanel } from './components/SessionsPanel';
 import { DesktopOnlyNotice } from './components/studio/DesktopOnlyNotice';
 import { PopOutWindow } from './components/PopOutWindow';
+import type { RibbonTabGroups } from './components/CustomizeToolbarsDialog';
+import { QuickAccessBar } from './components/QuickAccessBar';
+import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
 import { heldDocuments } from './review/heldDocuments';
@@ -320,6 +316,21 @@ import { pickSplitPartner, touchRecent } from './splitPartner';
 import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
 import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
+
+/** Dialogs whose code loads the first time they open, keeping them out of the start-up bundle. */
+const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
+const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
+const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
+const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog').then((m) => m.SheetSyncDialog));
+const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').then((m) => m.ColumnsDialog));
+const AssembliesDialog = lazyComponent(() => import('./components/AssembliesDialog').then((m) => m.AssembliesDialog));
+const ItemsDialog = lazyComponent(() => import('./components/ItemsDialog').then((m) => m.ItemsDialog));
+const ProductListsDialog = lazyComponent(() => import('./components/ProductListsDialog').then((m) => m.ProductListsDialog));
+const TakeoffReview = lazyComponent(() => import('./components/TakeoffReview').then((m) => m.TakeoffReview));
+const ProfilesDialog = lazyComponent(() => import('./components/ProfilesDialog').then((m) => m.ProfilesDialog));
+const PrintDialog = lazyComponent(() => import('./components/PrintDialog').then((m) => m.PrintDialog));
+const RevuMigrationDialog = lazyComponent(() => import('./components/RevuMigrationDialog').then((m) => m.RevuMigrationDialog));
+const FieldEditor = lazyComponent(() => import('./components/FieldEditor').then((m) => m.FieldEditor));
 
 interface Controllers {
   engine: PdfEngine;
@@ -843,7 +854,9 @@ async function withLtv(signed: Uint8Array): Promise<{ bytes: Uint8Array; note: s
 
 /** Tablets upright and phones, where side panels are drawers over the drawing (see offline.css). */
 const NARROW_QUERY = '(max-width: 1000px)';
-const narrowScreen = () => !!window.matchMedia?.(NARROW_QUERY).matches;
+let narrowMedia: MediaQueryList | null | undefined;
+/** Kept, not asked again: the app checks this on every render, and each new query costs a style lookup. */
+const narrowScreen = () => !!(narrowMedia ??= window.matchMedia?.(NARROW_QUERY) ?? null)?.matches;
 
 type DockSide = 'left' | 'right';
 
@@ -1044,6 +1057,8 @@ const MAX_VECTOR_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasBRef = useRef<HTMLCanvasElement>(null);
+  /** The right pane's markup tools, for the end-to-end tests (as `viewerBRef` is for its viewer). */
+  const toolsBRef = useRef<MarkupTools | null>(null);
   const [ctl, setCtl] = useState<Controllers | null>(null);
   const [ctlB, setCtlB] = useState<{ viewer: TileViewer; tools: MarkupTools } | null>(null);
   /** The second pane's viewer and the problem pill's Retry, for the renderer supervisor. */
@@ -1310,6 +1325,13 @@ export function App() {
   const manualPendingRef = useRef<ManualRequest | null>(null);
   const exportBusy = useJobRunning('export');
   const [profilesOpen, setProfilesOpen] = useState(false);
+  /** Window › Customize Toolbars. */
+  const [toolbarsOpen, setToolbarsOpen] = useState(false);
+  /** The profile's Quick Access Toolbar and ribbon arrangement (workspace/toolbarLayout.ts). */
+  const quickAccess = quickAccessOf(ws.quickAccess);
+  const setQuickAccess = (list: string[]) => updateWorkspace((w) => ({ ...w, quickAccess: list }));
+  const ribbonLayout = ribbonOf(ws.ribbon, prefs.hiddenRibbonGroups);
+  const setRibbonLayout = (ribbon: RibbonLayout) => updateWorkspace((w) => ({ ...w, ribbon }));
   const [docDigest, setDocDigest] = useState<string | null>(null);
   // On a phone the Markups list is a drawer over the drawing, so it starts closed there.
   const [showBottom, setShowBottom] = useState(() => !window.matchMedia?.('(max-width: 720px)').matches && !profiles.active().state.markupsDocked && (savedLayout?.showBottom ?? true));
@@ -1458,6 +1480,7 @@ export function App() {
   const [activeLayers, setActiveLayers] = useState<Record<string, string | null>>({});
   const [publishFor, setPublishFor] = useState<'pdf' | 'images' | null>(null);
   const publishing = useJobRunning('publish');
+  const publishQueued = useJobWaiting('publish');
   const [locationTick, setLocationTick] = useState(0);
   useEffect(() => subscribeFileLocations(() => setLocationTick((n) => n + 1)), []);
   useEffect(() => {
@@ -1930,6 +1953,9 @@ export function App() {
           get viewerB() {
             return viewerBRef.current;
           },
+          get toolsB() {
+            return toolsBRef.current;
+          },
           tools,
           commands: () => commandsRef.current,
           assistant: (method: string, params: unknown) => {
@@ -1956,8 +1982,10 @@ export function App() {
     setCtlB({ viewer, tools });
     viewer.setRetryHandler(retryRef.current ?? null);
     viewerBRef.current = viewer;
+    toolsBRef.current = tools;
     return () => {
       viewerBRef.current = null;
+      toolsBRef.current = null;
       tools.dispose();
       viewer.destroy();
       setCtlB(null);
@@ -2028,6 +2056,12 @@ export function App() {
       if (cur && c && !mirrored) savedViews.current.set(cur.file.id, c.viewer.getView());
       // Mirroring shows the left pane's PDF on the right too; a model is not mirrored.
       if (pane === 'a' && mirrorRef.current && packed && ctlB) showInPane('b', packed, true);
+      // A model cannot be mirrored, and the right pane would keep a PDF the left one has left: the mirror and the split end.
+      else if (pane === 'a' && mirrorRef.current && model) {
+        showInPane('b', null);
+        setSplit(false);
+        setActivePane('a');
+      }
       setFrontModel(pane, model);
       setFront(pane, packed);
       if (pane === 'a') {
@@ -3144,6 +3178,16 @@ export function App() {
     [ctl, ctlB, detectSheetsOffline, swapDocument],
   );
 
+  /**
+   * The open tab of a document now: a job that waited its turn works on the contents as the jobs
+   * before it left them, not as they were when it was asked for.
+   */
+  const latestOpen = useCallback((cur: OpenFile): OpenFile => {
+    const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
+    if (!tab) throw new Error(msg('{name} was closed before its turn came.', { name: cur.file.name }));
+    return tab;
+  }, []);
+
   /** OCR as a job: each page is rendered, read by Tesseract, and the words added as invisible text. */
   /** OCR of pages of a document (open or not); resolves with how many words were found. */
   const ocrDocument = useCallback(
@@ -3186,7 +3230,7 @@ export function App() {
         return;
       }
       try {
-        const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(cur, pages, dpi, ctx));
+        const count = await runJob(`OCR · ${cur.file.name}`, (ctx) => ocrDocument(latestOpen(cur), pages, dpi, ctx), { lane: HEAVY });
         setNotice(msg('OCR found {count, plural, one {# word} other {# words}} on {count2, plural, one {# page} other {# pages}}; they can now be searched and selected.', { count, count2: pages.length }));
         // A scan's sheet number and references are text now: sheets and links are read again.
         const tab = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === cur.file.id);
@@ -3196,7 +3240,7 @@ export function App() {
         else setError(msg('OCR failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
       }
     },
-    [ocrDocument, detectSheetsOffline],
+    [ocrDocument, latestOpen, detectSheetsOffline],
   );
 
 
@@ -3454,7 +3498,7 @@ export function App() {
               results.push(await compareFiles({ ...spec, oldId, newId, pairing: { kind: 'list', pairs } }, partOf(ctx, g, groups.length, name)));
             }
             return results;
-          });
+          }, { lane: HEAVY });
           const sheets = done.reduce((n, r) => n + r.pages.length, 0);
           const found = done.reduce((n, r) => n + r.pages.reduce((m, p) => m + p.differences.length, 0), 0);
           const crowded = done.reduce((n, r) => n + r.pages.filter((p) => p.found).length, 0);
@@ -3475,7 +3519,7 @@ export function App() {
         return;
       }
       try {
-        const results = await runJob('Compare Documents', (ctx) => compareFiles(spec, ctx));
+        const results = await runJob('Compare Documents', (ctx) => compareFiles(spec, ctx), { lane: HEAVY });
         setCompareResults(results);
         await sideBySideRef.current(results.oldId, results.newId);
       } catch (err) {
@@ -3558,7 +3602,7 @@ export function App() {
           );
           const base = (name: string) => name.replace(/\.pdf$/i, '');
           return { name: `Overlay - ${base(plan.newFile.name)} over ${base(plan.oldFile.name)}.pdf`, bytes, count: plan.pages.length };
-        });
+        }, { lane: HEAVY });
         await openCreated(made.name, made.bytes.slice().buffer);
         setNotice(msg('Overlaid {count, plural, one {# page} other {# pages}}: dark lines are in both revisions, coloured lines only in the revision drawn in that colour.', { count: made.count }));
       } catch (err) {
@@ -3763,20 +3807,22 @@ export function App() {
 
   /** `processDocument` as a job, so the longer ones show progress and can be cancelled before the file is changed. */
   const runProcess = useCallback(
-    async (cur: OpenFile, spec: Parameters<typeof processDocument>[2], revisionNote?: string): Promise<string | null> => {
+    async (cur: OpenFile, spec: Parameters<typeof processDocument>[2], revisionNote?: string, nested = false, outer?: AbortSignal): Promise<string | null> => {
       if (studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so it cannot be changed here.'));
       const rewrites: Partial<Record<typeof spec.kind, string>> = { repair: 'Repair', reduce: msg('Reduce File Size'), colour: 'Colour Processing' };
       const rewriting = rewrites[spec.kind];
       if (rewriting && !(await rewriteSigned(cur.doc, rewriting))) return null;
       const title = { flatten: 'Flatten', unflatten: 'Unflatten', repair: 'Repair', reduce: msg('Reduce File Size'), colour: 'Colour Processing' }[spec.kind];
       try {
-        return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, cur, spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour' });
+        // Inside a bulk job it runs at once, on the document it is given; on its own it waits its turn.
+        return await runJob(`${title} · ${cur.file.name}`, (ctx) => processDocument(ctx, nested ? cur : latestOpen(cur), spec, revisionNote), { ...PAGES_JOB, cancellable: spec.kind === 'reduce' || spec.kind === 'colour', ...(nested ? {} : { lane: HEAVY }), ...(outer ? { signal: outer } : {}) });
       } catch (err) {
-        if (!isAbort(err)) throw err;
+        // A cancel of the bulk job around this step must reach the bulk job, not end here.
+        if (!isAbort(err) || outer?.aborted) throw err;
         return msg('{title} cancelled; the document was not changed.', { title });
       }
     },
-    [processDocument],
+    [processDocument, latestOpen],
   );
 
   /** Extract, Split, Replace, Crop and Page Setup (Document menu). */
@@ -4519,17 +4565,17 @@ export function App() {
                   break;
                 }
                 case 'colour':
-                  message = (await runProcess(cur, { kind: 'colour', mode: command.mode, pages: cur.doc.pages.map((_, i) => i) }, note)) ?? 'Done';
+                  message = (await runProcess(cur, { kind: 'colour', mode: command.mode, pages: cur.doc.pages.map((_, i) => i) }, note, true, signal)) ?? 'Done';
                   break;
                 case 'flatten':
                   if (!cur.store.all().some((m) => m.type !== 'hyperlink')) {
                     message = msg('No markups to flatten');
                     break;
                   }
-                  message = (await runProcess(cur, command, note)) ?? 'Done';
+                  message = (await runProcess(cur, command, note, true, signal)) ?? 'Done';
                   break;
                 default:
-                  message = (await runProcess(cur, command, note)) ?? 'Done';
+                  message = (await runProcess(cur, command, note, true, signal)) ?? 'Done';
               }
               onResult({ fileId: id, name: cur.file.name, ok: true, message });
             } catch (err) {
@@ -4571,7 +4617,7 @@ export function App() {
             }
             printPdfBytes(await all.save());
           }
-        });
+        }, { lane: HEAVY });
       } catch (err) {
         if (!isAbort(err)) setError(msg('Bulk {label} failed: {value}', { label, value: err instanceof Error ? err.message : String(err) }));
         else setNotice(msg('Bulk {label} cancelled; files already done keep their changes.', { label }));
@@ -4599,6 +4645,7 @@ export function App() {
         } catch {
           // A form that can't be read shows as no form.
         }
+        if (model.fields.length) void FieldEditor.preload().catch(() => {});
         setFormModels((cur) => ({ ...cur, [hash]: model }));
         formReading.current.delete(hash);
       })();
@@ -4659,7 +4706,12 @@ export function App() {
 
   const fillFields = useCallback(
     (fileId: string, values: Record<string, string>) =>
-      editForm(fileId, msg('Filling in the form'), async (bytes) => (await import('./documents/forms')).fillForm(bytes, values, { validate: true })),
+      editForm(fileId, msg('Filling in the form'), async (bytes) => {
+        const r = await (await import('./documents/forms')).fillForm(bytes, values, { validate: true });
+        // What a script said with app.alert (shown as plain text).
+        if (r.alerts.length) setNotice(r.alerts.join(' '));
+        return r;
+      }),
     [editForm],
   );
 
@@ -6863,14 +6915,25 @@ export function App() {
     setBulkInsertFiles(null);
     if (!open || !files.length) return;
     try {
-      const sources: ArrayBuffer[] = [];
-      for (const file of files) sources.push(isCadFile(file) ? (await convertFile(file)).pdf : isImageFile(file) ? await imageToPdf(file) : await unlockBytes(await file.arrayBuffer(), file.name));
       const at = where === 'start' ? 0 : where === 'after' ? (v?.currentPageIndex ?? pageIndex) + 1 : Number.MAX_SAFE_INTEGER;
-      // Appending lands each file past the last; at a fixed position the files go in back to front so they end up in order.
-      const ops = sources.map((_, i) => ({ type: 'insert' as const, source: i, at }));
-      await applyPageOps(where === 'end' ? ops : ops.reverse(), sources);
+      await insertDocumentFiles(files, at);
     } catch (err) {
       setError(msg('Bulk insert failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+  /** Every file's pages go into the current document at page index `at` (past the last: appended), in the listed order. */
+  const insertDocumentFiles = async (files: File[], at: number) => {
+    const sources: ArrayBuffer[] = [];
+    for (const file of files) sources.push(isCadFile(file) ? (await convertFile(file)).pdf : isImageFile(file) ? await imageToPdf(file) : await unlockBytes(await file.arrayBuffer(), file.name));
+    await applyPageOps(insertFileOps(sources.length, at), sources);
+  };
+  /** Files dropped on the page thumbnails: their pages go in at the drop point. */
+  const dropDocumentFiles = async (files: File[], at: number) => {
+    if (!open || !files.length) return;
+    try {
+      await insertDocumentFiles(files, at);
+    } catch (err) {
+      setError(msg('Could not insert the dropped files: {value}', { value: err instanceof Error ? err.message : String(err) }));
     }
   };
   const activeTools = paneB && ctlB ? ctlB.tools : ctl?.tools;
@@ -7934,11 +7997,12 @@ export function App() {
    * Split View. With other documents open, the most recently used one goes in the new pane. With only
    * one open, it is shown on both sides with the views synchronised.
    */
-  const startSplit = () => {
+  const startSplit = (sameDocument = false) => {
     const front = frontTabOf('a');
     if (split || !front) return;
     const tabs = tabsARef.current;
-    const partnerId = pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
+    // Split Same Document always shows the front document on both sides.
+    const partnerId = sameDocument && openRef.current ? null : pickSplitPartner(tabs.map((t) => t.file.id), front.file.id, recentOpenIds.current);
     const partner = tabs.find((t) => t.file.id === partnerId);
     if (partner) {
       pendingMove.current = partner;
@@ -8355,6 +8419,21 @@ export function App() {
             return [{ label: msg('Delete Selected from Count'), disabled: ro || theirs || !!first.locked || !items.length || items.length >= first.points.length, onClick: () => c.tools.deleteCountItems(first.id, items) }] as MenuEntry[];
           })()
         : []),
+      {
+        // Arms the tool that drew this markup with its look, subject, label, comment and layer.
+        label: msg('Create Similar'),
+        disabled: ro || !one,
+        onClick: () => {
+          const item: ToolChestItem = {
+            id: crypto.randomUUID(),
+            ...toolChestItemOf(first, store),
+            ...(first.label ? { markupLabel: first.label } : {}),
+            ...(first.comment ? { comment: first.comment } : {}),
+            ...(first.layer ? { layer: first.layer } : {}),
+          };
+          useToolItem(item, 'style');
+        },
+      },
       SEP,
       { label: msg('Round All Corners'), checked: allRound, disabled: ro || !roundable.some((m) => !m.locked && store.mayEdit(m)), onClick: () => roundCorners(store, ms, !allRound) },
       ...(ms.some((m) => m.type === 'image' && m.image)
@@ -9646,7 +9725,7 @@ export function App() {
         pageIndex={idx}
         pageCount={count}
         disabled={!o || !count}
-        zoom={s?.zoom ?? 1}
+        zoomSource={viewer}
         fitMode={s?.fitMode ?? null}
         maxZoom={prefs.maxZoom}
         continuous={s?.mode === 'continuous'}
@@ -10036,6 +10115,10 @@ export function App() {
       setSplitHorizontal(false);
       startSplit();
     },
+    splitSame: () => {
+      setSplitHorizontal(false);
+      startSplit(true);
+    },
     unsplit,
     switchPanes: swapPanes,
     balance: () => setSplitRatio(0.5),
@@ -10220,6 +10303,8 @@ export function App() {
     toggleToolbar,
     setToolbarStyle: (toolbarStyle, collapsed) => updateWorkspace((w) => ({ ...w, toolbarStyle, showToolbar: true, ribbonCollapsed: collapsed ?? w.ribbonCollapsed })),
     resetLayout,
+    customizeToolbars: () => setToolbarsOpen(true),
+    toggleQuickAccess: () => updateWorkspace((w) => ({ ...w, hideQuickAccess: !w.hideQuickAccess })),
     toggleLeft: () => setLeftOpen((s) => !s),
     toggleRight: () => (rightShown ? setRightOpen(false) : showPanel(panelSide(rightTab) === 'right' ? rightTab : rightRail[0]!.id)),
     toggleBottom,
@@ -10347,7 +10432,7 @@ export function App() {
       }
       const file = await pickFile('.xfdf,.xml,application/vnd.adobe.xfdf,application/xml,text/xml');
       if (!file) return;
-      const found = markupsFromXfdf(await file.text(), (i) => (matrices[i] ? invertMatrix(matrices[i]) : null)).filter((m) => m.pageIndex < cur.doc.pages.length);
+      const found = markupsFromXfdf(await file.text(), (i) => (matrices[i] ? invertMatrix(matrices[i]) : null), cur.store.all()).filter((m) => m.pageIndex < cur.doc.pages.length);
       addImported(cur, found, file.name);
     } catch (err) {
       setError(msg('XFDF {dir} failed: {value}', { dir, value: err instanceof Error ? err.message : String(err) }));
@@ -10372,6 +10457,8 @@ export function App() {
       const sizes = (await PDFDocument.load(await readFile(cur.file.hash), { ignoreEncryption: true, updateMetadata: false })).getPages().map((p) => p.getSize());
       const { markups, skipped } = await markupsFromFdf(await file.arrayBuffer(), (i) => matrices[i] ?? null, {
         pageSize: (i) => sizes[i] ?? null,
+        // Replies to markups already here attach to them.
+        existing: cur.store.all(),
         // Stamps are only an appearance stream in an FDF; PDFium draws them from a PDF built around them.
         open: async (pdf) => {
           const doc = await ctl!.engine.open(pdf.slice().buffer);
@@ -10481,14 +10568,13 @@ export function App() {
             ...(m.groupId ? { groupId: groupIds.get(m.groupId) ?? groupIds.set(m.groupId, `bax-group-${nm ?? crypto.randomUUID()}`).get(m.groupId)! } : {}),
           };
           // One of the PDF's own markups, or one imported or made here before: updated in place.
-          const own = inj.same[m.pageIndex]?.[index];
-          const existing =
-            (own !== undefined ? store.all().find((x) => x.pageIndex === m.pageIndex && x.pdfAnnot?.index === own && !x.pdfAnnot.space) : undefined) ??
-            store.get(m.id) ??
-            (nm ? store.get(`bax-${nm}`) : undefined);
+          const existing = existingMarkupFor(store.all(), { id: m.id, pageIndex: m.pageIndex, nm, ownIndex: inj.same[m.pageIndex]?.[index] });
           if (existing) {
             const { id: _id, createdAt: _created, ...patch } = content;
-            const next = { ...patch, groupId: existing.groupId };
+            // Replies made here since the file was exported stay, beside the file's.
+            const fileReplies = new Set((patch.replies ?? []).map((r) => r.id));
+            const replies = [...(patch.replies ?? []), ...(existing.replies ?? []).filter((r) => !fileReplies.has(r.id))].sort((a, b) => a.createdAt - b.createdAt);
+            const next = { ...patch, ...(replies.length ? { replies } : {}), groupId: existing.groupId };
             // A markup the file has as it is here stays untouched (so saving leaves its annotation as it was).
             if (markupDigest({ ...existing, ...next }) === markupDigest(existing)) same++;
             else {
@@ -10534,56 +10620,64 @@ export function App() {
   const runPublish = async (req: PublishRequest) => {
     const cur = activeOpen;
     if (!cur) return;
-    const job = startJob(`${req.kind === 'pdf' ? 'Publish' : 'Page images'} · ${cur.file.name}`, { kind: 'publish', cancellable: false });
     const base = cur.file.name.replace(/\.pdf$/i, '');
+    // Page images can be many large renders: they wait their turn, show each page, and can be cancelled.
     try {
-      if (req.kind === 'pdf') {
-        const p = await import('./documents/process');
-        let bytes: Uint8Array = await annotatedBytes(cur);
-        if (req.flatten) bytes = (await p.flattenAnnotations(bytes, null)).bytes;
-        if (req.reduce) bytes = (await p.reduceFileSize(bytes, (jpeg) => recompressJpeg(jpeg, req.quality))).bytes;
-        else if (req.clean) {
-          const { PDFDocument } = await import('pdf-lib');
-          bytes = await (await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })).save({ useObjectStreams: true });
+      await runJob(`${req.kind === 'pdf' ? 'Publish' : 'Page images'} · ${cur.file.name}`, async ({ signal, progress }) => {
+        // The document may have been swapped or closed while this waited its turn (this throws if it was closed).
+        const open = latestOpen(cur);
+        if (req.kind === 'pdf') {
+          const p = await import('./documents/process');
+          let bytes: Uint8Array = await annotatedBytes(open);
+          if (req.flatten) bytes = (await p.flattenAnnotations(bytes, null)).bytes;
+          if (req.reduce) bytes = (await p.reduceFileSize(bytes, (jpeg) => recompressJpeg(jpeg, req.quality))).bytes;
+          else if (req.clean) {
+            const { PDFDocument } = await import('pdf-lib');
+            bytes = await (await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })).save({ useObjectStreams: true });
+          }
+          download(`${base} (published).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+        } else {
+          const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
+          const store = open.store;
+          const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+          const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
+          const images = await renderPageImages(open.doc, req.pages, {
+            dpi: req.dpi,
+            format: req.format,
+            colour: req.colour,
+            tiff: { compression: tiffCompression, multiPage: multiPageTiff },
+            signal,
+            onPage: (done, total) => progress(done, total, msg('Page {number} of {count}', { number: done, count: total })),
+            ...(req.markups
+              ? {
+                  drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
+                    for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
+                  },
+                }
+              : {}),
+          });
+          const ext = req.format === 'png' ? 'png' : req.format === 'tiff' ? 'tif' : 'jpg';
+          // Preferences › Images › Page Number: e.g. "Page 001", its digits replaced by the page number.
+          const label = (i: number) => {
+            const p = req.pages[i]!;
+            return (open.store.allSheets()[p]?.number || pageNumberLabel(imagePageNumber, p + 1)).replace(/[\\/:*?"<>|]+/g, '_');
+          };
+          if (req.format === 'tiff' && multiPageTiff && req.pages.length > 1) download(`${base}.tif`, new Blob([images[0] as BlobPart], { type: 'image/tiff' }));
+          else if (images.length === 1) download(`${base} ${label(0)}.${ext}`, new Blob([images[0] as BlobPart], { type: `image/${req.format}` }));
+          else {
+            const { zipFiles } = await import('./documents/zip');
+            download(`${base} images.zip`, new Blob([zipFiles(images.map((data, i) => ({ name: `${base} ${label(i)}.${ext}`, data }))) as BlobPart], { type: 'application/zip' }));
+          }
         }
-        download(`${base} (published).pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-      } else {
-        const { renderPageImages, pageNumberLabel } = await import('./documents/pageImages');
-        const store = cur.store;
-        const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
-        const { tiffCompression, multiPageTiff, imagePageNumber } = settings.get();
-        const images = await renderPageImages(cur.doc, req.pages, {
-          dpi: req.dpi,
-          format: req.format,
-          colour: req.colour,
-          tiff: { compression: tiffCompression, multiPage: multiPageTiff },
-          ...(req.markups
-            ? {
-                drawMarkups: (ctx: OffscreenCanvasRenderingContext2D, pageIndex: number, zoom: number) => {
-                  for (const m of exportableMarkups(store, store.forPage(pageIndex)).sort((a, b) => a.createdAt - b.createdAt)) drawMarkup(ctx as unknown as CanvasRenderingContext2D, m, zoom, store.scaleOf(m), legends);
-                },
-              }
-            : {}),
-        });
-        const ext = req.format === 'png' ? 'png' : req.format === 'tiff' ? 'tif' : 'jpg';
-        // Preferences › Images › Page Number: e.g. "Page 001", its digits replaced by the page number.
-        const label = (i: number) => {
-          const p = req.pages[i]!;
-          return (cur.store.allSheets()[p]?.number || pageNumberLabel(imagePageNumber, p + 1)).replace(/[\\/:*?"<>|]+/g, '_');
-        };
-        if (req.format === 'tiff' && multiPageTiff && req.pages.length > 1) download(`${base}.tif`, new Blob([images[0] as BlobPart], { type: 'image/tiff' }));
-        else if (images.length === 1) download(`${base} ${label(0)}.${ext}`, new Blob([images[0] as BlobPart], { type: `image/${req.format}` }));
-        else {
-          const { zipFiles } = await import('./documents/zip');
-          download(`${base} images.zip`, new Blob([zipFiles(images.map((data, i) => ({ name: `${base} ${label(i)}.${ext}`, data }))) as BlobPart], { type: 'application/zip' }));
-        }
-      }
+      }, { kind: 'publish', lane: HEAVY, cancellable: req.kind !== 'pdf' });
       setPublishFor(null);
     } catch (err) {
+      if (isAbort(err)) {
+        setPublishFor(null);
+        return setNotice(msg('Export cancelled; nothing was saved.'));
+      }
       const error = err instanceof Error ? err.message : String(err);
       setError(req.kind === 'pdf' ? msg('Publish failed: {error}', { error }) : msg('Export failed: {error}', { error }));
-    } finally {
-      job.end();
     }
   };
 
@@ -10645,6 +10739,7 @@ export function App() {
     showToolbar: showTools,
     toolbarStyle: ws.toolbarStyle,
     ribbonCollapsed: ws.ribbonCollapsed,
+    showQuickAccess: !ws.hideQuickAccess,
     showLeft: leftOpen,
     showRight: rightShown,
     hasRightPanels: rightRail.length > 0,
@@ -10670,6 +10765,21 @@ export function App() {
   // Leaves out what the document in front cannot do (a server document has fewer facets).
   const commands = applyFacetPolicy(everyCommand, activeOpen?.store);
   const commandMap = new Map(commands.map((c) => [c.id, c]));
+
+  /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
+  const customizeToolbars = (tabs: RibbonTabGroups[] | null) => (
+    <CustomizeToolbarsDialog
+      commands={commandMap}
+      quickAccess={quickAccess}
+      showQuickAccess={!ws.hideQuickAccess}
+      onQuickAccess={setQuickAccess}
+      onShowQuickAccess={(show) => updateWorkspace((w) => ({ ...w, hideQuickAccess: !show }))}
+      ribbon={tabs ? ribbonLayout : null}
+      ribbonTabs={tabs}
+      onRibbon={setRibbonLayout}
+      onClose={() => setToolbarsOpen(false)}
+    />
+  );
   commandsRef.current = commandMap;
 
   /** A side's panel rail: click a panel to show it; drag it along the rail, or onto the other side, to move it. */
@@ -10866,6 +10976,8 @@ export function App() {
             busy={busyPages || indexing}
             onGoTo={(i) => v?.changePage(i)}
             onPageOps={(ops, inserts) => void applyPageOps(ops, inserts)}
+            onInsertFiles={(files, at) => void dropDocumentFiles(files, at)}
+            canInsertFiles={!!activeOpen && !busyPages}
             onSetScale={(pages, scale) => activeOpen?.store.setScale(pages, withDefaultUnits(scale))}
             onCalibrate={activeOpen && !activeReadOnly ? () => activeTools?.setTool('calibrate') : null}
             onSetLabel={(pages, label) => {
@@ -11574,6 +11686,16 @@ export function App() {
         if (target.closest('input, textarea, select, [contenteditable]')) return;
         // The ribbon's tabs sit in the menu bar's row; the ribbon shows its own menu for them.
         if (target.closest('.rb-tabs')) return;
+        const qat = target.closest<HTMLElement>('[data-qat-command]')?.dataset.qatCommand;
+        if (qat) {
+          const label = (commandMap.get(qat)?.label ?? qat).replace(/…$/, '');
+          showMenu(e, [
+            { label: msg('Remove {command} from the Quick Access Toolbar', { command: label }), onClick: () => setQuickAccess(removeQuickCommand(quickAccess, qat)) },
+            SEP,
+            { label: msg('Customize Toolbars…'), onClick: () => setToolbarsOpen(true) },
+          ]);
+          return;
+        }
         if (target.closest('.rail')) showMenu(e, panelsMenu(target.closest<HTMLElement>('[data-panel]')?.dataset.panel as LeftTab | undefined));
         else if (target.closest('.toolbar.tools, .tool-dock-inner')) showMenu(e, toolbarMenu(e));
         else if (target.closest('.menubar, .toolbar,.statusbar, .doc-tabs, .tabs, .panel.side > h2')) showMenu(e, layoutMenu());
@@ -11618,6 +11740,7 @@ export function App() {
         }}
       />
       <MenuBar
+        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setToolbarsOpen(true)} />}
         commands={commandMap}
         author={author}
         onAuthorChange={persistAuthor}
@@ -11716,7 +11839,14 @@ export function App() {
         };
         const displayMenu = <ToolbarDisplayMenu commands={commandMap} />;
         return ws.toolbarStyle === 'ribbon' ? (
-          <Ribbon commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
+          <Ribbon
+            layout={ribbonLayout}
+            onLayout={setRibbonLayout}
+            onCustomize={() => setToolbarsOpen(true)}
+            customizeDialog={toolbarsOpen ? customizeToolbars : null}
+            quickAccess={quickAccess}
+            onQuickAccess={setQuickAccess}
+            commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
         ) : (
           <ToolBar {...toolbarProps} toolbarMenu={displayMenu} />
         );
@@ -11733,7 +11863,12 @@ export function App() {
             <div
               className={`pane${activePane === 'a' ? ' active' : ''}`}
               style={split ? { flex: splitRatio } : undefined}
-              onPointerDown={() => setActivePane('a')}
+              onPointerDown={(e) => {
+                // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+                // and switching would drop the selection and move the tabs before the menu opens.
+                if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+                setActivePane('a');
+              }}
             >
               {split && docTabs('a')}
               <main
@@ -11882,7 +12017,7 @@ export function App() {
                     {error}
                   </div>
                 )}
-                {import.meta.env.DEV && ctl && open && <TileDiagnostics viewer={ctl.viewer} />}
+                {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}
                 {ctl && open && <SlowDrawingPrompt viewer={ctl.viewer} doc={open.doc} fileId={open.file.id} />}
                 {open && <CadReportBar fileId={open.file.id} onConvertAgain={() => setCadAgain(open.file.id)} />}
                 {open && suggestion?.fileId === open.file.id && (
@@ -11930,7 +12065,12 @@ export function App() {
                 <div
                   className={`pane${activePane === 'b' ? ' active' : ''}`}
                   style={{ flex: 1 - splitRatio }}
-                  onPointerDown={() => setActivePane('b')}
+                  onPointerDown={(e) => {
+                    // A right- or middle-click on a tab leaves the active pane alone: the tab's menu acts on its own pane,
+                    // and switching would drop the selection and move the tabs before the menu opens.
+                    if (e.button !== 0 && (e.target as Element).closest('.doc-tabs')) return;
+                    setActivePane('b');
+                  }}
                 >
                   {docTabs('b')}
                   <main
@@ -12249,7 +12389,7 @@ export function App() {
         />
       )}
       {publishFor && activeOpen && (
-        <PublishDialog mode={publishFor} pageCount={activeOpen.doc.pages.length} currentPage={pageIndex} busy={publishing} onRun={(req) => void runPublish(req)} onClose={() => setPublishFor(null)} />
+        <PublishDialog mode={publishFor} pageCount={activeOpen.doc.pages.length} currentPage={pageIndex} busy={publishing || publishQueued} onRun={(req) => void runPublish(req)} onClose={() => setPublishFor(null)} />
       )}
       {whatsNewOpen && <WhatsNewDialog onClose={() => setWhatsNewOpen(false)} />}
       <LinkPreviews
@@ -12817,15 +12957,18 @@ export function App() {
           const field = o ? formModels[o.file.hash]?.fields.find((f) => f.name === formFieldEdit.name) : undefined;
           const widget = field?.widgets[formFieldEdit.widget];
           if (!o || !c || !field || !widget) return null;
+          const edit = formFieldEdit;
           return (
             <FieldEditor
               key={`${o.file.id}:${field.name}:${formFieldEdit.widget}`}
               field={field}
+              form={formModels[o.file.hash]!}
               widget={widget}
               viewer={c.viewer}
-              onCancel={() => setFormFieldEdit(null)}
+              // A late reply from this editor must not close the editor of another field opened since.
+              onCancel={() => setFormFieldEdit((cur) => closeEdit(cur, edit))}
               onCommit={(value) => {
-                setFormFieldEdit(null);
+                setFormFieldEdit((cur) => closeEdit(cur, edit));
                 void fillFields(o.file.id, { [field.name]: value });
               }}
             />
@@ -12935,46 +13078,57 @@ export function App() {
               pageCount={o.doc.pages.length}
               editable={!o.store.readOnly}
               onClose={close}
-              onSearch={async ({ allPages, rotations, scales, image }) => {
-                const { templateSegments, visualSearch, rasterSearch, toGray, crop } = await import('@nb/measure');
-                const source = (await o.doc.geometry(box.pageIndex)).segments;
-                const template = templateSegments(source, box.rect);
-                const pages = allPages ? o.doc.pages.map((_, i) => i) : [box.pageIndex];
-                const hits: VisualSearchHit[] = [];
-                if (!image && template.length >= 2) {
-                  for (const p of pages) {
-                    const segs = p === box.pageIndex ? source : (await o.doc.geometry(p)).segments;
-                    for (const match of visualSearch(segs, template, { rotations, scales })) hits.push({ pageIndex: p, match });
-                  }
-                } else {
-                  // A scanned sheet (or asked for): match the pixels, at 100 dpi.
-                  const k = 100 / 72;
-                  const gray = async (p: number) => {
-                    const size = o.doc.pages[p]!;
-                    const w = Math.ceil(size.width * k);
-                    const h = Math.ceil(size.height * k);
-                    const { bitmap } = await o.doc.renderTile(p, k, 0, 0, w, h);
-                    const canvas = new OffscreenCanvas(w, h);
-                    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-                    ctx.fillStyle = '#fff';
-                    ctx.fillRect(0, 0, w, h);
-                    ctx.drawImage(bitmap, 0, 0);
-                    bitmap.close();
-                    return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
-                  };
-                  const first = await gray(box.pageIndex);
-                  const r = box.rect;
-                  const tpl = crop(first, Math.max(0, Math.round(r.x * k)), Math.max(0, Math.round(r.y * k)), Math.max(4, Math.round(r.w * k)), Math.max(4, Math.round(r.h * k)));
-                  for (const p of pages) {
-                    for (const m of rasterSearch(p === box.pageIndex ? first : await gray(p), tpl, { rotations })) {
-                      const rect = { x: m.x / k, y: m.y / k, w: m.w / k, h: m.h / k };
-                      hits.push({ pageIndex: p, image: true, match: { center: [rect.x + rect.w / 2, rect.y + rect.h / 2], rect, angle: m.turns * 90, score: m.score, scale: 1 } });
+              onSearch={({ allPages, rotations, scales, image }) =>
+                // On all pages it is a job: progress, and Cancel keeps the matches found so far.
+                runJob(
+                  `Symbol Search · ${o.file.name}`,
+                  async ({ signal, progress }) => {
+                    const { templateSegments, visualSearch, rasterSearch, toGray, crop } = await import('@nb/measure');
+                    const source = (await o.doc.geometry(box.pageIndex)).segments;
+                    const template = templateSegments(source, box.rect);
+                    const pages = allPages ? o.doc.pages.map((_, i) => i) : [box.pageIndex];
+                    const hits: VisualSearchHit[] = [];
+                    if (!image && template.length >= 2) {
+                      for (const [k, p] of pages.entries()) {
+                        if (signal.aborted) break;
+                        progress(k, pages.length, msg('Page {number} of {count}', { number: k + 1, count: pages.length }));
+                        const segs = p === box.pageIndex ? source : (await o.doc.geometry(p)).segments;
+                        for (const match of visualSearch(segs, template, { rotations, scales })) hits.push({ pageIndex: p, match });
+                      }
+                    } else {
+                      // A scanned sheet (or asked for): match the pixels, at 100 dpi.
+                      const k = 100 / 72;
+                      const gray = async (p: number) => {
+                        const size = o.doc.pages[p]!;
+                        const w = Math.ceil(size.width * k);
+                        const h = Math.ceil(size.height * k);
+                        const { bitmap } = await o.doc.renderTile(p, k, 0, 0, w, h);
+                        const canvas = new OffscreenCanvas(w, h);
+                        const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+                        ctx.fillStyle = '#fff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(bitmap, 0, 0);
+                        bitmap.close();
+                        return toGray(ctx.getImageData(0, 0, w, h).data, w, h);
+                      };
+                      const first = await gray(box.pageIndex);
+                      const r = box.rect;
+                      const tpl = crop(first, Math.max(0, Math.round(r.x * k)), Math.max(0, Math.round(r.y * k)), Math.max(4, Math.round(r.w * k)), Math.max(4, Math.round(r.h * k)));
+                      for (const [n, p] of pages.entries()) {
+                        if (signal.aborted) break;
+                        progress(n, pages.length, msg('Page {number} of {count}', { number: n + 1, count: pages.length }));
+                        for (const m of rasterSearch(p === box.pageIndex ? first : await gray(p), tpl, { rotations })) {
+                          const rect = { x: m.x / k, y: m.y / k, w: m.w / k, h: m.h / k };
+                          hits.push({ pageIndex: p, image: true, match: { center: [rect.x + rect.w / 2, rect.y + rect.h / 2], rect, angle: m.turns * 90, score: m.score, scale: 1 } });
+                        }
+                      }
                     }
-                  }
-                }
-                highlight(hits);
-                return hits;
-              }}
+                    highlight(hits);
+                    return hits;
+                  },
+                  { kind: 'symbolSearch', shown: allPages && o.doc.pages.length > 1 },
+                )
+              }
               onGo={(hit, i, all) => {
                 highlight(all, i);
                 const r = hit.match.rect;
@@ -13706,6 +13860,7 @@ export function App() {
           onClose={() => setLibraryOpen(false)}
         />
       )}
+      {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
       {profilesOpen && (
         <ProfilesDialog

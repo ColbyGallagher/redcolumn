@@ -120,14 +120,24 @@ export class SvgOverlay {
   }
 }
 
-/** Text safe to put in SVG markup. */
-export function esc(text: string): string {
-  return text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-}
-
 /** A label with a dark halo, so it reads over any model. */
-export function label([x, y]: ScreenPoint, text: string, colour = '#ffffff'): string {
-  return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="600" font-family="system-ui, sans-serif" fill="${colour}" stroke="rgba(0,0,0,0.85)" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">${esc(text)}</text>`;
+export function label([x, y]: ScreenPoint, text: string, colour = '#ffffff'): SVGTextElement {
+  const el = svgEl('text', {
+    x: x.toFixed(1),
+    y: y.toFixed(1),
+    'text-anchor': 'middle',
+    'dominant-baseline': 'central',
+    'font-size': 12,
+    'font-weight': 600,
+    'font-family': 'system-ui, sans-serif',
+    fill: colour,
+    stroke: 'rgba(0,0,0,0.85)',
+    'stroke-width': 3.5,
+    'stroke-linejoin': 'round',
+    'paint-order': 'stroke',
+  });
+  el.textContent = text;
+  return el;
 }
 
 export function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {

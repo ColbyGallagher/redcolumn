@@ -18,7 +18,7 @@ export function CadReportBar({ fileId, onConvertAgain }: Props) {
   return (
     <div className="slow-drawing cad-report" role="status" aria-label={msg('Drawing conversion')}>
       <p>
-        <span className="experimental-badge">{msg('Experimental')}</span> {summaryText(conversion.source.name, report)} {msg('The original drawing is not changed.')}
+        {summaryText(conversion.source.name, report)} {msg('The original drawing is not changed.')}
       </p>
       {open && report.warnings.length > 0 && (
         <ul className="cad-report-list">

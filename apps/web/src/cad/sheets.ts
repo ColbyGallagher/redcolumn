@@ -1,3 +1,4 @@
+import { cropToBoundary } from './crop';
 import { unitName } from './units';
 import type { PlotStyleTable } from './ctb';
 import type { LengthUnit } from '@nb/measure';
@@ -321,7 +322,8 @@ function layoutSheet(d: Drawing, allOpts: SheetOptions, stats: RenderStats, layo
     const inner = ctxFor(d, opts, vpStats, then(toPaper, m), psLtScale ? paperDash : paperDash * k, new Set(frozen));
     renderEntities(inner, d.modelSpace);
     mergeStats(stats, vpStats);
-    prims.push({ k: 'clip', clip, prims: inner.out });
+    // Only what shows through the viewport goes on the page, not the whole model behind a clip.
+    prims.push({ k: 'clip', clip, prims: cropToBoundary(inner.out, clip) });
     const frame = frameOf(ctx, vp, clip);
     if (frame) prims.push(frame);
 

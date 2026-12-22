@@ -21,6 +21,8 @@ export interface StrokePrim {
   width: number;
   /** PDF dash array in points, or null for a continuous line. */
   dash: number[] | null;
+  /** Dash phase in points: how far into the pattern the line starts (a line cut by a viewport). */
+  phase?: number;
 }
 export interface FillPrim {
   k: 'fill';

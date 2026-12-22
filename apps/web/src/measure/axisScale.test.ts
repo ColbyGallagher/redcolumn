@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calibratedScale, SCALE_PRESETS, type Scale } from '@nb/measure';
-import { calibrateAxes, calibrateFromLine, calibrationLength, hasSeparateY, spaceArea } from './axisScale.ts';
+import { calibrateAxes, calibrateFromLine, calibrationLength, hasSeparateY, scaleOnAxis, spaceArea } from './axisScale.ts';
 
 const preset = (label: string) => SCALE_PRESETS.find((p) => p.label === label)!.scale;
 const x100 = preset('1:100');
@@ -52,4 +52,11 @@ test('a Space\'s area uses both scales', () => {
   const room: [number, number][] = [[0, 0], [mm(20), 0], [mm(20), mm(10)], [0, mm(10)]];
   near(spaceArea(room, xy), 2 * 0.5);
   near(spaceArea(room, x100), 2 * 1);
+});
+
+test('the readout for the Y axis uses the Y scale; X and both use the X scale', () => {
+  assert.equal(scaleOnAxis(xy, 'y').metersPerPoint, xy.yMetersPerPoint);
+  assert.equal(scaleOnAxis(xy, 'x'), xy);
+  assert.equal(scaleOnAxis(x100, 'y'), x100);
+  assert.equal(scaleOnAxis(xy, 'both'), xy);
 });

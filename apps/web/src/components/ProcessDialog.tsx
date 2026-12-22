@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { lazy } from '../i18n/lazy';
 import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
@@ -97,7 +98,7 @@ export function ProcessDialog({ kind, pageCount, currentPage, markupCount, fileS
               </label>
               {typeof mode === 'object' && (
                 <div className="row">
-                  {keyed(msgParts('{input}→{input2}within{input3}%', { input: <input type="color" value={mode.replace} onChange={(e) => setMode({ ...mode, replace: e.target.value })} title={msg('Colour to replace')} />, input2: <input type="color" value={mode.with} onChange={(e) => setMode({ ...mode, with: e.target.value })} title={msg('Replace with')} />, input3: <input type="number" min={0} max={50} value={Math.round(mode.tolerance * 100)} style={{ width: 56 }} onChange={(e) => setMode({ ...mode, tolerance: Math.max(0, Math.min(50, Number(e.target.value) || 0)) / 100 })} /> }))}
+                  {keyed(msgParts('{input}→{input2}within{input3}%', { input: <ColorField value={mode.replace} onChange={(picked) => setMode({ ...mode, replace: picked })} title={msg('Colour to replace')} />, input2: <ColorField value={mode.with} onChange={(picked) => setMode({ ...mode, with: picked })} title={msg('Replace with')} />, input3: <input type="number" min={0} max={50} value={Math.round(mode.tolerance * 100)} style={{ width: 56 }} onChange={(e) => setMode({ ...mode, tolerance: Math.max(0, Math.min(50, Number(e.target.value) || 0)) / 100 })} /> }))}
                 </div>
               )}
             </fieldset>

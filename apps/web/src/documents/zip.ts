@@ -1,4 +1,5 @@
 import { msg } from '@nb/i18n';
+import { InflateLimitError, inflateBounded } from '@nb/markup/inflate';
 
 /** CRC-32 (IEEE) for zip entries. */
 const CRC_TABLE = (() => {
@@ -119,26 +120,9 @@ export async function unzipFiles(zip: Uint8Array, maxTotal = 200 * 1024 * 1024):
 }
 
 async function inflate(data: Uint8Array, limit: number): Promise<Uint8Array> {
-  const reader = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read().catch(() => {
-      throw new ZipReadError(msg('That archive is damaged.'));
-    });
-    if (done) break;
-    total += value.length;
-    if (total > limit) {
-      void reader.cancel().catch(() => undefined);
-      throw new ZipReadError(msg('That archive is too large.'));
-    }
-    chunks.push(value);
+  try {
+    return await inflateBounded(data, { format: 'deflate-raw', limit });
+  } catch (err) {
+    throw new ZipReadError(err instanceof InflateLimitError ? msg('That archive is too large.') : msg('That archive is damaged.'));
   }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.length;
-  }
-  return out;
 }

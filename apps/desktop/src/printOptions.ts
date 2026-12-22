@@ -10,7 +10,12 @@ export interface JobSettings {
   width: number;
   height: number;
   greyscale: boolean;
+  /** Two-sided printing; left out, the printer's own setting is used. */
+  duplex?: Duplex;
 }
+
+export type Duplex = 'one-sided' | 'long-edge' | 'short-edge';
+const DUPLEX: readonly Duplex[] = ['one-sided', 'long-edge', 'short-edge'];
 
 const MAX_COPIES = 999;
 /** Larger than any paper offered (A0 is 3370 pt long). */
@@ -24,7 +29,10 @@ export function jobSettings(raw: unknown, printers: readonly string[]): JobSetti
   if (typeof s.deviceName !== 'string' || !printers.includes(s.deviceName)) throw new Error('That printer is not available.');
   if (typeof s.copies !== 'number' || !Number.isInteger(s.copies) || s.copies < 1 || s.copies > MAX_COPIES) throw new Error('The number of copies is not valid.');
   if (!size(s.width) || !size(s.height)) throw new Error('The paper size is not valid.');
-  return { deviceName: s.deviceName, copies: s.copies, width: s.width, height: s.height, greyscale: s.greyscale === true };
+  if (s.duplex !== undefined && !DUPLEX.includes(s.duplex as Duplex)) throw new Error('The two-sided setting is not valid.');
+  const out: JobSettings = { deviceName: s.deviceName, copies: s.copies, width: s.width, height: s.height, greyscale: s.greyscale === true };
+  if (s.duplex !== undefined) out.duplex = s.duplex as Duplex;
+  return out;
 }
 
 /** Electron's options for printing without its dialog. Paper is given upright, in microns. */
@@ -38,6 +46,7 @@ export function printOptions(s: JobSettings) {
     landscape: s.width > s.height,
     pageSize: { width: Math.round(Math.min(s.width, s.height) * MICRONS_PER_POINT), height: Math.round(Math.max(s.width, s.height) * MICRONS_PER_POINT) },
     margins: { marginType: 'none' as const },
+    ...(s.duplex ? { duplexMode: ({ 'one-sided': 'simplex', 'long-edge': 'longEdge', 'short-edge': 'shortEdge' } as const)[s.duplex] } : {}),
   };
 }
 
@@ -67,6 +76,8 @@ export function lpArgs(s: JobSettings, file: string): string[] {
   const media = matchMedia(s.width, s.height)?.cups ?? `Custom.${short}x${long}pt`;
   const args = ['-d', s.deviceName, '-n', String(s.copies), '-o', 'collate=true', '-o', `media=${media}`];
   if (s.greyscale) args.push('-o', 'ColorModel=Gray', '-o', 'print-color-mode=monochrome');
+  // The IPP "sides" values, which CUPS turns into each driver's own duplex option.
+  if (s.duplex) args.push('-o', `sides=${s.duplex === 'one-sided' ? 'one-sided' : `two-sided-${s.duplex}`}`);
   args.push('--', file);
   return args;
 }
@@ -89,6 +100,7 @@ export function printTicketXml(s: JobSettings): string {
     `<psf:Feature name="psk:PageOrientation"><psf:Option name="${orient}"/></psf:Feature>` +
     `<psf:Feature name="psk:PageOutputColor"><psf:Option name="${color}"/></psf:Feature>` +
     `<psf:Feature name="psk:PageMediaSize">${mediaOption}</psf:Feature>` +
+    (s.duplex ? `<psf:Feature name="psk:JobDuplexAllDocumentsContiguously"><psf:Option name="${({ 'one-sided': 'psk:OneSided', 'long-edge': 'psk:TwoSidedLongEdge', 'short-edge': 'psk:TwoSidedShortEdge' } as const)[s.duplex]}"/></psf:Feature>` : '') +
     '</psf:PrintTicket>'
   );
 }
@@ -96,6 +108,44 @@ export function printTicketXml(s: JobSettings): string {
 /** The command that asks the system which printer is the default one. */
 export function defaultPrinterCommand(platform: NodeJS.Platform): [string, string[]] {
   return platform === 'win32' ? ['reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows', '/v', 'Device']] : ['lpstat', ['-d']];
+}
+
+/**
+ * The environment for lpstat: CUPS translates its messages, and the parsers below read the
+ * English ("system default destination:", "printer … is idle"), so the C locale is asked for.
+ */
+export function cupsEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, LC_ALL: 'C', LANG: 'C' };
+}
+
+export interface CupsPrinter {
+  /** The queue name, which lp -d takes. */
+  name: string;
+  /** False when the queue is paused (lpstat: "disabled since …"). */
+  enabled: boolean;
+}
+
+/**
+ * The printers in `lpstat -p` output (C locale). Each printer's line starts "printer <name>";
+ * the indented lines after it (its alerts and reasons) are skipped. CUPS queue names have no spaces.
+ */
+export function parseLpstatPrinters(output: string): CupsPrinter[] {
+  const out: CupsPrinter[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const found = /^printer\s+(\S+)\s+(.*)$/.exec(line);
+    if (found && !out.some((p) => p.name === found[1])) out.push({ name: found[1]!, enabled: !/^disabled\b/.test(found[2]!) });
+  }
+  return out;
+}
+
+/**
+ * macOS's printer settings (Printers & Scanners), where a printer's options, supply levels and
+ * queue are. System Settings (macOS 13, Darwin 22, and later) names the pane differently from
+ * System Preferences before it.
+ */
+export function macPrinterSettingsUrl(darwinRelease: string): string {
+  const major = Number.parseInt(darwinRelease, 10);
+  return major >= 22 ? 'x-apple.systempreferences:com.apple.Print-Scan-Settings.extension' : 'x-apple.systempreferences:com.apple.preference.printfax';
 }
 
 export function parseDefaultPrinter(platform: NodeJS.Platform, output: string): string | null {

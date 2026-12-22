@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { printPdfWindows } from './printWindows.ts';
+import { makeTempDir } from './safe.ts';
 
 function hasMicrosoftPrintToPdf(): boolean {
   if (process.platform !== 'win32') return false;
@@ -42,7 +42,7 @@ function minimalVectorPdf(width: number, height: number): Buffer {
 }
 
 test('Windows Direct2D vector print preserves vector fonts and avoids rasterizing pages', { skip: !hasMicrosoftPrintToPdf() }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'redcolumn-winprint-test-'));
+  const dir = makeTempDir('redcolumn-winprint-test-');
   const inFile = path.join(dir, 'in.pdf');
   const outFile = path.join(dir, 'out.pdf');
   try {

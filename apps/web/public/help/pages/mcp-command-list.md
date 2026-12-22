@@ -149,6 +149,7 @@ Zoom, page layout, split, snapping, rulers and display aids. (44 commands)
 | `view.rotateCounterclockwise` | Rotate View Counterclockwise |  |
 | `view.split` | Split Vertical | on/off |
 | `view.splitHorizontal` | Split Horizontal | on/off |
+| `view.splitSame` | Split Same Document |  |
 | `view.syncDocument` | Synchronise Document |  |
 | `view.syncPage` | Synchronise Page |  |
 | `view.switchPanes` | Switch Split Panes |  |
