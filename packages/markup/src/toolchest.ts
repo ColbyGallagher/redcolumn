@@ -350,7 +350,7 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
         : undefined;
     // A single shape places what the PDF reader makes of it, which can name it otherwise (Revu's
     // MeasurePerimeter tool is an open polyline's length there, as it is in a group).
-    const template = grouped ?? content ?? (filled?.length === 1 && (filled[0]!.type === type || !textual) ? filled : undefined);
+    const template = grouped ?? content ?? (filled?.length === 1 && (filled[0]!.type === type || (type === 'perimeter' && filled[0]!.type === 'polylength')) ? filled : undefined);
     const revuMode = modeTag === 'drawing' ? ('copy' as const) : modeTag === 'properties' ? ('style' as const) : undefined;
     const elements = (re: RegExp) => [...m[1]!.matchAll(re)].map((e) => `    ${e[0]}`).join('\r\n');
     const label = cloudPlus ? 'Cloud+' : template && sequence ? 'Numbered ' + MARKUP_LABELS[type!] : type ? MARKUP_LABELS[type] : '';

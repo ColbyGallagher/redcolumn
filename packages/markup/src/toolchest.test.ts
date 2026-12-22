@@ -425,3 +425,61 @@ test('a group with a turned polygon places it turned, as Revu draws it', async (
   const ys = bar.points.map((p) => p[1]);
   assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], [5, 7, 1, 11]);
 });
+
+test('a polygon or polyline turned a quarter back, three quarters or an eighth is turned about its /Rect middle, with no -0', () => {
+  const d = (s: string) => parsePdfObject(s) as Parameters<typeof turnedPath>[0];
+  // The 10 x 2 bar about (6, 6) turned 270 clockwise (y up) sends (x, y) to (6 - (y - 6), 6 + (x - 6)):
+  // (1 5) to (7 1), (11 5) to (7 11), (11 7) to (5 11), (1 7) to (5 1).
+  const bar = (turn: number) => `<</Subtype/Polygon/Rotation ${turn}/Vertices[1 5 11 5 11 7 1 7]/Rect[0 0 12 12]>>`;
+  assert.deepEqual(turnedPath(d(bar(270))).Vertices, [7, 1, 7, 11, 5, 11, 5, 1]);
+  // A quarter back is the same turn as three quarters forward.
+  assert.deepEqual(turnedPath(d(bar(-90))).Vertices, [7, 1, 7, 11, 5, 11, 5, 1]);
+  assert.equal(turnedPath(d(bar(-90))).Rotation, undefined);
+  // An eighth: a diamond with corners 4 from its middle (6, 6) lands 4 / sqrt(2) = 2.828427 (to six
+  // places) across and down: (10 6) to (8.828427 3.171573), (6 10) to (8.828427 8.828427),
+  // (2 6) to (3.171573 8.828427), (6 2) to (3.171573 3.171573).
+  const diamond = turnedPath(d('<</Subtype/Polygon/Rotation 45/Vertices[10 6 6 10 2 6 6 2]/Rect[0 0 12 12]>>'));
+  assert.deepEqual(diamond.Vertices, [8.828427, 3.171573, 8.828427, 8.828427, 3.171573, 8.828427, 3.171573, 3.171573]);
+  // About the origin a quarter turn sends (-6 0) to (0 6) and (6 0) to (0 -6): the tiny rounding
+  // error on the zero x is rounded away, and is not left as -0.
+  const origin = turnedPath(d('<</Subtype/PolyLine/Rotation 90/Vertices[-6 0 6 0]/Rect[-6 -6 6 6]>>'));
+  assert.deepEqual(origin.Vertices, [0, 6, 0, -6]);
+});
+
+test('a turned Perimeter (an open polyline length) is placed turned, alone and in a group', async () => {
+  const child = (dict: string) => `<Child><Type>Bluebeam.PDF.Annotations.AnnotationLine</Type><Raw>${hexZ(dict)}</Raw><X>0</X><Y>0</Y><Index>1</Index></Child>`;
+  // A 10 long run (1 5) to (11 5) in a 12 x 12 /Rect, turned a quarter clockwise about (6, 6): it
+  // stands up as (5 11) to (5 1) in user space (the point (x, y) goes to (6 + (y - 6), 6 - (x - 6))),
+  // which is (5 1) to (5 11) on the page (y down from 12).
+  const run = '<</Subtype/PolyLine/IT/PolyLineDimension/Rotation 90/Vertices[1 5 11 5]/Rect[0 0 12 12]/C[0 0 0]>>';
+  const tool = (children: string) =>
+    `<BluebeamRevuToolSet><Title>T</Title><ToolChestItem><Name>Run</Name><Type>Bluebeam.PDF.Annotations.AnnotationMeasurePerimeter</Type><Raw>${hexZ(run)}</Raw>${children}<X>0</X><Y>0</Y><Mode>drawing</Mode></ToolChestItem></BluebeamRevuToolSet>`;
+  const [alone] = (await parseBtx(tool(''))).items;
+  assert.equal(alone!.type, 'perimeter');
+  assert.deepEqual(alone!.template!.map((m) => [m.type, m.points]), [['polylength', [[5, 1], [5, 11]]]]);
+  // Beside a line from corner to corner of the same /Rect, in a group.
+  const [grouped] = (await parseBtx(tool(child('<</Subtype/Line/L[0 0 12 12]/Rect[0 0 12 12]/C[0 0 0]>>')))).items;
+  const part = grouped!.template!.find((m) => m.type === 'polylength')!;
+  const xs = part.points.map((p) => p[0]);
+  const ys = part.points.map((p) => p[1]);
+  assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], [5, 5, 1, 11]);
+});
+
+test("other single shapes (a line, a rectangle) saved in Drawing mode place as saved; in Properties mode they draw new ones", async () => {
+  const tool = (name: string, type: string, dict: string, mode: string) =>
+    `<ToolChestItem Version="1"><Name>${name}</Name><Type>Bluebeam.PDF.Annotations.${type}</Type><Raw>${hexZ(dict)}</Raw><Index>0</Index><Mode>${mode}</Mode></ToolChestItem>`;
+  const line = '<</Subtype/Line/L[0 0 30 10]/Rect[0 0 30 10]/C[1 0 0]>>';
+  const box = '<</Subtype/Square/Rect[0 0 20 10]/C[0 0 1]/BS<</W 2>>>>';
+  const set = (mode: string) =>
+    parseBtx(`<BluebeamRevuToolSet><Title>T</Title>${tool('Line', 'AnnotationLine', line, mode)}${tool('Box', 'AnnotationSquare', box, mode)}</BluebeamRevuToolSet>`);
+  const drawing = (await set('drawing')).items;
+  assert.deepEqual(drawing.map((t) => [t.type, t.mode, t.template?.map((m) => m.type)]), [['line', 'copy', ['line']], ['rect', 'copy', ['rect']]]);
+  // y down from the top of each /Rect: the line from (0 0) to (30 10) with its top at y 10 runs from
+  // (0 10) to (30 0); the box's /Rect is (0 0) to (20 10), and its 2 wide stroke sits inside it, so its corners are
+  // (1 1) and (19 9).
+  assert.deepEqual(drawing[0]!.template![0]!.points, [[0, 10], [30, 0]]);
+  assert.deepEqual(drawing[1]!.template![0]!.points, [[1, 1], [19, 9]]);
+  assert.deepEqual(drawing.map((t) => t.template![0]!.style.stroke), ['#ff0000', '#0000ff']);
+  const properties = (await set('properties')).items;
+  assert.deepEqual(properties.map((t) => [t.type, t.mode, t.template]), [['line', undefined, undefined], ['rect', undefined, undefined]]);
+});
