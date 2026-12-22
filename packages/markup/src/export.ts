@@ -2,7 +2,7 @@ import { PDFArray, PDFBool, PDFContext, PDFDict, PDFDocument, PDFEmbeddedPage, P
 
 // pdf-lib does not export its literal dictionary type; recover it from a non-overloaded signature.
 type LiteralObject = NonNullable<Parameters<PDFContext['flateStream']>[1]>;
-import { areaLabelOf, areaUnitOf, DEFAULT_SCALE, expandArcs, formatScaleNumber, METERS_PER_UNIT, scaleParts, volumeLabelOf, volumeUnitOf, type GeoRegion, type Scale } from '@nb/measure';
+import { areaLabelOf, areaUnitOf, DEFAULT_SCALE, expandArcs, formatScaleNumber, METERS_PER_UNIT, parseScaleText, scaleParts, volumeLabelOf, volumeUnitOf, type GeoRegion, type Scale } from '@nb/measure';
 import { countMarkerOutline, flatten, hasDots, markupShape, strokeEnds, type PathCmd } from './geometry';
 import { COUNT_STYLE_FROM_PDF, COUNT_STYLE_TO_PDF, COUNT_SYMBOL_REF, countSymbolImageBox, countSymbolKey, type CountSymbol } from './countSymbol';
 import { connectorLabel } from './flowchart';
@@ -485,10 +485,15 @@ function measureDict(scale: Scale): LiteralObject {
 /**
  * The scale as Revu writes /R: paper = real, with units ("1 mm = 100 mm", "1 cm = 1 m"). Revu reads
  * the page's scale from it; a label like "1:100" or "Calibrated" leaves the page unscaled there.
- * A label already in that form (the imperial presets, `1/4" = 1'-0"`) is kept.
+ * A label already in that form that still describes the scale in its unit (the imperial presets,
+ * `1/4" = 1'-0"`) is kept; any other, such as `1 m = 100 m` left after the unit was reworded to mm,
+ * is written afresh from the scale.
  */
 function revuScaleText(scale: Scale): string {
-  if (scale.label.includes('=')) return scale.label;
+  if (scale.label.includes('=')) {
+    const read = parseScaleText(scale.label);
+    if (read && read.unit === scale.unit && Math.abs(read.metersPerPoint / scale.metersPerPoint - 1) < 1e-6) return scale.label;
+  }
   const p = scaleParts(scale);
   return `${formatScaleNumber(p.paper)} ${p.paperUnit} = ${formatScaleNumber(p.real)} ${p.realUnit}`;
 }
@@ -510,7 +515,6 @@ function revuCaption(m: Markup): LiteralObject {
   const size = m.style.fontSize ?? 10;
   return { Cap: m.style.showLabel !== false, DS: pdfText(`font: Helvetica ${fmt(size)}pt; text-align:center; color:${textColor(m.style).toUpperCase()}`) };
 }
-
 
 /** A volume's depth as Bluebeam keeps it (/Depth in /DepthUnit, here the scale's length unit), so Revu recalculates it right. */
 function revuDepth(m: Markup, scale: Scale): LiteralObject {

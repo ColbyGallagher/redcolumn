@@ -267,6 +267,7 @@ test('a page scale saved with no measurements on the page keeps its area and vol
   assert.equal(back.unit, 'mm');
   // Nothing on the page to say otherwise, so the scale's own m² and m³ stand (not mm², mm³).
   assert.equal(back.areaUnit, 'm');
+  // volumeUnit is left unset on import; volumes follow areaUnit, so this is 'm' too.
   assert.equal(back.volumeUnit ?? back.areaUnit, 'm');
 });
 

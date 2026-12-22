@@ -127,3 +127,92 @@ test("diameters, radii, perimeters, polylengths and angles keep their value in R
   // Our perimeter is a polygon, which Revu would take for an area if it said 130, so it says nothing.
   assert.equal(per!.get(PDFName.of('MeasurementTypes')), undefined);
 });
+
+/** Saves one volume on a page whose scale is `page`, and returns that page's /Measure and the volume's. */
+async function savedWith(page: Scale) {
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  const square: Point[] = [[100, 100], [200, 100], [200, 200], [100, 200]];
+  const bytes = await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, [measure('vol', 'volume', square, { depth: 2.4 })], { scaleFor: () => page, pageScales: { 0: page } });
+  const out = await PDFDocument.load(bytes);
+  const pg = out.getPage(0);
+  const vp = pg.node.lookup(PDFName.of('VP'), PDFArray).lookup(0, PDFDict).lookup(PDFName.of('Measure'), PDFDict);
+  const volume = out.context.lookup(pg.node.Annots()!.asArray()[0]!, PDFDict);
+  return { vp, volume, volumeMeasure: volume.lookup(PDFName.of('Measure'), PDFDict) };
+}
+const first = (m: PDFDict, key: string) => m.lookup(PDFName.of(key), PDFArray).lookup(0, PDFDict);
+const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
+
+test('with mm, cm² and cm³ chosen in Preferences, a metre-scale page is saved in them, as Revu reads it', async () => {
+  const { inPreferredLengthUnit, setPreferredAreaUnit, setPreferredLengthUnit, setPreferredVolumeUnit } = await import('@nb/measure');
+  // A 1:100 page a file from another program measured in metres, as the store holds it.
+  const stored: Scale = { metersPerPoint: POINT_M * 100, unit: 'm', feetInches: false, precision: 2, label: '1:100' };
+  setPreferredLengthUnit('mm');
+  setPreferredAreaUnit('cm');
+  setPreferredVolumeUnit('cm');
+  try {
+    const { vp, volume, volumeMeasure } = await savedWith(inPreferredLengthUnit(stored));
+    for (const m of [vp, volumeMeasure]) {
+      // One point of paper is 25.4 / 72 mm, so at 1:100 /X is 100 × that: 2540 / 72 mm per point.
+      assert.equal(text(first(m, 'X').lookup(PDFName.of('U'))), 'mm');
+      near(n(first(m, 'X'), 'C'), 2540 / 72);
+      near(n(m, 'TargetUnitConversion'), 25.4 / 72);
+      assert.equal(text(m.lookup(PDFName.of('R'))), '1 mm = 100 mm');
+      // 1 mm² is 0.01 cm² (a tenth of a cm, squared), 1 mm³ is 0.001 cm³ (a tenth, cubed).
+      assert.equal(text(first(m, 'A').lookup(PDFName.of('U'))), 'cm²');
+      near(n(first(m, 'A'), 'C'), 0.01);
+      assert.equal(text(first(m, 'V').lookup(PDFName.of('U'))), 'cm³');
+      near(n(first(m, 'V'), 'C'), 0.001);
+    }
+    // The 2.4 m depth is 2400 mm, as /X's unit.
+    near(n(volume, 'Depth'), 2400);
+    assert.equal(text(first(volume, 'DepthUnit').lookup(PDFName.of('U'))), 'mm');
+    near(n(first(volume, 'DepthUnit'), 'C'), 2540 / 72);
+  } finally {
+    setPreferredLengthUnit(null);
+    setPreferredAreaUnit(null);
+    setPreferredVolumeUnit(null);
+  }
+});
+
+test('a stored imperial page stays imperial when metric units are chosen in Preferences', async () => {
+  const { inPreferredLengthUnit, setPreferredAreaUnit, setPreferredLengthUnit, setPreferredVolumeUnit } = await import('@nb/measure');
+  // 1/4" = 1'-0": 18 points of paper (a quarter inch) are one foot, 0.3048 / 18 m per point.
+  const stored: Scale = { metersPerPoint: 0.3048 / 18, unit: 'ft', feetInches: true, precision: 16, label: '1/4" = 1\'-0"' };
+  setPreferredLengthUnit('mm');
+  setPreferredAreaUnit('m');
+  setPreferredVolumeUnit('m');
+  try {
+    assert.equal(inPreferredLengthUnit(stored), stored);
+    const { vp, volumeMeasure } = await savedWith(stored);
+    for (const m of [vp, volumeMeasure]) {
+      assert.equal(text(first(m, 'X').lookup(PDFName.of('U'))), 'ft');
+      // A foot per 18 points, so 1/18 ft per point; a point of paper is 0.0254 / 72 m, which is 1/864 ft.
+      near(n(first(m, 'X'), 'C'), 1 / 18);
+      near(n(m, 'TargetUnitConversion'), 1 / 864);
+      assert.equal(text(m.lookup(PDFName.of('R'))), '1/4" = 1\'-0"');
+      assert.equal(text(first(m, 'A').lookup(PDFName.of('U'))), 'sf');
+      near(n(first(m, 'A'), 'C'), 1);
+      assert.equal(text(first(m, 'V').lookup(PDFName.of('U'))), 'cf');
+    }
+  } finally {
+    setPreferredLengthUnit(null);
+    setPreferredAreaUnit(null);
+    setPreferredVolumeUnit(null);
+  }
+});
+
+test("/R is made from the scale unless its label is already paper = real in the scale's own unit", async () => {
+  const mm100 = POINT_M * 100;
+  const rOf = async (s: Scale) => text((await savedWith(s)).vp.lookup(PDFName.of('R')));
+  // A label reworded from metres: /X is in mm, so it must not say "1 m = 100 m".
+  assert.equal(await rOf({ metersPerPoint: mm100, unit: 'mm', feetInches: false, precision: 0, label: '1 m = 100 m' }), '1 mm = 100 mm');
+  // A calibrated scale has no equation of its own.
+  assert.equal(await rOf({ metersPerPoint: mm100, unit: 'mm', feetInches: false, precision: 0, label: 'Calibrated' }), '1 mm = 100 mm');
+  // 1 inch = 10 ft: 0.3048 m × 10 over 72 points.
+  assert.equal(await rOf({ metersPerPoint: (0.3048 * 10) / 72, unit: 'ft', feetInches: true, precision: 16, label: 'Calibrated' }), '1 in = 10 ft');
+  // An imperial preset keeps its label.
+  assert.equal(await rOf({ metersPerPoint: 0.3048 / 18, unit: 'ft', feetInches: true, precision: 16, label: '1/4" = 1\'-0"' }), '1/4" = 1\'-0"');
+  // The same label on a scale of 9 points to the foot (an eighth of an inch) is not kept.
+  assert.equal(await rOf({ metersPerPoint: 0.3048 / 9, unit: 'ft', feetInches: true, precision: 16, label: '1/4" = 1\'-0"' }), '1/8 in = 1 ft');
+});

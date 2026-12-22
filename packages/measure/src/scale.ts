@@ -221,6 +221,11 @@ export const VOLUME_LABELS: Record<LengthUnit, string> = {
 };
 
 const METRIC_UNITS: ReadonlySet<LengthUnit> = new Set(['mm', 'cm', 'm', 'km']);
+// The three preferred units below are process-wide state, set only by the web app's settings
+// (apps/web/src/settings). A PDF written while they are set (the web app) has its areas and volumes in
+// them, and its lengths when the caller passes scales through `inPreferredLengthUnit`, as the stores do;
+// a caller that never sets them (sync, desktop, headless, tests) writes each scale's own units. A caller
+// that must save as the app does sets them first and resets them afterwards (a test: in a `finally`).
 let preferredAreaUnit: LengthUnit | null = null;
 let preferredVolumeUnit: LengthUnit | null = null;
 
@@ -253,8 +258,10 @@ const shownScales = new WeakMap<Scale, { unit: LengthUnit; scale: Scale }>();
 
 /**
  * `scale` as it is shown: lengths in the preferred length unit when the scale is in the same unit
- * system, at the same real size. The precision becomes the unit's own (whole mm, 0.01 m) unless inch
- * fractions stay (ft and in). The same object comes back for the same scale and preference.
+ * system, at the same real size. The precision becomes the new unit's own default (whole mm, 0.01 m)
+ * when the old one was its unit's default; one the user set keeps its resolution (a metre scale at 3
+ * decimals, which is 1 mm, shows whole mm; at 4, tenths of a mm). Inch fractions stay (ft and in).
+ * The same object comes back for the same scale and preference.
  */
 export function inPreferredLengthUnit(scale: Scale): Scale {
   const unit = preferredLengthUnit;
@@ -262,9 +269,16 @@ export function inPreferredLengthUnit(scale: Scale): Scale {
   const hit = shownScales.get(scale);
   if (hit?.unit === unit) return hit.scale;
   const feetInches = scale.feetInches && (unit === 'ft' || unit === 'in');
-  const shown: Scale = { ...scale, unit, feetInches, precision: feetInches ? scale.precision : UNIT_PRECISION[unit] };
+  const shown: Scale = { ...scale, unit, feetInches, precision: feetInches ? scale.precision : precisionIn(scale, unit) };
   shownScales.set(scale, { unit, scale: shown });
   return shown;
+}
+
+/** Decimal places for `scale`'s lengths in `unit`: its default, or the resolution the scale has now. */
+function precisionIn(scale: Scale, unit: LengthUnit): number {
+  if (scale.precision === UNIT_PRECISION[scale.unit]) return UNIT_PRECISION[unit];
+  const places = scale.precision - Math.log10(METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[unit]);
+  return Math.max(0, Math.round(places));
 }
 
 const shownLists = new WeakMap<object, { unit: LengthUnit | null; out: object }>();
