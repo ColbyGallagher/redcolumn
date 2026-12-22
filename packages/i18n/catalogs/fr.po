@@ -574,6 +574,10 @@ msgid "Create"
 msgstr "Créer"
 
 #: apps/web/src/App.tsx
+msgid "Create Similar"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Create {count} form {count2, plural, one {field} other {fields}} ({count3} check boxes) where the page has fill-in lines and boxes? They can be renamed or deleted in the Forms panel."
 msgstr "Créer {count} {count2, plural, one {champ} other {champs}} de formulaire ({count3} cases à cocher) là où la page comporte des lignes et des cases à remplir ? Ils pourront être renommés ou supprimés dans le panneau Formulaires."
 
@@ -1221,6 +1225,10 @@ msgstr "Nouveau jeu d’outils"
 #: apps/web/src/App.tsx
 msgid "New Tool Set…"
 msgstr "Nouveau jeu d’outils…"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "New Window for This Document"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "New from template failed: {value}"
@@ -2229,6 +2237,10 @@ msgstr "Le moteur de rendu PDF a redémarré. {lost} {lost2, plural, one {docume
 #: apps/web/src/App.tsx
 msgid "The PDF renderer stopped again. Use Retry on the page to restart it."
 msgstr "Le moteur de rendu PDF s’est de nouveau arrêté. Utilisez Réessayer sur la page pour le redémarrer."
+
+#: apps/web/src/App.tsx
+msgid "The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "The browser blocked the new window. Allow pop-ups for this site and try again."
@@ -7373,7 +7385,7 @@ msgstr ""
 msgid "Customize Toolbars"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -13795,11 +13807,6 @@ msgstr "in (défini par Unités)"
 msgid "mm (set by Units)"
 msgstr "mm (défini par Unités)"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
-msgctxt "tool"
-msgid "Smart Fill"
-msgstr "Remplissage intelligent"
-
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds"
 msgstr ""
@@ -13807,6 +13814,11 @@ msgstr ""
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds (0: off)"
 msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
+msgctxt "tool"
+msgid "Smart Fill"
+msgstr "Remplissage intelligent"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "{count, plural, one {# Digital ID} other {# Digital IDs}} added."
@@ -16751,6 +16763,10 @@ msgstr ""
 #: apps/web/src/components/Ribbon.tsx
 msgid "New Blank PDF"
 msgstr "Nouveau PDF vierge"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "New Window"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "No plans"

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { hostWindowOf, pixelRatioOf } from './hostWindow.ts';
+import { hostWindowOf, isTypingTarget, pixelRatioOf } from './hostWindow.ts';
 
 describe('hostWindowOf', () => {
   const main = { name: 'main' };
@@ -28,5 +28,24 @@ describe('pixelRatioOf', () => {
     assert.equal(pixelRatioOf(null), 1);
     assert.equal(pixelRatioOf({ devicePixelRatio: 0 }), 1);
     assert.equal(pixelRatioOf({ devicePixelRatio: Number.NaN }), 1);
+  });
+});
+
+describe('isTypingTarget', () => {
+  const el = (tagName: string, role: string | null = null) => ({ tagName, getAttribute: (n: string) => (n === 'role' ? role : null) });
+
+  it('is true for text fields, whatever window made them (no instanceof)', () => {
+    assert.equal(isTypingTarget(el('INPUT')), true);
+    assert.equal(isTypingTarget(el('textarea')), true);
+    assert.equal(isTypingTarget(el('SELECT')), true);
+    assert.equal(isTypingTarget(el('DIV', 'combobox')), true);
+  });
+
+  it('is false for the page, a canvas, a button, or no target', () => {
+    assert.equal(isTypingTarget(el('BODY')), false);
+    assert.equal(isTypingTarget(el('CANVAS')), false);
+    assert.equal(isTypingTarget(el('BUTTON', 'tab')), false);
+    assert.equal(isTypingTarget(null), false);
+    assert.equal(isTypingTarget({}), false);
   });
 });

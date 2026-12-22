@@ -260,12 +260,13 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     };
     el.addEventListener('beforeinput', onBefore);
     const onSelect = () => {
-      if (document.activeElement === el) updatePressed();
+      if (el.ownerDocument.activeElement === el) updatePressed();
     };
-    document.addEventListener('selectionchange', onSelect);
+    const doc = el.ownerDocument;
+    doc.addEventListener('selectionchange', onSelect);
     return () => {
       el.removeEventListener('beforeinput', onBefore);
-      document.removeEventListener('selectionchange', onSelect);
+      doc.removeEventListener('selectionchange', onSelect);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
