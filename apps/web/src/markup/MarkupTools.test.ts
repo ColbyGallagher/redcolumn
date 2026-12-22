@@ -3345,6 +3345,45 @@ test('Shift+Space steps down through the markups stacked under the pointer', asy
   assert.deepEqual(grouped, [both, [bottom], both]);
 });
 
+test('Pick Line started from the Measurement tab creates a length and asks for a scale first', async () => {
+  const scalePrompts: { page: number; tool: string }[] = [];
+  const h = await setup({ onScaleRequired: (page, tool) => scalePrompts.push({ page, tool }) });
+  const prevReuse = settings.get().reuseTool;
+  settings.set({ reuseTool: true });
+  try {
+    const index = new SnapIndex(new Float32Array([0, 0, 80, 0, 80, 0, 80, 100, 80, 100, 0, 100]));
+    h.tools.setSnapSource(async () => index);
+    h.tools.setTool('pickLine');
+    h.tools.setPickOrigin('measure');
+    assert.equal(h.tools.getState().pickAs, 'length');
+    h.tools.hover([40, 1], 0);
+    await settle();
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.deepEqual(scalePrompts, [{ page: 0, tool: 'pickLine' }]);
+    assert.equal(h.store.all().length, 0);
+    h.store.setScale([0], { metersPerPoint: METERS_PER_UNIT.ft / 10, unit: 'ft', label: '10 pt = 1 ft', feetInches: true, precision: 2 });
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(h.store.all()[0]!.type, 'length');
+    // Chain promotes to polylength.
+    h.tools.cycleVectorPick(1);
+    click(h.tools, [40, 1]);
+    await settle();
+    assert.equal(h.store.all()[1]!.type, 'polylength');
+    // The Markup tab starts simple markups again, but an explicit Create as choice wins over either tab.
+    h.tools.setPickOrigin('markup');
+    assert.equal(h.tools.getState().pickAs, 'line');
+    h.tools.setPickAs('area');
+    h.tools.setPickOrigin('measure');
+    assert.equal(h.tools.getState().pickAs, 'area');
+    h.tools.setPickOrigin('markup');
+    assert.equal(h.tools.getState().pickAs, 'area');
+  } finally {
+    settings.set({ reuseTool: prevReuse });
+  }
+});
+
 test('the preview of a tool that places a copy is where placing puts it, curves included', async () => {
   const { store, tools } = await setup();
   // A triangle whose first side bows: its points span x 0 to 40 and y 0 to 20, middle (20, 10).
