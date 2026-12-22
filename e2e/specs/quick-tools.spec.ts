@@ -4,6 +4,8 @@ import { expect, test } from '../support/app.ts';
 // the slot for key 3 runs when 3 is pressed, unless the key is typed into a text field.
 
 test.describe('quick tools', () => {
+  test.use({ toolbar: 'ribbon' });
+
   test('a tool on key 3 arms with the key, and not while typing in a text field', async ({ app }) => {
     const { page } = app;
     await app.open('plan.pdf');
@@ -42,5 +44,23 @@ test.describe('quick tools', () => {
     await expect(field).toHaveValue('3');
     await expect(tool).not.toHaveClass(/\bactive\b/);
     expect((await app.toolState()).tool).toBe('select');
+  });
+
+  test('Customize Toolbars shows and hides the column, and Reset Ribbon brings it back', async ({ app }) => {
+    const { page } = app;
+    await app.open('plan.pdf');
+    const column = page.getByRole('complementary', { name: 'Quick Tools' });
+    await expect(column).toBeVisible();
+
+    await app.cmd('window.customizeToolbars');
+    const dialog = page.getByRole('dialog', { name: 'Customize Toolbars' });
+    const box = dialog.getByRole('checkbox', { name: 'Quick Tools' });
+    await box.uncheck();
+    await expect(column).toBeHidden();
+
+    // Reset Ribbon (shown with the ribbon) puts the column back.
+    await dialog.getByRole('button', { name: 'Reset Ribbon' }).click();
+    await expect(box).toBeChecked();
+    await expect(column).toBeVisible();
   });
 });
