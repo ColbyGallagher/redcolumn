@@ -5757,7 +5757,7 @@ msgstr "Tal como impresso"
 msgid "Black"
 msgstr "Preto"
 
-#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Colour"
 msgstr "Cor"
 
@@ -6069,13 +6069,9 @@ msgstr "{count, plural, one {# resposta} other {# respostas}}"
 msgid "{open} open, {closed} closed on {count, plural, one {# sheet} other {# sheets}}"
 msgstr "{open} abertos, {closed} fechados em {count, plural, one {# folha} other {# folhas}}"
 
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/processSettings.ts
-msgid "Custom"
-msgstr "Personalizado"
-
 #: apps/web/src/components/ColorMenu.tsx
-msgid "Custom {colour}"
-msgstr "{colour} personalizado"
+msgid "Empty: drag a recent color here to save it"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
 msgid "Mixed"
@@ -6083,11 +6079,31 @@ msgstr "Misto"
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "More colors…"
-msgstr "Mais cores…"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "{colour} (right-click or press Delete to remove)"
-msgstr "{colour} (clique com o botão direito ou prima Delete para remover)"
+msgid "Recent colors"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Recent {colour}"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Saved colors"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "Saved {colour}"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "{colour} (drag to move, right-click or press Delete to remove)"
+msgstr ""
+
+#: apps/web/src/components/ColorMenu.tsx
+msgid "{colour}: recent. Drag it into a saved slot to keep it."
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "{label}: hex"
@@ -6095,7 +6111,7 @@ msgstr "{label}: hexadecimal"
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "{label}: more colors"
-msgstr "{label}: mais cores"
+msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "{name} (mixed)"
@@ -6172,6 +6188,10 @@ msgstr "Opções"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
 msgstr "Colunas ({count})"
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/review/processSettings.ts
+msgid "Custom"
+msgstr "Personalizado"
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Custom columns"
@@ -7257,7 +7277,7 @@ msgstr "Quadrado"
 msgid "Symbol name"
 msgstr "Nome do símbolo"
 
-#: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Text color"
 msgstr "Cor do texto"
 
@@ -8509,7 +8529,7 @@ msgstr ""
 msgid "Submit the form data"
 msgstr "Enviar os dados do formulário"
 
-#: apps/web/src/components/FormsPanel.tsx
+#: apps/web/src/components/FormsPanel.tsx apps/web/src/components/TextEditor.tsx
 msgid "Text colour"
 msgstr "Cor do texto"
 
@@ -13637,6 +13657,14 @@ msgid "Fit to paper"
 msgstr "Ajustar ao papel"
 
 #: apps/web/src/components/PrintDialog.tsx
+msgid "Flip on long edge"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Flip on short edge"
+msgstr ""
+
+#: apps/web/src/components/PrintDialog.tsx
 msgid "Landscape"
 msgstr "Horizontal"
 
@@ -13647,6 +13675,10 @@ msgstr "Várias páginas por folha"
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Next sheet"
 msgstr "Folha seguinte"
+
+#: apps/web/src/components/PrintDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/connect/AccountSecurityPanel.tsx
+msgid "Off"
+msgstr "Desativado"
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Page scaling"
@@ -13679,6 +13711,10 @@ msgstr "Imprimir em escala de cinzentos"
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Printer"
 msgstr "Impressora"
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Printer setting"
+msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Properties…"
@@ -13719,6 +13755,10 @@ msgstr "Folha {sheet} de {count}"
 #: apps/web/src/components/PrintDialog.tsx
 msgid "Tile large pages"
 msgstr "Dividir páginas grandes em mosaicos"
+
+#: apps/web/src/components/PrintDialog.tsx
+msgid "Two-sided"
+msgstr ""
 
 #: apps/web/src/components/PrintDialog.tsx
 msgid "{columns} across × {rows} down"
@@ -19945,6 +19985,10 @@ msgid "Lettered list"
 msgstr "Lista com letras"
 
 #: apps/web/src/components/TextEditor.tsx
+msgid "More text colours: the palette, recent and saved colours, any colour"
+msgstr ""
+
+#: apps/web/src/components/TextEditor.tsx
 msgid "Numbered list (Ctrl+Shift+7)"
 msgstr "Lista numerada (Ctrl+Shift+7)"
 
@@ -20291,6 +20335,10 @@ msgstr "Cor de preenchimento da caixa de texto"
 #: apps/web/src/components/ToolBar.tsx
 msgid "Text box fill color: the background of the text box"
 msgstr "Cor de preenchimento da caixa de texto: o fundo da caixa de texto"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Text color: any color, or the same as the line"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Text style"
@@ -20669,10 +20717,6 @@ msgstr "Nome {input}"
 #: apps/web/src/components/ToolLibraryReview.tsx
 msgid "No grouping tools yet. Your AI client can propose one (propose_grouping_tool), such as “doors by fire rating”."
 msgstr "Ainda não há ferramentas de agrupamento. O seu cliente de IA pode propor uma (propose_grouping_tool), como “portas por resistência ao fogo”."
-
-#: apps/web/src/components/ToolLibraryReview.tsx apps/web/src/connect/AccountSecurityPanel.tsx
-msgid "Off"
-msgstr "Desativado"
 
 #: apps/web/src/components/ToolLibraryReview.tsx
 msgid "Propose this tool's grouping for the document on screen"

@@ -1297,6 +1297,21 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           <FormatToggle on={!!textStyle.strikethrough} mixed={textMixedOf('strikethrough', (v) => !!v)} disabled={!enabled} label="S" title={msg('Strikethrough')} className="s" onChange={(v) => applyText(textType, { strikethrough: v || undefined })} />
         </span>
       )}
+      {textStyle && textType && textCaps!.font && (
+        <ColorMenu
+          label={msg('Text color')}
+          short={msg('Text')}
+          title={msg('Text color: any color, or the same as the line')}
+          icon={STYLE_ICONS.textColor}
+          value={textStyle.textColor ?? null}
+          fallback={textStyle.stroke}
+          mixed={textMixedOf('textColor', (v) => v ?? null)}
+          noneLabel={msg('Same as line')}
+          disabled={!enabled}
+          onChange={(c) => applyText(textType, { textColor: c ?? undefined })}
+          onPreview={(c) => previewText(textType, c === undefined ? null : { textColor: c ?? undefined })}
+        />
+      )}
       </PropLine>
       <PropLine>
       {textStyle && textType && textCaps!.font && textCaps!.textLayout && (

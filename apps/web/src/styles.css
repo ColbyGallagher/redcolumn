@@ -1437,6 +1437,31 @@ select[size] {
   padding: 0 2px;
 }
 
+.text-editor-bar .color-menu.swatch {
+  display: inline-flex;
+  align-items: center;
+}
+
+.text-editor-bar .color-field.glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 20px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.text-editor-bar .color-field.glyph:hover,
+.text-editor-bar .color-field.glyph.open {
+  outline: 0;
+  background: var(--border);
+}
+
 .text-editor-bar .swatch-button span {
   display: block;
   width: 12px;
@@ -3786,6 +3811,50 @@ select[size] {
   cursor: pointer;
 }
 
+.color-grid.saved {
+  grid-template-columns: repeat(5, 22px);
+}
+
+.color-swatch.empty {
+  display: block;
+  border-style: dashed;
+  background: transparent;
+  cursor: default;
+}
+
+.color-swatch.empty:hover {
+  outline: none;
+}
+
+.color-swatch.drop {
+  outline: 2px solid var(--accent);
+}
+
+/* A colour in a dialog or panel: a swatch that opens the colour menu. */
+.color-menu.swatch {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.color-field {
+  width: 28px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.color-field:hover:not(:disabled),
+.color-field.open {
+  outline: 2px solid var(--accent);
+}
+
+.color-field:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .color-swatch:hover {
   outline: 2px solid var(--accent);
 }
@@ -3816,12 +3885,35 @@ select[size] {
   background: var(--surface-active);
 }
 
+/* The colour wheel: red, green and blue blending round. It marks the custom colour picker. */
+.colour-wheel,
+.color-more input[type='color'] {
+  background: conic-gradient(#ff3b30, #ffcc00, #34c759, #00c7be, #0a84ff, #bf5af2, #ff3b30);
+}
+
+.colour-wheel {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
 .color-more input[type='color'] {
   width: 22px;
   height: 22px;
   padding: 0;
   border: 1px solid var(--border);
-  background: none;
+  border-radius: 50%;
+  appearance: none;
+}
+
+.color-more input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-more input[type='color']::-webkit-color-swatch {
+  border: 0;
+  background: transparent;
 }
 
 .color-hex {
