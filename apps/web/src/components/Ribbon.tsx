@@ -928,7 +928,7 @@ function RibbonCustomizer({ tabs, onClose }: { tabs: { id: TabId; label: string;
         }}
       >
         <h3>{msg('Customize Ribbon')}</h3>
-        <p>{msg('Tick the groups to show on each tab, and whether the Quick Tools column shows beside the page.')}</p>
+        <p>{msg('Tick the groups to show on each tab.')}</p>
         <div className="rb-customize-list">
           {tabs.map((t) => (
             <fieldset key={t.id}>

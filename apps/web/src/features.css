@@ -515,7 +515,8 @@
 }
 
 /* Quick Tools: the key that runs a tool, in the corner of its button. */
-.tool-item { position: relative; }
+.toolset-items .tool-item,
+.quick-tools .tool-item { position: relative; }
 .tool-quickkey {
   position: absolute;
   top: 1px;

@@ -16568,8 +16568,8 @@ msgid "This model has no storeys or elevations to open"
 msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
-msgid "Tick the groups to show on each tab, and whether the Quick Tools column shows beside the page."
-msgstr ""
+msgid "Tick the groups to show on each tab."
+msgstr "Cochez les groupes à afficher sur chaque onglet."
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Toolbar display options"
