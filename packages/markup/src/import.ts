@@ -1,3 +1,4 @@
+import { markEditedLinks, remapLinkColumns, sanitizeFieldLinks } from './fieldLinks';
 import { sanitizeAiOrigin } from './aiReview';
 import { isLinkKind, type DetectedLink, type LinkKind } from '@nb/sheets';
 import { bulgeThrough, DEFAULT_SCALE, METERS_PER_UNIT, type Scale } from '@nb/measure';
@@ -432,6 +433,13 @@ export function importAnnotations(
             continue;
           }
           if (m.type === 'count') ourCounts.set(m.id, { markup: m, perItem });
+          // Linked custom column fields: a value changed in another program breaks its link.
+          const links = sanitizeFieldLinks(m.fieldLinks);
+          if (links) {
+            m.fieldLinks = links;
+            if (extras?.columns.length) remapLinkColumns(m, new Set(extras.columns.flatMap((c) => (str(c.Name)?.trim() ? [str(c.Name)!.trim()] : []))));
+            markEditedLinks(m);
+          } else delete m.fieldLinks;
           // An AI draft's record is checked like anything else read from a file.
           if (m.ai !== undefined) {
             const ai = sanitizeAiOrigin(m.ai);

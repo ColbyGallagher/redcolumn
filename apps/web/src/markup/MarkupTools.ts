@@ -765,6 +765,12 @@ export class MarkupTools implements ViewerOverlay {
   private cadPending = false;
   /** The markups the pointer is over that the tool's next click would pick (highlighted so it is clear what a click takes). */
   private pickIds: string[] = [];
+  /**
+   * Linking to markup values on the drawing: while set, clicking a markup hands it to `onPick`
+   * (which adds it to, or takes it from, a field's link) instead of selecting it, and the markups
+   * `picked` returns stay highlighted. Clicks off markups pan as usual.
+   */
+  private linkPick: { picked: () => ReadonlySet<string>; onPick: (id: string) => void } | null = null;
   private hoveredLink: string | null = null;
   /** The markup Shift+Space picked: while it stays selected, the pointer takes it over those above it. */
   private cycled: string | null = null;
@@ -3838,6 +3844,17 @@ export class MarkupTools implements ViewerOverlay {
     // Pressing anywhere else lets go of selected text (a drag over words picks new text).
     if (e.button === 0) this.clearTextSelection();
 
+    // Picking markups for a field's link: a markup clicked joins or leaves the link.
+    if (this.linkPick && e.button === 0) {
+      const hit = this.hitAt(toPoint(pt));
+      if (hit) {
+        this.linkPick.onPick(hit.id);
+        this.viewer.invalidate();
+        return true;
+      }
+      return false;
+    }
+
     // Adding a leader to a callout or text box: left-click places the arrow tip, right-click cancels.
     if (this.gesture?.kind === 'calloutLeader') {
       const g = this.gesture;
@@ -4978,6 +4995,7 @@ export class MarkupTools implements ViewerOverlay {
       return 'crosshair';
     }
     this.updatePickTargets(pageIndex, toPoint(pt));
+    if (this.linkPick) return this.pickIds.length ? 'copy' : 'grab';
     // A selected markup hanging over onto this page can be grabbed here.
     if (tool === 'select' && !this.gesture && this.overhangTarget(pt, pageIndex)) return 'move';
     if (tool === 'stitchMove') return this.viewer.isStitched ? 'move' : 'not-allowed';
@@ -5854,6 +5872,10 @@ export class MarkupTools implements ViewerOverlay {
   private pickTargetsAt(pageIndex: number, p: Point): Markup[] {
     const { tool, painterSource } = this.state;
     if (!this.store || this.gesture) return [];
+    if (this.linkPick) {
+      const hit = this.hitAt(p);
+      return hit ? [hit] : [];
+    }
     if (tool !== 'offset' && tool !== 'painter' && tool !== 'scaleLength' && !isCadTool(tool)) return [];
     if (isCadTool(tool)) return this.cad ? cadPickTarget(tool, this.cad.picks, p, this.cadContext(pageIndex, lastModifiers.shiftKey)) : [];
     const ctx = this.cadContext(pageIndex, false);
@@ -5868,6 +5890,22 @@ export class MarkupTools implements ViewerOverlay {
     return [];
   }
 
+  /**
+   * Starts picking markups on the drawing for a field's link (Linking to markup values), or ends
+   * it with null. Clicking a markup calls `onPick` with its id; `picked` are shown highlighted.
+   */
+  setLinkPick(session: { picked: () => ReadonlySet<string>; onPick: (id: string) => void } | null) {
+    this.linkPick = session;
+    this.pickIds = [];
+    if (session) this.setGesture(null);
+    this.viewer.invalidate();
+  }
+
+  /** Whether markups are being picked for a field's link. */
+  get linkPicking(): boolean {
+    return !!this.linkPick;
+  }
+
   /** Follows the pointer: highlights what the next click would pick, redrawing only when that changes. */
   private updatePickTargets(pageIndex: number, p: Point) {
     const ids = this.pickTargetsAt(pageIndex, p).map((m) => m.id);
@@ -5878,7 +5916,8 @@ export class MarkupTools implements ViewerOverlay {
 
   /** The highlight on the markups the next click would pick. */
   private drawPickTargets(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number) {
-    for (const id of this.pickIds) {
+    const ids = this.linkPick ? new Set([...this.linkPick.picked(), ...this.pickIds]) : this.pickIds;
+    for (const id of ids) {
       const m = this.store?.get(id);
       if (m && m.pageIndex === pageIndex) drawPickHighlight(ctx, m, zoom);
     }

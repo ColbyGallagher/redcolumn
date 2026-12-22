@@ -213,6 +213,8 @@ import {
 import { Model3dDisplayPanel } from './model3d/DisplayPanel';
 import { gridAtPage, ringAround, type SheetHit } from './model3d/links';
 import { useIssueSync } from './model3d/useIssueSync';
+import { useFieldLinkSync } from './columns/useFieldLinkSync';
+import { LinkPickBar } from './components/LinkPickBar';
 import type { SheetSource } from './model3d/sheetOverlays';
 import { convertAsJob, convertFile } from './cad/open';
 import { cadSession, useCadConversion } from './cad/session';
@@ -9842,6 +9844,9 @@ export function App() {
           }));
       });
 
+  // Custom column fields linked to other markups follow them.
+  useFieldLinkSync([...pdfTabs(tabsA), ...pdfTabs(tabsB)].map((t) => t.store));
+
   // Issues raised in open models and their markups on open sheets kept in step.
   useIssueSync(
     [...tabsA, ...tabsB].flatMap((t) => (t.kind === 'model' ? [t.file.hash] : [])),
@@ -12047,6 +12052,8 @@ export function App() {
                 {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}
                 {ctl && open && <SlowDrawingPrompt viewer={ctl.viewer} doc={open.doc} fileId={open.file.id} />}
                 {open && <CadReportBar fileId={open.file.id} onConvertAgain={() => setCadAgain(open.file.id)} />}
+                {/* Linking to markup values: the bar sits at the bottom of the pane in front, above its page bar. */}
+                {!paneB && <LinkPickBar tools={activeTools ?? null} cellContext={cellContext} />}
                 {open && suggestion?.fileId === open.file.id && (
                   <div className="slow-drawing standard-suggestion" role="status">
                     <p>
@@ -12132,6 +12139,7 @@ export function App() {
                       <RecoveredMarkupsBar onKeep={() => { recoveredKept.add(openB.file.id); setSavedTick((n) => n + 1); }} onDiscard={() => void discardUnsavedChanges(openB)} />
                     )}
                     {openB && <CadReportBar fileId={openB.file.id} onConvertAgain={() => setCadAgain(openB.file.id)} />}
+                    {paneB && <LinkPickBar tools={activeTools ?? null} cellContext={cellContext} />}
                     {ctlB && openB && toolsStateB.textSelection && (
                       <TextSelectionBar tools={ctlB.tools} length={toolsStateB.textSelection.text.length} readOnly={openB.store.readOnly} onCopy={() => copyMarkups('b')} />
                     )}
