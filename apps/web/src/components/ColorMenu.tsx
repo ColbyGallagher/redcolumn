@@ -257,8 +257,8 @@ export function ColorMenu({ label, short, icon, value, fallback, onChange, onPre
               )),
             )}
           </div>
-          <div className="color-pop-title">{msg('Recent colours')}</div>
-          <div className="color-grid saved" role="group" aria-label={msg('Recent colours')}>
+          <div className="color-pop-title">{msg('Recent colors')}</div>
+          <div className="color-grid saved" role="group" aria-label={msg('Recent colors')}>
             {Array.from({ length: RECENT_COLORS }, (_, i) => {
               const c = recent[i];
               return c ? (
@@ -281,8 +281,8 @@ export function ColorMenu({ label, short, icon, value, fallback, onChange, onPre
               );
             })}
           </div>
-          <div className="color-pop-title">{msg('Saved colours')}</div>
-          <div className="color-grid saved" role="group" aria-label={msg('Saved colours')}>
+          <div className="color-pop-title">{msg('Saved colors')}</div>
+          <div className="color-grid saved" role="group" aria-label={msg('Saved colors')}>
             {saved.map((c, i) =>
               c ? (
                 <button
@@ -319,7 +319,7 @@ export function ColorMenu({ label, short, icon, value, fallback, onChange, onPre
                 <span
                   key={`s${i}`}
                   className={`color-swatch empty slot${dragOver === i ? ' drop' : ''}`}
-                  title={msg('Empty: drag a recent colour here to save it')}
+                  title={msg('Empty: drag a recent color here to save it')}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setDragOver(i);
@@ -347,9 +347,9 @@ export function ColorMenu({ label, short, icon, value, fallback, onChange, onPre
               }
             }}
           >
-            <input ref={native} type="color" onClick={() => (before.current = null)} aria-label={msg('{label}: more colours', { label })} value={dragged ?? value ?? fallback ?? '#ffffff'} onChange={(e) => drag(e.target.value)}
+            <input ref={native} type="color" onClick={() => (before.current = null)} aria-label={msg('{label}: more colors', { label })} value={dragged ?? value ?? fallback ?? '#ffffff'} onChange={(e) => drag(e.target.value)}
             />
-            {msg('More colours…')}
+            {msg('More colors…')}
           </label>
           <form
             className="color-hex"
@@ -381,7 +381,7 @@ export function ColorMenu({ label, short, icon, value, fallback, onChange, onPre
 }
 
 /**
- * A colour as a small swatch that opens the colour menu (palette, recent and saved colours, more colours, hex):
+ * A colour as a small swatch that opens the colour menu (palette, recent and saved colours, more colors, hex):
  * the one colour control for dialogs and panels, in place of the browser's own picker.
  */
 export function ColorField({ value, onChange, disabled, id, title, autoFocus, 'aria-label': label }: { value: string; onChange: (color: string) => void; disabled?: boolean; id?: string; title?: string; autoFocus?: boolean; 'aria-label'?: string }) {

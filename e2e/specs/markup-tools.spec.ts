@@ -667,7 +667,7 @@ test.describe('markup tools', () => {
     await fill.click();
     const menu = app.page.getByRole('dialog', { name: 'Fill color' });
     // The picker fires `input` all through a drag and `change` once when it is committed.
-    await menu.getByLabel('Fill color: more colours').evaluate((el: HTMLInputElement) => {
+    await menu.getByLabel('Fill color: more colors').evaluate((el: HTMLInputElement) => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
       for (const v of ['#111111', '#222222', '#334455']) {
         set.call(el, v);

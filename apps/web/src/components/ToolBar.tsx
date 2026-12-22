@@ -1283,9 +1283,9 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
       )}
       {textStyle && textType && textCaps!.font && (
         <ColorMenu
-          label={msg('Text colour')}
+          label={msg('Text color')}
           short={msg('Text')}
-          title={msg('Text colour: any colour, or the same as the line')}
+          title={msg('Text color: any color, or the same as the line')}
           icon={STYLE_ICONS.textColor}
           value={textStyle.textColor ?? null}
           fallback={textStyle.stroke}

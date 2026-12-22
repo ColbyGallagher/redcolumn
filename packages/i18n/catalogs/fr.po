@@ -6070,7 +6070,7 @@ msgid "{open} open, {closed} closed on {count, plural, one {# sheet} other {# sh
 msgstr "{open} ouverts, {closed} clos sur {count, plural, one {# feuille} other {# feuilles}}"
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "Empty: drag a recent colour here to save it"
+msgid "Empty: drag a recent color here to save it"
 msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
@@ -6078,11 +6078,11 @@ msgid "Mixed"
 msgstr "Mixte"
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "More colours…"
+msgid "More colors…"
 msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "Recent colours"
+msgid "Recent colors"
 msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
@@ -6090,7 +6090,7 @@ msgid "Recent {colour}"
 msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "Saved colours"
+msgid "Saved colors"
 msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
@@ -6110,7 +6110,7 @@ msgid "{label}: hex"
 msgstr "{label} : hexadécimal"
 
 #: apps/web/src/components/ColorMenu.tsx
-msgid "{label}: more colours"
+msgid "{label}: more colors"
 msgstr ""
 
 #: apps/web/src/components/ColorMenu.tsx
@@ -7277,7 +7277,7 @@ msgstr "Carré"
 msgid "Symbol name"
 msgstr "Nom du symbole"
 
-#: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Text color"
 msgstr "Couleur du texte"
 
@@ -8529,7 +8529,7 @@ msgstr ""
 msgid "Submit the form data"
 msgstr "Envoyer les données du formulaire"
 
-#: apps/web/src/components/FormsPanel.tsx apps/web/src/components/TextEditor.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/components/FormsPanel.tsx apps/web/src/components/TextEditor.tsx
 msgid "Text colour"
 msgstr "Couleur du texte"
 
@@ -20280,7 +20280,7 @@ msgid "Text box fill color: the background of the text box"
 msgstr "Couleur de remplissage de la zone de texte : l’arrière-plan de la zone de texte"
 
 #: apps/web/src/components/ToolBar.tsx
-msgid "Text colour: any colour, or the same as the line"
+msgid "Text color: any color, or the same as the line"
 msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
