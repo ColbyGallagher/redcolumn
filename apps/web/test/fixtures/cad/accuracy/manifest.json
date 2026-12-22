@@ -1,0 +1,1097 @@
+{
+  "generator": "scripts/make_cad_accuracy_corpus.py",
+  "ezdxf": "1.4.5",
+  "tolerance": {
+    "length": "1/16 in",
+    "lengthMeters": 0.0015875
+  },
+  "drawings": {
+    "entities": {
+      "units": "ft",
+      "pages": [
+        "E-101"
+      ],
+      "scales": {
+        "E-101": [
+          "1/8\" = 1'-0\""
+        ]
+      },
+      "text": [
+        "TEXT ÄÖÜ 1/2\"",
+        "MTEXT first",
+        "second 50%"
+      ],
+      "targets": [
+        {
+          "id": "LINE",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              252.0,
+              207.0
+            ],
+            [
+              342.0,
+              207.0
+            ]
+          ],
+          "expected": 120.0,
+          "unit": "in",
+          "shows": "10'-0\""
+        },
+        {
+          "id": "LWPOLYLINE bulge chord",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              252.0,
+              297.0
+            ],
+            [
+              306.0,
+              297.0
+            ]
+          ],
+          "expected": 72.0,
+          "unit": "in",
+          "shows": "6'-0\""
+        },
+        {
+          "id": "LWPOLYLINE straight",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              306.0,
+              297.0
+            ],
+            [
+              306.0,
+              353.25
+            ]
+          ],
+          "expected": 75.0,
+          "unit": "in",
+          "shows": "6'-3\""
+        },
+        {
+          "id": "POLYLINE",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              432.0,
+              207.0
+            ],
+            [
+              499.5,
+              207.0
+            ]
+          ],
+          "expected": 90.0,
+          "unit": "in",
+          "shows": "7'-6\""
+        },
+        {
+          "id": "CIRCLE diameter",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              576.0,
+              252.0
+            ],
+            [
+              648.0,
+              252.0
+            ]
+          ],
+          "expected": 96.0,
+          "unit": "in",
+          "shows": "8'-0\""
+        },
+        {
+          "id": "ARC chord",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              785.971143,
+              229.5
+            ],
+            [
+              724.5,
+              245.971143
+            ]
+          ],
+          "expected": 84.85281374238569,
+          "unit": "in"
+        },
+        {
+          "id": "ELLIPSE major axis",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              828.0,
+              387.0
+            ],
+            [
+              936.0,
+              387.0
+            ]
+          ],
+          "expected": 144.0,
+          "unit": "in",
+          "shows": "12'-0\""
+        },
+        {
+          "id": "ELLIPSE minor axis",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              882.0,
+              360.0
+            ],
+            [
+              882.0,
+              414.0
+            ]
+          ],
+          "expected": 72.0,
+          "unit": "in",
+          "shows": "6'-0\""
+        },
+        {
+          "id": "SPLINE ends",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              252.0,
+              477.0
+            ],
+            [
+              360.0,
+              513.0
+            ]
+          ],
+          "expected": 151.7893276880822,
+          "unit": "in"
+        },
+        {
+          "id": "SOLID side",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              432.0,
+              477.0
+            ],
+            [
+              459.0,
+              477.0
+            ]
+          ],
+          "expected": 36.0,
+          "unit": "in",
+          "shows": "3'-0\""
+        },
+        {
+          "id": "MINSERT row spacing",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              522.0,
+              477.0
+            ],
+            [
+              522.0,
+              513.0
+            ]
+          ],
+          "expected": 48.0,
+          "unit": "in",
+          "shows": "4'-0\""
+        },
+        {
+          "id": "MINSERT column spacing",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              522.0,
+              477.0
+            ],
+            [
+              549.0,
+              477.0
+            ]
+          ],
+          "expected": 36.0,
+          "unit": "in",
+          "shows": "3'-0\""
+        },
+        {
+          "id": "INSERT mirrored",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              679.5,
+              477.0
+            ],
+            [
+              702.0,
+              477.0
+            ]
+          ],
+          "expected": 30.0,
+          "unit": "in",
+          "shows": "2'-6\""
+        },
+        {
+          "id": "LEADER landing",
+          "kind": "length",
+          "page": "E-101",
+          "points": [
+            [
+              828.0,
+              504.0
+            ],
+            [
+              882.0,
+              504.0
+            ]
+          ],
+          "expected": 72.0,
+          "unit": "in",
+          "shows": "6'-0\""
+        }
+      ]
+    },
+    "arch-in": {
+      "units": "in",
+      "pages": [
+        "A-101 FLOOR PLAN",
+        "A-102 ROTATED"
+      ],
+      "scales": {
+        "A-101 FLOOR PLAN": [
+          "1/4\" = 1'-0\"",
+          "1\" = 1'-0\""
+        ],
+        "A-102 ROTATED": [
+          "1/8\" = 1'-0\""
+        ]
+      },
+      "hatches": [
+        {
+          "page": "A-101 FLOOR PLAN",
+          "layer": "A-FLOR-PATT",
+          "expected": 6336,
+          "unit": "in"
+        }
+      ],
+      "lineweights": {
+        "A-WALL": 0.5,
+        "A-ANNO Text": 0.18,
+        "Ébauche-é": 0.35
+      },
+      "layers": [
+        "A-WALL",
+        "A-ANNO Text",
+        "A-FLOR-PATT",
+        "Ébauche-é",
+        "A-DIMS"
+      ],
+      "text": [
+        "ROOM 101",
+        "Ébauche"
+      ],
+      "targets": [
+        {
+          "id": "wall 37'-7 3/16\" at 1/4\"",
+          "kind": "length",
+          "page": "A-101 FLOOR PLAN",
+          "points": [
+            [
+              669.609375,
+              504.0
+            ],
+            [
+              1346.390625,
+              504.0
+            ]
+          ],
+          "expected": 451.1875,
+          "unit": "in",
+          "shows": "37'-7 3/16\""
+        },
+        {
+          "id": "diagonal 25'-0\" at 30 degrees",
+          "kind": "length",
+          "page": "A-101 FLOOR PLAN",
+          "points": [
+            [
+              759.609375,
+              594.0
+            ],
+            [
+              1149.320807,
+              819.0
+            ]
+          ],
+          "expected": 300.0,
+          "unit": "in",
+          "shows": "25'-0\""
+        },
+        {
+          "id": "room 12'-6\" x 15'-3\"",
+          "kind": "area",
+          "page": "A-101 FLOOR PLAN",
+          "points": [
+            [
+              705.609375,
+              864.0
+            ],
+            [
+              930.609375,
+              864.0
+            ],
+            [
+              930.609375,
+              1138.5
+            ],
+            [
+              705.609375,
+              1138.5
+            ]
+          ],
+          "expected": 27450.0,
+          "unit": "in"
+        },
+        {
+          "id": "door leaf in a block turned 90 degrees",
+          "kind": "length",
+          "page": "A-101 FLOOR PLAN",
+          "points": [
+            [
+              1119.609375,
+              864.0
+            ],
+            [
+              1119.609375,
+              918.0
+            ]
+          ],
+          "expected": 36,
+          "unit": "in",
+          "shows": "3'-0\""
+        },
+        {
+          "id": "block at scale 2",
+          "kind": "length",
+          "page": "A-101 FLOOR PLAN",
+          "points": [
+            [
+              1209.609375,
+              864.0
+            ],
+            [
+              1299.609375,
+              864.0
+            ]
+          ],
+          "expected": 60,
+          "unit": "in",
+          "shows": "5'-0\""
+        },
+        {
+          "id": "block at scale 2, up",
+          "kind": "length",
+          "page": "A-101 FLOOR PLAN",
+          "points": [
+            [
+              1209.609375,
+              864.0
+            ],
+            [
+              1209.609375,
+              909.0
+            ]
+          ],
+          "expected": 30,
+          "unit": "in",
+          "shows": "2'-6\""
+        },
+        {
+          "id": "riser at 1\" = 1'-0\"",
+          "kind": "length",
+          "page": "A-101 FLOOR PLAN",
+          "points": [
+            [
+              2100.0,
+              777.0
+            ],
+            [
+              2100.0,
+              820.5
+            ]
+          ],
+          "expected": 7.25,
+          "unit": "in",
+          "shows": "0'-7 1/4\""
+        },
+        {
+          "id": "tread at 1\" = 1'-0\"",
+          "kind": "length",
+          "page": "A-101 FLOOR PLAN",
+          "points": [
+            [
+              2100.0,
+              820.5
+            ],
+            [
+              2166.0,
+              820.5
+            ]
+          ],
+          "expected": 11,
+          "unit": "in",
+          "shows": "0'-11\""
+        },
+        {
+          "id": "wall on a sheet plotted turned 90 degrees",
+          "kind": "length",
+          "page": "A-102 ROTATED",
+          "points": [
+            [
+              1476.0,
+              694.804688
+            ],
+            [
+              1476.0,
+              1033.195312
+            ]
+          ],
+          "expected": 451.1875,
+          "unit": "in",
+          "shows": "37'-7 3/16\""
+        },
+        {
+          "id": "room on the turned sheet",
+          "kind": "area",
+          "page": "A-102 ROTATED",
+          "points": [
+            [
+              1296.0,
+              712.804688
+            ],
+            [
+              1296.0,
+              825.304688
+            ],
+            [
+              1158.75,
+              825.304688
+            ],
+            [
+              1158.75,
+              712.804688
+            ]
+          ],
+          "expected": 27450.0,
+          "unit": "in"
+        }
+      ]
+    },
+    "metric-mm": {
+      "units": "mm",
+      "pages": [
+        "S-201"
+      ],
+      "scales": {
+        "S-201": [
+          "1:100",
+          "1:20"
+        ]
+      },
+      "lineweights": {
+        "WALLS": 0.35,
+        "DETAIL": 0.25
+      },
+      "targets": [
+        {
+          "id": "12 345 mm at 1:100",
+          "kind": "length",
+          "page": "S-201",
+          "points": [
+            [
+              701.149606,
+              738.0
+            ],
+            [
+              1051.086614,
+              738.0
+            ]
+          ],
+          "expected": 12345,
+          "unit": "mm",
+          "shows": "12,345 mm"
+        },
+        {
+          "id": "L-shaped room 15.12 m2",
+          "kind": "area",
+          "page": "S-201",
+          "points": [
+            [
+              701.149606,
+              794.692913
+            ],
+            [
+              820.204724,
+              794.692913
+            ],
+            [
+              820.204724,
+              845.716535
+            ],
+            [
+              769.181102,
+              845.716535
+            ],
+            [
+              769.181102,
+              896.740157
+            ],
+            [
+              701.149606,
+              896.740157
+            ]
+          ],
+          "expected": 11880000,
+          "unit": "mm"
+        },
+        {
+          "id": "block scaled 2 across",
+          "kind": "length",
+          "page": "S-201",
+          "points": [
+            [
+              871.228346,
+              794.692913
+            ],
+            [
+              905.244094,
+              794.692913
+            ]
+          ],
+          "expected": 1200,
+          "unit": "mm",
+          "shows": "1,200 mm"
+        },
+        {
+          "id": "block scaled 0.5 up",
+          "kind": "length",
+          "page": "S-201",
+          "points": [
+            [
+              871.228346,
+              794.692913
+            ],
+            [
+              871.228346,
+              803.19685
+            ]
+          ],
+          "expected": 300,
+          "unit": "mm",
+          "shows": "300 mm"
+        },
+        {
+          "id": "1237.5 mm at 1:20",
+          "kind": "length",
+          "page": "S-201",
+          "points": [
+            [
+              1925.716535,
+              810.283465
+            ],
+            [
+              2101.110236,
+              810.283465
+            ]
+          ],
+          "expected": 1237.5,
+          "unit": "mm"
+        },
+        {
+          "id": "862.5 mm at 1:20",
+          "kind": "length",
+          "page": "S-201",
+          "points": [
+            [
+              1925.716535,
+              810.283465
+            ],
+            [
+              1925.716535,
+              932.527559
+            ]
+          ],
+          "expected": 862.5,
+          "unit": "mm"
+        }
+      ]
+    },
+    "metres-site": {
+      "units": "m",
+      "pages": [
+        "C-100 SITE"
+      ],
+      "scales": {
+        "C-100 SITE": [
+          "1:500",
+          "1:200"
+        ]
+      },
+      "hidden": {
+        "C-100 SITE": [
+          [
+            562.572732,
+            733.632534
+          ],
+          [
+            543.813654,
+            702.344683
+          ],
+          [
+            525.054576,
+            671.056831
+          ],
+          [
+            506.295498,
+            639.768979
+          ],
+          [
+            487.536421,
+            608.481128
+          ],
+          [
+            468.777343,
+            577.193276
+          ],
+          [
+            450.018265,
+            545.905424
+          ],
+          [
+            431.259187,
+            514.617573
+          ],
+          [
+            412.500109,
+            483.329721
+          ],
+          [
+            393.741031,
+            452.041869
+          ],
+          [
+            374.981954,
+            420.754018
+          ],
+          [
+            356.222876,
+            389.466166
+          ],
+          [
+            337.463798,
+            358.178315
+          ],
+          [
+            318.70472,
+            326.890463
+          ],
+          [
+            315.415811,
+            275.894107
+          ],
+          [
+            330.88598,
+            256.185603
+          ],
+          [
+            346.356149,
+            236.477099
+          ],
+          [
+            361.826317,
+            216.768595
+          ],
+          [
+            377.296486,
+            197.060091
+          ],
+          [
+            392.766655,
+            177.351587
+          ],
+          [
+            408.236824,
+            157.643082
+          ],
+          [
+            423.706992,
+            137.934578
+          ],
+          [
+            439.177161,
+            118.226074
+          ]
+        ]
+      },
+      "targets": [
+        {
+          "id": "87.654 m at 1:500",
+          "kind": "length",
+          "page": "C-100 SITE",
+          "points": [
+            [
+              198.425197,
+              198.425197
+            ],
+            [
+              695.36126,
+              198.425197
+            ]
+          ],
+          "expected": 87.654,
+          "unit": "m",
+          "shows": "87.65 m"
+        },
+        {
+          "id": "lot pentagon at 1:500",
+          "kind": "area",
+          "page": "C-100 SITE",
+          "points": [
+            [
+              198.425197,
+              255.11811
+            ],
+            [
+              651.968504,
+              255.11811
+            ],
+            [
+              680.314961,
+              481.889764
+            ],
+            [
+              425.19685,
+              595.275591
+            ],
+            [
+              170.07874,
+              453.543307
+            ]
+          ],
+          "expected": 4200.0,
+          "unit": "m"
+        },
+        {
+          "id": "23.456 m in a viewport twisted 30 degrees, 1:200",
+          "kind": "length",
+          "page": "C-100 SITE",
+          "points": [
+            [
+              871.281079,
+              298.146591
+            ],
+            [
+              1084.974048,
+              552.815955
+            ]
+          ],
+          "expected": 23.456,
+          "unit": "m",
+          "shows": "23.46 m"
+        },
+        {
+          "id": "the same line at 1:500",
+          "kind": "length",
+          "page": "C-100 SITE",
+          "points": [
+            [
+              368.503937,
+              340.15748
+            ],
+            [
+              493.463226,
+              385.638942
+            ]
+          ],
+          "expected": 23.456,
+          "unit": "m"
+        }
+      ]
+    },
+    "feet-civil": {
+      "units": "ft",
+      "pages": [
+        "C-101"
+      ],
+      "scales": {
+        "C-101": [
+          "1\" = 20'",
+          "1\" = 50'"
+        ]
+      },
+      "targets": [
+        {
+          "id": "312'-6\" at 1\" = 20'",
+          "kind": "length",
+          "page": "C-101",
+          "points": [
+            [
+              216.0,
+              540.0
+            ],
+            [
+              1341.0,
+              540.0
+            ]
+          ],
+          "expected": 3750.0,
+          "unit": "in",
+          "shows": "312'-6\""
+        },
+        {
+          "id": "parking 180' x 60' at 1\" = 20'",
+          "kind": "area",
+          "page": "C-101",
+          "points": [
+            [
+              216.0,
+              612.0
+            ],
+            [
+              864.0,
+              612.0
+            ],
+            [
+              864.0,
+              828.0
+            ],
+            [
+              216.0,
+              828.0
+            ]
+          ],
+          "expected": 1555200.0,
+          "unit": "in"
+        },
+        {
+          "id": "47'-0 9/16\" at 1\" = 20'",
+          "kind": "length",
+          "page": "C-101",
+          "points": [
+            [
+              216.0,
+              900.0
+            ],
+            [
+              216.0,
+              1069.36875
+            ]
+          ],
+          "expected": 564.5625,
+          "unit": "in",
+          "shows": "47'-0 9/16\""
+        },
+        {
+          "id": "312'-6\" at 1\" = 50'",
+          "kind": "length",
+          "page": "C-101",
+          "points": [
+            [
+              1800.0,
+              705.6
+            ],
+            [
+              2250.0,
+              705.6
+            ]
+          ],
+          "expected": 3750.0,
+          "unit": "in",
+          "shows": "312'-6\""
+        }
+      ]
+    },
+    "survey-ft": {
+      "units": "us survey ft",
+      "pages": [
+        "V-101"
+      ],
+      "scales": {
+        "V-101": [
+          "1\" = 200'"
+        ]
+      },
+      "targets": [
+        {
+          "id": "5000 US survey feet at 1\" = 200'",
+          "kind": "length",
+          "page": "V-101",
+          "points": [
+            [
+              324.0,
+              792.0
+            ],
+            [
+              2124.0,
+              792.0
+            ]
+          ],
+          "expected": 60000.12000024,
+          "unit": "in"
+        }
+      ]
+    },
+    "cm-model": {
+      "units": "cm",
+      "pages": [
+        "Model"
+      ],
+      "extents": [
+        0.0,
+        0.0,
+        523.4,
+        320.0
+      ],
+      "modelTargets": [
+        {
+          "kind": "length",
+          "id": "523.4 cm in model space",
+          "model": [
+            [
+              0,
+              0
+            ],
+            [
+              523.4,
+              0
+            ]
+          ],
+          "expected": 5234,
+          "unit": "mm",
+          "shows": "523.4 cm"
+        },
+        {
+          "kind": "area",
+          "id": "380 x 270 cm in model space",
+          "model": [
+            [
+              0,
+              50
+            ],
+            [
+              380,
+              50
+            ],
+            [
+              380,
+              320
+            ],
+            [
+              0,
+              320
+            ]
+          ],
+          "expected": 10260000,
+          "unit": "mm"
+        }
+      ]
+    },
+    "unitless": {
+      "units": "none",
+      "pages": [
+        "Model"
+      ],
+      "extents": [
+        0.0,
+        0.0,
+        240.0,
+        106.5
+      ],
+      "modelTargets": [
+        {
+          "kind": "length",
+          "id": "240 units as inches",
+          "convert": {
+            "units": 1
+          },
+          "model": [
+            [
+              0,
+              0
+            ],
+            [
+              240,
+              0
+            ]
+          ],
+          "expected": 240,
+          "unit": "in",
+          "shows": "20'-0\""
+        },
+        {
+          "kind": "length",
+          "id": "96.5 units as inches",
+          "convert": {
+            "units": 1
+          },
+          "model": [
+            [
+              0,
+              10
+            ],
+            [
+              0,
+              106.5
+            ]
+          ],
+          "expected": 96.5,
+          "unit": "in",
+          "shows": "8'-0 1/2\""
+        },
+        {
+          "kind": "length",
+          "id": "240 units as feet",
+          "convert": {
+            "units": 2
+          },
+          "model": [
+            [
+              0,
+              0
+            ],
+            [
+              240,
+              0
+            ]
+          ],
+          "expected": 2880.0,
+          "unit": "in",
+          "shows": "240'-0\""
+        }
+      ]
+    }
+  }
+}

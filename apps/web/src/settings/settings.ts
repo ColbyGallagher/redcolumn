@@ -237,6 +237,10 @@ export interface Settings {
   toolPreviews: boolean;
   /** Connect Shapes: shapes within this many points of a line count as in line (points). */
   connectInLineTolerance: number;
+  /** Hot folder: a file is taken once it has not changed for this many seconds. */
+  hotFolderSettleSeconds: number;
+  /** Hot folder: also look this often (seconds), for drives that report no changes; 0: only when the folder changes. */
+  hotFolderPollSeconds: number;
   /** Eraser size, and whether it deletes whole markups (annotation eraser) rather than parts of strokes. */
   eraserSize: 'small' | 'medium' | 'large';
   eraserWhole: boolean;
@@ -582,6 +586,8 @@ export const DEFAULT_SETTINGS: Settings = {
   reuseTool: true,
   toolPreviews: true,
   connectInLineTolerance: 1,
+  hotFolderSettleSeconds: 2,
+  hotFolderPollSeconds: 0,
   eraserSize: 'medium',
   eraserWhole: false,
   fillGap: '',
@@ -766,6 +772,8 @@ export const TUNING_LIMITS = {
   fillScanMaxSide: { min: 500, max: 10_000, whole: true },
   fillInkContrast: { min: 1, max: 90, whole: false },
   fillInkLevels: { min: 0, max: 255, whole: true },
+  hotFolderSettleSeconds: { min: 1, max: 600, whole: false },
+  hotFolderPollSeconds: { min: 0, max: 3600, whole: false },
 } as const satisfies Partial<Record<NumKeyOf<Settings>, { min: number; max: number; whole: boolean }>>;
 
 type NumKeyOf<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];

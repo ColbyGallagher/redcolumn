@@ -58,3 +58,24 @@ test('the Smart Fill page: its numbers are saved, and held within their limits',
   expect(await saved(app, 'fillSpeckSize')).toBe(4);
   expect(await saved(app, 'fillScanMaxSide')).toBe(10_000);
 });
+
+test('the hot folder timing is in Preferences, kept within its limits', async ({ app }) => {
+  await app.cmd('file.preferences');
+  const dialog = app.page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: 'Import/Export', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Hot Folder', exact: true }).click();
+  const settle = dialog.getByLabel('Settle Time', { exact: true });
+  const poll = dialog.getByLabel('Also Look Every', { exact: true });
+  await expect(settle).toHaveValue('2');
+  await expect(poll).toHaveValue('0');
+  await settle.fill('0');
+  await expect(settle).toHaveValue('1');
+  await settle.fill('9000');
+  await expect(settle).toHaveValue('600');
+  await settle.fill('5');
+  await poll.fill('30');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await saved(app, 'hotFolderSettleSeconds')).toBe(5);
+  expect(await saved(app, 'hotFolderPollSeconds')).toBe(30);
+});

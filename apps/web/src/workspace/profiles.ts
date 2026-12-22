@@ -9,6 +9,7 @@ import type { DrawingStandard } from '../sheets/standards';
 import { cleanCustomColors, cleanRecentColors, cleanSavedColors, savedSlots } from './customColors';
 import { legacyFields, migrateDock, parseDock, type DockLayout } from './dockLayout';
 import { LEFT_TABS } from './panels';
+import type { RibbonLayout } from './toolbarLayout';
 
 /**
  * Profiles: a named arrangement of the workspace (which tools the toolbar shows, which
@@ -162,6 +163,12 @@ export interface WorkspaceState {
    * and `markupsDocked` (what profiles held before it) in step. Unset in profiles from before it.
    */
   dock?: DockLayout;
+  /** The Quick Access Toolbar's commands by id; unset gives the default (workspace/toolbarLayout.ts). */
+  quickAccess?: string[];
+  /** The Quick Access Toolbar is hidden. */
+  hideQuickAccess?: boolean;
+  /** The ribbon's arrangement: groups hidden or reordered, and commands added to a tab. Unset takes the groups Preferences hid. */
+  ribbon?: RibbonLayout;
 }
 
 export type ToolbarStyle = 'simplified' | 'ribbon';

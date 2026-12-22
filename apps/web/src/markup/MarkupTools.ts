@@ -163,6 +163,7 @@ import { toolFieldsPatch, type ToolFields } from './selectionFormat';
 import { hasFacet } from '../review/facets';
 import { markupName, cadToolName, otherToolName } from '../i18n/names';
 import { cadClick, cadPickTarget, cadPreview, cadPrompt, isCadTool, type CadChanges, type CadContext, type CadPick, type CadTool } from './cadTools';
+import { pickAsForOrigin, type PickOrigin } from './pickLineOrigin';
 
 /** A CAD Modify tool in use: its page, the points picked so far, and where the pointer is. */
 type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: Point | null; shift: boolean };
@@ -743,6 +744,8 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
+  /** The user picked "Create as" themselves, so the tab Pick Line starts from no longer changes it. */
+  private pickAsChosen = false;
   private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), defaults: loadToolDefaults(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** Pick Line hover candidate and active Tab-cycle index. */
   private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
@@ -818,14 +821,20 @@ export class MarkupTools implements ViewerOverlay {
       this.refreshSketch();
       for (const l of this.viewListeners) l();
     });
-    window.addEventListener('keydown', this.onModifierKey);
-    window.addEventListener('keyup', this.onModifierKey);
+    // Keys go to the window the page is shown in, which may be a second window for the document.
+    // A MarkupTools lives in one window, like its viewer: it is recreated, not rebound, when a pane moves.
+    this.keyWindow = this.viewer.hostWindow ?? window;
+    trackModifiers(this.keyWindow);
+    this.keyWindow.addEventListener('keydown', this.onModifierKey);
+    this.keyWindow.addEventListener('keyup', this.onModifierKey);
   }
+
+  private keyWindow: Window;
 
   /** Drops the modifier-key listener. */
   dispose() {
-    window.removeEventListener('keydown', this.onModifierKey);
-    window.removeEventListener('keyup', this.onModifierKey);
+    this.keyWindow.removeEventListener('keydown', this.onModifierKey);
+    this.keyWindow.removeEventListener('keyup', this.onModifierKey);
   }
 
   /**
@@ -2716,7 +2725,16 @@ export class MarkupTools implements ViewerOverlay {
 
   /** Sets the markup/measurement type Pick Line creates on click. */
   setPickAs(pickAs: PickLineType) {
+    this.pickAsChosen = true;
     this.setState({ pickAs });
+    this.viewer.invalidate();
+  }
+
+  /** Pick Line was started from the Markup tab or a measuring tab: its default "Create as" follows, unless the user chose one. */
+  setPickOrigin(origin: PickOrigin) {
+    if (this.pickAsChosen) return;
+    const pickAs = pickAsForOrigin(origin, this.state.pickAs);
+    if (pickAs !== this.state.pickAs) this.setState({ pickAs });
     this.viewer.invalidate();
   }
 
@@ -5145,7 +5163,7 @@ export class MarkupTools implements ViewerOverlay {
         ctx.strokeStyle = `rgba(234, 88, 12, ${Math.min(1, left / 600)})`;
         ctx.lineWidth = 3 * px;
         ctx.strokeRect(f.rect.x, f.rect.y, f.rect.w, f.rect.h);
-        requestAnimationFrame(() => this.viewer.invalidate());
+        this.viewer.invalidate();
       } else {
         this.flashing = null;
       }
@@ -6334,13 +6352,20 @@ function withCalloutLeader(m: Markup, tip: Point, landing: number): Partial<Mark
  * originating event, so track modifiers globally (Shift, Alt and Ctrl pressed while hovering count too).
  */
 const lastModifiers: Modifiers = { shiftKey: false, altKey: false, ctrlKey: false };
-for (const type of ['pointermove', 'keydown', 'keyup'] as const) {
-  window.addEventListener(type, (e) => {
-    lastModifiers.shiftKey = e.shiftKey;
-    lastModifiers.altKey = e.altKey;
-    lastModifiers.ctrlKey = e.ctrlKey || e.metaKey;
-  });
+const modifierWindows = new WeakSet<Window>();
+/** Records modifiers from a window's pointer and key events: the app's, and any second window a page is shown in. */
+function trackModifiers(win: Window) {
+  if (modifierWindows.has(win)) return;
+  modifierWindows.add(win);
+  for (const type of ['pointermove', 'keydown', 'keyup'] as const) {
+    win.addEventListener(type, (e) => {
+      lastModifiers.shiftKey = e.shiftKey;
+      lastModifiers.altKey = e.altKey;
+      lastModifiers.ctrlKey = e.ctrlKey || e.metaKey;
+    });
+  }
 }
+trackModifiers(window);
 
 /** A small speech bubble with the number of replies, at a markup's top-right corner. */
 function drawReplyIndicator(ctx: CanvasRenderingContext2D, m: Markup, zoom: number) {
