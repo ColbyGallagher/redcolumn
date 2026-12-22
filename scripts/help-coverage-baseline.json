@@ -1,6 +1,5 @@
 [
   "document.addBookmark",
-  "document.convertDrawingAgain",
   "document.copyPageSnapshot",
   "document.insertBlank",
   "document.insertPages",

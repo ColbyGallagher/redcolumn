@@ -3208,8 +3208,8 @@ msgid "Connect Shapes"
 msgstr "Ligar formas"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Convert Drawing Again… (Experimental)"
-msgstr "Converter desenho novamente… (Experimental)"
+msgid "Convert Drawing Again…"
+msgstr "Converter desenho novamente…"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Convert to Cloud"
@@ -4855,7 +4855,7 @@ msgstr "Entrada {name}"
 msgid "Inputs: {name}"
 msgstr "Entradas: {name}"
 
-#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/desktop/mainStrings.ts
 msgid "OK"
 msgstr ""
 
@@ -5840,10 +5840,6 @@ msgstr "Detalhes"
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Drawing conversion"
 msgstr "Conversão de desenho"
-
-#: apps/web/src/components/CadReportBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Experimental"
-msgstr ""
 
 #: apps/web/src/components/CadReportBar.tsx
 msgid "Hide Details"
@@ -12272,6 +12268,10 @@ msgid "A column beside the page: press ` or 1 to 0 to use its tools"
 msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "A file saved into the hot folder is opened once it has not changed for this long, so a file still being written is not opened half done."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "A rectangular Snapshot keeps the drawing as lines, so it stays sharp when zoomed in and can be snapped to"
 msgstr "Um instantâneo retangular mantém o desenho como linhas, pelo que permanece nítido ao ampliar e permite ajuste"
 
@@ -12334,6 +12334,10 @@ msgstr "Alfanumérico ascendente"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Alphanumeric Descending"
 msgstr "Alfanumérico descendente"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Also Look Every"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Alt + Left Mouse"
@@ -12632,6 +12636,10 @@ msgid "Exclude Filtered Markups on Export"
 msgstr "Excluir marcações filtradas ao exportar"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Experimental"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Export PDF as Image Colourspace"
 msgstr "Espaço de cor ao exportar PDF como imagem"
 
@@ -12718,6 +12726,10 @@ msgstr "Cor do realce"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Highlight Opacity"
 msgstr "Opacidade do realce"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Hot Folder"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Image Drag/Drop Behaviour"
@@ -13224,6 +13236,10 @@ msgid "Set Options"
 msgstr "Definir opções"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Settle Time"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Shapes whose centres are less than this far apart across the row count as in one row or column, so Connect Shapes joins them in order along it (clicked shapes rarely line up exactly)."
 msgstr ""
 
@@ -13484,6 +13500,14 @@ msgid "The annotation eraser deletes any markup it touches, instead of rubbing o
 msgstr "A borracha de anotações elimina qualquer marcação que toque, em vez de apagar partes de traços de caneta"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "The hot folder is Documents › redcolumn › Hot Folder, in the desktop app."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "The hot folder is looked at whenever it changes. Some network drives do not report changes: for a hot folder on one, set how often to look anyway (0: only when it changes)."
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "The middle of closed markups: rectangles, polygons and areas"
 msgstr "O meio das marcações fechadas: retângulos, polígonos e áreas"
 
@@ -13646,6 +13670,14 @@ msgstr "pol. (definido em Unidades)"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "mm (set by Units)"
 msgstr "mm (definido em Unidades)"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "seconds"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "seconds (0: off)"
+msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "{count, plural, one {# Digital ID} other {# Digital IDs}} added."
@@ -22922,12 +22954,32 @@ msgid "DWG and DXF drawings"
 msgstr "Desenhos DWG e DXF"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Every file name for the PDF beside the original is already taken."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Excel Workbook"
 msgstr "Livro do Excel"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Get LibreOffice"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "IFC models"
 msgstr "Modelos IFC"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "LibreOffice could not be started."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "LibreOffice could not turn this file into a PDF. It may be damaged, protected with a password, or in a format it does not support."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "LibreOffice took too long and was stopped."
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Open a Live Session folder"
@@ -22970,8 +23022,52 @@ msgid "Sign-in did not finish."
 msgstr "O início de sessão não foi concluído."
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "The file could not be converted to PDF."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The file is empty."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The file is in use by another program. Close it and try again."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The file is larger than 100 MB, the most that is converted."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The file was not found. It may have been moved or deleted."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "There is not enough free disk space to convert this file."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "This file could not be converted to PDF"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "This is not a Word, Excel, PowerPoint or OpenDocument file that can be converted, or its name cannot be used."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Pode fechar esta janela e regressar ao redcolumn."
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn could not read or write the file or its folder. Check that you may change that folder."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again."
+msgstr ""
 
 #: apps/web/src/documents/digitalIdStore.ts
 msgid "The browser did not allow saving on this device"
