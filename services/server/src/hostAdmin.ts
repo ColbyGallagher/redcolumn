@@ -1,0 +1,437 @@
+// Admin tasks for another program to call. One JSON request arrives on stdin, one task runs, and one
+// JSON result line goes to stdout. Logs go to stderr.
+//
+// The request carries the database address and passwords, so nothing here reads them from arguments
+// or the environment, and nothing writes them out: result messages are fixed text, and the log
+// records error codes only. An error's own message is never passed on, because it can quote the
+// request, a connection string or the contents of the database.
+import { stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import pg from 'pg';
+import type { Logger } from 'pino';
+import {
+  AdminError,
+  defaultExecPgRestore,
+  runBackup,
+  runRestore,
+  runVerify,
+  type PgDumpExecutor,
+  type PgRestoreExecutor,
+} from './admin.ts';
+import { createLocalUser } from './auth.ts';
+import { createDb, type DbHandle } from './db.ts';
+import { createLogger } from './logger.ts';
+import { checkMigrations, runMigrations } from './migrate.ts';
+
+export const MAX_REQUEST_BYTES = 64 * 1024;
+const CONNECT_TIMEOUT_MS = 10_000;
+
+export type HostAdminRequest =
+  | { task: 'createAdmin'; databaseUrl: string; email: string; name: string; password: string }
+  | { task: 'backup'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir?: string }
+  | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir?: string }
+  | { task: 'verify'; databaseUrl: string; blobDir: string }
+  | { task: 'migrationStatus'; databaseUrl: string };
+
+export type HostAdminTask = HostAdminRequest['task'];
+
+export type MigrationState = 'current' | 'pending' | 'newer' | 'mismatched';
+
+export type HostAdminSuccess =
+  | { ok: true; task: 'createAdmin'; userId: string; email: string }
+  | {
+      ok: true;
+      task: 'backup';
+      createdAt: string;
+      schemaVersion: string | null;
+      databaseBytes: number;
+      blobCount: number;
+    }
+  | {
+      ok: true;
+      task: 'restore';
+      schemaVersion: string | null;
+      blobCount: number;
+      assetsChecked: number;
+      pendingMigrations: string[];
+    }
+  | {
+      ok: true;
+      task: 'verify';
+      assetsChecked: number;
+      streamsChecked: number;
+      rowCounts: Record<string, number>;
+    }
+  | {
+      ok: true;
+      task: 'migrationStatus';
+      /** `newer`: a newer version of the app migrated this database. */
+      state: MigrationState;
+      applied: string[];
+      pending: string[];
+      mismatched: string[];
+      unknown: string[];
+    };
+
+const ERROR_MESSAGES = {
+  invalid_request: 'The request is not valid',
+  database_auth_failed: 'The database refused the sign-in',
+  database_unavailable: 'The database could not be reached',
+  database_newer: 'The database was migrated by a newer version',
+  migration_mismatch: 'An applied migration differs from this version',
+  user_exists: 'An account with this email address already exists',
+  folder_unusable: 'A folder in the request could not be read or written',
+  output_not_empty: 'The backup output folder is not empty',
+  backup_invalid: 'The backup is missing, incomplete or damaged',
+  backup_newer: 'The backup was made by a newer version',
+  pg_tools_unavailable: 'pg_dump or pg_restore could not be run',
+  backup_failed: 'The backup did not finish',
+  restore_failed: 'The restore did not finish',
+  verification_failed: 'Verification found problems',
+  internal_error: 'The task failed',
+} as const;
+
+export type HostAdminErrorCode = keyof typeof ERROR_MESSAGES;
+
+export interface VerificationProblems {
+  pendingMigrations: string[];
+  mismatchedMigrations: string[];
+  unknownMigrations: string[];
+  missingBlobs: string[];
+  mismatchedBlobs: string[];
+  nonMonotonicStreams: string[];
+}
+
+export interface HostAdminError {
+  code: HostAdminErrorCode;
+  message: string;
+  /** `invalid_request`: the field at fault, when it is one this program knows. */
+  field?: string;
+  /** `verify`, `verification_failed`: what was found. */
+  problems?: VerificationProblems;
+  /** `restore`: true if the database had already been replaced when the task failed. */
+  databaseChanged?: boolean;
+}
+
+export type HostAdminFailure = { ok: false; task: HostAdminTask | null; error: HostAdminError };
+export type HostAdminResult = HostAdminSuccess | HostAdminFailure;
+
+function failure(
+  task: HostAdminTask | null,
+  code: HostAdminErrorCode,
+  extra: Omit<HostAdminError, 'code' | 'message'> = {},
+): HostAdminFailure {
+  return { ok: false, task, error: { code, message: ERROR_MESSAGES[code], ...extra } };
+}
+
+type FieldCheck = (value: string) => boolean;
+
+const isPath: FieldCheck = (value) => isAbsolute(value);
+
+/** A full `postgres://user:password@host:port/database` address, so nothing is filled in from the environment. */
+const isDatabaseUrl: FieldCheck = (value) => {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') return false;
+    if (!url.hostname || !url.port || !url.username || !url.password || url.hash) return false;
+    if (!/^\/[^/]+$/.test(url.pathname)) return false;
+    for (const part of [url.username, url.password, url.pathname]) decodeURIComponent(part);
+    // Other parameters can override the address above, for one reader of it and not another.
+    return [...url.searchParams.keys()].every((key) => key === 'sslmode');
+  } catch {
+    return false;
+  }
+};
+
+// The same rules as createLocalUser, so a bad value is reported as one.
+const isEmail: FieldCheck = (value) => value.trim().includes('@');
+const isName: FieldCheck = (value) => value.trim().length > 0;
+const isPassword: FieldCheck = (value) => value.length >= 8;
+
+const FIELDS: Record<HostAdminTask, { required: Record<string, FieldCheck>; optional?: Record<string, FieldCheck> }> = {
+  createAdmin: { required: { databaseUrl: isDatabaseUrl, email: isEmail, name: isName, password: isPassword } },
+  backup: { required: { databaseUrl: isDatabaseUrl, blobDir: isPath, outDir: isPath }, optional: { pgBinDir: isPath } },
+  restore: { required: { databaseUrl: isDatabaseUrl, blobDir: isPath, fromDir: isPath }, optional: { pgBinDir: isPath } },
+  verify: { required: { databaseUrl: isDatabaseUrl, blobDir: isPath } },
+  migrationStatus: { required: { databaseUrl: isDatabaseUrl } },
+};
+
+export function parseHostAdminRequest(
+  text: string,
+): { ok: true; request: HostAdminRequest } | { ok: false; result: HostAdminFailure } {
+  const refuse = (task: HostAdminTask | null, field?: string) => ({
+    ok: false as const,
+    result: failure(task, 'invalid_request', field === undefined ? {} : { field }),
+  });
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return refuse(null);
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return refuse(null);
+  const body = raw as Record<string, unknown>;
+  if (typeof body.task !== 'string' || !Object.hasOwn(FIELDS, body.task)) return refuse(null, 'task');
+  const task = body.task as HostAdminTask;
+  const { required, optional = {} } = FIELDS[task];
+
+  for (const key of Object.keys(body)) {
+    // The unknown name is not repeated: a mistaken request may have a secret there.
+    if (key !== 'task' && !Object.hasOwn(required, key) && !Object.hasOwn(optional, key)) return refuse(task);
+  }
+  for (const [field, check] of [...Object.entries(required), ...Object.entries(optional)]) {
+    const value = body[field];
+    if (value === undefined && !Object.hasOwn(required, field)) continue;
+    if (typeof value !== 'string' || value.includes('\0') || !check(value)) return refuse(task, field);
+  }
+  return { ok: true, request: body as HostAdminRequest };
+}
+
+/** What a test puts in place of the PostgreSQL tools, on a machine without them. */
+export interface HostAdminTools {
+  execPgDump?: PgDumpExecutor;
+  execPgRestore?: PgRestoreExecutor;
+}
+
+const FOLDER_ERRORS = new Set([
+  'EACCES',
+  'EEXIST',
+  'EISDIR',
+  'ENAMETOOLONG',
+  'ENOENT',
+  'ENOSPC',
+  'ENOTDIR',
+  'EPERM',
+  'EROFS',
+]);
+
+interface Cause {
+  name?: string;
+  code?: string | number;
+  syscall?: string;
+}
+
+function classify(task: HostAdminTask, err: unknown): HostAdminErrorCode {
+  if (err instanceof AdminError) return err.code;
+  const { code, syscall } = (err ?? {}) as Cause;
+  if (syscall?.startsWith('spawn')) return 'pg_tools_unavailable';
+  if (typeof code === 'string' && FOLDER_ERRORS.has(code)) return 'folder_unusable';
+  if (task === 'createAdmin' && code === '23505') return 'user_exists';
+  if (task === 'backup') return 'backup_failed';
+  if (task === 'restore') return 'restore_failed';
+  return 'internal_error';
+}
+
+/** Only fields that cannot quote the request or the database. */
+function describeCause(err: unknown): { errorName?: string; errorCode?: string | number } {
+  const { name, code } = (err ?? {}) as Cause;
+  return { errorName: name, errorCode: code };
+}
+
+/** Signs in once with a time limit, to tell a refused password from a server that is not there. */
+async function probeDatabase(databaseUrl: string): Promise<void> {
+  const client = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+  client.on('error', () => {});
+  try {
+    await client.connect();
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+/** A blob folder that is not there yet is empty; a file in its place is a mistake worth reporting. */
+async function isFileInPlaceOfFolder(dir: string): Promise<boolean> {
+  try {
+    return !(await stat(dir)).isDirectory();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+async function runTask(
+  request: HostAdminRequest,
+  { db, pool }: DbHandle,
+  tools: HostAdminTools,
+  onDatabaseReplaced: () => void,
+): Promise<HostAdminResult> {
+  if (request.task !== 'createAdmin' && request.task !== 'migrationStatus') {
+    if (await isFileInPlaceOfFolder(request.blobDir)) return failure(request.task, 'folder_unusable');
+  }
+
+  switch (request.task) {
+    case 'createAdmin': {
+      const status = await checkMigrations(pool);
+      if (status.unknown.length > 0) return failure(request.task, 'database_newer');
+      if (status.mismatched.length > 0) return failure(request.task, 'migration_mismatch');
+      await runMigrations(pool);
+      const { email, name, password } = request;
+      const user = await createLocalUser(db, { email, name, password, role: 'admin' });
+      return { ok: true, task: request.task, userId: user.id, email: user.email };
+    }
+    case 'backup': {
+      const { databaseUrl, blobDir, outDir, pgBinDir } = request;
+      const manifest = await runBackup({ databaseUrl, pool, blobDir, outDir, pgBinDir, execPgDump: tools.execPgDump });
+      return {
+        ok: true,
+        task: request.task,
+        createdAt: manifest.createdAt,
+        schemaVersion: manifest.schemaVersion,
+        databaseBytes: manifest.database.sizeBytes,
+        blobCount: manifest.blobs.length,
+      };
+    }
+    case 'restore': {
+      const { databaseUrl, blobDir, fromDir, pgBinDir } = request;
+      const execPgRestore = tools.execPgRestore ?? defaultExecPgRestore;
+      const { manifest, verification } = await runRestore({
+        databaseUrl,
+        pool,
+        blobDir,
+        fromDir,
+        pgBinDir,
+        execPgRestore: async (...args) => {
+          // One transaction: it replaces the database only if it succeeds.
+          await execPgRestore(...args);
+          onDatabaseReplaced();
+        },
+      });
+      return {
+        ok: true,
+        task: request.task,
+        schemaVersion: manifest.schemaVersion,
+        blobCount: manifest.blobs.length,
+        assetsChecked: verification.assetsChecked,
+        pendingMigrations: verification.migrations.pending,
+      };
+    }
+    case 'verify': {
+      const report = await runVerify({ pool, blobDir: request.blobDir });
+      if (!report.ok) {
+        return failure(request.task, 'verification_failed', {
+          problems: {
+            pendingMigrations: report.migrations.pending,
+            mismatchedMigrations: report.migrations.mismatched,
+            unknownMigrations: report.migrations.unknown,
+            missingBlobs: report.missingBlobs,
+            mismatchedBlobs: report.mismatchedBlobs,
+            nonMonotonicStreams: report.nonMonotonicStreams,
+          },
+        });
+      }
+      return {
+        ok: true,
+        task: request.task,
+        assetsChecked: report.assetsChecked,
+        streamsChecked: report.streamsChecked,
+        rowCounts: report.rowCounts,
+      };
+    }
+    case 'migrationStatus': {
+      const status = await checkMigrations(pool);
+      let state: MigrationState = 'current';
+      if (status.unknown.length > 0) state = 'newer';
+      else if (status.mismatched.length > 0) state = 'mismatched';
+      else if (status.pending.length > 0) state = 'pending';
+      return { ok: true, task: request.task, state, ...status };
+    }
+  }
+}
+
+export async function runHostAdminTask(
+  request: HostAdminRequest,
+  log: Logger,
+  tools: HostAdminTools = {},
+): Promise<HostAdminResult> {
+  const { task } = request;
+  try {
+    await probeDatabase(request.databaseUrl);
+  } catch (err) {
+    log.error({ task, ...describeCause(err) }, 'cannot connect to the database');
+    const { code } = (err ?? {}) as Cause;
+    return failure(task, code === '28P01' || code === '28000' ? 'database_auth_failed' : 'database_unavailable');
+  }
+
+  let databaseChanged = false;
+  let handle: DbHandle | undefined;
+  try {
+    handle = createDb(request.databaseUrl);
+    const result = await runTask(request, handle, tools, () => {
+      databaseChanged = true;
+    });
+    if (!result.ok && task === 'restore') result.error.databaseChanged = databaseChanged;
+    return result;
+  } catch (err) {
+    const code = classify(task, err);
+    log.error({ task, code, ...describeCause(err) }, 'task failed');
+    return failure(task, code, task === 'restore' ? { databaseChanged } : {});
+  } finally {
+    await handle?.close().catch((err: unknown) => log.warn(describeCause(err), 'could not close the database'));
+  }
+}
+
+/** The request's text, or null if it is larger than the limit or not UTF-8. */
+async function readRequest(input: AsyncIterable<Buffer | string>): Promise<string | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of input) {
+    const bytes = Buffer.from(chunk);
+    size += bytes.length;
+    if (size > MAX_REQUEST_BYTES) return null;
+    chunks.push(bytes);
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+  } catch {
+    return null;
+  }
+}
+
+export interface HostAdminIo {
+  stdin: AsyncIterable<Buffer | string>;
+  stdout: (line: string) => void;
+  log: Logger;
+  tools?: HostAdminTools;
+}
+
+/** Reads one request, runs it, writes one result line and returns the exit code. */
+export async function runHostAdmin(io: HostAdminIo): Promise<number> {
+  let result: HostAdminResult;
+  try {
+    const text = await readRequest(io.stdin);
+    const parsed = text === null ? null : parseHostAdminRequest(text);
+    if (parsed === null) result = failure(null, 'invalid_request');
+    else if (!parsed.ok) result = parsed.result;
+    else {
+      io.log.info({ task: parsed.request.task }, 'task started');
+      result = await runHostAdminTask(parsed.request, io.log, io.tools);
+    }
+  } catch (err) {
+    io.log.error(describeCause(err), 'task failed');
+    result = failure(null, 'internal_error');
+  }
+  if (!result.ok) io.log.info({ task: result.task, code: result.error.code }, 'task refused or failed');
+  io.stdout(JSON.stringify(result));
+  return result.ok ? 0 : 1;
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  const log = createLogger('info', process.stderr);
+  let answered = false;
+  const stdout = (line: string, written?: () => void) => {
+    if (answered) return;
+    answered = true;
+    process.stdout.write(`${line}
+`, written);
+  };
+  // Node would otherwise print the error and its properties, which may quote the request.
+  process.on('uncaughtException', (err) => {
+    log.error(describeCause(err), 'task failed');
+    process.exitCode = 1;
+    stdout(JSON.stringify(failure(null, 'internal_error')), () => process.exit(1));
+  });
+  process.exitCode = await runHostAdmin({ stdin: process.stdin, stdout, log });
+}

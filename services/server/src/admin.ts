@@ -18,6 +18,16 @@ export const BLOBS_SUBDIR = 'blobs';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
+/** A refusal a caller can tell apart without reading the message. */
+export class AdminError extends Error {
+  readonly code: 'output_not_empty' | 'backup_invalid' | 'backup_newer' | 'verification_failed';
+  constructor(code: AdminError['code'], message: string) {
+    super(message);
+    this.name = 'AdminError';
+    this.code = code;
+  }
+}
+
 export interface BackupBlobEntry {
   /** Forward-slash relative path under `blobs/`, e.g. `projects/<id>/<sha256>`. */
   path: string;
@@ -61,9 +71,9 @@ export interface VerifyReport {
 export type PgDumpExecutor = (
   databaseUrl: string,
   outFile: string,
-  options?: { snapshotId?: string },
+  options?: { snapshotId?: string; binDir?: string },
 ) => Promise<void>;
-export type PgRestoreExecutor = (databaseUrl: string, dumpFile: string) => Promise<void>;
+export type PgRestoreExecutor = (databaseUrl: string, dumpFile: string, options?: { binDir?: string }) => Promise<void>;
 
 export function isSafeRelativePath(relPath: string): boolean {
   if (!relPath || relPath.includes('\0') || relPath.includes('\\')) return false;
@@ -324,10 +334,24 @@ export function buildPgToolEnv(databaseUrl: string, baseEnv: NodeJS.ProcessEnv =
   return env;
 }
 
+/**
+ * The program to run for a PostgreSQL tool. Without a folder it is the bare name, which is looked up
+ * on `PATH`; with one it is the absolute path of the executable in that folder.
+ */
+export function pgToolPath(
+  tool: 'pg_dump' | 'pg_restore',
+  binDir?: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (binDir === undefined) return tool;
+  if (!isAbsolute(binDir)) throw new Error('The PostgreSQL tools folder must be an absolute path');
+  return join(binDir, platform === 'win32' ? `${tool}.exe` : tool);
+}
+
 export async function defaultExecPgDump(
   databaseUrl: string,
   outFile: string,
-  options?: { snapshotId?: string },
+  options?: { snapshotId?: string; binDir?: string },
 ): Promise<void> {
   const env = buildPgToolEnv(databaseUrl);
   const args = ['-Fc', '--no-owner', '--no-acl'];
@@ -335,19 +359,24 @@ export async function defaultExecPgDump(
     args.push(`--snapshot=${options.snapshotId}`);
   }
   args.push('-f', outFile);
-  await execFileAsync('pg_dump', args, {
+  await execFileAsync(pgToolPath('pg_dump', options?.binDir), args, {
     env,
+    windowsHide: true,
     maxBuffer: 10 * 1024 * 1024,
   });
 }
 
-export async function defaultExecPgRestore(databaseUrl: string, dumpFile: string): Promise<void> {
+export async function defaultExecPgRestore(
+  databaseUrl: string,
+  dumpFile: string,
+  options?: { binDir?: string },
+): Promise<void> {
   const env = buildPgToolEnv(databaseUrl);
   if (!env.PGDATABASE) {
     throw new Error('DATABASE_URL must specify a database name for pg_restore');
   }
   await execFileAsync(
-    'pg_restore',
+    pgToolPath('pg_restore', options?.binDir),
     [
       '--clean',
       '--if-exists',
@@ -359,7 +388,7 @@ export async function defaultExecPgRestore(databaseUrl: string, dumpFile: string
       env.PGDATABASE,
       dumpFile,
     ],
-    { env, maxBuffer: 10 * 1024 * 1024 },
+    { env, maxBuffer: 10 * 1024 * 1024, windowsHide: true },
   );
 }
 
@@ -401,6 +430,8 @@ export async function runBackup(options: {
   pool: pg.Pool;
   blobDir: string;
   outDir: string;
+  /** Folder holding pg_dump and pg_restore. Without it they are found on `PATH`. */
+  pgBinDir?: string;
   execPgDump?: PgDumpExecutor;
 }): Promise<BackupManifest> {
   const { databaseUrl, pool, blobDir, outDir } = options;
@@ -409,7 +440,7 @@ export async function runBackup(options: {
   await mkdir(outDir, { recursive: true, mode: 0o700 });
   const existing = await readdir(outDir);
   if (existing.length > 0) {
-    throw new Error(`Backup output directory is not empty: ${outDir}`);
+    throw new AdminError('output_not_empty', `Backup output directory is not empty: ${outDir}`);
   }
 
   // Export a single REPEATABLE READ snapshot so appliedMigrations, rowCounts, and pg_dump -Fc
@@ -435,7 +466,7 @@ export async function runBackup(options: {
     rowCounts = await collectRowCounts(client);
 
     // Keep the snapshot transaction open until pg_dump completes.
-    await execPgDump(databaseUrl, dumpPath, { snapshotId });
+    await execPgDump(databaseUrl, dumpPath, { snapshotId, binDir: options.pgBinDir });
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -487,6 +518,8 @@ export async function runRestore(options: {
   blobDir: string;
   fromDir: string;
   migrationsDir?: string;
+  /** Folder holding pg_dump and pg_restore. Without it they are found on `PATH`. */
+  pgBinDir?: string;
   execPgRestore?: PgRestoreExecutor;
 }): Promise<{ manifest: BackupManifest; verification: VerifyReport }> {
   const { databaseUrl, pool, blobDir, fromDir } = options;
@@ -495,7 +528,7 @@ export async function runRestore(options: {
 
   const check = await verifyBackupDirectory(fromDir);
   if (!check.ok || !check.manifest) {
-    throw new Error(`Backup verification failed:\n${check.errors.map((e) => `  - ${e}`).join('\n')}`);
+    throw new AdminError('backup_invalid', `Backup verification failed:\n${check.errors.map((e) => `  - ${e}`).join('\n')}`);
   }
   const { manifest } = check;
 
@@ -509,13 +542,14 @@ export async function runRestore(options: {
     (!knownVersions.has(manifest.schemaVersion) || (latestKnown !== null && manifest.schemaVersion > latestKnown));
   if (unknownApplied.length > 0 || schemaTooNew) {
     const unknownList = unknownApplied.length > 0 ? unknownApplied : [manifest.schemaVersion!];
-    throw new Error(
+    throw new AdminError(
+      'backup_newer',
       `Refusing to restore backup: backup schema version "${manifest.schemaVersion ?? unknownList[unknownList.length - 1]}" is newer than this server build (latest supported: "${latestKnown ?? 'none'}"). Unknown migration(s): ${unknownList.join(', ')}. Downgrading is not supported; upgrade the server before restoring.`,
     );
   }
 
   const dumpPath = safeResolveUnder(fromDir, manifest.database.file);
-  await execPgRestore(databaseUrl, dumpPath);
+  await execPgRestore(databaseUrl, dumpPath, { binDir: options.pgBinDir });
 
   // Restore reader-role privileges stripped by `pg_dump --no-acl` / `pg_restore --no-acl`.
   const hasGrantFn = await pool.query<{ exists: boolean }>(
@@ -554,7 +588,10 @@ export async function runRestore(options: {
   }
 
   if (!verification.ok) {
-    throw new Error(`Post-restore verification failed:\n${verification.errors.map((e) => `  - ${e}`).join('\n')}`);
+    throw new AdminError(
+      'verification_failed',
+      `Post-restore verification failed:\n${verification.errors.map((e) => `  - ${e}`).join('\n')}`,
+    );
   }
 
   return { manifest, verification };

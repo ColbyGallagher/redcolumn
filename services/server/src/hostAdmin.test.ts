@@ -1,0 +1,495 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
+import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { pgToolPath } from './admin.ts';
+import { authenticateLocalUser } from './auth.ts';
+import { createDb, type DbHandle } from './db.ts';
+import {
+  MAX_REQUEST_BYTES,
+  parseHostAdminRequest,
+  runHostAdmin,
+  type HostAdminRequest,
+  type HostAdminResult,
+  type HostAdminTools,
+} from './hostAdmin.ts';
+import { createLogger } from './logger.ts';
+import { listMigrationFiles } from './migrate.ts';
+import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
+
+const execFileAsync = promisify(execFile);
+const HOST_ADMIN = fileURLToPath(new URL('./hostAdmin.ts', import.meta.url));
+
+const DB_PASSWORD = 'fictional-db-Secret-41';
+const ADMIN_PASSWORD = 'fictional-admin-Secret-73';
+const FICTIONAL_URL = `postgres://redcolumn:${DB_PASSWORD}@127.0.0.1:5432/redcolumn`;
+
+// Absolute on whichever system runs the test.
+const folder = (name: string) => join(dirname(HOST_ADMIN), name);
+
+/** Fails if any output holds a secret, or anything that looks like a connection string. */
+function assertNoSecrets(output: string, extra: readonly string[] = []): void {
+  for (const secret of [DB_PASSWORD, ADMIN_PASSWORD, ...extra]) {
+    assert.ok(!output.includes(secret), `output holds a secret: ${output}`);
+  }
+  assert.doesNotMatch(output, /postgres(ql)?:\/\//);
+}
+
+/** Runs one request as the entry does and returns everything it wrote. */
+async function run(
+  request: unknown,
+  tools?: HostAdminTools,
+  secrets: readonly string[] = [],
+): Promise<{ code: number; result: HostAdminResult; log: string }> {
+  const out: string[] = [];
+  const logged: string[] = [];
+  const text = typeof request === 'string' ? request : JSON.stringify(request);
+  const code = await runHostAdmin({
+    stdin: (async function* () {
+      yield Buffer.from(text);
+    })(),
+    stdout: (line) => out.push(line),
+    log: createLogger('info', { write: (line: string) => void logged.push(line) }),
+    tools,
+  });
+  assert.equal(out.length, 1, 'exactly one result');
+  const result = JSON.parse(out[0]!) as HostAdminResult;
+  assert.equal(code, result.ok ? 0 : 1);
+  assertNoSecrets(out[0]! + logged.join(''), secrets);
+  return { code, result, log: logged.join('') };
+}
+
+function expectFailure(result: HostAdminResult, code: string) {
+  assert.ok(!result.ok, JSON.stringify(result));
+  assert.equal(result.error.code, code, JSON.stringify(result));
+  return result.error;
+}
+
+describe('host admin request validation', () => {
+  const valid: HostAdminRequest[] = [
+    { task: 'createAdmin', databaseUrl: FICTIONAL_URL, email: 'ada@northbridge.example', name: 'Ada', password: ADMIN_PASSWORD },
+    { task: 'backup', databaseUrl: FICTIONAL_URL, blobDir: folder('blobs'), outDir: folder('out') },
+    { task: 'restore', databaseUrl: FICTIONAL_URL, blobDir: folder('blobs'), fromDir: folder('from'), pgBinDir: folder('bin') },
+    { task: 'verify', databaseUrl: `${FICTIONAL_URL}?sslmode=require`, blobDir: folder('blobs') },
+    { task: 'migrationStatus', databaseUrl: FICTIONAL_URL },
+  ];
+
+  it('accepts each task', () => {
+    for (const request of valid) {
+      assert.deepEqual(parseHostAdminRequest(JSON.stringify(request)), { ok: true, request });
+    }
+  });
+
+  it('refuses text that is not one JSON object, without quoting it', async () => {
+    for (const text of ['', `{"password":"${ADMIN_PASSWORD}"`, `"${ADMIN_PASSWORD}"`, '[]', 'null', '{} {}']) {
+      expectFailure((await run(text)).result, 'invalid_request');
+    }
+  });
+
+  it('refuses unknown tasks and fields, and missing or wrong values', async () => {
+    const [createAdmin, backup, restore, verify, status] = valid as [
+      HostAdminRequest,
+      HostAdminRequest,
+      HostAdminRequest,
+      HostAdminRequest,
+      HostAdminRequest,
+    ];
+    const cases: [unknown, string | undefined][] = [
+      [{ databaseUrl: FICTIONAL_URL }, 'task'],
+      [{ task: 'migrate', databaseUrl: FICTIONAL_URL }, 'task'],
+      [{ task: 'toString' }, 'task'],
+      [{ ...status, [ADMIN_PASSWORD]: 'x' }, undefined],
+      [{ ...status, blobDir: folder('blobs') }, undefined],
+      [{ ...verify, pgBinDir: folder('bin') }, undefined],
+      [`{"task":"migrationStatus","databaseUrl":"${FICTIONAL_URL}","__proto__":{}}`, undefined],
+      [{ task: 'migrationStatus' }, 'databaseUrl'],
+      [{ ...status, databaseUrl: 7 }, 'databaseUrl'],
+      [{ ...status, databaseUrl: 'http://redcolumn:pw@127.0.0.1:5432/redcolumn' }, 'databaseUrl'],
+      [{ ...status, databaseUrl: `postgres://redcolumn@127.0.0.1:5432/redcolumn` }, 'databaseUrl'],
+      [{ ...status, databaseUrl: `postgres://redcolumn:${DB_PASSWORD}@127.0.0.1/redcolumn` }, 'databaseUrl'],
+      [{ ...status, databaseUrl: `postgres://redcolumn:${DB_PASSWORD}@127.0.0.1:5432` }, 'databaseUrl'],
+      [{ ...status, databaseUrl: `${FICTIONAL_URL}?host=elsewhere.example` }, 'databaseUrl'],
+      [{ ...status, databaseUrl: `postgres://redcolumn:100%@127.0.0.1:5432/redcolumn` }, 'databaseUrl'],
+      [{ ...createAdmin, email: 'ada' }, 'email'],
+      [{ ...createAdmin, name: '  ' }, 'name'],
+      [{ ...createAdmin, password: '1234567' }, 'password'],
+      [{ ...backup, outDir: 'relative/out' }, 'outDir'],
+      [{ ...backup, blobDir: `${folder('blobs')}\0` }, 'blobDir'],
+      [{ ...backup, pgBinDir: '' }, 'pgBinDir'],
+      [{ ...restore, fromDir: undefined }, 'fromDir'],
+    ];
+    for (const [request, field] of cases) {
+      const error = expectFailure((await run(request)).result, 'invalid_request');
+      assert.equal(error.field, field, JSON.stringify(request));
+    }
+  });
+
+  it('refuses a request over the size limit', async () => {
+    const request = JSON.stringify(valid[4]);
+    // Trailing spaces are still JSON, so only the length differs between these.
+    const atLimit = request.padEnd(MAX_REQUEST_BYTES, ' ');
+    assert.equal(parseHostAdminRequest(atLimit).ok, true);
+    expectFailure((await run(`${atLimit} `)).result, 'invalid_request');
+  });
+});
+
+describe('PostgreSQL tool paths', () => {
+  it('uses the bare name without a folder and the absolute executable with one', () => {
+    assert.equal(pgToolPath('pg_dump'), 'pg_dump');
+    assert.equal(pgToolPath('pg_restore', undefined, 'win32'), 'pg_restore');
+    const bin = folder('pg tools');
+    assert.equal(pgToolPath('pg_dump', bin, 'linux'), join(bin, 'pg_dump'));
+    assert.equal(pgToolPath('pg_restore', bin, 'win32'), join(bin, 'pg_restore.exe'));
+    assert.throws(() => pgToolPath('pg_dump', 'bin'), /absolute/);
+  });
+});
+
+const DATABASE_URL = process.env.DATABASE_URL?.trim();
+if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
+  throw new Error('REQUIRE_POSTGRES_TESTS=1 is set but DATABASE_URL is not configured');
+}
+
+/** True if the tools on PATH can dump and restore this server; an older pg_dump cannot. */
+async function hasPgTools(serverMajor: number): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync('pg_dump', ['--version']);
+    await execFileAsync('pg_restore', ['--version']);
+    return Number(/(\d+)(?:\.\d+)?/.exec(stdout)?.[1]) >= serverMajor;
+  } catch {
+    return false;
+  }
+}
+
+describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
+  const names = { main: `rc_host_${suffix}`, restored: `rc_host_dst_${suffix}` };
+  const urlFor = (name: string) => {
+    const url = new URL(DATABASE_URL!);
+    url.pathname = `/${name}`;
+    url.port ||= '5432';
+    return url.toString();
+  };
+  // The server's own password is a secret too.
+  const realPassword = () => new URL(DATABASE_URL!).password;
+  const projectId = randomUUID();
+  const sheet = Buffer.from('%PDF-1.7 fictional hosted sheet\n');
+  const sheetSha = createHash('sha256').update(sheet).digest('hex');
+  const storageKey = `projects/${projectId}/${sheetSha}`;
+  const allMigrations = listMigrationFiles().map((file) => file.filename);
+
+  let admin: DbHandle;
+  let handle: DbHandle;
+  let root: string;
+  let blobDir: string;
+  let realTools = false;
+  /** Stand-ins where the machine has no PostgreSQL tools. */
+  let tools: HostAdminTools | undefined;
+
+  const call = (request: Record<string, unknown>, stand: HostAdminTools | undefined = tools) =>
+    run({ databaseUrl: urlFor(names.main), ...request }, stand, [realPassword()]);
+  const count = async (table: 'users' | 'assets') =>
+    Number((await handle.pool.query<{ n: string }>(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0]!.n);
+
+  before(async () => {
+    admin = createDb(DATABASE_URL!);
+    await admin.pool.query(`CREATE DATABASE ${names.main}`);
+    await admin.pool.query(`CREATE DATABASE ${names.restored}`);
+    handle = createDb(urlFor(names.main));
+    root = makeTempDir('rc-hostadmin-');
+    blobDir = join(root, 'blobs');
+    const { rows } = await admin.pool.query<{ major: number }>(
+      `SELECT current_setting('server_version_num')::int / 10000 AS major`,
+    );
+    realTools = await hasPgTools(Number(rows[0]!.major));
+    if (!realTools) {
+      tools = {
+        execPgDump: async (_url, outFile) => void (await writeFile(outFile, 'PGDMP-fictional-stand-in')),
+        execPgRestore: async () => {},
+      };
+    }
+  });
+
+  after(async () => {
+    await handle?.close();
+    for (const name of Object.values(names)) await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.close();
+    removeTempDir(root);
+  });
+
+  it('reports every migration as pending on an empty database and changes nothing', async () => {
+    const { result } = await call({ task: 'migrationStatus' });
+    assert.deepEqual(result, {
+      ok: true,
+      task: 'migrationStatus',
+      state: 'pending',
+      applied: [],
+      pending: allMigrations,
+      mismatched: [],
+      unknown: [],
+    });
+    const table = await handle.pool.query(`SELECT to_regclass('public.schema_migrations') AS name`);
+    assert.equal(table.rows[0].name, null);
+  });
+
+  it('creates an admin who can sign in, migrating first, and refuses the same address twice', async () => {
+    const request = { task: 'createAdmin', email: 'ada@northbridge.example', name: 'Ada Lovelace', password: ADMIN_PASSWORD };
+    const { result } = await call(request);
+    assert.ok(result.ok && result.task === 'createAdmin', JSON.stringify(result));
+    assert.equal(result.email, 'ada@northbridge.example');
+    const user = await authenticateLocalUser(handle.db, 'ada@northbridge.example', ADMIN_PASSWORD);
+    assert.equal(user?.id, result.userId);
+    assert.equal(user?.isAdmin, true);
+
+    expectFailure((await call(request)).result, 'user_exists');
+    assert.equal(await count('users'), 1);
+
+    const status = (await call({ task: 'migrationStatus' })).result;
+    assert.ok(status.ok && status.task === 'migrationStatus');
+    assert.equal(status.state, 'current');
+    assert.deepEqual(status.applied, allMigrations);
+  });
+
+  it('verifies blobs, and names a missing one', async () => {
+    const workspaceId = randomUUID();
+    await handle.pool.query('INSERT INTO workspaces (id, name) VALUES ($1, $2)', [workspaceId, 'Northbridge']);
+    await handle.pool.query('INSERT INTO projects (id, workspace_id, name) VALUES ($1, $2, $3)', [
+      projectId,
+      workspaceId,
+      'Harbour Street Depot',
+    ]);
+    await handle.pool.query(
+      'INSERT INTO assets (project_id, sha256, size_bytes, media_type, storage_key) VALUES ($1, $2, $3, $4, $5)',
+      [projectId, sheetSha, sheet.length, 'application/pdf', storageKey],
+    );
+
+    const missing = expectFailure((await call({ task: 'verify', blobDir })).result, 'verification_failed');
+    assert.deepEqual(missing.problems?.missingBlobs, [storageKey]);
+
+    await mkdir(dirname(join(blobDir, storageKey)), { recursive: true });
+    await writeFile(join(blobDir, storageKey), sheet);
+    const { result } = await call({ task: 'verify', blobDir });
+    assert.ok(result.ok && result.task === 'verify', JSON.stringify(result));
+    assert.equal(result.assetsChecked, 1);
+    assert.equal(result.rowCounts.users, 1);
+    assert.equal(result.rowCounts.assets, 1);
+  });
+
+  it('backs up and restores', async () => {
+    const outDir = join(root, 'backup one');
+    const backup = (await call({ task: 'backup', blobDir, outDir })).result;
+    assert.ok(backup.ok && backup.task === 'backup', JSON.stringify(backup));
+    assert.equal(backup.blobCount, 1);
+    assert.equal(backup.schemaVersion, listMigrationFiles().at(-1)!.version);
+    assert.equal(backup.databaseBytes, (await stat(join(outDir, 'database.dump'))).size);
+
+    // With the real tools, into an empty database; a stand-in restores nothing, so into the source.
+    const target = realTools ? names.restored : names.main;
+    const restoredBlobs = join(root, 'restored blobs');
+    const restore = (
+      await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: restoredBlobs, fromDir: outDir })
+    ).result;
+    assert.deepEqual(restore, {
+      ok: true,
+      task: 'restore',
+      schemaVersion: backup.schemaVersion,
+      blobCount: 1,
+      assetsChecked: 1,
+      pendingMigrations: [],
+    });
+    assert.deepEqual(await readFile(join(restoredBlobs, storageKey)), sheet);
+    if (realTools) {
+      const restored = createDb(urlFor(names.restored));
+      try {
+        assert.ok(await authenticateLocalUser(restored.db, 'ada@northbridge.example', ADMIN_PASSWORD));
+      } finally {
+        await restored.close();
+      }
+    }
+  });
+
+  it('gives a stable code for each bad folder and damaged or newer backup', async () => {
+    const good = join(root, 'backup two');
+    assert.equal((await call({ task: 'backup', blobDir, outDir: good })).result.ok, true);
+    const aFile = join(root, 'a file');
+    await writeFile(aFile, 'not a folder');
+
+    expectFailure((await call({ task: 'backup', blobDir, outDir: good })).result, 'output_not_empty');
+    expectFailure((await call({ task: 'backup', blobDir, outDir: aFile })).result, 'folder_unusable');
+    expectFailure((await call({ task: 'backup', blobDir: aFile, outDir: join(root, 'unused') })).result, 'folder_unusable');
+    expectFailure((await call({ task: 'verify', blobDir: aFile })).result, 'folder_unusable');
+
+    const absent = expectFailure(
+      (await call({ task: 'restore', blobDir, fromDir: join(root, 'no backup here') })).result,
+      'backup_invalid',
+    );
+    assert.equal(absent.databaseChanged, false);
+
+    const newer = join(root, 'newer backup');
+    assert.equal((await call({ task: 'backup', blobDir, outDir: newer })).result.ok, true);
+    const manifestPath = join(newer, 'manifest.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    manifest.appliedMigrations.push('9999');
+    manifest.schemaVersion = '9999';
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    expectFailure((await call({ task: 'restore', blobDir, fromDir: newer })).result, 'backup_newer');
+  });
+
+  it('says whether the database had been replaced when a restore fails, and never repeats a tool message', async () => {
+    const fromDir = join(root, 'backup two');
+    const leaky = async () => {
+      throw Object.assign(new Error(`could not connect to ${urlFor(names.main)} password=${DB_PASSWORD}`), { code: 1 });
+    };
+    const early = expectFailure(
+      (await call({ task: 'restore', blobDir, fromDir }, { execPgRestore: leaky })).result,
+      'restore_failed',
+    );
+    assert.equal(early.databaseChanged, false);
+    expectFailure(
+      (await call({ task: 'backup', blobDir, outDir: join(root, 'leaky') }, { execPgDump: leaky })).result,
+      'backup_failed',
+    );
+
+    // A file where a blob's folder must go stops the copy, after the database step.
+    const blocked = join(root, 'blocked blobs');
+    await mkdir(blocked);
+    await writeFile(join(blocked, 'projects'), 'in the way');
+    const late = expectFailure(
+      (await call({ task: 'restore', blobDir: blocked, fromDir }, { execPgRestore: async () => {} })).result,
+      'folder_unusable',
+    );
+    assert.equal(late.databaseChanged, true);
+  });
+
+  it('tells a refused password from a database that cannot be reached', async () => {
+    const wrong = new URL(urlFor(names.main));
+    wrong.password = 'fictional-wrong-Secret-19';
+    const absent = new URL(urlFor(names.main));
+    absent.port = '1';
+    const noDatabase = urlFor(`rc_absent_${suffix}`);
+    const tasks = [
+      { task: 'createAdmin', email: 'ben@northbridge.example', name: 'Ben', password: ADMIN_PASSWORD },
+      { task: 'backup', blobDir, outDir: join(root, 'never') },
+      { task: 'restore', blobDir, fromDir: join(root, 'backup two') },
+      { task: 'verify', blobDir },
+      { task: 'migrationStatus' },
+    ];
+    for (const request of tasks) {
+      for (const [databaseUrl, code] of [
+        [wrong.toString(), 'database_auth_failed'],
+        [absent.toString(), 'database_unavailable'],
+        [noDatabase, 'database_unavailable'],
+      ] as const) {
+        const { result } = await run({ ...request, databaseUrl }, tools, [wrong.password, realPassword()]);
+        expectFailure(result, code);
+      }
+    }
+  });
+
+  /** Runs the entry as its caller will: a new process, with the request on stdin and nothing else. */
+  async function runProcess(request: unknown, env: NodeJS.ProcessEnv) {
+    const child = spawn(process.execPath, ['--experimental-strip-types', HOST_ADMIN], { env, cwd: join(root, 'empty') });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => (stdout += chunk));
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    // An oversized request is answered before it is all read, so the rest of the write can fail.
+    child.stdin.on('error', () => {});
+    child.stdin.end(typeof request === 'string' ? request : JSON.stringify(request));
+    const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+    assertNoSecrets(stdout + stderr, [realPassword()]);
+    const lines = stdout.split('\n').filter(Boolean);
+    assert.equal(lines.length, 1, `stdout must be one line: ${stdout} ${stderr}`);
+    return { code, result: JSON.parse(lines[0]!) as HostAdminResult, stderr };
+  }
+
+  /** This process's environment with `PATH` replaced, whatever its spelling, and no database address. */
+  function envWithPath(path: string): NodeJS.ProcessEnv {
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH' && key !== 'DATABASE_URL'),
+    );
+    return { ...env, PATH: path };
+  }
+
+  it('answers on stdout, logs on stderr and takes the address from the request alone', async () => {
+    await mkdir(join(root, 'empty'), { recursive: true });
+    const env = envWithPath(join(root, 'empty'));
+    const ok = await runProcess(
+      { task: 'migrationStatus', databaseUrl: urlFor(names.main) },
+      { ...env, DATABASE_URL: 'postgres://nobody:fictional@127.0.0.1:1/none' },
+    );
+    assert.equal(ok.code, 0, ok.stderr);
+    assert.equal(ok.result.ok, true);
+    assert.match(ok.stderr, /task started/);
+
+    const bad = await runProcess('not json', env);
+    assert.equal(bad.code, 1);
+    expectFailure(bad.result, 'invalid_request');
+
+    const big = await runProcess(' '.repeat(MAX_REQUEST_BYTES * 4), env);
+    assert.equal(big.code, 1);
+    expectFailure(big.result, 'invalid_request');
+  });
+
+  it('finds pg_dump on PATH by default, and in the given folder, spaces and all', async () => {
+    await mkdir(join(root, 'empty'), { recursive: true });
+    const bin = join(root, 'pg tools for test');
+    await mkdir(bin);
+    // A stand-in pg_dump. Windows runs only real executables, so there it is a copy of Node, which
+    // rejects pg_dump's arguments: `backup_failed` shows it was found and run.
+    const windows = process.platform === 'win32';
+    if (windows) {
+      await copyFile(process.execPath, join(bin, 'pg_dump.exe'));
+    } else {
+      await writeFile(
+        join(bin, 'pg_dump'),
+        '#!/bin/sh\nwhile [ "$#" -gt 1 ]; do [ "$1" = -f ] && printf PGDMP > "$2"; shift; done\n',
+      );
+      await chmod(join(bin, 'pg_dump'), 0o755);
+    }
+    let attempt = 0;
+    const backup = (path: string, extra: Record<string, string> = {}) =>
+      runProcess(
+        { task: 'backup', databaseUrl: urlFor(names.main), blobDir, outDir: join(root, `path ${++attempt}`), ...extra },
+        envWithPath(path),
+      );
+    const check = (result: HostAdminResult) => {
+      if (windows) expectFailure(result, 'backup_failed');
+      else assert.ok(result.ok && result.task === 'backup' && result.databaseBytes === 5, JSON.stringify(result));
+    };
+
+    check((await backup(bin)).result);
+    check((await backup(join(root, 'empty'), { pgBinDir: bin })).result);
+    expectFailure((await backup(join(root, 'empty'))).result, 'pg_tools_unavailable');
+    // A folder given in the request is the only place looked in, even with a working tool on PATH.
+    expectFailure((await backup(bin, { pgBinDir: join(root, 'empty') })).result, 'pg_tools_unavailable');
+    assert.deepEqual(await readdir(join(root, 'empty')), []);
+  });
+
+  // Last: it leaves the database looking as a newer version would.
+  it('reports a database from a newer version and leaves it alone', async () => {
+    await handle.pool.query(
+      `INSERT INTO schema_migrations (version, name, checksum) VALUES ('9999', 'from_the_future', 'fictional')`,
+    );
+    const rows = async () => (await handle.pool.query('SELECT * FROM schema_migrations ORDER BY version')).rows;
+    const earlier = await rows();
+
+    const status = (await call({ task: 'migrationStatus' })).result;
+    assert.ok(status.ok && status.task === 'migrationStatus');
+    assert.equal(status.state, 'newer');
+    assert.deepEqual(status.unknown, ['9999']);
+    assert.deepEqual(status.pending, []);
+
+    expectFailure(
+      (await call({ task: 'createAdmin', email: 'cy@northbridge.example', name: 'Cy', password: ADMIN_PASSWORD })).result,
+      'database_newer',
+    );
+    const verify = expectFailure((await call({ task: 'verify', blobDir })).result, 'verification_failed');
+    assert.deepEqual(verify.problems?.unknownMigrations, ['9999']);
+    assert.equal(await count('users'), 1);
+    assert.deepEqual(await rows(), earlier);
+  });
+});
