@@ -1,6 +1,7 @@
 import { DEFAULT_STATUSES, type MarkupStatusDef } from './columns.ts';
 import { gluedTo, routeConnector } from './flowchart.ts';
 import type { Markup, Point } from './model.ts';
+import { withoutLinksTo } from './fieldLinks.ts';
 import { openPatch, type EditRule } from './ownership.ts';
 import { shiftSpans } from './textSpans.ts';
 
@@ -223,6 +224,8 @@ export function planUpdate(markups: MarkupLookup, id: string, patch: MarkupPatch
 /**
  * Plans removing `ids`: keeps only markups that exist and that this editor may edit. Glued
  * connectors and group peers are left alone (undoing a deleted shape re-glues its connectors).
+ * Custom column fields linked to a removed markup lose that link in the same edit (`put`), so
+ * undoing the removal brings the link back.
  */
 export function planRemove(markups: MarkupLookup, ids: Iterable<string>, ctx: RemoveContext = {}): EditPlan {
   const mayEdit = ctx.mayEdit ?? ALLOW_ALL;
@@ -234,5 +237,18 @@ export function planRemove(markups: MarkupLookup, ids: Iterable<string>, ctx: Re
     const m = markups.get(id);
     if (m && mayEdit(m)) remove.push(id);
   }
-  return { put: [], remove };
+  const put: Markup[] = [];
+  if (remove.length) {
+    const removed = new Set(remove);
+    for (const m of markups.values()) {
+      if (removed.has(m.id) || !m.fieldLinks || !mayEdit(m)) continue;
+      const links = withoutLinksTo(m, removed);
+      if (links === null) continue;
+      const next: Markup = { ...m };
+      if (links) next.fieldLinks = links;
+      else delete next.fieldLinks;
+      put.push(next);
+    }
+  }
+  return { put, remove };
 }

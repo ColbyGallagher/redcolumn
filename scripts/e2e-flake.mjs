@@ -8,10 +8,10 @@
 // or --grep "text". Several filters are fine. For the desktop project the desktop build is made
 // once first (skip with --no-build if you just did it). Set E2E_PORT to a free port if another
 // checkout is running its own e2e.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { c, flag, fmtSeconds, root, run, show } from './lib/cli.mjs';
+import { makeTempDir } from './lib/safe-node.mjs';
 
 const args = process.argv.slice(2);
 const runs = Number(flag(args, '-n', true) ?? flag(args, '--runs', true) ?? 10);
@@ -38,7 +38,7 @@ if (project === 'desktop' && !noBuild) {
   if (show('node', ['e2e/support/build-desktop.mjs']) !== 0) process.exit(1);
 }
 
-const tmp = mkdtempSync(join(tmpdir(), 'rc-flake-'));
+const tmp = makeTempDir('rc-flake-');
 const failures = new Map(); // test title -> { count, message }
 let failedRuns = 0;
 let done = 0;

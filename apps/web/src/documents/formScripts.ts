@@ -1,8 +1,10 @@
 /**
  * Form calculations and formats, in the form Acrobat and Revu write them into a PDF: small
- * JavaScript calls to the standard AF* functions. We don't run JavaScript; we recognise these
- * calls, work them out ourselves, and write the same calls back so other readers keep working.
+ * JavaScript calls to the standard AF* functions. The Forms panel edits them as these choices and
+ * writes the same calls back, so other readers keep working; formRuntime.ts runs the scripts.
  */
+
+import { DATE_FORMATS, TIME_FORMATS, dateFormat, makeNumber, numberFormat, parseDateEx, percentFormat, specialFormat } from './afFormat';
 
 export type CalcOp = 'SUM' | 'PRD' | 'AVG' | 'MIN' | 'MAX';
 
@@ -12,9 +14,21 @@ export interface Calculation {
 }
 
 export type FieldFormat =
-  | { kind: 'number'; decimals: number; separator: boolean; currency: string; currencyFirst: boolean; negativeParens: boolean }
+  | {
+      kind: 'number';
+      decimals: number;
+      separator: boolean;
+      currency: string;
+      currencyFirst: boolean;
+      negativeParens: boolean;
+      /** Acrobat's separator style where it is not 0 or 1: 2 "1.234,56", 3 "1234,56", 4 "1'234.56". */
+      sepStyle?: number;
+    }
   | { kind: 'percent'; decimals: number }
-  | { kind: 'date'; pattern: string };
+  | { kind: 'date'; pattern: string }
+  | { kind: 'time'; pattern: string }
+  /** Zip code (0), zip + 4 (1), phone number (2), social security number (3). */
+  | { kind: 'special'; psf: number };
 
 export const CALC_LABELS: Record<CalcOp, string> = { SUM: 'Sum (+)', PRD: 'Product (×)', AVG: 'Average', MIN: 'Minimum', MAX: 'Maximum' };
 
@@ -37,39 +51,43 @@ export function calculationScript(c: Calculation): string {
   return `AFSimple_Calculate(${q(c.op)}, new Array(${c.fields.map(q).join(', ')}));`;
 }
 
-/** Format scripts: AFNumber_Format, AFPercent_Format, AFDate_FormatEx (or AFDate_Format's numbered patterns). */
+/** Format scripts: AFNumber_Format, AFPercent_Format, AFDate_FormatEx (or AFDate_Format's numbered patterns), AFTime_*, AFSpecial_Format. */
 export function parseFormat(js: string): FieldFormat | null {
   let m = /AFNumber_Format\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*["']((?:[^"'\\]|\\.)*)["']\s*,\s*(true|false)/.exec(js);
-  if (m) return { kind: 'number', decimals: Number(m[1]), separator: m[2] === '0' || m[2] === '2', negativeParens: m[3] === '2' || m[3] === '3', currency: m[5]!, currencyFirst: m[6] === 'true' };
+  if (m) {
+    const sep = Number(m[2]);
+    return { kind: 'number', decimals: Number(m[1]), separator: sep !== 1 && sep !== 3, negativeParens: m[3] === '2' || m[3] === '3', currency: m[5]!, currencyFirst: m[6] === 'true', ...(sep > 1 ? { sepStyle: sep } : {}) };
+  }
+  m = /AFTime_FormatEx\s*\(\s*["']([^"']+)["']/.exec(js);
+  if (m) return { kind: 'time', pattern: m[1]! };
+  m = /AFTime_Format\s*\(\s*(\d+)/.exec(js);
+  if (m) return { kind: 'time', pattern: TIME_FORMATS[Number(m[1])] ?? 'HH:MM' };
+  m = /AFSpecial_Format\s*\(\s*(\d+)/.exec(js);
+  if (m) return { kind: 'special', psf: Number(m[1]) };
   m = /AFPercent_Format\s*\(\s*(\d+)/.exec(js);
   if (m) return { kind: 'percent', decimals: Number(m[1]) };
   m = /AFDate_FormatEx\s*\(\s*["']([^"']+)["']/.exec(js);
   if (m) return { kind: 'date', pattern: m[1]! };
   m = /AFDate_Format\s*\(\s*(\d+)/.exec(js);
-  if (m) return { kind: 'date', pattern: ['m/d', 'm/d/yy', 'mm/dd/yy', 'mm/yy', 'd-mmm', 'd-mmm-yy', 'dd-mmm-yy', 'yy-mm-dd', 'mmm-yy', 'mmmm-yy', 'mmm d, yyyy', 'mmmm d, yyyy', 'm/d/yy h:MM tt', 'm/d/yy HH:MM'][Number(m[1])] ?? 'mm/dd/yyyy' };
+  if (m) return { kind: 'date', pattern: DATE_FORMATS[Number(m[1])] ?? 'mm/dd/yyyy' };
   return null;
 }
 
 /** The format script and the matching keystroke script (which Acrobat expects alongside it). */
 export function formatScripts(f: FieldFormat): { format: string; keystroke: string } {
   if (f.kind === 'number') {
-    const args = `${f.decimals}, ${f.separator ? 0 : 1}, ${f.negativeParens ? 2 : 0}, 0, ${q(f.currency)}, ${f.currencyFirst}`;
+    const args = `${f.decimals}, ${sepStyleOf(f)}, ${f.negativeParens ? 2 : 0}, 0, ${q(f.currency)}, ${f.currencyFirst}`;
     return { format: `AFNumber_Format(${args});`, keystroke: `AFNumber_Keystroke(${args});` };
   }
   if (f.kind === 'percent') return { format: `AFPercent_Format(${f.decimals}, 0);`, keystroke: `AFPercent_Keystroke(${f.decimals}, 0);` };
+  if (f.kind === 'time') return { format: `AFTime_FormatEx(${q(f.pattern)});`, keystroke: `AFTime_KeystrokeEx(${q(f.pattern)});` };
+  if (f.kind === 'special') return { format: `AFSpecial_Format(${f.psf});`, keystroke: `AFSpecial_Keystroke(${f.psf});` };
   return { format: `AFDate_FormatEx(${q(f.pattern)});`, keystroke: `AFDate_KeystrokeEx(${q(f.pattern)});` };
 }
 
 /** A number from what someone typed: "1,234.50", "$12", "(3)" and "45%" all read. Null if none. */
 export function parseNumber(text: string): number | null {
-  const t = text.trim();
-  if (!t) return null;
-  const negative = /^\(.*\)$/.test(t) || /^-/.test(t.replace(/^[^\d-]+/, ''));
-  const digits = t.replace(/[^\d.]/g, '');
-  if (!digits || digits === '.') return null;
-  const n = Number(digits);
-  if (!Number.isFinite(n)) return null;
-  return (negative ? -n : n) / (t.endsWith('%') ? 100 : 1);
+  return makeNumber(text);
 }
 
 /** Works out a calculation from other fields' values; blank fields count as 0 (as in Acrobat), except for AVG, MIN and MAX. */
@@ -93,77 +111,29 @@ export function calculate(c: Calculation, valueOf: (name: string) => string): nu
 /** A calculated number as it is stored: plain, with no more decimals than needed. */
 export const numberValue = (n: number) => String(Math.round(n * 1e10) / 1e10);
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-/** Reads a date typed as ISO (2026-09-29), d/m/y or m/d/y (by the pattern's order), or "29 Sep 2026". */
+/** Reads a date typed as ISO (2026-09-29), in the pattern's order (d/m/y or m/d/y), or with a month name ("29 Sep 2026"). */
 export function parseDate(text: string, pattern = 'mm/dd/yyyy'): Date | null {
-  const t = text.trim();
-  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
-  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(t);
-  if (m) {
-    const dayFirst = pattern.toLowerCase().indexOf('d') < pattern.toLowerCase().indexOf('m');
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    const [d, mo] = dayFirst ? [a, b] : [b, a];
-    let y = Number(m[3]);
-    if (y < 100) y += y < 50 ? 2000 : 1900;
-    return new Date(y, mo - 1, d);
-  }
-  m = /^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/.exec(t) ?? null;
-  if (m) {
-    const mo = MONTHS.findIndex((n) => n.toLowerCase().startsWith(m![2]!.toLowerCase().slice(0, 3)));
-    if (mo >= 0) return new Date(Number(m[3]), mo, Number(m[1]));
-  }
-  return null;
+  return parseDateEx(text, pattern);
 }
 
-function formatDate(d: Date, pattern: string): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return pattern.replace(/yyyy|yy|mmmm|mmm|mm|m|dd|d|HH|MM|h|tt/g, (tok) => {
-    switch (tok) {
-      case 'yyyy':
-        return String(d.getFullYear());
-      case 'yy':
-        return pad(d.getFullYear() % 100);
-      case 'mmmm':
-        return MONTHS[d.getMonth()]!;
-      case 'mmm':
-        return MONTHS[d.getMonth()]!.slice(0, 3);
-      case 'mm':
-        return pad(d.getMonth() + 1);
-      case 'm':
-        return String(d.getMonth() + 1);
-      case 'dd':
-        return pad(d.getDate());
-      case 'd':
-        return String(d.getDate());
-      case 'HH':
-        return pad(d.getHours());
-      case 'MM':
-        return pad(d.getMinutes());
-      case 'h':
-        return String(d.getHours() % 12 || 12);
-      case 'tt':
-        return d.getHours() < 12 ? 'am' : 'pm';
-      default:
-        return tok;
-    }
-  });
+function sepStyleOf(f: FieldFormat & { kind: 'number' }): number {
+  return f.sepStyle ?? (f.separator ? 0 : 1);
 }
 
 /** How a value is shown: formatted by the field's format, else as it is. */
 export function displayValue(value: string, f: FieldFormat | null): string {
   if (!f || !value.trim()) return value;
-  if (f.kind === 'date') {
-    const d = parseDate(value, f.pattern);
-    return d ? formatDate(d, f.pattern) : value;
+  switch (f.kind) {
+    case 'date':
+    case 'time':
+      return dateFormat(value, f.pattern);
+    case 'special':
+      return specialFormat(value, f.psf);
+    case 'percent':
+      return percentFormat(value, f.decimals, 0);
+    case 'number':
+      return numberFormat(value, f.decimals, sepStyleOf(f), f.negativeParens ? 2 : 0, f.currency, f.currencyFirst).text;
   }
-  const n = parseNumber(value);
-  if (n === null) return value;
-  if (f.kind === 'percent') return `${(n * 100).toFixed(f.decimals)}%`;
-  const abs = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: f.decimals, maximumFractionDigits: f.decimals, useGrouping: f.separator });
-  const money = f.currency ? (f.currencyFirst ? `${f.currency}${abs}` : `${abs}${f.currency}`) : abs;
-  return n < 0 ? (f.negativeParens ? `(${money})` : `-${money}`) : money;
 }
 
 /**

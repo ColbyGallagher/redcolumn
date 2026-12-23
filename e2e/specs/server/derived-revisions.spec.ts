@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFString, StandardFonts } from 'pdf-lib';
+import { escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -101,7 +102,7 @@ const markupTypes = (page: Page) => page.evaluate(() => (window.__nb.tools.store
 
 const run = (page: Page, id: string) => page.evaluate((c) => window.__nb.commands().get(c)!.run(), id);
 
-const modal = (page: Page, title: string) => page.locator('.modal').filter({ has: page.locator('h3', { hasText: new RegExp(`^${title}$`) }) });
+const modal = (page: Page, title: string) => page.locator('.modal').filter({ has: page.locator('h3', { hasText: new RegExp(`^${escapeRegExp(title)}$`) }) });
 
 test('a project admin rotates a working copy and issues it as a new revision', async ({ browser }, info) => {
   test.skip(!SERVER, 'E2E_SERVER_URL is not set');

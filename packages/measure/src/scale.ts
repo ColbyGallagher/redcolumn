@@ -220,10 +220,96 @@ export const VOLUME_LABELS: Record<LengthUnit, string> = {
   km: 'km³',
 };
 
-/** The unit a scale shows areas in. */
-export const areaUnitOf = (scale: Scale): LengthUnit => scale.areaUnit ?? scale.unit;
-/** The unit a scale shows volumes in. */
-export const volumeUnitOf = (scale: Scale): LengthUnit => scale.volumeUnit ?? scale.areaUnit ?? scale.unit;
+const METRIC_UNITS: ReadonlySet<LengthUnit> = new Set(['mm', 'cm', 'm', 'km']);
+// The three preferred units below are process-wide state, set only by the web app's settings
+// (apps/web/src/settings). A PDF written while they are set (the web app) has its areas and volumes in
+// them, and its lengths when the caller passes scales through `inPreferredLengthUnit`, as the stores do;
+// a caller that never sets them (sync, desktop, headless, tests) writes each scale's own units. A caller
+// that must save as the app does sets them first and resets them afterwards (a test: in a `finally`).
+let preferredAreaUnit: LengthUnit | null = null;
+let preferredVolumeUnit: LengthUnit | null = null;
+
+/**
+ * The area unit chosen in Preferences › Units: every scale in the same unit system (metric or
+ * imperial) shows areas in it, whatever unit the scale or the file's measurements name. Null lets
+ * each scale use its own.
+ */
+export function setPreferredAreaUnit(unit: LengthUnit | null): void {
+  preferredAreaUnit = unit;
+}
+
+/** The volume unit chosen in Preferences › Units, used as `setPreferredAreaUnit` is for areas. */
+export function setPreferredVolumeUnit(unit: LengthUnit | null): void {
+  preferredVolumeUnit = unit;
+}
+
+let preferredLengthUnit: LengthUnit | null = null;
+
+/**
+ * The length unit chosen in Preferences › Units: every scale in the same unit system is shown with
+ * lengths in it (see `inPreferredLengthUnit`), whatever unit the scale names. Null shows each
+ * scale's own.
+ */
+export function setPreferredLengthUnit(unit: LengthUnit | null): void {
+  preferredLengthUnit = unit;
+}
+
+const shownScales = new WeakMap<Scale, { unit: LengthUnit; scale: Scale }>();
+
+/**
+ * `scale` as it is shown: lengths in the preferred length unit when the scale is in the same unit
+ * system, at the same real size. The precision becomes the new unit's own default (whole mm, 0.01 m)
+ * when the old one was its unit's default; one the user set keeps its resolution (a metre scale at 3
+ * decimals, which is 1 mm, shows whole mm; at 4, tenths of a mm). Inch fractions stay (ft and in); in any other unit the precision they were (a denominator) gives way to the unit's default.
+ * The same object comes back for the same scale and preference.
+ */
+export function inPreferredLengthUnit(scale: Scale): Scale {
+  const unit = preferredLengthUnit;
+  if (!unit || scale.unit === unit || METRIC_UNITS.has(unit) !== METRIC_UNITS.has(scale.unit)) return scale;
+  const hit = shownScales.get(scale);
+  if (hit?.unit === unit) return hit.scale;
+  const feetInches = scale.feetInches && (unit === 'ft' || unit === 'in');
+  const shown: Scale = { ...scale, unit, feetInches, precision: feetInches ? scale.precision : scale.feetInches ? UNIT_PRECISION[unit] : precisionIn(scale, unit) };
+  shownScales.set(scale, { unit, scale: shown });
+  return shown;
+}
+
+const MAX_DECIMALS = Math.max(...DECIMAL_PRECISIONS);
+
+/** Decimal places for `scale`'s lengths in `unit`: its default, or the resolution the scale has now. */
+function precisionIn(scale: Scale, unit: LengthUnit): number {
+  if (scale.precision === UNIT_PRECISION[scale.unit]) return UNIT_PRECISION[unit];
+  const places = scale.precision - Math.log10(METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[unit]);
+  return Math.min(MAX_DECIMALS, Math.max(0, Math.round(places)));
+}
+
+const shownLists = new WeakMap<object, { unit: LengthUnit | null; out: object }>();
+
+/** Each page's scale as `inPreferredLengthUnit` shows it; the same object while nothing changes. */
+export function scalesInPreferredLengthUnit<K extends number>(scales: Readonly<Record<K, Scale>>): Readonly<Record<K, Scale>> {
+  const hit = shownLists.get(scales);
+  if (hit && hit.unit === preferredLengthUnit) return hit.out as Record<K, Scale>;
+  const entries = Object.entries(scales) as [string, Scale][];
+  const out = entries.some(([, s]) => inPreferredLengthUnit(s) !== s) ? (Object.fromEntries(entries.map(([k, s]) => [k, inPreferredLengthUnit(s)])) as Record<K, Scale>) : scales;
+  shownLists.set(scales, { unit: preferredLengthUnit, out });
+  return out;
+}
+
+/** Viewports (or anything with a scale) with their scales as `inPreferredLengthUnit` shows them. */
+export function withScalesInPreferredLengthUnit<T extends { scale: Scale }>(list: readonly T[]): T[] {
+  const hit = shownLists.get(list);
+  if (hit && hit.unit === preferredLengthUnit) return hit.out as T[];
+  const out = list.some((v) => inPreferredLengthUnit(v.scale) !== v.scale) ? list.map((v) => ({ ...v, scale: inPreferredLengthUnit(v.scale) })) : (list as T[]);
+  shownLists.set(list, { unit: preferredLengthUnit, out });
+  return out;
+}
+
+/** The unit a scale shows areas in: the preferred one within its unit system, else its own. */
+export const areaUnitOf = (scale: Scale): LengthUnit =>
+  preferredAreaUnit && METRIC_UNITS.has(preferredAreaUnit) === METRIC_UNITS.has(scale.unit) ? preferredAreaUnit : (scale.areaUnit ?? scale.unit);
+/** The unit a scale shows volumes in: the preferred one within its unit system, else its own. */
+export const volumeUnitOf = (scale: Scale): LengthUnit =>
+  preferredVolumeUnit && METRIC_UNITS.has(preferredVolumeUnit) === METRIC_UNITS.has(scale.unit) ? preferredVolumeUnit : (scale.volumeUnit ?? scale.areaUnit ?? scale.unit);
 
 /** How a scale names its area unit. */
 export const areaLabelOf = (scale: Scale): string => {
@@ -276,6 +362,9 @@ const UNIT_WORDS: [RegExp, LengthUnit][] = [
   [/^(?:km|kilomet(?:er|re)s?)$/, 'km'],
 ];
 
+/** Longer than any length a person types (`1,234,567 ft 11 15/16 in` is 24); the patterns below are not run on more. */
+const MAX_TYPED_LENGTH = 100;
+
 /**
  * One part of a typed length: a number (`2`, `2.5`, `.5`, `1/2`, `2 1/2`, `2-1/2`) and an optional
  * unit mark or word, after an optional `-` or space joining it to the part before.
@@ -291,6 +380,7 @@ const LENGTH_PART = /\s*-?\s*(?:(\d+)\s*\/\s*(\d+)|(\d*\.?\d+)(?:(?:\s+|\s*-\s*)
  * Returns null when the text is not a positive length.
  */
 export function parseLength(text: string, unit: LengthUnit): number | null {
+  if (text.length > MAX_TYPED_LENGTH) return null;
   // Numbers in the chosen format first: digit groups dropped (1,250 or 1.250 is one number) and a
   // decimal comma read as a point. Before the quote marks, so a Swiss 1’250 is not feet.
   const t = normalizeNumberText(text.trim())
@@ -327,6 +417,29 @@ export function parseLength(text: string, unit: LengthUnit): number | null {
     total += convertLength(part.value, from, unit);
   }
   return total > 0 ? total : null;
+}
+
+/**
+ * The unit a typed length names first (`10'-0"` is feet, `450mm` millimetres), or null when it
+ * names none (a plain `25`) or is not a length. So a length typed in feet can be taken in feet even
+ * where metric units are the default.
+ */
+export function typedLengthUnit(text: string): LengthUnit | null {
+  if (text.length > MAX_TYPED_LENGTH) return null;
+  if (parseLength(text, 'm') === null) return null;
+  const t = normalizeNumberText(text.trim())
+    .toLowerCase()
+    .replace(/[“”″]/g, '"')
+    .replace(/[‘’′]/g, "'");
+  LENGTH_PART.lastIndex = 0;
+  while (LENGTH_PART.lastIndex < t.length) {
+    const at = LENGTH_PART.lastIndex;
+    const m = LENGTH_PART.exec(t);
+    if (!m || LENGTH_PART.lastIndex === at) return null;
+    const mark = m[6];
+    if (mark) return UNIT_WORDS.find(([re]) => re.test(mark.replace(/\.$/, '')))?.[1] ?? null;
+  }
+  return null;
 }
 
 function parseInches(text: string): number | null {
@@ -396,7 +509,7 @@ const PAPER_POINTS: Record<PaperUnit, number> = { in: 72, mm: 72 / 25.4, cm: 72 
 /** A positive number, including an inch fraction such as `1/4` or `1 1/2`. */
 export function parseScaleNumber(text: string): number | null {
   const t = normalizeNumberText(text.trim());
-  if (/^\d*\.?\d+$/.test(t)) {
+  if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(t)) {
     const v = Number(t);
     return v > 0 ? v : null;
   }
@@ -463,7 +576,7 @@ export function scaleParts(scale: Scale): { paper: number; paperUnit: PaperUnit;
   if (scale.unit === 'ft' || scale.unit === 'in') {
     const paperIn = METERS_PER_UNIT[scale.unit] / (scale.metersPerPoint * PAPER_POINTS.in);
     const sixteenths = paperIn * 16;
-    if (paperIn > 0 && paperIn <= 1 && Math.abs(sixteenths - Math.round(sixteenths)) < 1e-3) {
+    if (paperIn > 0 && paperIn <= 1 && Math.round(sixteenths) > 0 && Math.abs(sixteenths - Math.round(sixteenths)) < 1e-3) {
       return { paper: Math.round(sixteenths) / 16, paperUnit: 'in', real: 1, realUnit: scale.unit };
     }
     if (paperIn > 0 && paperIn < 1) return { paper: 1, paperUnit: 'in', real: 1 / paperIn, realUnit: scale.unit };
@@ -483,6 +596,18 @@ export function scaleParts(scale: Scale): { paper: number; paperUnit: PaperUnit;
 export function scaleEquation(scale: Scale): string {
   const p = scaleParts(scale);
   return scalePartsLabel(p.paper, p.paperUnit, p.real, p.realUnit);
+}
+
+/**
+ * A scale's equation for reading at a glance, such as `1" = 7'-2 3/8"` for a calibrated scale that
+ * works out to 1 inch = 7.2 ft: imperial lengths in feet and inches to the nearest 1/16", other
+ * units as in scaleEquation.
+ */
+export function readableScaleEquation(scale: Scale): string {
+  const p = scaleParts(scale);
+  if (p.paperUnit !== 'in' || (p.realUnit !== 'ft' && p.realUnit !== 'in')) return scaleEquation(scale);
+  const real = p.realUnit === 'ft' ? formatFeetInches(p.real) : formatFractionalInches(p.real);
+  return `${formatScaleNumber(p.paper)}" = ${real}`;
 }
 
 /**
