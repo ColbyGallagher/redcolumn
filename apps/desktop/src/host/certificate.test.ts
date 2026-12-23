@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createPublicKey, generateKeyPairSync, X509Certificate } from 'node:crypto';
 import { connect, createServer } from 'node:tls';
 import { test } from 'node:test';
-import { createHostKey, derInteger, derValue, issueCertificate, needsReissue, spkiPin } from './certificate';
+import { createHostKey, derInteger, derValue, isHostName, issueCertificate, needsReissue, spkiPin } from './certificate';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-03-10T12:00:00.000Z');
@@ -115,8 +115,15 @@ test('dates are UTCTime up to 2049 and GeneralizedTime from 2050', () => {
 });
 
 test('names and addresses are checked', () => {
-  const badNames = ['', 'a b', 'under_score', '-pc', 'pc-', 'pc..local', 'pc.local.', '*.local', '10.0.0.1', 'pc,DNS:other', 'pc\n', 'Kitchen', 'a'.repeat(64), 'a.'.repeat(127) + 'a'];
-  for (const name of badNames) assert.throws(() => issue({ names: [name] }), /host name/, JSON.stringify(name));
+  const badNames = ['', 'a b', '20241', 'pc.20241', '0xcafe', '-pc', 'pc-', 'pc..local', 'pc.local.', '*.local', '10.0.0.1', 'pc,DNS:other', 'pc\n', 'Kitchen', 'a'.repeat(64), 'a.'.repeat(127) + 'a'];
+  for (const name of badNames) {
+    assert.equal(isHostName(name), false, JSON.stringify(name));
+    assert.throws(() => issue({ names: [name] }), /host name/, JSON.stringify(name));
+  }
+  for (const name of ['STUDIO_PC', 'studio_pc.local', '20241.local', 'pc-20241', 'a'.repeat(63)]) {
+    assert.equal(isHostName(name), true, name);
+    assert.equal(new X509Certificate(issue({ names: [name], addresses: [] })).subjectAltName, `DNS:${name.toLowerCase()}`);
+  }
   for (const address of ['', '10.0.0', '10.0.0.256', '010.0.0.1', '::1', 'office-pc', '10.0.0.1 '])
     assert.throws(() => issue({ addresses: [address] }), /IPv4/, JSON.stringify(address));
   assert.throws(() => issue({ names: [], addresses: [] }), /needs a host name/);
@@ -165,6 +172,24 @@ test('the pin is the base64url SHA-256 of SubjectPublicKeyInfo', () => {
     assert.throws(() => spkiPin(bad), /not an X\.509 certificate/);
 });
 
+test('a certificate whose public key is damaged gives the same kind of error, not a pin', () => {
+  const der = Buffer.from(new X509Certificate(issue()).raw);
+  const spki = tbsOf(issue())[6]!.whole;
+  const at = der.indexOf(spki);
+  assert.ok(at > 0);
+  der[at + spki.length - 1]! ^= 1; // the point is no longer on the curve
+  assert.doesNotThrow(() => new X509Certificate(der));
+  assert.throws(() => spkiPin(der), (e: Error) => e.message === 'The public key in that certificate cannot be read.' && e.cause === undefined);
+  assert.equal(needsReissue(der, spkiPin(issue()), NAMES, ADDRESSES, NOW), true);
+});
+
+test('random serial numbers are long and differ', () => {
+  const serials = Array.from({ length: 20 }, () => new X509Certificate(issue()).serialNumber);
+  assert.equal(new Set(serials).size, 20);
+  // 16 random bytes: one in 2^32 starts with four zero bytes.
+  for (const s of serials) assert.ok(s.length > 24, s);
+});
+
 test('reissuing with the same key keeps the pin; another key has another', () => {
   const first = issue();
   const later = issue({ now: new Date(NOW.getTime() + 380 * DAY), names: ['new-name'], addresses: ['10.1.2.3'] });
@@ -176,7 +201,7 @@ test('reissuing with the same key keeps the pin; another key has another', () =>
 test('a certificate is reissued near its end or when the names or addresses change', () => {
   const pem = issue();
   const end = new X509Certificate(pem).validToDate.getTime();
-  const needs = (names: string[], addresses: string[], now = NOW) => needsReissue(pem, names, addresses, now);
+  const needs = (names: string[], addresses: string[], now = NOW) => needsReissue(pem, spkiPin(pem), names, addresses, now);
   assert.equal(needs(NAMES, ADDRESSES), false);
   assert.equal(needs(['OFFICE-PC.local', 'office-pc', 'office-pc'], [...ADDRESSES].reverse()), false);
   assert.equal(needs(NAMES, ADDRESSES, new Date(end - 30 * DAY)), false);
@@ -187,8 +212,10 @@ test('a certificate is reissued near its end or when the names or addresses chan
   assert.equal(needs([...NAMES, 'other'], ADDRESSES), true);
   assert.equal(needs(NAMES, ['127.0.0.1']), true);
   assert.equal(needs(NAMES, ['127.0.0.1', '192.168.20.6']), true);
-  assert.equal(needsReissue(FIXTURE, NAMES, ADDRESSES, NOW), true);
-  assert.throws(() => needsReissue('junk', NAMES, ADDRESSES, NOW), /not an X\.509 certificate/);
+  // A certificate with no names, on a day it is valid.
+  assert.equal(needsReissue(FIXTURE, spkiPin(FIXTURE), NAMES, ADDRESSES, new Date('2027-06-01T00:00:00Z')), true);
+  assert.equal(needsReissue(pem, spkiPin(FIXTURE), NAMES, ADDRESSES, NOW), true); // another key
+  assert.equal(needsReissue('junk', spkiPin(pem), NAMES, ADDRESSES, NOW), true);
   assert.throws(() => needs(NAMES, ADDRESSES, new Date('nonsense')), /not a date/);
   assert.throws(() => needs(['a b'], ADDRESSES), /host name/);
 });

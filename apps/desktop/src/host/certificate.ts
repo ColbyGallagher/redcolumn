@@ -51,18 +51,26 @@ function extension(id: string, critical: boolean, value: Buffer): Buffer {
 
 // ---- Input ----
 
-const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+/** Underscores are not in the DNS rules, but Windows computer names have them and Chromium connects to them. */
+const LABEL = /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/;
+
+/**
+ * Whether a certificate can hold this name. issueCertificate and needsReissue throw for any other, so
+ * leave those out first: a computer's name can be one.
+ */
+export function isHostName(name: string): boolean {
+  // Checked before lower-casing, which turns some non-ASCII letters into ASCII ones.
+  if (!/^[A-Za-z0-9._-]{1,253}$/.test(name)) return false;
+  const labels = name.toLowerCase().split('.');
+  // In a URL, a name ending in a number (also a hexadecimal one) is read as an IPv4 address.
+  return labels.every((l) => LABEL.test(l)) && !/^(\d+|0x[0-9a-f]*)$/.test(labels.at(-1)!);
+}
 
 /** The names (lower case) and addresses without repeats. Throws for anything else than these. */
 function checkHosts(names: readonly string[], addresses: readonly string[]): { names: string[]; addresses: string[] } {
   const lower = names.map((name) => {
-    // Checked before lower-casing, which turns some non-ASCII letters into ASCII ones.
-    const ascii = /^[A-Za-z0-9.-]{1,253}$/.test(name);
-    const labels = name.toLowerCase().split('.');
-    // A name ending in a number is an address, or looks like one.
-    if (!ascii || !labels.every((l) => LABEL.test(l)) || /^\d+$/.test(labels.at(-1)!))
-      throw new Error(`Not a host name: ${JSON.stringify(name.slice(0, 80))}`);
-    return labels.join('.');
+    if (!isHostName(name)) throw new Error(`Not a host name: ${JSON.stringify(name.slice(0, 80))}`);
+    return name.toLowerCase();
   });
   for (const address of addresses)
     if (!isIPv4(address)) throw new Error(`Not an IPv4 address: ${JSON.stringify(address.slice(0, 80))}`);
@@ -114,7 +122,11 @@ export interface CertificateRequest {
   serial?: Buffer;
 }
 
-/** A self-signed X.509 v3 server certificate, as PEM. Valid for 397 days from a day before `now`. */
+/**
+ * A self-signed X.509 v3 server certificate, as PEM. Valid for 397 days from a day before `now`.
+ * Clients trust it by its pin only. It is not a CA, and passing it as `ca` to node:tls works in Node
+ * but not in Electron, whose BoringSSL refuses it.
+ */
 export function issueCertificate(request: CertificateRequest): string {
   const key = privateKeyOf(request.privateKey);
   const { names, addresses } = checkHosts(request.names, request.addresses);
@@ -152,21 +164,36 @@ export function issueCertificate(request: CertificateRequest): string {
 /**
  * base64url SHA-256 of the certificate's SubjectPublicKeyInfo (43 characters): the pin, and the
  * host's permanent identity. Takes PEM or DER. Says nothing about whether the certificate is valid.
+ * Throws for a certificate it cannot read, which a server can send on purpose.
  */
 export function spkiPin(certificate: string | Uint8Array): string {
-  const spki = parse(certificate).publicKey.export({ type: 'spki', format: 'der' });
+  const cert = parse(certificate);
+  let spki: Buffer;
+  try {
+    // Reads the key only now, and throws for one that is damaged or of an unknown kind.
+    spki = cert.publicKey.export({ type: 'spki', format: 'der' });
+  } catch {
+    throw new Error('The public key in that certificate cannot be read.');
+  }
   return createHash('sha256').update(spki).digest('base64url');
 }
 
 /**
- * Whether to issue a new certificate: fewer than 30 days are left, it has not started yet (the clock
- * moved back), or the names and addresses are no longer the ones in it.
+ * Whether to issue a new certificate: it cannot be read, its key is not the one with this pin, fewer
+ * than 30 days are left, it has not started yet (the clock moved back), or the names and addresses are
+ * no longer the ones in it.
  */
-export function needsReissue(certificate: string | Uint8Array, names: readonly string[], addresses: readonly string[], now: Date): boolean {
-  const cert = parse(certificate);
+export function needsReissue(certificate: string | Uint8Array, pin: string, names: readonly string[], addresses: readonly string[], now: Date): boolean {
   const hosts = checkHosts(names, addresses);
   const time = now.getTime();
   if (Number.isNaN(time)) throw new Error('The clock value is not a date.');
+  let cert: X509Certificate;
+  try {
+    if (spkiPin(certificate) !== pin) return true;
+    cert = parse(certificate);
+  } catch {
+    return true;
+  }
   if (cert.validToDate.getTime() - time < REISSUE_WITHIN || cert.validFromDate.getTime() > time) return true;
   const wanted = [...hosts.names.map((n) => `DNS:${n}`), ...hosts.addresses.map((a) => `IP Address:${a}`)];
   const held = cert.subjectAltName?.split(', ') ?? [];
