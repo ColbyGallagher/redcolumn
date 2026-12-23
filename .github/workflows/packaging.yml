@@ -1,0 +1,89 @@
+name: Packaging
+
+# Builds the Windows, Mac and Linux installers once a day from master, so a break shows up before a
+# release tag does (release.yml). Too slow to run on every pull request. Each also runs the unit
+# tests on its own OS. Run it by hand (workflow_dispatch) on a branch that changes packaging.
+on:
+  schedule:
+    - cron: '17 17 * * *'
+  workflow_dispatch:
+
+# Read-only: nothing here writes to the repository.
+permissions:
+  contents: read
+
+# Actions are pinned to full commit SHAs (the tag in the comment). See ci.yml.
+jobs:
+  # Both DMGs, on Apple Silicon.
+  package-mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test
+
+      - name: Package DMGs
+        run: pnpm --filter @nb/desktop package:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+  # The Windows installer, as release.yml builds it (unsigned, x64), plus the unit tests on Windows.
+  package-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test
+
+      - name: Package installer
+        run: pnpm --filter @nb/desktop package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+  package-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Package AppImage
+        run: pnpm --filter @nb/desktop package:linux
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
