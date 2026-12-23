@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { PinStore, type HostAddress } from './pins';
-import type { probeCandidates, ProbeResult } from './probe';
+import type { probeAnswering, ProbeResult } from './probe';
 import { makeTempDir } from './safe';
 import { DesktopServers, parseHostedServers, type DesktopServersOptions, type TokenCipher } from './servers';
 
@@ -35,11 +35,10 @@ async function profile(t: TestContext, config?: unknown, tokens?: Record<string,
 function network(keys: Record<string, string>) {
   const tried: string[] = [];
   const text = (a: HostAddress) => `${a.host}:${a.port}`;
-  const probe: typeof probeCandidates = async (addresses, hostId) => {
-    for (const address of addresses) {
-      tried.push(text(address));
-      if (keys[text(address)] === hostId) return { result: 'match', address };
-    }
+  const probe: typeof probeAnswering = async (addresses, hostId) => {
+    tried.push(...addresses.map(text));
+    const answering = addresses.filter((a) => keys[text(a)] === hostId);
+    if (answering.length) return { result: 'match', addresses: answering };
     const result: Exclude<ProbeResult, 'match'> = addresses.some((a) => keys[text(a)]) ? 'wrong-key' : 'unreachable';
     return { result };
   };
@@ -93,8 +92,9 @@ test('parseHostedServers leaves out every entry with something wrong in it', () 
     { hostId: A, address: 'b-pc:47321', addresses: ['b-pc:47321'] },
     { hostId: B, address: 'b-pc:47321', addresses: ['b-pc:47321', '192.168.20.5:47321'] },
   ];
+  const officePc = { host: 'office-pc', port: 47321 };
   assert.deepEqual(parseHostedServers([good, ...bad]), [
-    { hostId: A, address: 'office-pc:47321', addresses: ['office-pc:47321', '192.168.20.5:47321'] },
+    { hostId: A, address: officePc, addresses: [officePc, { host: '192.168.20.5', port: 47321 }] },
   ]);
   for (const value of [undefined, null, {}, 'x', 7]) assert.deepEqual(parseHostedServers(value), []);
   const many = Array.from({ length: 40 }, (_, i) => hostedEntry(String(i).padStart(43, 'x'), `pc-${i}:47321`));
@@ -185,11 +185,11 @@ test('addHostedServer probes, then pins, then lists; a failed probe changes noth
   assert.equal(added.result, 'added');
   assert.equal(added.result === 'added' && added.origin, 'https://192.168.20.5:47321');
   assert.equal(pinnedDuringProbe, null);
-  assert.deepEqual([...pins.pinsFor('office-pc')!], [A]);
+  // office-pc did not answer, so it is neither stored nor pinned.
+  assert.deepEqual([pins.pinsFor('office-pc'), [...pins.pinsFor('192.168.20.5')!]], [null, [A]]);
   assert.deepEqual(origins(servers), ['https://192.168.20.5:47321']);
-  assert.deepEqual((await p.stored()).hosted, [
-    { hostId: A, address: '192.168.20.5:47321', addresses: ['office-pc:47321', '192.168.20.5:47321'] },
-  ]);
+  assert.deepEqual(servers.allowedOrigins(), ['https://192.168.20.5:47321']);
+  assert.deepEqual((await p.stored()).hosted, [hostedEntry(A, '192.168.20.5:47321')]);
   // Read back by the next start.
   assert.deepEqual(origins((await open(p.dir)).servers), ['https://192.168.20.5:47321']);
 
@@ -234,27 +234,134 @@ test('an ordinary server keeps its certificate check: a hosted one cannot take i
   assert.equal((await p.stored()).hosted?.length, 1);
 });
 
-test('a second server shares a name only where its own key answers, and never an address', async (t) => {
+test('an address that never answered is not pinned and is in nobody\'s way', async (t) => {
+  const p = await profile(t);
+  const keys: Record<string, string> = { '192.168.20.9:47321': B };
+  const { servers, pinned } = await open(p.dir, { probe: network(keys).probe });
+  await servers.addHostedServer({ hostId: B, addresses: ['b-pc:50000', '192.168.20.9:47321'] });
+  assert.deepEqual([pinned('b-pc'), pinned('192.168.20.9')], [[], [B]]);
+  keys['b-pc:50000'] = A;
+  assert.equal((await servers.addHostedServer({ hostId: A, addresses: ['b-pc:50000'] })).result, 'added');
+  assert.deepEqual(pinned('b-pc'), [A]);
+});
+
+test('a second server shares a name only while the first still answers on it, and never an address', async (t) => {
   const p = await profile(t);
   const keys: Record<string, string> = { 'office-pc:47321': A };
   const net = network(keys);
   const { servers, pinned } = await open(p.dir, { probe: net.probe });
   await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] });
-
   assert.deepEqual(await servers.addHostedServer({ hostId: B, addresses: ['office-pc:47321'] }), { result: 'address-in-use' });
-  // B's link names A's computer, where B's key does not answer.
-  keys['b-pc:47322'] = B;
-  assert.equal((await servers.addHostedServer({ hostId: B, addresses: ['b-pc:47322', 'office-pc:47322'] })).result, 'added');
-  assert.deepEqual(pinned('office-pc'), [A]);
-  // Two workspaces on one computer.
+
+  // A has stopped answering there, so the name may now be another computer's.
+  delete keys['office-pc:47321'];
   keys['office-pc:47322'] = B;
-  assert.equal((await servers.addHostedServer({ hostId: B, addresses: ['b-pc:47322', 'office-pc:47322'] })).result, 'added');
+  net.tried.length = 0;
+  assert.deepEqual(await servers.addHostedServer({ hostId: B, addresses: ['office-pc:47322'] }), { result: 'address-in-use' });
+  assert.deepEqual(net.tried, ['office-pc:47322', 'office-pc:47321']);
+  assert.deepEqual(pinned('office-pc'), [A]);
+
+  // Two workspaces on one computer.
+  keys['office-pc:47321'] = A;
+  assert.equal((await servers.addHostedServer({ hostId: B, addresses: ['office-pc:47322'] })).result, 'added');
   assert.deepEqual(pinned('office-pc').sort(), [A, B]);
+});
+
+test('two servers added at once cannot both take a name neither has been seen to share', async (t) => {
+  const p = await profile(t);
+  const net = network({ 'office-pc:47321': A, 'office-pc:47322': B });
+  const { servers, pinned } = await open(p.dir, { probe: net.probe });
+  const results = await Promise.all([
+    servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] }),
+    servers.addHostedServer({ hostId: B, addresses: ['office-pc:47322'] }),
+  ]);
+  assert.deepEqual(results.map((r) => r.result).sort(), ['added', 'address-in-use']);
+  assert.equal(pinned('office-pc').length, 1);
+});
+
+test('a stored ordinary server or preset leaves a hosted entry with its name unpinned and unlisted', async (t) => {
+  const hosted = [hostedEntry(A, 'office-pc:47321'), hostedEntry(B, 'preset-pc:47321', '192.168.20.5:47321')];
+  const p = await profile(t, { servers: ['https://office-pc:8443'], selectedOrigin: 'https://office-pc:47321', hosted });
+  const { servers, pinned } = await open(p.dir, { policy: { presetServers: ['https://preset-pc'], allowedServers: null } });
+  assert.deepEqual([pinned('office-pc'), pinned('preset-pc'), pinned('192.168.20.5')], [[], [], [B]]);
+  assert.deepEqual(servers.allowedOrigins(), ['https://preset-pc', 'https://office-pc:8443', 'https://192.168.20.5:47321']);
+  assert.equal(servers.list().selectedOrigin, null);
+});
+
+test('when a server moves, the selection moves with it and is saved', async (t) => {
+  const p = await profile(t, { servers: ['https://review.example.com'], selectedOrigin: null });
+  const keys: Record<string, string> = { 'office-pc:47321': A };
+  const { servers } = await open(p.dir, { probe: network(keys).probe });
+  const addresses = ['office-pc:47321', '192.168.20.5:47321'];
+  await servers.addHostedServer({ hostId: A, addresses });
+  await servers.select('https://office-pc:47321');
+  delete keys['office-pc:47321'];
+  keys['192.168.20.5:47321'] = A;
+  await servers.addHostedServer({ hostId: A, addresses });
+  assert.equal(servers.list().selectedOrigin, 'https://192.168.20.5:47321');
+  assert.equal((await open(p.dir)).servers.list().selectedOrigin, 'https://192.168.20.5:47321');
+
+  // Another server's selection stays.
+  await servers.select('https://review.example.com');
+  await servers.addHostedServer({ hostId: A, addresses });
+  assert.equal(servers.list().selectedOrigin, 'https://review.example.com');
+});
+
+test('a failed save puts back only that server, with its address and selection', async (t) => {
+  let failures = 0;
+  const flaky: TokenCipher = {
+    ...cipher,
+    encryptString: (plain) => {
+      if (failures-- > 0) throw new Error('disk full');
+      return cipher.encryptString(plain);
+    },
+  };
+  const p = await profile(t);
+  const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A, 'b-pc:47321': B, 'c-pc:47321': 'C'.repeat(43) });
+  const { servers, pinned } = await open(p.dir, { cipher: flaky, probe: net.probe });
+  await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] });
+  await servers.select('https://office-pc:47321');
+
+  failures = 1;
+  await assert.rejects(servers.addHostedServer({ hostId: A, addresses: ['192.168.20.5:47321'] }), /disk full/);
+  assert.deepEqual([pinned('office-pc'), pinned('192.168.20.5')], [[A], []]);
+  assert.equal(servers.list().selectedOrigin, 'https://office-pc:47321');
+
+  // One of two servers added at once fails to save; the other stays.
+  failures = 1;
+  const names = ['b-pc', 'c-pc'];
+  const results = await Promise.allSettled(
+    [B, 'C'.repeat(43)].map((hostId, i) => servers.addHostedServer({ hostId, addresses: [`${names[i]}:47321`] })),
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  const kept = names.filter((_, i) => results[i]!.status === 'fulfilled');
+  assert.deepEqual(origins(servers).sort(), [...kept, 'office-pc'].map((n) => `https://${n}:47321`).sort());
+  assert.deepEqual(names.filter((n) => pinned(n).length), kept);
+});
+
+test('a server added again keeps its address in use and its own sign-in', async (t) => {
+  const p = await profile(t, { servers: [], hosted: [hostedEntry(A, 'office-pc:47321')] }, { 'https://office-pc:47321': 'own-refresh' });
+  const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A });
+  const { servers } = await open(p.dir, { probe: net.probe });
+  const added = await servers.addHostedServer({ hostId: A, addresses: ['192.168.20.5:47321', 'office-pc:47321'] });
+  assert.equal(added.result === 'added' && added.origin, 'https://office-pc:47321');
+  assert.equal(added.result === 'added' && added.state.servers[0]!.signedIn, true);
+  assert.match(await fs.readFile(path.join(p.dir, 'server-tokens.bin'), 'utf8'), /own-refresh/);
+});
+
+test('at most 32 hosted servers, though a known one can still be added again', async (t) => {
+  const hosted = Array.from({ length: 32 }, (_, i) => hostedEntry(String(i).padStart(43, 'x'), `pc-${i}:47321`));
+  const p = await profile(t, { servers: [], hosted });
+  const net = network({ 'office-pc:47321': A, 'pc-0:47321': hosted[0]!.hostId });
+  const { servers, pinned } = await open(p.dir, { probe: net.probe });
+  await assert.rejects(servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] }), /too many/);
+  assert.deepEqual([pinned('office-pc'), (await p.stored()).hosted?.length], [[], 32]);
+  assert.equal((await servers.addHostedServer({ hostId: hosted[0]!.hostId, addresses: ['pc-0:47321'] })).result, 'added');
 });
 
 test('a new hosted server never gets a sign-in stored for its address, and removing one forgets it', async (t) => {
   const p = await profile(t, { servers: [] }, { 'https://office-pc:47321': 'someone-elses', 'https://192.168.20.5:47321': 'another' });
-  const net = network({ 'office-pc:47321': A });
+  const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A });
   const chromium = recorder();
   const { servers, pinned } = await open(p.dir, { probe: net.probe, hostedFetch: chromium.fetch });
   await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321', '192.168.20.5:47321'] });

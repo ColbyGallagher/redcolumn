@@ -17,8 +17,6 @@ export interface ProbeOptions {
 }
 
 const PROBE_TIMEOUT_MS = 5000;
-/** How long one candidate has alone before the next is tried beside it. */
-const STAGGER_MS = 250;
 
 /** Connects to one address and compares its key with `hostId`. Never rejects. */
 export function probeHost({ host, port }: HostAddress, hostId: string, options: ProbeOptions = {}): Promise<ProbeResult> {
@@ -64,51 +62,16 @@ export function probeHost({ host, port }: HostAddress, hostId: string, options: 
   });
 }
 
-export type CandidatesResult = { result: 'match'; address: HostAddress } | { result: Exclude<ProbeResult, 'match'> };
+export type AnsweringResult = { result: 'match'; addresses: HostAddress[] } | { result: Exclude<ProbeResult, 'match'> };
 
 /**
- * Tries the addresses in order, each starting when the one before has failed or after a short head
- * start, and returns the first with the right key. A wrong key does not stop the others: the address
- * may belong to another computer on this network. It is what gets reported if none matches.
+ * Tries every address at once and returns those where the key answered, in the order given; it takes
+ * no longer than one probe's time limit. If none did, a wrong key is reported before the rest. For
+ * adding a server, and for finding another address when the one in use stops answering.
  */
-export function probeCandidates(
-  addresses: readonly HostAddress[],
-  hostId: string,
-  options: ProbeOptions & { staggerMs?: number; probe?: typeof probeHost } = {},
-): Promise<CandidatesResult> {
-  const { staggerMs = STAGGER_MS, probe = probeHost, timeoutMs, signal } = options;
-  return new Promise((resolve) => {
-    const stop = new AbortController();
-    const results = new Set<ProbeResult>();
-    let started = 0;
-    let finished = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const done = (outcome: CandidatesResult) => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-      stop.abort();
-      resolve(outcome);
-    };
-    const abort = () => done({ result: 'unreachable' });
-    const failed = () => done({ result: results.has('wrong-key') ? 'wrong-key' : results.has('not-tls') ? 'not-tls' : 'unreachable' });
-    const next = () => {
-      clearTimeout(timer);
-      const address = addresses[started];
-      if (!address || stop.signal.aborted) return;
-      started++;
-      if (started < addresses.length) timer = setTimeout(next, staggerMs);
-      void probe(address, hostId, { timeoutMs, signal: stop.signal })
-        .catch((): ProbeResult => 'unreachable')
-        .then((result) => {
-          if (stop.signal.aborted) return;
-          if (result === 'match') return done({ result, address });
-          results.add(result);
-          if (++finished === addresses.length) failed();
-          else next();
-        });
-    };
-    if (signal?.aborted || !addresses.length) return abort();
-    signal?.addEventListener('abort', abort);
-    next();
-  });
+export async function probeAnswering(addresses: readonly HostAddress[], hostId: string, options: ProbeOptions = {}): Promise<AnsweringResult> {
+  const results = await Promise.all(addresses.map((address) => probeHost(address, hostId, options)));
+  const answering = addresses.filter((_, i) => results[i] === 'match');
+  if (answering.length) return { result: 'match', addresses: answering };
+  return { result: results.includes('wrong-key') ? 'wrong-key' : results.includes('not-tls') ? 'not-tls' : 'unreachable' };
 }

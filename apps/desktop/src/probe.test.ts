@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { createServer as createTlsServer } from 'node:tls';
 import { createHostKey, issueCertificate } from './host/certificate';
 import type { HostAddress } from './pins';
-import { probeCandidates, probeHost, type ProbeResult } from './probe';
+import { probeAnswering, probeHost } from './probe';
 
 function identity() {
   const key = createHostKey();
@@ -93,6 +93,7 @@ test('a plain HTTP server is not TLS and gets no request', async (t) => {
   );
   assert.equal(await probeHost(address, right.pin), 'not-tls');
   assert.equal(requests, 0);
+  assert.deepEqual(await probeAnswering([address], right.pin), { result: 'not-tls' });
   const raw = await rawServer(t, (socket) => socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'));
   assert.equal(await probeHost(raw.address, right.pin), 'not-tls');
   assert.deepEqual(recordTypes(raw.sent()), [22]);
@@ -118,48 +119,33 @@ test('a connection that drops, and a port nothing listens on, are not reachable'
   assert.equal(await probeHost({ host: '127.0.0.1', port: 70_000 }, right.pin), 'unreachable');
 });
 
-test('candidates: a wrong key does not stop the others, and is reported when none matches', async (t) => {
+test('giving up ends a probe at once', async (t) => {
+  const raw = await rawServer(t, () => {});
+  const stop = new AbortController();
+  const started = Date.now();
+  setTimeout(() => stop.abort(), 100);
+  assert.equal(await probeHost(raw.address, right.pin, { signal: stop.signal, timeoutMs: 5000 }), 'unreachable');
+  assert.ok(Date.now() - started < 3000);
+  assert.equal(await probeHost(raw.address, right.pin, { signal: stop.signal }), 'unreachable');
+});
+
+test('every address where the key answers is returned, in the order given', async (t) => {
   const wrong = (await tlsServer(t, other)).address;
-  const good = (await tlsServer(t, right)).address;
+  const first = (await tlsServer(t, right)).address;
+  const second = (await tlsServer(t, right)).address;
   const silent = (await rawServer(t, () => {})).address;
-  assert.deepEqual(await probeCandidates([wrong, good], right.pin), { result: 'match', address: good });
-  assert.deepEqual(await probeCandidates([silent, wrong], right.pin, { timeoutMs: 400 }), { result: 'wrong-key' });
-  assert.deepEqual(await probeCandidates([silent], right.pin, { timeoutMs: 100 }), { result: 'unreachable' });
-  assert.deepEqual(await probeCandidates([], right.pin), { result: 'unreachable' });
+  assert.deepEqual(await probeAnswering([wrong, silent, first, second], right.pin, { timeoutMs: 1000 }), {
+    result: 'match',
+    addresses: [first, second],
+  });
+  assert.deepEqual(await probeAnswering([silent, wrong], right.pin, { timeoutMs: 400 }), { result: 'wrong-key' });
+  assert.deepEqual(await probeAnswering([silent], right.pin, { timeoutMs: 100 }), { result: 'unreachable' });
+  assert.deepEqual(await probeAnswering([], right.pin), { result: 'unreachable' });
 });
 
-/** A probe whose answers the test sets, recording what was started and stopped. */
-function fakeProbe(answers: Record<string, ProbeResult | 'hang'>) {
-  const started: string[] = [];
-  const stopped: string[] = [];
-  const probe: typeof probeHost = ({ host }, _hostId, options) => {
-    started.push(host);
-    const answer = answers[host]!;
-    if (answer !== 'hang') return Promise.resolve(answer);
-    return new Promise((done) =>
-      options?.signal?.addEventListener('abort', () => {
-        stopped.push(host);
-        done('unreachable');
-      }),
-    );
-  };
-  return { probe, started, stopped };
-}
-const at = (host: string) => ({ host, port: 47321 });
-
-test('candidates are tried in order, each at once after a failure', async () => {
-  const fake = fakeProbe({ a: 'unreachable', b: 'not-tls', c: 'match', d: 'match' });
-  const found = await probeCandidates(['a', 'b', 'c', 'd'].map(at), right.pin, { probe: fake.probe, staggerMs: 60_000 });
-  assert.deepEqual(found, { result: 'match', address: at('c') });
-  assert.deepEqual(fake.started, ['a', 'b', 'c']);
-  const none = fakeProbe({ a: 'unreachable', b: 'not-tls' });
-  assert.deepEqual(await probeCandidates(['a', 'b'].map(at), right.pin, { probe: none.probe }), { result: 'not-tls' });
-});
-
-test('a slow candidate is joined by the next after a short head start, and stopped on a match', async () => {
-  const fake = fakeProbe({ a: 'hang', b: 'match' });
-  const found = await probeCandidates(['a', 'b'].map(at), right.pin, { probe: fake.probe, staggerMs: 20 });
-  assert.deepEqual(found, { result: 'match', address: at('b') });
-  assert.deepEqual(fake.started, ['a', 'b']);
-  assert.deepEqual(fake.stopped, ['a']);
+test('silent addresses are waited for together, not one after another', async (t) => {
+  const silent = await Promise.all([1, 2, 3, 4].map(async () => (await rawServer(t, () => {})).address));
+  const started = Date.now();
+  assert.deepEqual(await probeAnswering(silent, right.pin, { timeoutMs: 600 }), { result: 'unreachable' });
+  assert.ok(Date.now() - started < 1800);
 });
