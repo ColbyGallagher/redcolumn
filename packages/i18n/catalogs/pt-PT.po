@@ -254,6 +254,10 @@ msgid "Bookmarks"
 msgstr "Marcadores"
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "Bottom Panel"
+msgstr "Painel inferior"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Bring Forward"
 msgstr "Avançar"
 
@@ -412,6 +416,10 @@ msgstr "Fechar separadores à direita"
 #: apps/web/src/App.tsx
 msgid "Close the Markups list"
 msgstr "Fechar a lista de marcações"
+
+#: apps/web/src/App.tsx
+msgid "Close the bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Close the panel"
@@ -702,6 +710,10 @@ msgid "Dock the Markups list at the bottom"
 msgstr "Fixar a lista de marcações em baixo"
 
 #: apps/web/src/App.tsx
+msgid "Dock {panel} at the Bottom"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Dock {panel} on the Left"
 msgstr "Fixar {panel} à esquerda"
 
@@ -726,12 +738,16 @@ msgid "Drag to a side of the window to dock the Markups list there"
 msgstr "Arraste para um lado da janela para fixar aí a lista de marcações"
 
 #: apps/web/src/App.tsx
-msgid "Drag to resize, click to collapse"
-msgstr "Arraste para redimensionar, clique para recolher"
+msgid "Drag to a side of the window to dock this panel there"
+msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Drag to the left or right side of the window to dock this panel there"
-msgstr "Arraste para o lado esquerdo ou direito da janela para fixar aí este painel"
+msgid "Drag to a side or the bottom of the window to dock this panel there"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Drag to resize, click to collapse"
+msgstr "Arraste para redimensionar, clique para recolher"
 
 #: apps/web/src/App.tsx
 msgid "Drop a PDF here or File → Open Recent"
@@ -1126,10 +1142,6 @@ msgstr "Falha no resumo das marcações: {value}"
 msgid "Markups"
 msgstr "Marcações"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Markups List"
-msgstr "Lista de marcações"
-
 #: apps/web/src/App.tsx
 msgid "Markups exported as a Bluebeam BAX file. In Revu: Markups › Import Markups."
 msgstr "Marcações exportadas como ficheiro BAX do Bluebeam. No Revu: Markups › Import Markups."
@@ -1405,6 +1417,10 @@ msgstr "Abrir a lista de marcações"
 #: apps/web/src/App.tsx
 msgid "Open the Markups list in its own window"
 msgstr "Abrir a lista de marcações na sua própria janela"
+
+#: apps/web/src/App.tsx
+msgid "Open the bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Open the file from the Project first, then make your changes."
@@ -1701,6 +1717,10 @@ msgstr "Repor a barra de ferramentas predefinida"
 #: apps/web/src/App.tsx
 msgid "Resetting the form"
 msgstr "A repor o formulário"
+
+#: apps/web/src/App.tsx
+msgid "Resize bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Resize markups panel"
@@ -3272,10 +3292,6 @@ msgid "Balance Split"
 msgstr "Equilibrar divisão"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Bottom Panel"
-msgstr "Painel inferior"
-
-#: apps/web/src/commands/appCommands.ts
 msgid "Break Portal Link (Experimental)"
 msgstr "Quebrar ligação de portal (Experimental)"
 
@@ -3574,6 +3590,10 @@ msgstr "Colunas e estados das marcações…"
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupList.tsx
 msgid "Markup Summary…"
 msgstr "Resumo das marcações…"
+
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Markups List"
+msgstr "Lista de marcações"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Markups as Bluebeam BAX…"
@@ -14251,6 +14271,10 @@ msgstr "Cópia de segurança feita em {place} {date}. As alterações são copia
 #: apps/web/src/components/ProfilesDialog.tsx
 msgid "Backup cancelled."
 msgstr "Cópia de segurança cancelada."
+
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom"
+msgstr "Inferior"
 
 #: apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Columns & Statuses"
@@ -25939,10 +25963,6 @@ msgstr "forma"
 #: apps/web/src/model3d/ViewCube.tsx
 msgid "Back view"
 msgstr "Vista posterior"
-
-#: apps/web/src/model3d/ViewCube.tsx
-msgid "Bottom"
-msgstr "Inferior"
 
 #: apps/web/src/model3d/ViewCube.tsx
 msgid "Bottom north-east isometric view"
