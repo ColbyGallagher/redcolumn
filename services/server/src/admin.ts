@@ -305,6 +305,9 @@ export function buildPgToolEnv(databaseUrl: string, baseEnv: NodeJS.ProcessEnv =
   delete env.PGPASSWORD;
   delete env.PGDATABASE;
   delete env.PGSSLMODE;
+  // Both would send the tool somewhere other than the address given here.
+  delete env.PGHOSTADDR;
+  delete env.PGSERVICE;
 
   if (parsed.hostname) {
     const rawHost = decodeURIComponent(parsed.hostname);

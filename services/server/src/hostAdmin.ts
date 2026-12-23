@@ -29,8 +29,8 @@ const CONNECT_TIMEOUT_MS = 10_000;
 
 export type HostAdminRequest =
   | { task: 'createAdmin'; databaseUrl: string; email: string; name: string; password: string }
-  | { task: 'backup'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir?: string }
-  | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir?: string }
+  | { task: 'backup'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string }
+  | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir: string }
   | { task: 'verify'; databaseUrl: string; blobDir: string }
   | { task: 'migrationStatus'; databaseUrl: string };
 
@@ -149,12 +149,13 @@ const isEmail: FieldCheck = (value) => value.trim().includes('@');
 const isName: FieldCheck = (value) => value.trim().length > 0;
 const isPassword: FieldCheck = (value) => value.length >= 8;
 
-const FIELDS: Record<HostAdminTask, { required: Record<string, FieldCheck>; optional?: Record<string, FieldCheck> }> = {
-  createAdmin: { required: { databaseUrl: isDatabaseUrl, email: isEmail, name: isName, password: isPassword } },
-  backup: { required: { databaseUrl: isDatabaseUrl, blobDir: isPath, outDir: isPath }, optional: { pgBinDir: isPath } },
-  restore: { required: { databaseUrl: isDatabaseUrl, blobDir: isPath, fromDir: isPath }, optional: { pgBinDir: isPath } },
-  verify: { required: { databaseUrl: isDatabaseUrl, blobDir: isPath } },
-  migrationStatus: { required: { databaseUrl: isDatabaseUrl } },
+// Every field is required. The tools come from the named folder only, never from a search for them.
+const FIELDS: Record<HostAdminTask, Record<string, FieldCheck>> = {
+  createAdmin: { databaseUrl: isDatabaseUrl, email: isEmail, name: isName, password: isPassword },
+  backup: { databaseUrl: isDatabaseUrl, blobDir: isPath, outDir: isPath, pgBinDir: isPath },
+  restore: { databaseUrl: isDatabaseUrl, blobDir: isPath, fromDir: isPath, pgBinDir: isPath },
+  verify: { databaseUrl: isDatabaseUrl, blobDir: isPath },
+  migrationStatus: { databaseUrl: isDatabaseUrl },
 };
 
 export function parseHostAdminRequest(
@@ -175,15 +176,14 @@ export function parseHostAdminRequest(
   const body = raw as Record<string, unknown>;
   if (typeof body.task !== 'string' || !Object.hasOwn(FIELDS, body.task)) return refuse(null, 'task');
   const task = body.task as HostAdminTask;
-  const { required, optional = {} } = FIELDS[task];
+  const fields = FIELDS[task];
 
   for (const key of Object.keys(body)) {
     // The unknown name is not repeated: a mistaken request may have a secret there.
-    if (key !== 'task' && !Object.hasOwn(required, key) && !Object.hasOwn(optional, key)) return refuse(task);
+    if (key !== 'task' && !Object.hasOwn(fields, key)) return refuse(task);
   }
-  for (const [field, check] of [...Object.entries(required), ...Object.entries(optional)]) {
+  for (const [field, check] of Object.entries(fields)) {
     const value = body[field];
-    if (value === undefined && !Object.hasOwn(required, field)) continue;
     if (typeof value !== 'string' || value.includes('\0') || !check(value)) return refuse(task, field);
   }
   return { ok: true, request: body as HostAdminRequest };
@@ -419,6 +419,10 @@ export async function runHostAdmin(io: HostAdminIo): Promise<number> {
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
+  // First: the request names the connection, and inherited PG* variables would change it.
+  for (const key of Object.keys(process.env)) {
+    if (key.toUpperCase().startsWith('PG')) delete process.env[key];
+  }
   const log = createLogger('info', process.stderr);
   let answered = false;
   const stdout = (line: string, written?: () => void) => {

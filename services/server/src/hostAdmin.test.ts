@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { access, chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -72,7 +72,7 @@ function expectFailure(result: HostAdminResult, code: string) {
 describe('host admin request validation', () => {
   const valid: HostAdminRequest[] = [
     { task: 'createAdmin', databaseUrl: FICTIONAL_URL, email: 'ada@northbridge.example', name: 'Ada', password: ADMIN_PASSWORD },
-    { task: 'backup', databaseUrl: FICTIONAL_URL, blobDir: folder('blobs'), outDir: folder('out') },
+    { task: 'backup', databaseUrl: FICTIONAL_URL, blobDir: folder('blobs'), outDir: folder('out'), pgBinDir: folder('bin') },
     { task: 'restore', databaseUrl: FICTIONAL_URL, blobDir: folder('blobs'), fromDir: folder('from'), pgBinDir: folder('bin') },
     { task: 'verify', databaseUrl: `${FICTIONAL_URL}?sslmode=require`, blobDir: folder('blobs') },
     { task: 'migrationStatus', databaseUrl: FICTIONAL_URL },
@@ -120,6 +120,8 @@ describe('host admin request validation', () => {
       [{ ...backup, outDir: 'relative/out' }, 'outDir'],
       [{ ...backup, blobDir: `${folder('blobs')}\0` }, 'blobDir'],
       [{ ...backup, pgBinDir: '' }, 'pgBinDir'],
+      [{ ...backup, pgBinDir: undefined }, 'pgBinDir'],
+      [{ ...restore, pgBinDir: undefined }, 'pgBinDir'],
       [{ ...restore, fromDir: undefined }, 'fromDir'],
     ];
     for (const [request, field] of cases) {
@@ -164,6 +166,20 @@ async function hasPgTools(serverMajor: number): Promise<boolean> {
   }
 }
 
+/** The folder on PATH holding pg_dump, for the requests that must name it. */
+async function pgToolsFolder(): Promise<string> {
+  const name = process.platform === 'win32' ? 'pg_dump.exe' : 'pg_dump';
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    try {
+      await access(join(dir, name));
+      return dir;
+    } catch {
+      // Not in this one.
+    }
+  }
+  throw new Error('pg_dump is on PATH but its folder was not found');
+}
+
 describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   const names = { main: `rc_host_${suffix}`, restored: `rc_host_dst_${suffix}` };
@@ -186,11 +202,20 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
   let root: string;
   let blobDir: string;
   let realTools = false;
+  let pgBinDir = folder('bin');
   /** Stand-ins where the machine has no PostgreSQL tools. */
   let tools: HostAdminTools | undefined;
 
   const call = (request: Record<string, unknown>, stand: HostAdminTools | undefined = tools) =>
-    run({ databaseUrl: urlFor(names.main), ...request }, stand, [realPassword()]);
+    run(
+      {
+        databaseUrl: urlFor(names.main),
+        ...(request.task === 'backup' || request.task === 'restore' ? { pgBinDir } : {}),
+        ...request,
+      },
+      stand,
+      [realPassword()],
+    );
   const count = async (table: 'users' | 'assets') =>
     Number((await handle.pool.query<{ n: string }>(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0]!.n);
 
@@ -205,7 +230,8 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       `SELECT current_setting('server_version_num')::int / 10000 AS major`,
     );
     realTools = await hasPgTools(Number(rows[0]!.major));
-    if (!realTools) {
+    if (realTools) pgBinDir = await pgToolsFolder();
+    else {
       tools = {
         execPgDump: async (_url, outFile) => void (await writeFile(outFile, 'PGDMP-fictional-stand-in')),
         execPgRestore: async () => {},
@@ -383,7 +409,8 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
         [absent.toString(), 'database_unavailable'],
         [noDatabase, 'database_unavailable'],
       ] as const) {
-        const { result } = await run({ ...request, databaseUrl }, tools, [wrong.password, realPassword()]);
+        const folderField = request.task === 'backup' || request.task === 'restore' ? { pgBinDir } : {};
+        const { result } = await run({ ...folderField, ...request, databaseUrl }, tools, [wrong.password, realPassword()]);
         expectFailure(result, code);
       }
     }
@@ -434,39 +461,81 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     expectFailure(big.result, 'invalid_request');
   });
 
-  it('finds pg_dump on PATH by default, and in the given folder, spaces and all', async () => {
-    await mkdir(join(root, 'empty'), { recursive: true });
-    const bin = join(root, 'pg tools for test');
+  /**
+   * A folder with a stand-in for one PostgreSQL tool. Windows runs only real executables, so there it is
+   * a copy of Node, which rejects the tool's arguments: a failed task shows it was found and run.
+   */
+  async function standInTool(dir: string, tool: 'pg_dump' | 'pg_restore', script: string): Promise<string> {
+    const bin = join(root, dir);
     await mkdir(bin);
-    // A stand-in pg_dump. Windows runs only real executables, so there it is a copy of Node, which
-    // rejects pg_dump's arguments: `backup_failed` shows it was found and run.
-    const windows = process.platform === 'win32';
-    if (windows) {
-      await copyFile(process.execPath, join(bin, 'pg_dump.exe'));
+    if (process.platform === 'win32') {
+      await copyFile(process.execPath, join(bin, `${tool}.exe`));
     } else {
-      await writeFile(
-        join(bin, 'pg_dump'),
-        '#!/bin/sh\nwhile [ "$#" -gt 1 ]; do [ "$1" = -f ] && printf PGDMP > "$2"; shift; done\n',
-      );
-      await chmod(join(bin, 'pg_dump'), 0o755);
+      await writeFile(join(bin, tool), `#!/bin/sh\n${script}\n`);
+      await chmod(join(bin, tool), 0o755);
     }
+    return bin;
+  }
+
+  it('runs pg_dump from the given folder only, spaces and all', async () => {
+    await mkdir(join(root, 'empty'), { recursive: true });
+    const bin = await standInTool(
+      'pg tools for test',
+      'pg_dump',
+      'while [ "$#" -gt 1 ]; do [ "$1" = -f ] && printf PGDMP > "$2"; shift; done',
+    );
     let attempt = 0;
-    const backup = (path: string, extra: Record<string, string> = {}) =>
+    const backup = (path: string, extra: Record<string, string>) =>
       runProcess(
         { task: 'backup', databaseUrl: urlFor(names.main), blobDir, outDir: join(root, `path ${++attempt}`), ...extra },
         envWithPath(path),
       );
-    const check = (result: HostAdminResult) => {
-      if (windows) expectFailure(result, 'backup_failed');
-      else assert.ok(result.ok && result.task === 'backup' && result.databaseBytes === 5, JSON.stringify(result));
-    };
 
-    check((await backup(bin)).result);
-    check((await backup(join(root, 'empty'), { pgBinDir: bin })).result);
-    expectFailure((await backup(join(root, 'empty'))).result, 'pg_tools_unavailable');
-    // A folder given in the request is the only place looked in, even with a working tool on PATH.
+    const { result } = await backup(join(root, 'empty'), { pgBinDir: bin });
+    if (process.platform === 'win32') expectFailure(result, 'backup_failed');
+    else {
+      assert.ok(result.ok && result.task === 'backup', JSON.stringify(result));
+      assert.equal(await readFile(join(root, 'path 1', 'database.dump'), 'utf8'), 'PGDMP');
+    }
+    // The given folder is the only place looked in, even with a working tool on PATH.
     expectFailure((await backup(bin, { pgBinDir: join(root, 'empty') })).result, 'pg_tools_unavailable');
+    assert.equal(expectFailure((await backup(bin, {})).result, 'invalid_request').field, 'pgBinDir');
     assert.deepEqual(await readdir(join(root, 'empty')), []);
+  });
+
+  it('runs pg_restore from the given folder only', async () => {
+    await mkdir(join(root, 'empty'), { recursive: true });
+    const marker = join(root, 'pg_restore ran');
+    const bin = await standInTool('pg restore for test', 'pg_restore', `: > '${marker}'\nexit 1`);
+    const restore = (path: string, given: string) =>
+      runProcess(
+        {
+          task: 'restore',
+          databaseUrl: urlFor(names.main),
+          blobDir: join(root, 'never restored'),
+          fromDir: join(root, 'backup two'),
+          pgBinDir: given,
+        },
+        envWithPath(path),
+      );
+
+    const found = expectFailure((await restore(join(root, 'empty'), bin)).result, 'restore_failed');
+    assert.equal(found.databaseChanged, false);
+    if (process.platform !== 'win32') await access(marker);
+    expectFailure((await restore(bin, join(root, 'empty'))).result, 'pg_tools_unavailable');
+  });
+
+  it('keeps inherited PG* variables away from the connection', async () => {
+    await mkdir(join(root, 'empty'), { recursive: true });
+    const env = envWithPath(join(root, 'empty'));
+    // Either of these, obeyed, fails the task: the test server has no TLS and no such schema.
+    const { code, result } = await runProcess(
+      { task: 'migrationStatus', databaseUrl: urlFor(names.main) },
+      { ...env, PGSSLMODE: 'require', PGOPTIONS: '-c search_path=rc_nowhere' },
+    );
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.ok(result.ok && result.task === 'migrationStatus');
+    assert.equal(result.state, 'current');
   });
 
   // Last: it leaves the database looking as a newer version would.
