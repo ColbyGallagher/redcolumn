@@ -574,6 +574,10 @@ msgid "Create"
 msgstr "Criar"
 
 #: apps/web/src/App.tsx
+msgid "Create Similar"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Create {count} form {count2, plural, one {field} other {fields}} ({count3} check boxes) where the page has fill-in lines and boxes? They can be renamed or deleted in the Forms panel."
 msgstr "Criar {count} {count2, plural, one {campo} other {campos}} de formulário ({count3} caixas de verificação) onde a página tem linhas e caixas para preencher? Podem ser renomeados ou eliminados no painel Formulários."
 
@@ -885,7 +889,7 @@ msgstr "Sinalizador"
 msgid "Flags"
 msgstr "Sinalizadores"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
 msgid "Flatten"
 msgstr "Nivelar"
 
@@ -1102,7 +1106,7 @@ msgstr "{count, plural, one {Marcada # correspondência} other {Marcadas # corre
 msgid "Markup"
 msgstr "Marcação"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/ExportDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ExportDialog.tsx
 msgid "Markup Summary"
 msgstr "Resumo das marcações"
 
@@ -1590,7 +1594,7 @@ msgstr "Ocultação"
 msgid "Redaction failed: {value}"
 msgstr "Falha na ocultação: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/review/derivedDrafts.ts
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Reduce File Size"
 msgstr "Reduzir tamanho do ficheiro"
 
@@ -2887,6 +2891,98 @@ msgstr "Verdadeiro em relação à planta: 1 quando plano"
 msgid "Volume (an area with a depth)"
 msgstr "Volume (uma área com profundidade)"
 
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Apply Stamp"
+msgstr "Aplicar carimbo"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Auto-Link Sheets"
+msgstr "Ligar folhas automaticamente"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
+msgid "Colour Processing"
+msgstr "Processamento de cor"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
+msgid "Crop Pages"
+msgstr "Recortar páginas"
+
+#: apps/web/src/batch/commands.ts
+msgid "Download Copies"
+msgstr ""
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx
+msgid "Headers & Footers"
+msgstr "Cabeçalhos e rodapés"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "OCR"
+msgstr ""
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Page Labels (AutoMark)"
+msgstr "Etiquetas de página (AutoMark)"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
+msgid "Page Setup"
+msgstr "Configurar página"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PrintDialog.tsx
+msgid "Print"
+msgstr "Imprimir"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Remove Headers & Footers"
+msgstr "Remover cabeçalhos e rodapés"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Repair"
+msgstr "Reparar"
+
+#: apps/web/src/batch/commands.ts
+msgid "Run Script"
+msgstr ""
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Sign & Seal"
+msgstr "Assinar e selar"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "Split"
+msgstr "Dividir"
+
+#: apps/web/src/batch/commands.ts apps/web/src/commands/appCommands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Unflatten"
+msgstr "Anular nivelamento"
+
+#: apps/web/src/batch/sequence.ts apps/web/src/components/CadConvertDialog.tsx
+msgid "Black"
+msgstr "Preto"
+
+#: apps/web/src/batch/sequence.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx
+msgid "Greyscale"
+msgstr "Escala de cinzentos"
+
+#: apps/web/src/batch/sequence.ts
+msgid "Sequence"
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
+msgid "Step {number} of {count}: {step}{value}"
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
+msgid "This is not a sequences file."
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
+msgid "recoverable"
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
+msgid "{dpi} dpi"
+msgstr ""
+
 #: apps/web/src/cad/units.ts
 msgid "Centimetres: 1 drawing unit is 1 cm"
 msgstr "Centímetros: 1 unidade de desenho é 1 cm"
@@ -3863,10 +3959,6 @@ msgstr "Anular"
 #: apps/web/src/commands/appCommands.ts
 msgid "Undo History…"
 msgstr "Histórico de anulações…"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/BatchDialog.tsx
-msgid "Unflatten"
-msgstr "Anular nivelamento"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Valley Length"
@@ -4919,10 +5011,6 @@ msgstr "Adiciona cabeçalhos e rodapés (números de página, números Bates, no
 msgid "All files"
 msgstr "Todos os ficheiros"
 
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Apply Stamp"
-msgstr "Aplicar carimbo"
-
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx
 msgid "Approve (sign)"
 msgstr "Aprovar (assinar)"
@@ -4930,10 +5018,6 @@ msgstr "Aprovar (assinar)"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "At"
 msgstr "Em"
-
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Auto-Link Sheets"
-msgstr "Ligar folhas automaticamente"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Black (everything but white)"
@@ -4995,10 +5079,6 @@ msgstr "Escolha o que vai nos cabeçalhos e rodapés."
 msgid "Choose…"
 msgstr "Escolher…"
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
-msgid "Colour Processing"
-msgstr "Processamento de cor"
-
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Command"
 msgstr "Comando"
@@ -5006,10 +5086,6 @@ msgstr "Comando"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Convert to"
 msgstr "Converter em"
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
-msgid "Crop Pages"
-msgstr "Recortar páginas"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Crops every page of each file by the same margins; markups stay where they were on the drawing."
@@ -5051,17 +5127,9 @@ msgstr "Encontra referências a folhas e a pormenores nos ficheiros e liga-as à
 msgid "Format"
 msgstr "Formato"
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx
-msgid "Greyscale"
-msgstr "Escala de cinzentos"
-
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Group: {name}"
 msgstr "Grupo: {name}"
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx
-msgid "Headers & Footers"
-msgstr "Cabeçalhos e rodapés"
 
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx
 msgid "I am approving this document"
@@ -5091,10 +5159,6 @@ msgstr "Apenas marcações"
 msgid "None (name and date)"
 msgstr "Nenhum (nome e data)"
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "OCR"
-msgstr ""
-
 #: apps/web/src/components/BatchDialog.tsx
 msgid "One report of every markup in the files, with the file each is in: a CSV table, XML, or a PDF summary."
 msgstr "Um relatório com todas as marcações dos ficheiros, indicando o ficheiro de cada uma: uma tabela CSV, XML ou um resumo em PDF."
@@ -5107,14 +5171,6 @@ msgstr "Resumo em PDF"
 msgid "PIN"
 msgstr ""
 
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Page Labels (AutoMark)"
-msgstr "Etiquetas de página (AutoMark)"
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
-msgid "Page Setup"
-msgstr "Configurar página"
-
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ReportsDialog.tsx
 msgid "Paper"
 msgstr "Papel"
@@ -5126,10 +5182,6 @@ msgstr "Colocar"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Places a stamp from your library on the pages of each file, as a markup (dynamic fields such as '{'File'}' and '{'Page'}' are filled in per page)."
 msgstr "Coloca um carimbo da sua biblioteca nas páginas de cada ficheiro, como marcação (os campos dinâmicos como '{'File'}' e '{'Page'}' são preenchidos por página)."
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PrintDialog.tsx
-msgid "Print"
-msgstr "Imprimir"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Prints the files one after another, in the order listed, through one print dialog."
@@ -5148,16 +5200,8 @@ msgid "Reason{input}Location{input2}"
 msgstr "Motivo{input}Local{input2}"
 
 #: apps/web/src/components/BatchDialog.tsx
-msgid "Remove Headers & Footers"
-msgstr "Remover cabeçalhos e rodapés"
-
-#: apps/web/src/components/BatchDialog.tsx
 msgid "Removes headers, footers and page numbers added here."
 msgstr "Remove os cabeçalhos, rodapés e números de página adicionados aqui."
-
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Repair"
-msgstr "Reparar"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Resizes every page of each file to one paper size (landscape pages stay landscape)."
@@ -5187,10 +5231,6 @@ msgstr "Configurar…"
 msgid "Set: {name}"
 msgstr "Conjunto: {name}"
 
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Sign & Seal"
-msgstr "Assinar e selar"
-
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/SignaturesPanel.tsx
 msgid "Signature"
 msgstr "Assinatura"
@@ -5198,10 +5238,6 @@ msgstr "Assinatura"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Signs each file with a Digital ID (certifying it if asked), with an optional seal or signature picture and a trusted time stamp."
 msgstr "Assina cada ficheiro com uma identidade digital (certificando-o, se pedido), com uma imagem de selo ou assinatura opcional e um carimbo de data/hora fidedigno."
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "Split"
-msgstr "Dividir"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Splits each file into parts, downloaded together as one ZIP file."
@@ -5772,10 +5808,6 @@ msgstr "Adicione os desenhos, imagens e a tabela de estilos de impressão (.ctb)
 #: apps/web/src/components/CadConvertDialog.tsx
 msgid "As plotted"
 msgstr "Tal como impresso"
-
-#: apps/web/src/components/CadConvertDialog.tsx
-msgid "Black"
-msgstr "Preto"
 
 #: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Colour"
