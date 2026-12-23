@@ -153,6 +153,7 @@ export interface CommandActions {
   split: () => void;
   /** Splits the view with the front document on both sides, whatever else is open. */
   splitSame: () => void;
+  newWindow: () => void;
   unsplit: () => void;
   switchPanes: () => void;
   balance: () => void;
@@ -345,6 +346,8 @@ export interface CommandState {
   canGoForward: boolean;
   split: boolean;
   splitHorizontal: boolean;
+  /** The second pane is in a window of its own (New Window for This Document). */
+  splitWindow?: boolean;
   /** The right pane is a second view of the left pane's document: nothing to switch. */
   mirrored: boolean;
   sync: 'document' | 'page' | null;
@@ -444,10 +447,11 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
   const doc = s.hasDocument;
   /** A split can be closed with a view in front, though one cannot be started from it. */
   const unsplitsView = s.split && !!s.viewInFront;
+  const inPlace = s.split && !s.splitWindow;
   const sel = s.selectionCount > 0;
   // Locked markups in the selection are skipped, not a reason to refuse.
   const nudgeable = sel && s.editable;
-  const sidePanelOpen = (id: string) => (s.showLeft && s.leftTab === id) || (s.showRight && s.rightTab === id);
+  const sidePanelOpen = (id: string) => (s.showLeft && s.leftTab === id) || (s.showRight && s.rightTab === id) || (s.showBottom && s.bottomTab === id);
   const cmd = (id: string, category: CommandCategory, label: string, run: () => void, enabled = true, checked?: boolean): Command => ({
     id,
     category,
@@ -567,13 +571,14 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     ...layoutCommands(a, s),
     cmd('view.rotateClockwise', 'View', msg('Rotate View Clockwise'), () => a.rotateView(1), doc),
     cmd('view.rotateCounterclockwise', 'View', msg('Rotate View Counterclockwise'), () => a.rotateView(-1), doc),
-    cmd('view.split', 'View', msg('Split Vertical'), s.split && !s.splitHorizontal ? a.unsplit : a.split, doc || unsplitsView, s.split && !s.splitHorizontal),
-    cmd('view.splitHorizontal', 'View', msg('Split Horizontal'), s.split && s.splitHorizontal ? a.unsplit : a.splitHorizontal, doc || unsplitsView, s.split && s.splitHorizontal),
+    cmd('view.split', 'View', msg('Split Vertical'), inPlace && !s.splitHorizontal ? a.unsplit : a.split, doc || unsplitsView, inPlace && !s.splitHorizontal),
+    cmd('view.splitHorizontal', 'View', msg('Split Horizontal'), inPlace && s.splitHorizontal ? a.unsplit : a.splitHorizontal, doc || unsplitsView, inPlace && s.splitHorizontal),
     cmd('view.splitSame', 'View', msg('Split Same Document'), a.splitSame, doc && !s.split),
+    cmd('view.newWindow', 'View', msg('New Window for This Document'), s.splitWindow ? a.unsplit : a.newWindow, (doc && !s.split) || !!s.splitWindow, !!s.splitWindow),
     cmd('view.syncDocument', 'View', msg('Synchronise Document'), () => a.sync(s.sync === 'document' ? null : 'document'), s.split, s.sync === 'document'),
     cmd('view.syncPage', 'View', msg('Synchronise Page'), () => a.sync(s.sync === 'page' ? null : 'page'), s.split, s.sync === 'page'),
     cmd('view.switchPanes', 'View', msg('Switch Split Panes'), a.switchPanes, s.split && !s.mirrored),
-    cmd('view.balance', 'View', msg('Balance Split'), a.balance, s.split),
+    cmd('view.balance', 'View', msg('Balance Split'), a.balance, inPlace),
     cmd('view.unsplit', 'View', msg('Unsplit'), a.unsplit, s.split),
     cmd('view.stitched', 'View', msg('Stitched View'), a.stitch, s.canStitch || s.stitched, s.stitched),
     {

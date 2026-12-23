@@ -249,6 +249,7 @@ export const RIBBON_ICONS: Record<string, ReactNode> = {
   'view.syncPage': ic('M5 3h6v10H5zM2 8h1.5M12.5 8H14'),
   'view.unsplit': ic('M1.5 2.5h13v11h-13z'),
   'view.splitSame': ic('M1.5 2.5h13v11h-13zM8 2.5v11M3.5 5.5h3M9.5 5.5h3'),
+  'view.newWindow': ic('M1.5 4.5h9v9h-9zM5.5 4.5v-3h9v9h-4'),
   'view.modelOnDrawings': ic('M1.5 4.5h9v9h-9z', <path d="M8 2.5 11.5 1l3 1.5v4L11.5 8 8 6.5z" />),
   'view.syncModel': ic('M1.5 2.5h5v11h-5zM9.5 2.5h5v11h-5z', <path d="M5 8h6M9.5 6.5 11 8 9.5 9.5M6.5 6.5 5 8l1.5 1.5" />),
   'view.stitched': ic('M1.5 3.5h6v9h-6zM8.5 3.5h6v9h-6zM7 6h2M7 8h2M7 10h2'),
@@ -2200,6 +2201,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               </Stack>
               <Stack>
                 <Cmd id="view.splitSame" />
+                <Cmd id="view.newWindow" label={msg('New Window')} />
               </Stack>
               <Stack>
                 <Cmd id="view.syncDocument" label={msg('Sync Document')} />

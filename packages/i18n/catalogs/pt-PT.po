@@ -254,6 +254,10 @@ msgid "Bookmarks"
 msgstr "Marcadores"
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "Bottom Panel"
+msgstr "Painel inferior"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Bring Forward"
 msgstr "Avançar"
 
@@ -412,6 +416,10 @@ msgstr "Fechar separadores à direita"
 #: apps/web/src/App.tsx
 msgid "Close the Markups list"
 msgstr "Fechar a lista de marcações"
+
+#: apps/web/src/App.tsx
+msgid "Close the bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Close the panel"
@@ -574,6 +582,10 @@ msgid "Create"
 msgstr "Criar"
 
 #: apps/web/src/App.tsx
+msgid "Create Similar"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Create {count} form {count2, plural, one {field} other {fields}} ({count3} check boxes) where the page has fill-in lines and boxes? They can be renamed or deleted in the Forms panel."
 msgstr "Criar {count} {count2, plural, one {campo} other {campos}} de formulário ({count3} caixas de verificação) onde a página tem linhas e caixas para preencher? Podem ser renomeados ou eliminados no painel Formulários."
 
@@ -698,6 +710,10 @@ msgid "Dock the Markups list at the bottom"
 msgstr "Fixar a lista de marcações em baixo"
 
 #: apps/web/src/App.tsx
+msgid "Dock {panel} at the Bottom"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Dock {panel} on the Left"
 msgstr "Fixar {panel} à esquerda"
 
@@ -722,12 +738,16 @@ msgid "Drag to a side of the window to dock the Markups list there"
 msgstr "Arraste para um lado da janela para fixar aí a lista de marcações"
 
 #: apps/web/src/App.tsx
-msgid "Drag to resize, click to collapse"
-msgstr "Arraste para redimensionar, clique para recolher"
+msgid "Drag to a side of the window to dock this panel there"
+msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Drag to the left or right side of the window to dock this panel there"
-msgstr "Arraste para o lado esquerdo ou direito da janela para fixar aí este painel"
+msgid "Drag to a side or the bottom of the window to dock this panel there"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Drag to resize, click to collapse"
+msgstr "Arraste para redimensionar, clique para recolher"
 
 #: apps/web/src/App.tsx
 msgid "Drop a PDF here or File → Open Recent"
@@ -885,7 +905,7 @@ msgstr "Sinalizador"
 msgid "Flags"
 msgstr "Sinalizadores"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
 msgid "Flatten"
 msgstr "Nivelar"
 
@@ -1102,7 +1122,7 @@ msgstr "{count, plural, one {Marcada # correspondência} other {Marcadas # corre
 msgid "Markup"
 msgstr "Marcação"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/ExportDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ExportDialog.tsx
 msgid "Markup Summary"
 msgstr "Resumo das marcações"
 
@@ -1121,10 +1141,6 @@ msgstr "Falha no resumo das marcações: {value}"
 #: apps/web/src/App.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MenuBar.tsx
 msgid "Markups"
 msgstr "Marcações"
-
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Markups List"
-msgstr "Lista de marcações"
 
 #: apps/web/src/App.tsx
 msgid "Markups exported as a Bluebeam BAX file. In Revu: Markups › Import Markups."
@@ -1221,6 +1237,10 @@ msgstr "Novo conjunto de ferramentas"
 #: apps/web/src/App.tsx
 msgid "New Tool Set…"
 msgstr "Novo conjunto de ferramentas…"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "New Window for This Document"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "New from template failed: {value}"
@@ -1397,6 +1417,10 @@ msgstr "Abrir a lista de marcações"
 #: apps/web/src/App.tsx
 msgid "Open the Markups list in its own window"
 msgstr "Abrir a lista de marcações na sua própria janela"
+
+#: apps/web/src/App.tsx
+msgid "Open the bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Open the file from the Project first, then make your changes."
@@ -1590,7 +1614,7 @@ msgstr "Ocultação"
 msgid "Redaction failed: {value}"
 msgstr "Falha na ocultação: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/review/derivedDrafts.ts
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Reduce File Size"
 msgstr "Reduzir tamanho do ficheiro"
 
@@ -1693,6 +1717,10 @@ msgstr "Repor a barra de ferramentas predefinida"
 #: apps/web/src/App.tsx
 msgid "Resetting the form"
 msgstr "A repor o formulário"
+
+#: apps/web/src/App.tsx
+msgid "Resize bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Resize markups panel"
@@ -2229,6 +2257,10 @@ msgstr "O renderizador de PDF foi reiniciado. {lost} {lost2, plural, one {docume
 #: apps/web/src/App.tsx
 msgid "The PDF renderer stopped again. Use Retry on the page to restart it."
 msgstr "O renderizador de PDF parou novamente. Use Tentar novamente na página para o reiniciar."
+
+#: apps/web/src/App.tsx
+msgid "The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "The browser blocked the new window. Allow pop-ups for this site and try again."
@@ -2887,6 +2919,98 @@ msgstr "Verdadeiro em relação à planta: 1 quando plano"
 msgid "Volume (an area with a depth)"
 msgstr "Volume (uma área com profundidade)"
 
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Apply Stamp"
+msgstr "Aplicar carimbo"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Auto-Link Sheets"
+msgstr "Ligar folhas automaticamente"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
+msgid "Colour Processing"
+msgstr "Processamento de cor"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
+msgid "Crop Pages"
+msgstr "Recortar páginas"
+
+#: apps/web/src/batch/commands.ts
+msgid "Download Copies"
+msgstr ""
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx
+msgid "Headers & Footers"
+msgstr "Cabeçalhos e rodapés"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "OCR"
+msgstr ""
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Page Labels (AutoMark)"
+msgstr "Etiquetas de página (AutoMark)"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
+msgid "Page Setup"
+msgstr "Configurar página"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PrintDialog.tsx
+msgid "Print"
+msgstr "Imprimir"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Remove Headers & Footers"
+msgstr "Remover cabeçalhos e rodapés"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Repair"
+msgstr "Reparar"
+
+#: apps/web/src/batch/commands.ts
+msgid "Run Script"
+msgstr ""
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Sign & Seal"
+msgstr "Assinar e selar"
+
+#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/Ribbon.tsx
+msgid "Split"
+msgstr "Dividir"
+
+#: apps/web/src/batch/commands.ts apps/web/src/commands/appCommands.ts apps/web/src/components/BatchDialog.tsx
+msgid "Unflatten"
+msgstr "Anular nivelamento"
+
+#: apps/web/src/batch/sequence.ts apps/web/src/components/CadConvertDialog.tsx
+msgid "Black"
+msgstr "Preto"
+
+#: apps/web/src/batch/sequence.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx
+msgid "Greyscale"
+msgstr "Escala de cinzentos"
+
+#: apps/web/src/batch/sequence.ts
+msgid "Sequence"
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
+msgid "Step {number} of {count}: {step}{value}"
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
+msgid "This is not a sequences file."
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
+msgid "recoverable"
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
+msgid "{dpi} dpi"
+msgstr ""
+
 #: apps/web/src/cad/units.ts
 msgid "Centimetres: 1 drawing unit is 1 cm"
 msgstr "Centímetros: 1 unidade de desenho é 1 cm"
@@ -3166,10 +3290,6 @@ msgstr "Criar campos automaticamente…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Balance Split"
 msgstr "Equilibrar divisão"
-
-#: apps/web/src/commands/appCommands.ts
-msgid "Bottom Panel"
-msgstr "Painel inferior"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Break Portal Link (Experimental)"
@@ -3470,6 +3590,10 @@ msgstr "Colunas e estados das marcações…"
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupList.tsx
 msgid "Markup Summary…"
 msgstr "Resumo das marcações…"
+
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Markups List"
+msgstr "Lista de marcações"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Markups as Bluebeam BAX…"
@@ -3863,10 +3987,6 @@ msgstr "Anular"
 #: apps/web/src/commands/appCommands.ts
 msgid "Undo History…"
 msgstr "Histórico de anulações…"
-
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/BatchDialog.tsx
-msgid "Unflatten"
-msgstr "Anular nivelamento"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Valley Length"
@@ -4919,10 +5039,6 @@ msgstr "Adiciona cabeçalhos e rodapés (números de página, números Bates, no
 msgid "All files"
 msgstr "Todos os ficheiros"
 
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Apply Stamp"
-msgstr "Aplicar carimbo"
-
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx
 msgid "Approve (sign)"
 msgstr "Aprovar (assinar)"
@@ -4930,10 +5046,6 @@ msgstr "Aprovar (assinar)"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "At"
 msgstr "Em"
-
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Auto-Link Sheets"
-msgstr "Ligar folhas automaticamente"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Black (everything but white)"
@@ -4995,10 +5107,6 @@ msgstr "Escolha o que vai nos cabeçalhos e rodapés."
 msgid "Choose…"
 msgstr "Escolher…"
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
-msgid "Colour Processing"
-msgstr "Processamento de cor"
-
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Command"
 msgstr "Comando"
@@ -5006,10 +5114,6 @@ msgstr "Comando"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Convert to"
 msgstr "Converter em"
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
-msgid "Crop Pages"
-msgstr "Recortar páginas"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Crops every page of each file by the same margins; markups stay where they were on the drawing."
@@ -5051,17 +5155,9 @@ msgstr "Encontra referências a folhas e a pormenores nos ficheiros e liga-as à
 msgid "Format"
 msgstr "Formato"
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx
-msgid "Greyscale"
-msgstr "Escala de cinzentos"
-
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Group: {name}"
 msgstr "Grupo: {name}"
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx
-msgid "Headers & Footers"
-msgstr "Cabeçalhos e rodapés"
 
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx
 msgid "I am approving this document"
@@ -5091,10 +5187,6 @@ msgstr "Apenas marcações"
 msgid "None (name and date)"
 msgstr "Nenhum (nome e data)"
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "OCR"
-msgstr ""
-
 #: apps/web/src/components/BatchDialog.tsx
 msgid "One report of every markup in the files, with the file each is in: a CSV table, XML, or a PDF summary."
 msgstr "Um relatório com todas as marcações dos ficheiros, indicando o ficheiro de cada uma: uma tabela CSV, XML ou um resumo em PDF."
@@ -5107,14 +5199,6 @@ msgstr "Resumo em PDF"
 msgid "PIN"
 msgstr ""
 
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Page Labels (AutoMark)"
-msgstr "Etiquetas de página (AutoMark)"
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
-msgid "Page Setup"
-msgstr "Configurar página"
-
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ReportsDialog.tsx
 msgid "Paper"
 msgstr "Papel"
@@ -5126,10 +5210,6 @@ msgstr "Colocar"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Places a stamp from your library on the pages of each file, as a markup (dynamic fields such as '{'File'}' and '{'Page'}' are filled in per page)."
 msgstr "Coloca um carimbo da sua biblioteca nas páginas de cada ficheiro, como marcação (os campos dinâmicos como '{'File'}' e '{'Page'}' são preenchidos por página)."
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PrintDialog.tsx
-msgid "Print"
-msgstr "Imprimir"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Prints the files one after another, in the order listed, through one print dialog."
@@ -5148,16 +5228,8 @@ msgid "Reason{input}Location{input2}"
 msgstr "Motivo{input}Local{input2}"
 
 #: apps/web/src/components/BatchDialog.tsx
-msgid "Remove Headers & Footers"
-msgstr "Remover cabeçalhos e rodapés"
-
-#: apps/web/src/components/BatchDialog.tsx
 msgid "Removes headers, footers and page numbers added here."
 msgstr "Remove os cabeçalhos, rodapés e números de página adicionados aqui."
-
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Repair"
-msgstr "Reparar"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Resizes every page of each file to one paper size (landscape pages stay landscape)."
@@ -5187,10 +5259,6 @@ msgstr "Configurar…"
 msgid "Set: {name}"
 msgstr "Conjunto: {name}"
 
-#: apps/web/src/components/BatchDialog.tsx
-msgid "Sign & Seal"
-msgstr "Assinar e selar"
-
 #: apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/SignaturesPanel.tsx
 msgid "Signature"
 msgstr "Assinatura"
@@ -5198,10 +5266,6 @@ msgstr "Assinatura"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Signs each file with a Digital ID (certifying it if asked), with an optional seal or signature picture and a trusted time stamp."
 msgstr "Assina cada ficheiro com uma identidade digital (certificando-o, se pedido), com uma imagem de selo ou assinatura opcional e um carimbo de data/hora fidedigno."
-
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/Ribbon.tsx
-msgid "Split"
-msgstr "Dividir"
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Splits each file into parts, downloaded together as one ZIP file."
@@ -5772,10 +5836,6 @@ msgstr "Adicione os desenhos, imagens e a tabela de estilos de impressão (.ctb)
 #: apps/web/src/components/CadConvertDialog.tsx
 msgid "As plotted"
 msgstr "Tal como impresso"
-
-#: apps/web/src/components/CadConvertDialog.tsx
-msgid "Black"
-msgstr "Preto"
 
 #: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/model3d/DisplayPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Colour"
@@ -7373,7 +7433,7 @@ msgstr ""
 msgid "Customize Toolbars"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Concluído"
 
@@ -13795,11 +13855,6 @@ msgstr "pol. (definido em Unidades)"
 msgid "mm (set by Units)"
 msgstr "mm (definido em Unidades)"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
-msgctxt "tool"
-msgid "Smart Fill"
-msgstr "Preenchimento inteligente"
-
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds"
 msgstr ""
@@ -13807,6 +13862,11 @@ msgstr ""
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds (0: off)"
 msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
+msgctxt "tool"
+msgid "Smart Fill"
+msgstr "Preenchimento inteligente"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "{count, plural, one {# Digital ID} other {# Digital IDs}} added."
@@ -14211,6 +14271,10 @@ msgstr "Cópia de segurança feita em {place} {date}. As alterações são copia
 #: apps/web/src/components/ProfilesDialog.tsx
 msgid "Backup cancelled."
 msgstr "Cópia de segurança cancelada."
+
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom"
+msgstr "Inferior"
 
 #: apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Columns & Statuses"
@@ -16189,8 +16253,8 @@ msgid "The client’s word for each status, which ones count as closed out, and 
 msgstr "A palavra do cliente para cada estado, quais contam como encerrados e quaisquer outras palavras com o mesmo significado quando escritas no registo (separe-as com vírgulas)."
 
 #: apps/web/src/components/RegisterDialogs.tsx
-msgid "The export can fill in a copy of this file with Excel, keeping its title block, logos, merged headings and styles. The sheet name, header row, first column and headings below must be the file’s own. Text cells above the table, widths and protection are not used: the file keeps its own."
-msgstr "A exportação pode preencher uma cópia deste ficheiro com o Excel, mantendo a legenda do desenho, os logótipos, os títulos fundidos e os estilos. O nome da folha, a linha de cabeçalho, a primeira coluna e os títulos abaixo têm de ser os do próprio ficheiro. As células de texto acima da tabela, as larguras e a proteção não são usadas: o ficheiro mantém as suas."
+msgid "The export can fill in a copy of this file, keeping its title block, logos, merged headings and styles. The sheet name, header row, first column and headings below must be the file’s own. Text cells above the table, widths and protection are not used: the file keeps its own."
+msgstr "A exportação pode preencher uma cópia deste ficheiro, mantendo a legenda do desenho, os logótipos, os títulos fundidos e os estilos. O nome da folha, a linha de cabeçalho, a primeira coluna e os títulos abaixo têm de ser os do próprio ficheiro. As células de texto acima da tabela, as larguras e a proteção não são usadas: o ficheiro mantém as suas."
 
 #: apps/web/src/components/RegisterDialogs.tsx
 msgid "The file’s headings match this template."
@@ -16751,6 +16815,10 @@ msgstr "Navegar"
 #: apps/web/src/components/Ribbon.tsx
 msgid "New Blank PDF"
 msgstr "Novo PDF em branco"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "New Window"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "No plans"
@@ -25897,10 +25965,6 @@ msgid "Back view"
 msgstr "Vista posterior"
 
 #: apps/web/src/model3d/ViewCube.tsx
-msgid "Bottom"
-msgstr "Inferior"
-
-#: apps/web/src/model3d/ViewCube.tsx
 msgid "Bottom north-east isometric view"
 msgstr "Vista isométrica inferior nordeste"
 
@@ -28832,9 +28896,37 @@ msgstr "Os títulos de {replace} dizem {phrase}."
 msgid "{what} sheets are titled {words}."
 msgstr "As folhas de {what} intitulam-se {words}."
 
+#: apps/web/src/sheetsync/fillCopy.ts
+msgid "Save the register under another name: the client’s blank file is kept as it is."
+msgstr "Guarde o registo com outro nome: o ficheiro em branco do cliente é mantido como está."
+
+#: apps/web/src/sheetsync/fillCopy.ts
+msgid "The client’s file is protected, so rows cannot be written into it. Unprotect the sheet and the workbook in Excel, save it, and export again."
+msgstr "O ficheiro do cliente está protegido, pelo que não é possível escrever linhas nele. Desproteja a folha e o livro no Excel, guarde-o e exporte novamente."
+
 #: apps/web/src/sheetsync/useSheetSync.ts
 msgid "Could not create the workbook."
 msgstr "Não foi possível criar o livro."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "This workbook has long formulas filled down too many cells to be rewritten without Excel. In Excel, add the blank rows the comments need to the table, or clear those formulas, then save it and export again."
+msgstr "Este livro tem fórmulas longas preenchidas em demasiadas células para serem reescritas sem o Excel. No Excel, adicione à tabela as linhas em branco de que os comentários precisam, ou limpe essas fórmulas, depois guarde e exporte novamente."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "{ref} is part of an array formula that covers other cells, so it cannot be written over without Excel. Clear that formula in the client’s file, and export again."
+msgstr "{ref} faz parte de uma fórmula matricial que abrange outras células, pelo que não pode ser substituída sem o Excel. Apague essa fórmula no ficheiro do cliente e exporte novamente."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has an array formula across the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
+msgstr "«{sheet}» tem uma fórmula matricial no local onde as linhas são adicionadas, pelo que não é possível adicionar linhas sem o Excel. Adicione {count} linhas em branco à tabela no Excel, guarde e exporte novamente."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has cells or references at the last row of the sheet, so rows cannot be added without Excel. Clear them in Excel, save the file, and export again."
+msgstr "A folha “{sheet}” tem células ou referências na última linha, por isso não é possível adicionar linhas sem o Excel. Limpe-as no Excel, guarde o ficheiro e exporte novamente."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has notes or form controls below the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
+msgstr "«{sheet}» tem notas ou controlos de formulário abaixo do local onde as linhas são adicionadas, pelo que não é possível adicionar linhas sem o Excel. Adicione {count} linhas em branco à tabela no Excel, guarde e exporte novamente."
 
 #: apps/web/src/stamps/imageStamps.ts
 msgid "The stamps were not saved: the browser has no room left for stamps. Delete some stamps and try again."

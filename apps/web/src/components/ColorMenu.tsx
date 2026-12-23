@@ -87,11 +87,12 @@ export function ColorMenu({ label, short, icon, value, fallback, onChange, onPre
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    window.addEventListener('pointerdown', close);
-    window.addEventListener('keydown', onKey);
+    const win = root.current?.ownerDocument.defaultView ?? window;
+    win.addEventListener('pointerdown', close);
+    win.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('pointerdown', close);
-      window.removeEventListener('keydown', onKey);
+      win.removeEventListener('pointerdown', close);
+      win.removeEventListener('keydown', onKey);
     };
   }, [open]);
   useEffect(() => () => previewRef.current?.(undefined), []);
@@ -374,7 +375,8 @@ export function ColorMenu({ label, short, icon, value, fallback, onChange, onPre
             </button>
           </form>
         </div>,
-        document.body,
+        // The button's own window: it can be a second window for the document.
+        root.current?.ownerDocument.body ?? document.body,
       )}
     </div>
   );

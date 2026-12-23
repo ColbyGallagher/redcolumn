@@ -1,5 +1,6 @@
 import { msg } from '@nb/i18n';
 import { ColorMenu } from './ColorMenu';
+import { useCommitOnRequest } from './openEditors';
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTextStyle, contentBox, continueList, cssFont, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, shiftList, shiftSpans, styleRuns, textBlockShift, textLineHeight, textMeasurer, textPadding, textColor, toggleList, toggleSpanFlag, type ListKind, type Markup, type MarkupDocument, type Point, type SpanFlag, type StyledMeasure, type TextEdit, type TextSpan } from '@nb/markup';
 import { addRecentColor } from '../workspace/customColors';
@@ -260,12 +261,13 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     };
     el.addEventListener('beforeinput', onBefore);
     const onSelect = () => {
-      if (document.activeElement === el) updatePressed();
+      if (el.ownerDocument.activeElement === el) updatePressed();
     };
-    document.addEventListener('selectionchange', onSelect);
+    const doc = el.ownerDocument;
+    doc.addEventListener('selectionchange', onSelect);
     return () => {
       el.removeEventListener('beforeinput', onBefore);
-      document.removeEventListener('selectionchange', onSelect);
+      doc.removeEventListener('selectionchange', onSelect);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -288,7 +290,11 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     padTop = Math.max(0, padTop + textBlockShift({ ...markup, style, text: typed.text, spans: typed.spans }, m.plain, m.styled) * scale);
   }
 
+  const done = useRef(false);
   const finish = () => {
+    // Once: a commit asked for can be followed by the blur.
+    if (done.current) return;
+    done.current = true;
     const now = ref.current ? readDom(ref.current, base()) : { text: markup.text ?? '', spans: markup.spans ?? [] };
     const text = now.text;
     const spans = now.spans;
@@ -301,6 +307,7 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     if (markup.type !== 'flowShape' && text.trim() === '') store.remove([markup.id]);
     onDone();
   };
+  useCommitOnRequest(finish);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();

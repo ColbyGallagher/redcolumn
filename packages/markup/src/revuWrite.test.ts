@@ -67,6 +67,30 @@ test('.bpx: the markup list round trips', () => {
   assert.deepEqual(parseBpx(xml), p);
 });
 
+test('.bpx: a column in the display order but not stored is kept in its place and written back the same way', () => {
+  // Revu lists UserDefined5 and 6 in the order of its own Revu.bpx without a <Column> for either.
+  const xml = `<RevuProfile Version="1" Name="Revu"><Record Key="MarkupList"><Columns>
+    <Column Key="Subject"><Width>200</Width><Visible>True</Visible><Added>True</Added></Column>
+    <Column Key="Author"><Width>90</Width><Visible>True</Visible><Added>True</Added></Column>
+  </Columns><DisplayOrder><Column Key="Subject" /><Column Key="UserDefined5" /><Column Key="Author" /><Column Key="UserDefined6" /></DisplayOrder></Record></RevuProfile>`;
+  const dropped: Dropped[] = [];
+  const p = parseBpx(xml, 'x', dropped);
+  assert.deepEqual(dropped, []);
+  assert.deepEqual(
+    p.columns.map((c) => [c.key, c.added, c.stored ?? true]),
+    [
+      ['Subject', true, true],
+      ['UserDefined5', false, false],
+      ['Author', true, true],
+      ['UserDefined6', false, false],
+    ],
+  );
+  const out = writeBpx(p);
+  assert.deepEqual([...out.matchAll(/<Column Key="(\w+)">/g)].map((m) => m[1]), ['Subject', 'Author'], 'stored as Revu stored them');
+  assert.deepEqual([...out.matchAll(/<Column Key="(\w+)" \/>/g)].map((m) => m[1]), ['Subject', 'UserDefined5', 'Author', 'UserDefined6'], 'in the same order');
+  assert.deepEqual(parseBpx(out, 'x'), p);
+});
+
 const base: MarkupStyle = { stroke: '#e11d48', fill: null, width: 1, opacity: 1 };
 const defaults = new Proxy({} as Record<MarkupType, MarkupStyle>, { get: (_, k) => DEFAULT_STYLES[k as MarkupType] ?? base });
 

@@ -644,6 +644,8 @@ export function toolType(revuType: string, d: PdfDict): MarkupType | null {
   const it = nm(d.IT);
   // Bluebeam's Flag is a pennant-shaped text box.
   if (/flag/.test(t)) return sub === 'FreeText' || /freetext/.test(t) ? 'flagLabel' : null;
+  // A symbol drawn by its own appearance places that drawing, as a snapshot does.
+  if (/symbol/.test(t) && ptrId(asDict(d.AP)?.N)) return 'image';
   // Still no tool for these. Matched on the class name before stamp/image, so a symbol is not
   // imported as a stamp just because its annotation subtype is /Stamp.
   if (/symbol|sketch|3d|sound|hyperlink|redact|volume|dynamicfill/.test(t)) return null;

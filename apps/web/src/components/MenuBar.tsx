@@ -480,6 +480,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             <Cmd id="view.split" />
             <Cmd id="view.splitHorizontal" />
             <Cmd id="view.splitSame" />
+            <Cmd id="view.newWindow" />
             <Cmd id="view.switchPanes" label={msgc('verb: swap the two panes', 'Switch')} />
             <Cmd id="view.balance" label={msgc('verb: make the two panes equal', 'Balance')} />
             <Cmd id="view.unsplit" />

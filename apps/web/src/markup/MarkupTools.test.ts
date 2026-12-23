@@ -3481,3 +3481,16 @@ test('curveFlagsWith: one flag per segment, so the markup walls add 1 each, not 
   assert.equal(flags.length, (2 * 4 + 12) / 4);
   assert.deepEqual([...curveFlagsWith(Uint8Array.from([1]), 0)], [1]);
 });
+
+test('disposed tools hear nothing more, so a closed second window can be freed', async () => {
+  const { tools } = await setup();
+  let told = 0;
+  tools.subscribeView(() => told++);
+  const flip = () => settings.set({ snapToGeometry: !settings.get().snapToGeometry });
+  flip();
+  assert.ok(told > 0, 'a preference change reaches the tools');
+  tools.dispose();
+  const before = told;
+  flip();
+  assert.equal(told, before);
+});

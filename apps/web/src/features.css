@@ -5530,7 +5530,8 @@ tr.hidden-markup td {
   font-size: 11px;
 }
 
-.panel.side > .layers {
+.panel.side > .layers,
+.dock-panel > .layers {
   display: flex;
   flex-direction: column;
   padding: 0;

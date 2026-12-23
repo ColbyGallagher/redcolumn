@@ -5,6 +5,7 @@ import { keyAction, settleTyped } from '../documents/fieldEditCommit';
 import { KeystrokeFilter } from '../documents/keystrokeFilter';
 import type { TileViewer } from '../viewer/TileViewer';
 import { useViewChange } from '../viewer/useViewChange';
+import { useCommitOnRequest } from './openEditors';
 
 interface Props {
   field: FormField;
@@ -80,6 +81,7 @@ export function FieldEditor({ field, form, widget, viewer, onCommit, onCancel }:
     // Composed text still in the box counts as typed (settleTyped), so Enter or leaving the field never drops it.
     else void settleTyped(filter.current!, composing, ref.current?.value).then((text) => finish(text));
   };
+  useCommitOnRequest(() => (field.type === 'dropdown' || field.type === 'list' ? finish(value) : finishTyped()));
   const keys = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     // While an IME composes, its own Enter/Escape/Tab belong to it: Enter confirms the composition and nothing is committed.
