@@ -139,6 +139,10 @@ If you are using `CADDY_MODE=internal-ca`, install Caddy's root certificate on t
 
 Documents on a server do not yet offer changes to the file (page operations, crop, flatten, redaction, OCR, forms and signing), takeoff and measuring, AI review, portals, sheet links, bookmarks, stitching, geospatial tools, importing markups, shared scales or custom columns, statuses and replies, or Live Sessions. The app leaves those commands out. Files opened from your computer are unchanged.
 
+### After an interrupted stop
+
+At each start the server settles what a stop cut off. PDFs it had not finished reading are read again; one that was being read at three stops is marked failed, so that it cannot keep the server from staying up. The count is kept in `<BLOB_DIR>.pdf-attempts.json`, beside the blob directory. An upload cut off while completing can be completed again if all of its bytes arrived, and is otherwise marked failed. The partly uploaded files of uploads untouched for seven days are deleted.
+
 ### Database roles
 
 The server reads document content through a database role, `redcolumn_reader`, that row-level security applies to. At each start it creates the role if needed and grants it read access to the protected tables only. The user in `DATABASE_URL` therefore needs to be a superuser, as in the bundled Postgres, or to have `BYPASSRLS` and `CREATEROLE`.
