@@ -91,6 +91,8 @@ test('parseHostedServers leaves out every entry with something wrong in it', () 
     // Repeats the first entry's key, then its address.
     { hostId: A, address: 'b-pc:47321', addresses: ['b-pc:47321'] },
     { hostId: B, address: 'b-pc:47321', addresses: ['b-pc:47321', '192.168.20.5:47321'] },
+    // Its name on another port.
+    { hostId: B, address: 'office-pc:47322', addresses: ['office-pc:47322'] },
   ];
   const officePc = { host: 'office-pc', port: 47321 };
   assert.deepEqual(parseHostedServers([good, ...bad]), [
@@ -245,29 +247,24 @@ test('an address that never answered is not pinned and is in nobody\'s way', asy
   assert.deepEqual(pinned('b-pc'), [A]);
 });
 
-test('a second server shares a name only while the first still answers on it, and never an address', async (t) => {
+test('a hosted server never gets a name another one has, on any port', async (t) => {
   const p = await profile(t);
-  const keys: Record<string, string> = { 'office-pc:47321': A };
-  const net = network(keys);
+  // Both answer, as they would for someone relaying the first server's port.
+  const net = network({ 'office-pc:47321': A, 'office-pc:47322': B, '192.168.20.9:47322': B });
   const { servers, pinned } = await open(p.dir, { probe: net.probe });
   await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] });
-  assert.deepEqual(await servers.addHostedServer({ hostId: B, addresses: ['office-pc:47321'] }), { result: 'address-in-use' });
-
-  // A has stopped answering there, so the name may now be another computer's.
-  delete keys['office-pc:47321'];
-  keys['office-pc:47322'] = B;
   net.tried.length = 0;
-  assert.deepEqual(await servers.addHostedServer({ hostId: B, addresses: ['office-pc:47322'] }), { result: 'address-in-use' });
-  assert.deepEqual(net.tried, ['office-pc:47322', 'office-pc:47321']);
-  assert.deepEqual(pinned('office-pc'), [A]);
+  for (const address of ['office-pc:47321', 'office-pc:47322']) {
+    assert.deepEqual(await servers.addHostedServer({ hostId: B, addresses: [address] }), { result: 'address-in-use' });
+  }
+  assert.deepEqual(net.tried, []);
 
-  // Two workspaces on one computer.
-  keys['office-pc:47321'] = A;
-  assert.equal((await servers.addHostedServer({ hostId: B, addresses: ['office-pc:47322'] })).result, 'added');
-  assert.deepEqual(pinned('office-pc').sort(), [A, B]);
+  // It can still be reached at an address of its own.
+  assert.equal((await servers.addHostedServer({ hostId: B, addresses: ['office-pc:47322', '192.168.20.9:47322'] })).result, 'added');
+  assert.deepEqual([pinned('office-pc'), pinned('192.168.20.9')], [[A], [B]]);
 });
 
-test('two servers added at once cannot both take a name neither has been seen to share', async (t) => {
+test('two servers added at once cannot both take a name', async (t) => {
   const p = await profile(t);
   const net = network({ 'office-pc:47321': A, 'office-pc:47322': B });
   const { servers, pinned } = await open(p.dir, { probe: net.probe });
@@ -289,7 +286,8 @@ test('a stored ordinary server or preset leaves a hosted entry with its name unp
 });
 
 test('when a server moves, the selection moves with it and is saved', async (t) => {
-  const p = await profile(t, { servers: ['https://review.example.com'], selectedOrigin: null });
+  const hosted = [hostedEntry(A, 'office-pc:47321')];
+  const p = await profile(t, { servers: ['https://review.example.com'], selectedOrigin: null, hosted }, { 'https://office-pc:47321': 'own-refresh' });
   const keys: Record<string, string> = { 'office-pc:47321': A };
   const { servers } = await open(p.dir, { probe: network(keys).probe });
   const addresses = ['office-pc:47321', '192.168.20.5:47321'];
@@ -298,6 +296,8 @@ test('when a server moves, the selection moves with it and is saved', async (t) 
   delete keys['office-pc:47321'];
   keys['192.168.20.5:47321'] = A;
   await servers.addHostedServer({ hostId: A, addresses });
+  // The sign-in stays with the old address, which may be another computer's by now.
+  assert.doesNotMatch(await fs.readFile(path.join(p.dir, 'server-tokens.bin'), 'utf8'), /office-pc/);
   assert.equal(servers.list().selectedOrigin, 'https://192.168.20.5:47321');
   assert.equal((await open(p.dir)).servers.list().selectedOrigin, 'https://192.168.20.5:47321');
 

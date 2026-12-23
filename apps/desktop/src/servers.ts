@@ -119,7 +119,7 @@ function parseAddresses(value: unknown): HostAddress[] | null {
 
 /**
  * The `hosted` list of servers.json. An entry with anything wrong in it is left out whole, as is one
- * that repeats an earlier entry's key or address.
+ * that repeats an earlier entry's key or host name (see `addHostedServer`).
  */
 export function parseHostedServers(value: unknown): HostedServer[] {
   const out: HostedServer[] = [];
@@ -132,9 +132,9 @@ export function parseHostedServers(value: unknown): HostedServer[] {
     const current = parseHostAddress(address);
     const inUse = current && list?.find((a) => addressText(a) === addressText(current));
     if (!isHostId(hostId) || !list || !inUse) continue;
-    if (ids.has(hostId) || list.some((a) => taken.has(addressText(a)))) continue;
+    if (ids.has(hostId) || list.some((a) => taken.has(a.host))) continue;
     ids.add(hostId);
-    for (const a of list) taken.add(addressText(a));
+    for (const a of list) taken.add(a.host);
     out.push({ hostId, address: inUse, addresses: list });
   }
   return out;
@@ -453,33 +453,21 @@ export class DesktopServers {
     const allowed = given.filter((a) => isServerAllowedByPolicy(originOf(a), this.policy));
     if (!allowed.length) return { result: 'not-allowed' };
     const others = () => this.hosted.filter((h) => h.hostId !== hostId);
-    /** Without the addresses another server, hosted or not, already has. */
+    /**
+     * Without the host names another server, hosted or not, already has. A pin has no port: this key
+     * would be accepted at the other server's address too, so no name is ever shared.
+     */
     const free = (list: readonly HostAddress[]) => {
-      const ordinary = this.ordinaryHosts();
-      const taken = new Set(others().flatMap((h) => h.addresses.map(addressText)));
-      return list.filter((a) => !taken.has(addressText(a)) && !ordinary.has(a.host));
+      const taken = new Set([...this.ordinaryHosts(), ...others().flatMap((h) => h.addresses.map((a) => a.host))]);
+      return list.filter((a) => !taken.has(a.host));
     };
     const candidates = free(allowed);
     if (!candidates.length) return { result: 'address-in-use' };
     const found = await this.probe(candidates, hostId);
     if (found.result !== 'match') return { result: found.result };
 
-    // A pin has no port: a name shared with another hosted server would accept this key at that
-    // server's address too. It is shared only while that server still answers on the name, as two
-    // workspaces hosted on one computer do.
-    const claimed = new Set(found.addresses.map((a) => a.host));
-    const confirmed = new Set<string>();
-    await Promise.all(
-      others().map(async (other) => {
-        const there = other.addresses.filter((a) => claimed.has(a.host) && isServerAllowedByPolicy(originOf(a), this.policy));
-        const answer = await this.probe(there, other.hostId);
-        if (answer.result === 'match') for (const a of answer.addresses) confirmed.add(`${other.hostId} ${a.host}`);
-      }),
-    );
     // Looked at again: the list may have changed while the addresses were tried.
-    const addresses = free(found.addresses).filter((a) =>
-      others().every((h) => confirmed.has(`${h.hostId} ${a.host}`) || !h.addresses.some((b) => b.host === a.host)),
-    );
+    const addresses = free(found.addresses);
     const previous = this.hosted.find((h) => h.hostId === hostId);
     const address = addresses.find((a) => previous && originOf(a) === originOf(previous.address)) ?? addresses[0];
     if (!address) return { result: 'address-in-use' };
@@ -504,7 +492,9 @@ export class DesktopServers {
     } catch (err) {
       // Only this entry goes back: others may have been added or removed meanwhile.
       if (this.hosted.includes(entry)) {
-        this.hosted = [...others(), ...(previous ? [previous] : [])];
+        // Not if another server has taken one of its names since.
+        const back = previous && free(previous.addresses).length === previous.addresses.length;
+        this.hosted = [...others(), ...(back ? [previous] : [])];
         if (moved && this.selectedOrigin === origin) this.selectedOrigin = selected;
         this.syncPins();
       }

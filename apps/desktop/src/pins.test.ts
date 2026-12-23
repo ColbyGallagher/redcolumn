@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { createHostKey, issueCertificate } from './host/certificate';
 import { createCertificateVerifier, isPinnableHost, normalizeHostName, parseHostAddress, pinnedAddressOrigin, PinStore } from './pins';
@@ -112,4 +114,15 @@ test('parseHostAddress takes host:port with a pinnable host and a port from 1024
   ];
   for (const value of bad) assert.equal(parseHostAddress(value), null, JSON.stringify(value));
   assert.equal(pinnedAddressOrigin('office-pc:47321'), 'https://office-pc:47321');
+});
+
+test('main.ts turns connection sharing off before the app is ready', () => {
+  // The desktop e2e suite tests the effect (host-pins.spec.ts), but CI does not run it.
+  const lines = fs.readFileSync(path.join(import.meta.dirname, 'main.ts'), 'utf8').split('\n').map((line) => line.trimEnd());
+  const ready = lines.findIndex((line) => line.includes('app.whenReady()'));
+  assert.ok(ready > 0);
+  for (const name of ['disable-http2', 'disable-quic']) {
+    const at = lines.indexOf(`app.commandLine.appendSwitch('${name}');`);
+    assert.ok(at > 0 && at < ready, name);
+  }
 });
