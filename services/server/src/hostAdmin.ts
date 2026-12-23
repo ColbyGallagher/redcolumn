@@ -7,7 +7,8 @@
 // request, a connection string or the contents of the database.
 //
 // The caller must close stdin, since the request is read to its end, and set its own time limit: a
-// backup or restore runs for as long as the data takes, and nothing here gives up on it.
+// backup or restore runs for as long as the data takes, and nothing here gives up on it. If a restore
+// ends with no result, or with `task: null`, the caller cannot know whether the database was replaced.
 import { realpathSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -212,13 +213,16 @@ interface Cause {
   name?: string;
   code?: string | number;
   syscall?: string;
+  /** What a PostgreSQL tool wrote before it failed. */
+  stderr?: unknown;
 }
 
 function classify(task: HostAdminTask, err: unknown): HostAdminErrorCode {
   if (err instanceof AdminError || err instanceof MigrationRefusal) return err.code;
-  const { code, syscall } = (err ?? {}) as Cause;
+  const { code, syscall, stderr } = (err ?? {}) as Cause;
   if (syscall?.startsWith('spawn')) return 'pg_tools_unavailable';
-  if (code === 'ENOSPC') return 'disk_full';
+  // A tool that fills the disk only says so in its output, and exits like after any other error.
+  if (code === 'ENOSPC' || (typeof stderr === 'string' && stderr.includes('No space left on device'))) return 'disk_full';
   if (typeof code === 'string' && FOLDER_ERRORS.has(code)) return 'folder_unusable';
   if (task === 'createAdmin' && code === '23505') return 'user_exists';
   if (task === 'backup') return 'backup_failed';

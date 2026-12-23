@@ -30,7 +30,7 @@ function unknownVersions(applied: ReadonlyMap<string, string>, files: readonly M
   return [...applied.keys()].filter((version) => !known.has(version)).sort();
 }
 
-/** Why `runMigrations` would not touch a database, for a caller that has to say which. */
+/** Why `runMigrations` stopped, for a caller that has to say which. Earlier migrations may have been applied. */
 export class MigrationRefusal extends Error {
   readonly code: 'database_newer' | 'migration_mismatch';
   constructor(code: MigrationRefusal['code'], message: string) {

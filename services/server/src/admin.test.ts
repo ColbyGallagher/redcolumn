@@ -228,10 +228,14 @@ describe('backup manifest and checksum verification', () => {
     const env = buildPgToolEnv('postgres://redcolumn:fictional@db.internal:5433/reviewdb', {
       PGHOSTADDR: '192.0.2.10',
       PGSERVICE: 'elsewhere',
+      PgHostAddr: '192.0.2.11',
+      pgservice: 'elsewhere',
       PGSSLROOTCERT: '/fictional/root.crt',
     });
     assert.equal(env.PGHOSTADDR, undefined);
     assert.equal(env.PGSERVICE, undefined);
+    assert.equal(env.PgHostAddr, undefined);
+    assert.equal(env.pgservice, undefined);
     assert.equal(env.PGSSLROOTCERT, '/fictional/root.crt');
     assert.equal(env.PGHOST, 'db.internal');
   });

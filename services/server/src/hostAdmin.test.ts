@@ -688,6 +688,16 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     expectFailure(result, 'disk_full');
   });
 
+  it('knows a full disk from what the PostgreSQL tool wrote, and repeats none of it', async () => {
+    const full = async () => {
+      const stderr = 'pg_dump: error: could not write to output file "fictional-dump": No space left on device';
+      throw Object.assign(new Error('Command failed'), { code: 1, stderr });
+    };
+    const { result } = await call({ task: 'backup', blobDir, outDir: join(root, 'full-tool') }, { execPgDump: full });
+    expectFailure(result, 'disk_full');
+    assert.doesNotMatch(JSON.stringify(result), /fictional-dump/);
+  });
+
   it('refuses to add an admin where an applied migration differs, and changes nothing', async () => {
     const first = 'SELECT version, checksum FROM schema_migrations ORDER BY version LIMIT 1';
     const { version, checksum } = (await handle.pool.query<{ version: string; checksum: string }>(first)).rows[0]!;

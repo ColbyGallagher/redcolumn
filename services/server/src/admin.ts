@@ -287,6 +287,18 @@ export async function verifyBackupDirectory(dir: string): Promise<BackupVerifyRe
   return { ok: errors.length === 0, manifest, errors };
 }
 
+/** What the address given to a tool decides. The last two would send it somewhere else entirely. */
+const CONNECTION_VARIABLES = new Set([
+  'PGHOST',
+  'PGPORT',
+  'PGUSER',
+  'PGPASSWORD',
+  'PGDATABASE',
+  'PGSSLMODE',
+  'PGHOSTADDR',
+  'PGSERVICE',
+]);
+
 export function buildPgToolEnv(databaseUrl: string, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   let parsed: URL;
   try {
@@ -298,16 +310,10 @@ export function buildPgToolEnv(databaseUrl: string, baseEnv: NodeJS.ProcessEnv =
     throw new Error(`Invalid DATABASE_URL protocol: ${parsed.protocol}`);
   }
 
-  const env: NodeJS.ProcessEnv = { ...baseEnv };
-  delete env.PGHOST;
-  delete env.PGPORT;
-  delete env.PGUSER;
-  delete env.PGPASSWORD;
-  delete env.PGDATABASE;
-  delete env.PGSSLMODE;
-  // Both would send the tool somewhere other than the address given here.
-  delete env.PGHOSTADDR;
-  delete env.PGSERVICE;
+  // In any letter case: Windows does not tell them apart, but this copy does.
+  const env: NodeJS.ProcessEnv = Object.fromEntries(
+    Object.entries(baseEnv).filter(([name]) => !CONNECTION_VARIABLES.has(name.toUpperCase())),
+  );
 
   if (parsed.hostname) {
     const rawHost = decodeURIComponent(parsed.hostname);
