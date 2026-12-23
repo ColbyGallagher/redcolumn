@@ -319,7 +319,7 @@ import { consumeLaunchFiles, parseLaunch, stripLaunchQuery, takeSharedFiles } fr
 import { addBusyCheck } from './offline/updates';
 import { runningJobs } from './jobs/jobs';
 import { pickSplitPartner, touchRecent } from './splitPartner';
-import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
+import { dedupeByFile, pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
 import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
 
@@ -394,12 +394,6 @@ const recoveredOnOpen = new Set<string>();
 const recoveredKept = new Set<string>();
 /** Documents that arrived from another window with changes not yet saved to their file. */
 const movedDirty = new Set<string>();
-/** The tabs with a file open in both panes listed once. */
-function dedupeByFile<T extends { file: { id: string } }>(tabs: readonly T[]): T[] {
-  const seen = new Set<string>();
-  return tabs.filter((t) => !seen.has(t.file.id) && !!seen.add(t.file.id));
-}
-
 function hasUnsavedChanges(t: OpenTab) {
   // A 3D model is only viewed here, never changed, so it has nothing to save.
   if (t.kind === 'model') return false;
@@ -13636,16 +13630,24 @@ export function App() {
           onApply={(changes) => {
             const lib = loadEstimatingLibrary();
             const libItems = applyItemNumbers(lib.items, 'library', changes);
-            let ok = libItems === lib.items || writeEstimatingLibrary({ ...lib, items: libItems });
+            const ok = libItems === lib.items || writeEstimatingLibrary({ ...lib, items: libItems });
+            let docsUpdated = 0;
             for (const t of dedupeByFile(pdfTabs([...tabsA, ...tabsB]))) {
               if (!hasTakeoff(t.store) || t.store.readOnly) continue;
               const items = applyItemNumbers(t.store.estimating().items, t.file.id, changes);
               if (items === t.store.estimating().items) continue;
               t.store.checkpoint();
               t.store.setEstimating({ items });
+              docsUpdated++;
             }
             setSyncItemNosOpen(false);
-            setNotice(ok ? msg('{count, plural, one {Updated # item number.} other {Updated # item numbers.}}', { count: changes.length }) : msg('The documents were updated, but this browser would not keep the library (private window or storage full).'));
+            setNotice(
+              ok
+                ? msg('{count, plural, one {Updated # item number.} other {Updated # item numbers.}}', { count: changes.length })
+                : docsUpdated
+                  ? msg('The documents were updated, but this browser would not keep the library (private window or storage full).')
+                  : msg('Nothing was changed: this browser would not keep the library (private window or storage full).'),
+            );
           }}
           onClose={() => setSyncItemNosOpen(false)}
         />

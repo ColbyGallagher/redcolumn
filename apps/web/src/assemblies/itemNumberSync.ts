@@ -39,9 +39,17 @@ export interface SyncConflict {
   members: (ItemRef & { itemNo: string })[];
 }
 
+/** A fill left out because the document already uses that number on a different item. */
+export interface BlockedFill extends SyncFill {
+  /** The other item that has (or is being given) the number. */
+  otherName: string;
+}
+
 export interface SyncPlan {
   fills: SyncFill[];
   conflicts: SyncConflict[];
+  /** Fills not proposed, so that no place ends up with one number on two items. */
+  blocked: BlockedFill[];
 }
 
 const norm = (s: string | undefined) => (s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -60,7 +68,7 @@ interface Entry extends ItemRef {
 
 /**
  * Groups items that are the same catalog item, strictly. Items with the same id (in different
- * places) are one group. Only items whose id appears nowhere else are matched by specification, and
+ * places, once each) are one group. Only items that are in no such group are matched by specification, and
  * only with each other: the two ways of matching never join into one group, so a renamed item does
  * not pull a differently named one into its group. A specification group with two items from the
  * same place is ambiguous and is left out.
@@ -73,8 +81,10 @@ function groupItems(targets: readonly SyncTarget[]): { members: Entry[]; by: Mat
   const unmatched: Entry[] = [];
   for (const members of byId.values()) {
     const places = new Set(members.map((m) => m.targetId));
-    if (places.size > 1 && places.size === members.length) groups.push({ members, by: 'id' });
-    else if (members.length === 1) unmatched.push(members[0]!);
+    // An id forms a group only when it is in several places, once each; any other id falls back to its specification.
+    // A group in which nobody has a number tells nothing, so its members may still match by name.
+    if (members.length > 1 && places.size === members.length && members.some((m) => noOf(m.item))) groups.push({ members, by: 'id' });
+    else unmatched.push(...members);
   }
   const bySpec = new Map<string, Entry[]>();
   for (const e of unmatched) bySpec.set(specKey(e.item), [...(bySpec.get(specKey(e.item)) ?? []), e]);
@@ -112,7 +122,25 @@ export function planSync(targets: readonly SyncTarget[]): SyncPlan {
       });
     }
   }
-  return { fills, conflicts };
+  return { ...withoutDuplicates(targets, fills), conflicts };
+}
+
+/** Drops fills that would give a place a number it already uses on another item (or that an earlier fill gives another item there). */
+function withoutDuplicates(targets: readonly SyncTarget[], fills: readonly SyncFill[]): { fills: SyncFill[]; blocked: BlockedFill[] } {
+  const holder = new Map<string, Item>();
+  for (const t of targets) for (const i of t.items) if (noOf(i)) holder.set(`${t.id}\u0000${noOf(i)}`, i);
+  const kept: SyncFill[] = [];
+  const blocked: BlockedFill[] = [];
+  for (const f of fills) {
+    const key = `${f.targetId}\u0000${f.itemNo}`;
+    const other = holder.get(key);
+    if (other && other.id !== f.itemId) blocked.push({ ...f, otherName: other.name });
+    else {
+      kept.push(f);
+      holder.set(key, targets.find((t) => t.id === f.targetId)!.items.find((i) => i.id === f.itemId)!);
+    }
+  }
+  return { fills: kept, blocked };
 }
 
 /** The changes a chosen number makes for each conflict (`chosen` maps a conflict's key to one of its numbers). Blanks and differing numbers both take it. */

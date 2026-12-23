@@ -110,6 +110,16 @@ export function SyncItemNumbersDialog({ library, documents, activeId, onApply, o
               </tbody>
             </table>
           )}
+          {plan.blocked.length > 0 && (
+            <>
+              <h4>{msg('Not filled')}</h4>
+              <ul aria-label={msg('Item numbers not filled')}>
+                {plan.blocked.map((b) => (
+                  <li key={fillKey(b)}>{msg('{name} in {place} would take {itemNo}, but “{other}” already has it.', { name: b.name, place: targets.find((t) => t.id === b.targetId)?.label ?? '', itemNo: b.itemNo, other: b.otherName })}</li>
+                ))}
+              </ul>
+            </>
+          )}
           <h4>{msg('Conflicts')}</h4>
           {plan.conflicts.length === 0 ? (
             <p className="empty">{msg('No conflicts.')}</p>
