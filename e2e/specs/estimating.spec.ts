@@ -264,6 +264,93 @@ test.describe('estimating', () => {
     expect(saved[0]!.description).toContain('Second line');
   });
 
+  test('typing in a filtered row keeps it listed, and a new item is not hidden by the filter', async ({ app }) => {
+    const { page } = app;
+    await app.cmd('takeoff.items');
+    const items = page.getByRole('dialog', { name: 'Items' });
+    for (const name of ['Bolts', 'Nuts']) {
+      await items.getByRole('button', { name: '+ Item' }).click();
+      await items.locator('tbody tr').last().getByLabel('Item name').fill(name);
+    }
+    await items.getByRole('button', { name: 'Filter', exact: true }).click();
+    await items.getByLabel('Item number filter').selectOption({ label: 'Missing a number' });
+    await expect(items.locator('tbody tr')).toHaveCount(2);
+    // One character at a time: the row must stay while it no longer matches.
+    const number = items.locator('tbody tr').first().getByLabel('Item number');
+    await number.click();
+    await page.keyboard.type('B-12');
+    await expect(items.locator('tbody tr').first().getByLabel('Item number')).toHaveValue('B-12');
+    await expect(items.locator('tbody tr')).toHaveCount(2);
+    // Changing the filter lists only what matches.
+    await items.getByLabel('Item number filter').selectOption({ label: 'Any' });
+    await items.getByLabel('Item number filter').selectOption({ label: 'Missing a number' });
+    await expect(items.locator('tbody tr')).toHaveCount(1);
+    // A new item shows even though a filter would hide it.
+    await items.getByLabel('Item number filter').selectOption({ label: 'Has a number' });
+    await items.getByRole('button', { name: '+ Item' }).click();
+    await expect(items.locator('tbody tr').last().getByLabel('Item name')).toHaveValue('New item');
+    await items.getByRole('button', { name: 'Save', exact: true }).click();
+    const saved = await page.evaluate(() => (window.__nb.tools as unknown as { store: { estimating(): { items: { name: string; itemNo?: string }[] } } }).store.estimating().items.map((i) => `${i.name}=${i.itemNo ?? ''}`));
+    expect(saved).toEqual(['Bolts=B-12', 'Nuts=', 'New item=']);
+  });
+
+  test('a product list tried and then abandoned leaves no blank record behind', async ({ app }) => {
+    const { page } = app;
+    await app.cmd('takeoff.productLists');
+    const lists = page.getByRole('dialog', { name: 'Product Lists' });
+    await lists.getByRole('button', { name: '+ New', exact: true }).click();
+    await lists.getByRole('button', { name: 'Save', exact: true }).click();
+    await app.cmd('takeoff.items');
+    const items = page.getByRole('dialog', { name: 'Items' });
+    await items.getByRole('button', { name: '+ Item' }).click();
+    const row = items.locator('tbody tr').first();
+    await row.getByLabel('Item name').fill('Bolts');
+    await row.getByLabel('Item product list').selectOption({ label: 'New list' });
+    await row.getByLabel('Item product list').selectOption({ label: 'None' });
+    await items.getByRole('button', { name: 'Save', exact: true }).click();
+    const saved = await page.evaluate(() => (window.__nb.tools as unknown as { store: { estimating(): { items: { listRef?: unknown }[]; productLists: { records: unknown[] }[] } } }).store.estimating());
+    expect(saved.items[0]!.listRef).toBeUndefined();
+    expect(saved.productLists[0]!.records).toEqual([]);
+  });
+
+  test('sync item numbers: unticking a fill, conflicts left alone until picked, and undo', async ({ app }) => {
+    const { page } = app;
+    const est = () => page.evaluate(() => (window.__nb.tools as unknown as { store: { estimating(): { items: { name: string; itemNo?: string }[] } } }).store.estimating().items.map((i) => `${i.name}=${i.itemNo ?? ''}`));
+    await app.cmd('takeoff.items');
+    const items = page.getByRole('dialog', { name: 'Items' });
+    for (const [name, no] of [['Stud', 'S-1'], ['Plate', 'P-1']] as const) {
+      await items.getByRole('button', { name: '+ Item' }).click();
+      const row = items.locator('tbody tr').last();
+      await row.getByLabel('Item name').fill(name);
+      await row.getByLabel('Item number').fill(no);
+    }
+    await items.getByRole('button', { name: 'Save to Library' }).click();
+    // In the document, Stud has another number and Plate has none.
+    await items.locator('tbody tr').nth(0).getByLabel('Item number').fill('S-2');
+    await items.locator('tbody tr').nth(1).getByLabel('Item number').fill('');
+    await items.getByRole('button', { name: 'Save', exact: true }).click();
+    expect(await est()).toEqual(['Stud=S-2', 'Plate=']);
+
+    await app.cmd('takeoff.syncItemNumbers');
+    const sync = page.getByRole('dialog', { name: 'Sync Item Numbers' });
+    await expect(sync.getByRole('table', { name: 'Item numbers to fill' }).locator('tbody tr')).toHaveCount(1);
+    await expect(sync.getByRole('table', { name: 'Item number conflicts' }).locator('tbody tr')).toHaveCount(1);
+    await expect(sync.getByRole('button', { name: 'Apply 1 change' })).toBeVisible();
+    // Untick the fill: nothing is left to apply while the conflict is left as it is.
+    await sync.getByRole('checkbox', { name: /^Fill Plate/ }).uncheck();
+    await expect(sync.getByRole('button', { name: 'Apply 0 changes' })).toBeDisabled();
+    // Pick the library's number for the conflict.
+    await sync.getByLabel('Item number for Stud').selectOption({ label: 'S-1' });
+    await expect(sync.getByRole('button', { name: 'Apply 1 change' })).toBeEnabled();
+    await sync.getByRole('button', { name: 'Apply 1 change' }).click();
+    await expect(sync).toBeHidden();
+    expect(await est()).toEqual(['Stud=S-1', 'Plate=']);
+
+    // One undo step brings the document back.
+    await page.evaluate(() => (window.__nb.tools as unknown as { store: { undo(): unknown } }).store.undo());
+    expect(await est()).toEqual(['Stud=S-2', 'Plate=']);
+  });
+
   test('takeoff.syncItemNumbers fills a blank item number from the library, and sorting and exporting use the item number', async ({ app }) => {
     const { page } = app;
     await app.cmd('takeoff.items');
@@ -279,6 +366,12 @@ test.describe('estimating', () => {
     await expect(items.locator('tbody tr').nth(0).getByLabel('Item name')).toHaveValue('Anchor bolt');
     await expect(items.locator('tbody tr').nth(1).getByLabel('Item name')).toHaveValue('Zinc flashing');
     await expect(items.locator('tbody tr').nth(2).getByLabel('Item name')).toHaveValue('Mortar');
+    // Export CSV: item number first, one row per item.
+    await items.getByRole('button', { name: 'Export CSV…' }).click();
+    await expect.poll(async () => (await app.saved()).length).toBeGreaterThan(0);
+    const csv = Buffer.from((await app.saved()).at(-1)!.bytes).toString('utf8').replace(/^\uFEFF/, '').split('\r\n');
+    expect(csv[0]!.split(',').slice(0, 2)).toEqual(['Item No', 'Name']);
+    expect(csv.slice(1).map((l) => l.split(',').slice(0, 2).join('|'))).toEqual(['B-2|Anchor bolt', 'B-10|Zinc flashing', '|Mortar']);
     // Keep them in the library, then blank Anchor bolt's number in the document.
     await items.getByRole('button', { name: 'Save to Library' }).click();
     await items.locator('tbody tr').nth(0).getByLabel('Item number').fill('');

@@ -43,7 +43,8 @@ test('differing numbers are a conflict and are not changed by default', () => {
   assert.equal(plan.conflicts.length, 1);
   assert.deepEqual(plan.conflicts[0]!.numbers.map((n) => n.itemNo), ['M-1', 'M-2']);
   const chosen = resolveConflicts(plan, new Map([[plan.conflicts[0]!.key, 'M-2']]));
-  assert.deepEqual(chosen.map((c) => [c.targetId, c.itemNo]).sort(), [['d1', 'M-2'], ['d2', 'M-2'], ['lib', 'M-2']]);
+  // d1 already has M-2, so only the others change.
+  assert.deepEqual(chosen.map((c) => [c.targetId, c.itemNo]).sort(), [['d2', 'M-2'], ['lib', 'M-2']]);
   assert.deepEqual(resolveConflicts(plan, new Map([[plan.conflicts[0]!.key, 'nope']])), []);
 });
 
@@ -60,4 +61,54 @@ test('applying changes only item numbers: rates, links and formulas stay', () =>
   assert.equal(rich.itemNo, undefined);
   const items = [other];
   assert.equal(applyItemNumbers(items, 'd1', []), items);
+});
+
+test('a renamed item does not pull a differently numbered twin into its number', () => {
+  // Library "Stud 90" = S-90; the document renamed the same item to "Stud 70", and has a separate "Stud 90" with no number.
+  const plan = planSync([
+    { id: 'lib', label: 'Library', items: [it('a', 'Stud 90', 'S-90')] },
+    { id: 'd1', label: 'One.pdf', items: [it('a', 'Stud 70', 'S-90'), it('b', 'Stud 90')] },
+  ]);
+  assert.deepEqual(plan, { fills: [], conflicts: [] });
+});
+
+test('a blank item matched by id takes the number its renamed twin has, and an unrelated same-named item takes nothing', () => {
+  const plan = planSync([
+    { id: 'lib', label: 'Library', items: [it('a', 'Stud')] },
+    { id: 'd1', label: 'One.pdf', items: [it('a', 'Plate', 'P-1'), it('b', 'Stud')] },
+  ]);
+  assert.deepEqual(plan.fills.map((f) => [f.targetId, f.itemId, f.itemNo, f.by]), [['lib', 'a', 'P-1', 'id']]);
+  assert.equal(plan.conflicts.length, 0);
+});
+
+test('id matches and name matches never chain into a false conflict', () => {
+  const plan = planSync([
+    { id: 'lib', label: 'Library', items: [it('a', 'Stud 90', 'S-90'), it('b', 'Stud 70', 'S-70')] },
+    { id: 'd1', label: 'One.pdf', items: [it('a', 'Stud 70')] },
+  ]);
+  assert.deepEqual(plan.conflicts, []);
+  assert.deepEqual(plan.fills.map((f) => [f.itemId, f.itemNo]), [['a', 'S-90']]);
+});
+
+test('two items of one place with the same specification are ambiguous and left alone', () => {
+  const plan = planSync([
+    { id: 'lib', label: 'Library', items: [it('a', 'Stud', 'S-1')] },
+    { id: 'd1', label: 'One.pdf', items: [it('b', 'Stud'), it('c', 'stud')] },
+  ]);
+  assert.deepEqual(plan, { fills: [], conflicts: [] });
+});
+
+test('choosing a conflict number does not count items that already have it', () => {
+  const plan = planSync([
+    { id: 'lib', label: 'Library', items: [it('a', 'Stud', 'M-1')] },
+    { id: 'd1', label: 'One.pdf', items: [it('a', 'Stud', 'M-2')] },
+    { id: 'd2', label: 'Two.pdf', items: [it('a', 'Stud', 'M-2')] },
+  ]);
+  const out = resolveConflicts(plan, new Map([[plan.conflicts[0]!.key, 'M-2']]));
+  assert.deepEqual(out.map((c) => c.targetId), ['lib']);
+});
+
+test('applying changes that match the current numbers returns the same array', () => {
+  const items = [it('a', 'Stud', 'M-1')];
+  assert.equal(applyItemNumbers(items, 'd1', [{ targetId: 'd1', itemId: 'a', name: 'Stud', itemNo: 'M-1', by: 'id' }]), items);
 });

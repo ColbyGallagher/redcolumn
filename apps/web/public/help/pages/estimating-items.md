@@ -30,7 +30,7 @@ Click **Sort by item no.** to put the items in item number order (click again fo
 
 ## Sync item numbers
 
-Choose {{Tools > Takeoff > Sync Item Numbers…}} to keep item numbers the same in the library and in your open documents. Tick the documents to include. The dialog finds the same item in each place, by item first, then by name, description, unit and category, and lists the blank item numbers it would fill from the number the others carry. Items whose numbers differ are listed as conflicts and are left alone unless you pick a number for them. Click **Apply** to make the changes. Only item numbers change: costs, formulas, product list links and assembly links stay as they are.
+Choose {{Tools > Takeoff > Sync Item Numbers…}} to keep item numbers the same in the library and in your open documents. Tick the documents to include. The dialog finds the same item in each place, by item first, then by name, description, unit and category, and lists the blank item numbers it would fill from the number the others carry. Items whose numbers differ are listed as conflicts and are left alone unless you pick a number for them. Untick any row under **Apply** to leave that item alone, then click **Apply** to make the changes. Changes to documents can be undone with {{Edit > Undo}}; changes to the library cannot be undone. Only item numbers change: costs, formulas, product list links and assembly links stay as they are.
 
 ## Use an item in an assembly
 

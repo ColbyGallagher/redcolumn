@@ -25,3 +25,16 @@ export function mergeEditedLists(existing: readonly ProductList[], edited: reado
   const known = new Set(existing.map((l) => l.id));
   return [...existing.map((l) => byId.get(l.id) ?? l), ...edited.filter((l) => !known.has(l.id))];
 }
+
+/**
+ * The lists without the blank records added while picking and then abandoned: a record that was not
+ * in the document's list, has no values, and that no item links to is dropped.
+ */
+export function withoutUnusedBlankRecords(before: readonly ProductList[], lists: readonly ProductList[], items: readonly Item[]): ProductList[] {
+  const linked = new Set(items.flatMap((i) => (i.listRef ? [i.listRef.recordId] : [])));
+  const had = new Set(before.flatMap((l) => l.records.map((r) => r.id)));
+  return lists.map((l) => {
+    const records = l.records.filter((r) => had.has(r.id) || linked.has(r.id) || Object.keys(r.values).length > 0);
+    return records.length === l.records.length ? l : { ...l, records };
+  });
+}

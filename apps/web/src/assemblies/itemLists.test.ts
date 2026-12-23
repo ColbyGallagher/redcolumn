@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ProductList } from '@nb/markup';
-import { editedLists, linkProductList, mergeEditedLists } from './itemLists.ts';
+import { editedLists, linkProductList, mergeEditedLists, withoutUnusedBlankRecords } from './itemLists.ts';
 
 const list = (id: string, records: string[] = []): ProductList => ({ id, name: id, columns: [], records: records.map((r) => ({ id: r, values: {} })) });
 
@@ -31,4 +31,16 @@ test('changed and new lists are saved with the items, and replace the documentâ€
   const edited = editedLists(before, after);
   assert.deepEqual(edited.map((l) => l.id), ['a', 'c']);
   assert.deepEqual(mergeEditedLists(before, edited).map((l) => [l.id, l.records.length]), [['a', 1], ['b', 1], ['c', 0]]);
+});
+
+test('a blank record added for a list the item no longer uses is not saved', () => {
+  const before = [list('a'), list('b')];
+  const tried = linkProductList(before, 'a', () => 'tmp').lists;
+  const item = { id: 'i', name: 'Bolts', category: 'material' as const, unit: 'ea', listRef: { listId: 'b', recordId: 'x' } };
+  const after = withoutUnusedBlankRecords(before, tried, [item]);
+  assert.deepEqual(after[0]!.records, []);
+  assert.deepEqual(editedLists(before, after), []);
+  // Still linked: kept.
+  const kept = withoutUnusedBlankRecords(before, tried, [{ ...item, listRef: { listId: 'a', recordId: 'tmp' } }]);
+  assert.deepEqual(kept[0]!.records.map((r) => r.id), ['tmp']);
 });

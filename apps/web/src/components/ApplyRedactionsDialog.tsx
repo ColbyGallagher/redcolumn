@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { keyed } from '../i18n/keyed';
 import { useState } from 'react';
 
@@ -44,7 +45,7 @@ export function ApplyRedactionsDialog({ count, onApply, onCancel }: { count: num
         </p>
         <div className="form-grid">
           <label htmlFor="rd-fill">{msg('Overlay colour')}</label>
-          <input id="rd-fill" type="color" value={fill} onChange={(e) => setFill(e.target.value)} />
+          <ColorField id="rd-fill" value={fill} onChange={(picked) => setFill(picked)} />
           <label htmlFor="rd-text">{msg('Overlay text')}</label>
           <input id="rd-text" value={text} placeholder={msg('None (e.g. REDACTED, (b)(6))')} onChange={(e) => setText(e.target.value)} />
         </div>

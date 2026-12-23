@@ -35,7 +35,8 @@ export interface SyncConflict {
   by: MatchedBy;
   /** Each distinct number and where it is used. */
   numbers: { itemNo: string; targets: string[] }[];
-  members: ItemRef[];
+  /** Each item in the conflict, with the number it has now. */
+  members: (ItemRef & { itemNo: string })[];
 }
 
 export interface SyncPlan {
@@ -51,39 +52,36 @@ export function specKey(i: Item): string {
   return [norm(i.name), norm(i.description), norm(i.unit), i.category].join('\u0000');
 }
 
-/** Groups items that are the same catalog item, with how they were matched. */
-function groupItems(targets: readonly SyncTarget[]): { members: (ItemRef & { item: Item; label: string })[]; by: MatchedBy }[] {
-  const all = targets.flatMap((t) => t.items.map((item) => ({ targetId: t.id, itemId: item.id, item, label: t.label })));
-  const parent = all.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
-  const idLinked = new Set<number>();
-  const link = (a: number, b: number, byId: boolean) => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent[rb] = ra;
-    if (byId) {
-      idLinked.add(a);
-      idLinked.add(b);
-    }
-  };
-  const byId = new Map<string, number>();
-  const bySpec = new Map<string, number>();
-  all.forEach((m, i) => {
-    const sameId = byId.get(m.item.id);
-    if (sameId !== undefined) link(sameId, i, true);
-    else byId.set(m.item.id, i);
-  });
-  all.forEach((m, i) => {
-    const key = specKey(m.item);
-    const same = bySpec.get(key);
-    if (same !== undefined) link(same, i, false);
-    else bySpec.set(key, i);
-  });
-  const groups = new Map<number, number[]>();
-  all.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]));
-  return [...groups.values()]
-    .filter((g) => g.length > 1)
-    .map((g) => ({ members: g.map((i) => all[i]!), by: g.some((i) => idLinked.has(i)) ? 'id' : 'spec' }));
+/** One item and where it lives. */
+interface Entry extends ItemRef {
+  item: Item;
+  label: string;
+}
+
+/**
+ * Groups items that are the same catalog item, strictly. Items with the same id (in different
+ * places) are one group. Only items whose id appears nowhere else are matched by specification, and
+ * only with each other: the two ways of matching never join into one group, so a renamed item does
+ * not pull a differently named one into its group. A specification group with two items from the
+ * same place is ambiguous and is left out.
+ */
+function groupItems(targets: readonly SyncTarget[]): { members: Entry[]; by: MatchedBy }[] {
+  const all: Entry[] = targets.flatMap((t) => t.items.map((item) => ({ targetId: t.id, itemId: item.id, item, label: t.label })));
+  const byId = new Map<string, Entry[]>();
+  for (const e of all) byId.set(e.item.id, [...(byId.get(e.item.id) ?? []), e]);
+  const groups: { members: Entry[]; by: MatchedBy }[] = [];
+  const unmatched: Entry[] = [];
+  for (const members of byId.values()) {
+    const places = new Set(members.map((m) => m.targetId));
+    if (places.size > 1 && places.size === members.length) groups.push({ members, by: 'id' });
+    else if (members.length === 1) unmatched.push(members[0]!);
+  }
+  const bySpec = new Map<string, Entry[]>();
+  for (const e of unmatched) bySpec.set(specKey(e.item), [...(bySpec.get(specKey(e.item)) ?? []), e]);
+  for (const members of bySpec.values()) {
+    if (members.length > 1 && new Set(members.map((m) => m.targetId)).size === members.length) groups.push({ members, by: 'spec' });
+  }
+  return groups;
 }
 
 /**
@@ -110,7 +108,7 @@ export function planSync(targets: readonly SyncTarget[]): SyncPlan {
         name: g.members[0]!.item.name,
         by: g.by,
         numbers: [...used].map(([itemNo, labels]) => ({ itemNo, targets: [...labels] })),
-        members: g.members.map(({ targetId, itemId }) => ({ targetId, itemId })),
+        members: g.members.map((m) => ({ targetId: m.targetId, itemId: m.itemId, itemNo: noOf(m.item) })),
       });
     }
   }
@@ -123,14 +121,20 @@ export function resolveConflicts(plan: SyncPlan, chosen: ReadonlyMap<string, str
   for (const c of plan.conflicts) {
     const itemNo = chosen.get(c.key);
     if (!itemNo || !c.numbers.some((n) => n.itemNo === itemNo)) continue;
-    for (const m of c.members) out.push({ ...m, name: c.name, itemNo, by: c.by });
+    for (const m of c.members) if (m.itemNo !== itemNo) out.push({ targetId: m.targetId, itemId: m.itemId, name: c.name, itemNo, by: c.by });
   }
   return out;
 }
 
-/** The items with the new numbers written in; nothing else about an item changes. Returns the same array when nothing applies. */
+/** The items with the new numbers written in; nothing else about an item changes. Returns the same array when no number would change. */
 export function applyItemNumbers(items: readonly Item[], targetId: string, changes: readonly SyncFill[]): Item[] {
   const mine = new Map(changes.filter((c) => c.targetId === targetId).map((c) => [c.itemId, c.itemNo]));
-  if (!mine.size) return items as Item[];
-  return items.map((i) => (mine.has(i.id) && noOf(i) !== mine.get(i.id) ? { ...i, itemNo: mine.get(i.id)! } : i));
+  let changed = false;
+  const out = items.map((i) => {
+    const no = mine.get(i.id);
+    if (no === undefined || noOf(i) === no) return i;
+    changed = true;
+    return { ...i, itemNo: no };
+  });
+  return changed ? out : (items as Item[]);
 }

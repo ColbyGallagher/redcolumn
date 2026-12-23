@@ -4,7 +4,7 @@ import { Children, createContext, useContext, useEffect, useId, useLayoutEffect,
 import { createPortal } from 'react-dom';
 import { BLEND_MODES, effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type BlendMode, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
-import { formatLength, METERS_PER_UNIT, parseLength, type Scale, type VectorPickKind } from '@nb/measure';
+import { formatLength, isPixelGap, METERS_PER_UNIT, parseLength, type Scale, type VectorPickKind } from '@nb/measure';
 import { FILL_TYPES, isMarkupTool, PICK_LINE_TYPES, toolLabel, type FillType, type MarkupTools, type PickLineType, type Tool, type ToolsState } from '../markup/MarkupTools';
 import { ComboField, FONT_SIZES } from './ComboField';
 import { LineStyleSelect } from './LineStyleSelect';
@@ -16,11 +16,14 @@ import { StampMenu } from './StampsDialog';
 import { STYLE_ICONS, TOOL_ICONS } from './toolIcons';
 import { shortcutLabel } from '../commands/shortcuts';
 import { useWorkspace } from '../workspace/profiles';
+import { settings, useSettings } from '../settings/settings';
 import { useFloatingPopup } from './useFloatingPopup';
 import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
 import { saveToolBack } from '../toolchest/saveBack';
 import { useMenubarSlot } from './menubarSlot';
+import { distinctTools } from './toolList';
+import { foldWidths, inlineStartOffset, itemsThatFit } from './toolbarFold';
 import type { TakeoffAssemblyProps } from './RibbonAssembly';
 import { takesAssembly } from '../assemblies/assemblyChoice';
 import { useAssemblyChoice } from './AssemblyInputs';
@@ -202,6 +205,8 @@ export const MEASURE_GROUPS: ToolGroup[] = [
 
 export const MARKUP_TOOLS: ToolEntry[] = MARKUP_GROUPS.flatMap((g) => g.tools);
 export const MEASURE_TOOLS: ToolEntry[] = MEASURE_GROUPS.flatMap((g) => g.tools);
+/** Every markup and measure tool once (Pick Line is in both toolbars). */
+export const ALL_TOOLS: ToolEntry[] = distinctTools([...MARKUP_TOOLS, ...MEASURE_TOOLS]);
 
 const TOOL_HINTS = lazy((): Partial<Record<Tool, string>> => ({
   polyline: msg('click points; double-click or Enter to finish'),
@@ -365,6 +370,19 @@ function useDockHost(side: 'left' | 'right') {
   return host;
 }
 
+/** Smart Fill's gap size: screen pixels (a bare number) or a real length with a unit. */
+function FillGapField({ enabled }: { enabled: boolean }) {
+  const { fillGap } = useSettings();
+  const t = fillGap.trim();
+  const bad = !!t && !isPixelGap(t) && parseLength(t, 'ft') === null;
+  return (
+    <label className="field" title={msg('Openings up to this wide are closed, like door openings, and door swings that size are ignored. A number is screen pixels; a length with a unit (3 ft 6 in, 900 mm) is real size on a page with a scale. Empty: only lines that stop just short of each other.')}>
+      {msg('Close gaps up to')}
+      <input value={fillGap} disabled={!enabled} size={7} placeholder={msg('auto')} aria-invalid={bad || undefined} onChange={(e) => settings.set({ fillGap: e.target.value })} />
+    </label>
+  );
+}
+
 export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, visibleTools, author, onPlaceStamp, onNewStamp, onManageStamps, onUndo, onRedo, toolbarMenu }: ToolBarProps) {
   const seen = new Set<Tool>();
   const shown = ({ tool }: { tool: Tool }) => {
@@ -374,6 +392,8 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
   };
   const toolsPick = (tool: Tool) => tools.setTool(tool);
   const slot = useMenubarSlot();
+  const { toolbarOneRow } = useSettings();
+  const { barRef, rowRef, moreRef, kept, moreOpen, toggleMore, barStyle } = useOneRowFold(toolbarOneRow);
   const leftHost = useDockHost('left');
   const rightHost = useDockHost('right');
   const layout = useSyncExternalStore(subscribeDockLayout, getDockLayout);
@@ -483,8 +503,19 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       host,
     );
   };
+  // One row: the controls sit in a row that folds what does not fit; otherwise they are the bar's own children and the bar wraps.
+  const rowOf = (items: ReactNode) =>
+    toolbarOneRow ? (
+      <div ref={rowRef} className={`tools-row${moreOpen ? ' expanded' : ''}`} style={moreOpen ?? undefined} data-kept={kept ?? undefined}>
+        {items}
+      </div>
+    ) : (
+      items
+    );
   const row = (
-    <div className={`toolbar tools${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+    <div ref={barRef} style={barStyle} className={`toolbar tools${toolbarOneRow ? ' one-row' : ''}${dragging && over?.dock === 'top' && !over.id ? ' drop-here' : ''}`} {...dockProps('top')}>
+      {rowOf(
+      <>
       {groupsAt('top')}
       <StyleControls tools={tools} state={state} styleType={styleType} textType={textType} textMarkupStyle={textMarkupStyle} markups={markups} selectedStyle={selectedStyle} cloudBubble={cloudBubble} geometry={geometry} selection={selection} enabled={enabled} />
       <span className="sep" />
@@ -497,11 +528,30 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       <button className="btn" disabled={!state.selected.size} onClick={() => tools.deleteSelected()} title={msg('Delete (Del)')}>
         🗑
       </button>
-      {toolbarMenu && (
-        <>
-          <span className="grow" />
-          {toolbarMenu}
-        </>
+      </>,
+      )}
+      {toolbarOneRow && kept !== null && (
+        <button
+          ref={moreRef}
+          type="button"
+          className={`btn tools-more${moreOpen ? ' active' : ''}`}
+          aria-expanded={!!moreOpen}
+          aria-label={msg('More tools')}
+          title={msg('More tools: the ones that do not fit on the bar')}
+          onClick={toggleMore}
+        >
+          ⋯
+        </button>
+      )}
+      {toolbarOneRow ? (
+        toolbarMenu
+      ) : (
+        toolbarMenu && (
+          <>
+            <span className="grow" />
+            {toolbarMenu}
+          </>
+        )
       )}
     </div>
   );
@@ -513,6 +563,96 @@ export function ToolBar({ tools, state, styleType, textType, textMarkupStyle, ma
       {sideDock('right', rightHost)}
     </>
   );
+}
+
+/**
+ * The one-row toolbar never wraps (a wrap would push the whole window down whenever a selection adds
+ * style controls). What does not fit is hidden and shown by the More button, which drops the whole
+ * bar open over the page without moving it.
+ */
+function useOneRowFold(enabled: boolean) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  // How many of the row's items stay on it, or null when all fit; and the open More panel's place.
+  const [kept, setKept] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState<{ top: number; insetInlineStart: number; width: number } | null>(null);
+  // The bar's height while the row is lifted out over the page, so the bar keeps it.
+  const [openHeight, setOpenHeight] = useState<number | null>(null);
+
+  const measure = () => {
+    const row = rowRef.current;
+    if (!enabled || !row || moreOpen) return;
+    // The row's items as laid out: a cluster with no box of its own (display: contents) is its controls,
+    // so a long cluster folds control by control rather than all at once.
+    const items: Element[] = [];
+    const collect = (el: Element) => {
+      if (getComputedStyle(el).display === 'contents') {
+        el.removeAttribute('data-folded');
+        [...el.children].forEach(collect);
+      } else items.push(el);
+    };
+    [...row.children].forEach(collect);
+    const box = row.getBoundingClientRect();
+    const rtl = getComputedStyle(row).direction === 'rtl';
+    const ends = items.map((el) => {
+      const r = el.getBoundingClientRect();
+      return rtl ? box.right - r.left : r.right - box.left;
+    });
+    // The More button's room (its width and the bar's gap): while it shows, the row is that much narrower.
+    // Widths as laid out, fractions included: the items' ends are fractional too.
+    const gap = parseFloat(getComputedStyle(barRef.current!).columnGap) || 0;
+    const button = moreRef.current ? moreRef.current.getBoundingClientRect().width : null;
+    const { rowWidth, moreWidth } = foldWidths(box.width, button, gap, 32);
+    const n = itemsThatFit(ends, rowWidth, moreWidth);
+    items.forEach((el, i) => el.toggleAttribute('data-folded', i >= n));
+    const next = n < items.length ? n : null;
+    if (next !== kept) setKept(next);
+  };
+  // After every render (a selection adds controls; a tool changes them) and on every resize.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!enabled || !bar || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(bar);
+    return () => ro.disconnect();
+  });
+
+  const toggleMore = () => {
+    const row = rowRef.current;
+    if (moreOpen || !row) return setMoreOpen(null);
+    setOpenHeight(barRef.current?.offsetHeight ?? null);
+    const rtl = getComputedStyle(row).direction === 'rtl';
+    const bar = barRef.current ?? row.parentElement!;
+    setMoreOpen({ top: row.offsetTop, insetInlineStart: inlineStartOffset(rtl, bar.clientWidth, row.offsetLeft, row.offsetWidth), width: row.offsetWidth });
+  };
+  // Closes on a click outside the bar, or Escape.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const POPUPS = '.menu-drop, .color-pop, .combo-list, .ls-list, .font-picker-pop, .hatch-pop, .stamp-menu';
+    const away = (e: PointerEvent) => {
+      const t = e.target as Element;
+      if (!barRef.current?.contains(t) && !t.closest?.(POPUPS)) setMoreOpen(null);
+    };
+    // Escape closes a control's own list first; with none open, the panel.
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !barRef.current?.querySelector('[aria-expanded="true"]:not(.tools-more)')) setMoreOpen(null);
+    };
+    document.addEventListener('pointerdown', away, true);
+    // Captured at the window, before the app's own Escape handling can stop it.
+    window.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [moreOpen]);
+  // Nothing left to show: the panel closes.
+  useEffect(() => {
+    if (kept === null && moreOpen) setMoreOpen(null);
+  }, [kept, moreOpen]);
+  const barStyle = moreOpen && openHeight ? { minHeight: openHeight } : undefined;
+  return { barRef, rowRef, moreRef, kept, moreOpen, toggleMore, barStyle };
 }
 
 export type ClusterRenderer = (props: { id: string; label: string; kind?: string; children: ReactNode }) => ReactNode;
@@ -606,6 +746,9 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                 ))}
               </select>
             </label>
+          </PropLine>
+          <PropLine>
+            <FillGapField enabled={enabled} />
           </PropLine>
         </Cluster>
       )}
@@ -1156,6 +1299,21 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           <FormatToggle on={!!textStyle.underline} mixed={textMixedOf('underline', (v) => !!v)} disabled={!enabled} label="U" title={msg('Underline')} className="u" onChange={(v) => applyText(textType, { underline: v || undefined })} />
           <FormatToggle on={!!textStyle.strikethrough} mixed={textMixedOf('strikethrough', (v) => !!v)} disabled={!enabled} label="S" title={msg('Strikethrough')} className="s" onChange={(v) => applyText(textType, { strikethrough: v || undefined })} />
         </span>
+      )}
+      {textStyle && textType && textCaps!.font && (
+        <ColorMenu
+          label={msg('Text color')}
+          short={msg('Text')}
+          title={msg('Text color: any color, or the same as the line')}
+          icon={STYLE_ICONS.textColor}
+          value={textStyle.textColor ?? null}
+          fallback={textStyle.stroke}
+          mixed={textMixedOf('textColor', (v) => v ?? null)}
+          noneLabel={msg('Same as line')}
+          disabled={!enabled}
+          onChange={(c) => applyText(textType, { textColor: c ?? undefined })}
+          onPreview={(c) => previewText(textType, c === undefined ? null : { textColor: c ?? undefined })}
+        />
       )}
       </PropLine>
       <PropLine>

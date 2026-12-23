@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodePDFRawStream, PDFArray, PDFDocument, PDFName, PDFRawStream, rgb } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFName, PDFRawStream, rgb } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { exportWithAnnotations } from '@nb/markup/export';
 import { DEFAULT_STYLES, type Markup } from '@nb/markup';
 import { canUnflatten, flattenAnnotations, recolourContent, recolourPages, reduceFileSize, unflatten } from './process.ts';
@@ -25,7 +26,7 @@ async function withMarkup() {
 const contentText = (doc: PDFDocument) => {
   const c = doc.getPage(0).node.Contents()!;
   const list = c instanceof PDFArray ? c.asArray().map((r) => doc.context.lookup(r)) : [c];
-  return list.map((s) => new TextDecoder().decode(decodePDFRawStream(s as PDFRawStream).decode())).join('\n');
+  return list.map((s) => new TextDecoder().decode(decodePdfStream(s as PDFRawStream))).join('\n');
 };
 
 test('flatten burns markups into the page, keeping them for unflatten', async () => {
@@ -92,5 +93,5 @@ test('Colour Processing replaces one colour and turns pictures grey', async () =
   const out = await PDFDocument.load(await recolourPages(await doc.save(), [0], 'grayscale'));
   const pic = out.context.lookup(ref) as PDFRawStream;
   assert.equal(pic.dict.get(PDFName.of('ColorSpace'))?.toString(), '/DeviceGray');
-  assert.deepEqual([...decodePDFRawStream(pic).decode()], [76, 29]);
+  assert.deepEqual([...decodePdfStream(pic)], [76, 29]);
 });

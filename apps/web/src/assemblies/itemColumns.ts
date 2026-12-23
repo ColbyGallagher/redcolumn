@@ -20,9 +20,12 @@ export type ItemColumnWidths = Readonly<Record<ItemColumnKey, number>>;
 
 export const DEFAULT_COLUMN_WIDTHS = Object.fromEntries(ITEM_COLUMNS.map((c) => [c.key, c.width])) as ItemColumnWidths;
 
-/** The widths with one column moved by `delta` pixels, never narrower than its minimum. */
+/** The widest any column may be dragged. */
+export const MAX_COLUMN_WIDTH = 800;
+
+/** The widths with one column moved by `delta` pixels, never narrower than its minimum or wider than the maximum. */
 export function resizeColumn(widths: ItemColumnWidths, key: ItemColumnKey, delta: number): ItemColumnWidths {
   const col = ITEM_COLUMNS.find((c) => c.key === key)!;
-  const next = Math.max(col.min, Math.round(widths[key] + delta));
+  const next = Math.min(MAX_COLUMN_WIDTH, Math.max(col.min, Math.round(widths[key] + delta)));
   return next === widths[key] ? widths : { ...widths, [key]: next };
 }

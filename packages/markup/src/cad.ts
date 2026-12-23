@@ -4,8 +4,9 @@
 import { arcPoints as arcSegmentPoints, bulgeThrough } from '@nb/measure';
 import { flatten, markupShape } from './geometry';
 import type { Axis } from './arrange';
-import { boundsOf, labelShiftsMapped, outlinePoints, rotatePoint, rotationCentre, ROTATABLE, isImageType, isTextType, type Markup, type MarkupType, type Point, type Rect } from './model';
+import { boundsOf, labelShiftsMapped, outlinePoints, rotatePoint, rotationCentre, ROTATABLE, TURNED_BY_POINTS, isImageType, isTextType, type Markup, type MarkupType, type Point, type Rect } from './model';
 import { TYPE_INFO } from './types';
+import { mapGeometry } from './model';
 
 type Pt = readonly [number, number];
 
@@ -599,6 +600,19 @@ function boxTurn(m: Pick<Markup, 'rotation'>, t: Affine): number {
 }
 
 /**
+ * A three-point arc's new `pointsTurn` (degrees clockwise, 0 to 360, 0 for none) after `t`: the frame it is
+ * measured in is the one whose "up" is where its rotate grip sits, and `t` sends that direction where it goes.
+ * (A box's turn, `boxTurn`, follows the x-axis instead; the two agree unless `t` mirrors, and then only this
+ * keeps a mirrored arc's grip on the mirror image of its old side, not flipped to the other.)
+ */
+function gripTurn(turn: number | undefined, t: Affine): number {
+  const r = ((turn ?? 0) * Math.PI) / 180;
+  const up = applyAffine({ ...t, e: 0, f: 0 }, [Math.sin(r), -Math.cos(r)]);
+  const degrees = (Math.atan2(up[0], -up[1]) * 180) / Math.PI;
+  return (((Math.round(degrees * 1e6) / 1e6) % 360) + 360) % 360;
+}
+
+/**
  * Boxes that are only read and look the same either way round (text, pictures, stamps): a mirror keeps
  * them as near upright as it can. Flag labels and flow shapes are not: their outlines point or slant one
  * way and connectors are glued to their sides, so they turn with the mirror as other boxes do.
@@ -678,7 +692,16 @@ export function transformMarkup(m: Markup, t: Affine): Partial<Markup> {
     if (Math.abs(rot) > 1e-6 || m.rotation) out.rotation = rot || undefined;
   } else {
     out.points = m.points.map(f);
+    // A turned three-point arc's frame turns with it, so its rotate grip stays on the same side of it.
+    if (TURNED_BY_POINTS.has(m.type)) {
+      const turn = gripTurn(m.pointsTurn, t);
+      if (turn || m.pointsTurn) out.pointsTurn = turn || undefined;
+    }
     if (m.holes) out.holes = m.holes.map((h) => h.map(f));
+    // Curve handles are page positions too, moved as the points and cut-outs are.
+    const { curves, holeCurves } = mapGeometry(m, f);
+    if (curves) out.curves = curves;
+    if (holeCurves) out.holeCurves = holeCurves;
     if (flip && m.bulges) out.bulges = m.bulges.map((b) => -b);
     if (flip && m.holeBulges) out.holeBulges = m.holeBulges.map((h) => h?.map((b) => -b) ?? null);
   }

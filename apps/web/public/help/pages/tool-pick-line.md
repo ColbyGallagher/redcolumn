@@ -7,7 +7,7 @@ Pick Line only finds lines in a PDF that has vector drawing (exported from CAD o
 ## Trace a line
 
 1. Click **Pick Line** on the toolbar (in the **Lines** group), or find it with {{Help > Find Tools + Commands…}}.
-2. Choose what it makes in **Create as**: **Line**, **Polyline**, **Arrow**, **Length**, **Polylength**, **Perimeter** or **Area**. The measuring types need a [scale](#scale).
+2. Choose what it makes in **Create as**: **Line**, **Polyline**, **Arrow**, **Length**, **Polylength**, **Perimeter** or **Area**. The measuring types need a [scale](#scale). Started from the **Measure** or **Takeoff** tab, Pick Line makes a **Length** (or a **Polylength** for a chain or loop) instead of a **Line** or **Polyline**, and asks for a scale first if the page has none. A type you choose yourself is kept.
    ![Pick Line options: Create as and Select](img/pick-line-options.png)
 3. Rest the pointer on a printed line. It lights up.
 

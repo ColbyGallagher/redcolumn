@@ -3,9 +3,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ITEM_CATEGORIES, listCost, recordLabel, type Item, type ItemCategory, type ProductList } from '@nb/markup';
 import { formatNumber } from '../columns/listColumns';
 import { addToLibrary, loadEstimatingLibrary } from '../assemblies/estimatingLibrary';
-import { DEFAULT_COLUMN_WIDTHS, ITEM_COLUMNS, resizeColumn, type ItemColumnKey, type ItemColumnWidths } from '../assemblies/itemColumns';
+import { DEFAULT_COLUMN_WIDTHS, ITEM_COLUMNS, MAX_COLUMN_WIDTH, resizeColumn, type ItemColumnKey, type ItemColumnWidths } from '../assemblies/itemColumns';
 import { activeFilterCount, matchesFilter, NO_FILTER, unitsInUse, type ItemFilter } from '../assemblies/itemFilter';
-import { editedLists, linkProductList } from '../assemblies/itemLists';
+import { editedLists, linkProductList, withoutUnusedBlankRecords } from '../assemblies/itemLists';
 import { DEFAULT_UNITS } from '../assemblies/itemUnits';
 import { itemsCsv } from '../assemblies/itemsExport';
 import { nextItemNoDirection, reorderById, sortAlphabetically, sortByItemNo } from '../assemblies/ordering';
@@ -72,12 +72,15 @@ function GrowTextarea({ value, label, disabled, width, onChange }: { value: stri
 }
 
 /** The drag handle on a column heading's edge; the arrow keys resize it too. */
-function ResizeHandle({ label, onResize }: { label: string; onResize: (delta: number) => void }) {
+function ResizeHandle({ label, width, min, onResize }: { label: string; width: number; min: number; onResize: (delta: number) => void }) {
   return (
     <span
       role="separator"
       aria-orientation="vertical"
       aria-label={label}
+      aria-valuenow={width}
+      aria-valuemin={min}
+      aria-valuemax={MAX_COLUMN_WIDTH}
       tabIndex={0}
       className="est-resize"
       onPointerDown={(e) => {
@@ -116,19 +119,26 @@ function ResizeHandle({ label, onResize }: { label: string; onResize: (delta: nu
 export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, onManageLists, onExportCsv, onClose }: Props) {
   const [items, setItems] = useState<Item[]>(() => structuredClone([...initial]));
   const [lists, setLists] = useState<ProductList[]>(() => [...productLists]);
-  const [filter, setFilter] = useState<ItemFilter>(NO_FILTER);
+  const [filter, setFilterState] = useState<ItemFilter>(NO_FILTER);
+  /** Rows edited or added since the filter last changed stay listed, so a row does not vanish while it is typed in. */
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+  const setFilter = (f: ItemFilter | ((f: ItemFilter) => ItemFilter)) => {
+    setPinned(new Set());
+    setFilterState(f);
+  };
+  const pin = (id: string) => setPinned((p) => (p.has(id) ? p : new Set(p).add(id)));
   const [filterOpen, setFilterOpen] = useState(false);
   const [widths, setWidths] = useState<ItemColumnWidths>(DEFAULT_COLUMN_WIDTHS);
   const [message, setMessage] = useState('');
   const [library, setLibrary] = useState(loadEstimatingLibrary);
-  const shown = items.filter((i) => matchesFilter(i, filter));
+  const shown = items.filter((i) => pinned.has(i.id) || matchesFilter(i, filter));
   const filters = activeFilterCount(filter);
   const unitOptions = useMemo(() => unitsInUse(items), [items]);
   const sized = (key: ItemColumnKey) => (delta: number) => setWidths((w) => resizeColumn(w, key, delta));
   const heading = (key: ItemColumnKey, label: string, title?: string) => (
     <th title={title}>
       {label}
-      {key !== 'drag' && key !== 'remove' && <ResizeHandle label={msg('Resize the {column} column', { column: label })} onResize={sized(key)} />}
+      {key !== 'drag' && key !== 'remove' && <ResizeHandle label={msg('Resize the {column} column', { column: label })} width={widths[key]} min={ITEM_COLUMNS.find((c) => c.key === key)!.min} onResize={sized(key)} />}
     </th>
   );
   const itemDrag = useDragReorder(
@@ -136,7 +146,10 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
     readOnly,
     (from, to, pos) => setItems((l) => reorderById(l, from, to, pos)),
   );
-  const patch = (id: string, p: Partial<Item>) => setItems((l) => l.map((i) => (i.id === id ? { ...i, ...p } : i)));
+  const patch = (id: string, p: Partial<Item>) => {
+    pin(id);
+    setItems((l) => l.map((i) => (i.id === id ? { ...i, ...p } : i)));
+  };
   const names = useMemo(() => {
     const seen = new Map<string, number>();
     for (const i of items) seen.set(i.name.trim().toLowerCase(), (seen.get(i.name.trim().toLowerCase()) ?? 0) + 1);
@@ -166,7 +179,7 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
           <button type="button" className={filters ? 'btn small active' : 'btn small'} aria-expanded={filterOpen} aria-controls="items-filter" title={msg('Choose which items are listed')} onClick={() => setFilterOpen((o) => !o)}>
             {filters ? msg('Filter ({count})', { count: filters }) : msg('Filter')}
           </button>
-          {filters > 0 && (
+          {filters > 0 && !filterOpen && (
             <button type="button" className="btn small" onClick={() => setFilter(NO_FILTER)}>
               {msg('Clear filters')}
             </button>
@@ -205,7 +218,11 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
           >
             {msg('Export CSV…')}
           </button>
-          <button type="button" className="btn small" disabled={readOnly} onClick={() => setItems((l) => [...l, newItem(filter.category || 'material', l)])}>
+          <button type="button" className="btn small" disabled={readOnly} onClick={() => {
+              const id = crypto.randomUUID();
+              pin(id);
+              setItems((l) => [...l, { ...newItem(filter.category || 'material', l), id }]);
+            }}>
             {msg('+ Item')}
           </button>
           {fromLibrary.length > 0 && (
@@ -216,6 +233,7 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
               onChange={(e) => {
                 const item = fromLibrary.find((i) => i.id === e.target.value);
                 if (!item) return;
+                pin(item.id);
                 setItems((l) => [...l, structuredClone(item)]);
                 // The product list it prices from comes along.
                 const list = item.listRef && library.productLists.find((x) => x.id === item.listRef!.listId);
@@ -436,7 +454,10 @@ export function ItemsDialog({ initial, productLists, readOnly, usage, onSave, on
             {readOnly ? msg('Close') : msg('Cancel')}
           </button>
           {!readOnly && (
-            <button type="button" className="btn primary" disabled={!valid} title={valid ? undefined : msg('Fix the problems shown in red first')} onClick={() => onSave(items.map((i) => ({ ...i, name: i.name.trim(), unit: i.unit.trim() })), editedLists(productLists, lists))}>
+            <button type="button" className="btn primary" disabled={!valid} title={valid ? undefined : msg('Fix the problems shown in red first')} onClick={() => {
+                const saved = items.map((i) => ({ ...i, name: i.name.trim(), unit: i.unit.trim() }));
+                onSave(saved, editedLists(productLists, withoutUnusedBlankRecords(productLists, lists, saved)));
+              }}>
               {msg('Save')}
             </button>
           )}
