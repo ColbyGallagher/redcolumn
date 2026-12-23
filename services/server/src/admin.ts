@@ -122,7 +122,8 @@ export async function collectBlobFiles(blobDir: string): Promise<string[]> {
       const fullPath = join(currentDir, entry.name);
       if (entry.isDirectory()) {
         await walk(fullPath, relPath);
-      } else if (entry.isFile()) {
+      } else if (entry.isFile() && !relPath.startsWith('.pdf-attempts.json')) {
+        // The PDF attempt file (`recovery.ts`) is about this server, not its data.
         results.push(relPath);
       }
     }

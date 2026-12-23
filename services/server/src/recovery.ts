@@ -1,7 +1,11 @@
 /*
  * What the server does at startup about work that was under way when it last stopped. It may have
  * been killed at any moment. One server process per database and blob directory is assumed, as the
- * in-memory job queue already does. Running this again changes nothing more.
+ * in-memory job queue already does; `acquireRecoveryLock` keeps a second start from settling work a
+ * live one is doing. Running this again changes nothing more.
+ *
+ * A decision that cannot be undone needs good evidence. Without it (a file that cannot be seen, a
+ * row that cannot be updated) the row is left for the next start and a warning is logged.
  *
  * Release batches also use that queue but need nothing here: a batch left `queued` or `running` is
  * marked `failed` when it is next read or started again (`failIfAbandoned` in `releaseStore.ts`,
@@ -10,7 +14,9 @@
  */
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Kysely } from 'kysely';
+import pg from 'pg';
 import type { Logger } from 'pino';
 import type { BlobStore } from './blobStore.ts';
 import { PDF_INSPECT_JOB, type JobRunner, type PdfInspectJobPayload, type SheetSuggestion } from './pdfJob.ts';
@@ -19,12 +25,35 @@ import type { Database } from './schema.ts';
 /** How often a PDF may be under way when the server stops before it is marked `failed`. */
 export const MAX_PDF_ATTEMPTS = 3;
 
+/** Attempts further apart than this are not counted together: ordinary restarts add up otherwise. */
+export const PDF_ATTEMPT_WINDOW_MS = 60 * 60_000;
+
 /** How long an unfinished upload may go untouched before its staged file is deleted. */
 export const STALE_UPLOAD_MS = 7 * 24 * 60 * 60_000;
 
+/** The attempt file's name inside the blob directory. Backups leave it out. */
+export const PDF_ATTEMPTS_FILENAME = '.pdf-attempts.json';
+
+export interface PdfAttempt {
+  /** Attempts in a row that did not finish. */
+  count: number;
+  /** When the last of them began, in milliseconds since 1970. */
+  at: number;
+}
+
+/** Either side of now, so that a clock that has moved back does not keep an old count alive. */
+function isRecent({ at }: PdfAttempt): boolean {
+  return Math.abs(Date.now() - at) <= PDF_ATTEMPT_WINDOW_MS;
+}
+
+function supersedes(a: PdfAttempt, b: PdfAttempt): boolean {
+  if (isRecent(a) !== isRecent(b)) return isRecent(a);
+  return a.count > b.count || (a.count === b.count && a.at > b.at);
+}
+
 /**
  * How often each revision's PDF has been started and not finished, in a small file beside the blob
- * directory (inside it when the folder above cannot be written). An entry that survives a restart
+ * directory (inside it when the file beside it cannot be written). An entry that survives a restart
  * means the server stopped while reading that PDF.
  */
 export class PdfAttemptLog {
@@ -33,57 +62,108 @@ export class PdfAttemptLog {
 
   constructor(blobDir: string, logger?: Logger) {
     const dir = resolve(blobDir);
-    this.paths = [`${dir}.pdf-attempts.json`, join(dir, '.pdf-attempts.json')];
+    this.paths = [`${dir}.pdf-attempts.json`, join(dir, PDF_ATTEMPTS_FILENAME)];
     this.logger = logger;
   }
 
-  read(): Map<string, number> {
+  /**
+   * Both files together: the one beside the folder may be left over from before it stopped being
+   * writable. A recent entry beats an old one, however high the old count.
+   */
+  read(): Map<string, PdfAttempt> {
+    const attempts = new Map<string, PdfAttempt>();
     for (const path of this.paths) {
       try {
-        const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-        return new Map(Object.entries(raw).filter((e): e is [string, number] => Number.isSafeInteger(e[1])));
+        const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, Partial<PdfAttempt> | null>;
+        for (const [id, entry] of Object.entries(raw)) {
+          if (!Number.isSafeInteger(entry?.count) || !Number.isSafeInteger(entry?.at)) continue;
+          const found = entry as PdfAttempt;
+          const other = attempts.get(id);
+          if (!other || supersedes(found, other)) attempts.set(id, found);
+        }
       } catch {
         // Missing, or cut off while being written.
       }
     }
-    return new Map();
+    return attempts;
   }
 
-  begin(revisionId: string): void {
-    const counts = this.read();
-    this.write(counts.set(revisionId, (counts.get(revisionId) ?? 0) + 1));
+  /** False when the attempt could not be recorded. */
+  begin(revisionId: string): boolean {
+    const attempts = this.read();
+    const last = attempts.get(revisionId);
+    const count = last && isRecent(last) ? last.count + 1 : 1;
+    return this.write(attempts.set(revisionId, { count, at: Date.now() }));
   }
 
   end(revisionId: string): void {
-    const counts = this.read();
-    if (counts.delete(revisionId)) this.write(counts);
+    const attempts = this.read();
+    if (attempts.delete(revisionId)) this.write(attempts);
   }
 
   /** Drops every entry but these. */
   keep(revisionIds: ReadonlySet<string>): void {
-    const counts = this.read();
-    const kept = new Map([...counts].filter(([id]) => revisionIds.has(id)));
-    if (kept.size < counts.size) this.write(kept);
+    const attempts = this.read();
+    const kept = new Map([...attempts].filter(([id]) => revisionIds.has(id)));
+    if (kept.size < attempts.size) this.write(kept);
   }
 
-  /** Never throws: a PDF is still read when its attempt cannot be recorded. */
-  private write(counts: ReadonlyMap<string, number>): void {
+  /** Never throws. */
+  private write(attempts: ReadonlyMap<string, PdfAttempt>): boolean {
     let failure: unknown;
     for (const path of this.paths) {
       try {
-        if (counts.size === 0) {
+        if (attempts.size === 0) {
           rmSync(path, { force: true });
           continue;
         }
-        writeFileSync(`${path}.tmp`, JSON.stringify(Object.fromEntries(counts)), { flush: true });
+        writeFileSync(`${path}.tmp`, JSON.stringify(Object.fromEntries(attempts)), { flush: true });
         renameSync(`${path}.tmp`, path);
-        return;
+        return true;
       } catch (err) {
         failure = err;
       }
     }
-    if (counts.size > 0) this.logger?.warn({ err: failure }, 'Could not record a PDF reading attempt');
+    if (attempts.size === 0) return true;
+    this.logger?.warn({ err: failure }, 'Could not record a PDF reading attempt');
+    return false;
   }
+}
+
+/** Any constant of its own: see also `migrate.ts` and `syncFeed.ts`. */
+const RECOVERY_LOCK_KEY = '724918302411893';
+
+/**
+ * Takes the lock that says this process is the server using the database, on a connection of its own
+ * that holds it until `release` or until the process ends. Null when another server keeps it for
+ * `waitMs`, or it cannot be asked for: then nothing may be settled.
+ */
+export async function acquireRecoveryLock(
+  databaseUrl: string,
+  logger?: Logger,
+  waitMs = 5_000,
+): Promise<{ release: () => Promise<void> } | null> {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  // Without a listener a dropped connection would end the process.
+  client.on('error', (err) => logger?.warn({ err }, 'Lost the database connection holding the recovery lock'));
+  const release = () => client.end().catch(() => {});
+  try {
+    await client.connect();
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      const { rows } = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1::bigint) AS locked', [
+        RECOVERY_LOCK_KEY,
+      ]);
+      if (rows[0]?.locked) return { release };
+      if (Date.now() >= deadline) break;
+      await sleep(250);
+    }
+    logger?.warn('Another server is using this database, so unfinished work is left as it is');
+  } catch (err) {
+    logger?.warn({ err }, 'Could not take the recovery lock, so unfinished work is left as it is');
+  }
+  await release();
+  return null;
 }
 
 export interface RecoveryDeps {
@@ -96,20 +176,24 @@ export interface RecoveryDeps {
 
 /**
  * An upload left `completing` with no revision: the server stopped part-way through completing it.
- * With all of its bytes still staged the client can complete it again (which checks the hash);
- * otherwise it cannot be finished and the client starts a new one. A blob already moved into place
- * stays.
+ * With all of its bytes still staged the client can complete it again (which checks the hash). With
+ * a short staged file, or none while the blob is in place, it cannot be finished and the client
+ * starts a new one. With neither file to be seen it is left. A blob already moved into place stays.
  */
 async function settleCompletingUploads({ db, blobStore, logger }: RecoveryDeps): Promise<void> {
   const rows = await db
     .selectFrom('document_uploads')
-    .select(['id', 'project_id', 'total_bytes'])
+    .select(['id', 'project_id', 'total_bytes', 'expected_sha256'])
     .where('state', '=', 'completing')
     .where('revision_id', 'is', null)
     .execute();
   for (const row of rows) {
     try {
       const staged = await blobStore.statUpload(row.project_id, row.id);
+      if (!staged && !(await blobStore.stat(row.project_id, row.expected_sha256))) {
+        logger?.warn({ uploadId: row.id }, 'Left an interrupted upload whose files cannot be found');
+        continue;
+      }
       const complete = staged?.receivedBytes === Number(row.total_bytes);
       await db
         .updateTable('document_uploads')
@@ -141,7 +225,8 @@ async function abortStaleUploads({ db, blobStore, logger }: RecoveryDeps): Promi
     .execute();
   for (const row of rows) {
     try {
-      if (row.state !== 'uploading' && !(await blobStore.statUpload(row.project_id, row.id))) continue;
+      // With no file to delete there is nothing to do, and the blob directory may just be missing.
+      if (!(await blobStore.statUpload(row.project_id, row.id))) continue;
       // Marked before the file goes, and only if nothing has touched the upload since. A stop in
       // between leaves an `aborted` upload with a file, which the next start deletes.
       const marked = await db
@@ -161,9 +246,10 @@ async function abortStaleUploads({ db, blobStore, logger }: RecoveryDeps): Promi
 
 /**
  * The revisions whose PDF was never finished, as jobs to queue again. One that the server stopped
- * on `MAX_PDF_ATTEMPTS` times is marked `failed` instead.
+ * on `MAX_PDF_ATTEMPTS` times in a row is marked `failed` instead. One whose file cannot be seen is
+ * left.
  */
-async function unreadRevisions({ db, blobDir, logger }: RecoveryDeps): Promise<PdfInspectJobPayload[]> {
+async function unreadRevisions({ db, blobStore, blobDir, logger }: RecoveryDeps): Promise<PdfInspectJobPayload[]> {
   const rows = await db
     .selectFrom('revisions')
     .innerJoin('documents', 'documents.id', 'revisions.document_id')
@@ -179,28 +265,44 @@ async function unreadRevisions({ db, blobDir, logger }: RecoveryDeps): Promise<P
     .orderBy('revisions.created_at')
     .execute();
 
-  const attempts = new PdfAttemptLog(blobDir, logger);
-  const counts = attempts.read();
+  const log = new PdfAttemptLog(blobDir, logger);
+  const attempts = log.read();
   const queue: PdfInspectJobPayload[] = [];
+  const left: string[] = [];
   for (const { suggestions, ...row } of rows) {
-    if ((counts.get(row.revisionId) ?? 0) < MAX_PDF_ATTEMPTS) {
-      queue.push({ ...row, sheetSuggestions: Array.isArray(suggestions) ? (suggestions as SheetSuggestion[]) : [] });
-      continue;
+    const { revisionId } = row;
+    try {
+      if (!(await blobStore.stat(row.projectId, row.sha256))) {
+        logger?.warn({ revisionId }, 'Left an unread PDF whose file cannot be found');
+        left.push(revisionId);
+        continue;
+      }
+      const last = attempts.get(revisionId);
+      if (!last || !isRecent(last) || last.count < MAX_PDF_ATTEMPTS) {
+        queue.push({ ...row, sheetSuggestions: Array.isArray(suggestions) ? (suggestions as SheetSuggestion[]) : [] });
+        continue;
+      }
+      await db
+        .updateTable('revisions')
+        .set({
+          processing_status: 'failed',
+          processing_error:
+            `The server stopped ${MAX_PDF_ATTEMPTS} times while reading this PDF. ` +
+            'You can upload the file again to the same document under another revision label.',
+        })
+        .where('id', '=', revisionId)
+        .where('processing_status', 'in', ['pending', 'processing'])
+        .execute();
+      logger?.warn({ revisionId }, 'Gave up on a PDF the server stopped on');
+    } catch (err) {
+      left.push(revisionId);
+      logger?.warn({ err, revisionId }, 'Could not settle an unread PDF');
     }
-    await db
-      .updateTable('revisions')
-      .set({
-        processing_status: 'failed',
-        processing_error: `The server stopped ${MAX_PDF_ATTEMPTS} times while reading this PDF`,
-      })
-      .where('id', '=', row.revisionId)
-      .where('processing_status', 'in', ['pending', 'processing'])
-      .execute();
-    logger?.warn({ revisionId: row.revisionId }, 'Gave up on a PDF the server stopped on');
   }
-  attempts.keep(new Set(queue.map((job) => job.revisionId)));
+  log.keep(new Set([...queue.map((job) => job.revisionId), ...left]));
   // Those the server has already stopped on go last, so they do not hold up the others.
-  return queue.sort((a, b) => (counts.get(a.revisionId) ?? 0) - (counts.get(b.revisionId) ?? 0));
+  const stops = (job: PdfInspectJobPayload) => attempts.get(job.revisionId)?.count ?? 0;
+  return queue.sort((a, b) => stops(a) - stops(b));
 }
 
 /**

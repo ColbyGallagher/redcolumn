@@ -258,11 +258,16 @@ export interface PdfJobDeps {
   blobStore: BlobStore;
   logger?: Logger;
   /** Told when a PDF is started and finished, so that one which stops the server can be noticed. */
-  attempts?: { begin(revisionId: string): void; end(revisionId: string): void };
+  attempts?: { begin(revisionId: string): boolean; end(revisionId: string): void };
 }
 
-function truncateError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
+/**
+ * What is kept in the database, where members can read it. Only a message about the PDF itself is
+ * kept; any other (a file or database error, say) may name a server path and goes to the log alone.
+ */
+function storedError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : '';
+  if (!raw.startsWith('PDF')) return 'The server could not read this file';
   return raw.length > MAX_ERROR_MESSAGE_LENGTH ? `${raw.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...` : raw;
 }
 
@@ -291,7 +296,13 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     return;
   }
 
-  deps.attempts?.begin(payload.revisionId);
+  const recorded = deps.attempts?.begin(payload.revisionId) ?? true;
+  if (!recorded && payload.resume) {
+    // The server may have stopped on this PDF before. Uncounted, it could do so at every start.
+    // The revision stays `processing`, so a later start takes it up.
+    logger?.warn({ revisionId: payload.revisionId }, 'Left a PDF unread until an attempt can be recorded');
+    return;
+  }
   try {
     const pages = await readPdfMetadataFromBlob(blobStore, payload.projectId, payload.sha256);
     if (pages.length === 0) {
@@ -405,7 +416,7 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       'PDF page inspection completed',
     );
   } catch (err) {
-    const message = truncateError(err);
+    const message = storedError(err);
     logger?.warn(
       { err, revisionId: payload.revisionId, documentId: payload.documentId },
       'PDF page inspection failed',

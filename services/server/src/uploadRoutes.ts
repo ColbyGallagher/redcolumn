@@ -94,6 +94,7 @@ const DOCUMENT_CONTROL_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['
 
 /** The user may no longer upload, found while committing an upload. */
 class UploadForbiddenError extends Error {}
+class UploadNotActiveError extends Error {}
 
 /**
  * Whether the signed-in user may change the project's documents right now, by the role the
@@ -780,7 +781,7 @@ export async function registerUploadRoutes(
               })
               .execute();
 
-            await trx
+            const finished = await trx
               .updateTable('document_uploads')
               .set({
                 state: 'completed',
@@ -792,9 +793,20 @@ export async function registerUploadRoutes(
               })
               .where('id', '=', uploadId)
               .where('state', '=', 'completing')
-              .execute();
+              .returning('id')
+              .executeTakeFirst();
+            // Something else settled the upload meanwhile: nothing written here may stand.
+            if (!finished) throw new UploadNotActiveError();
           });
         } catch (err) {
+          if (err instanceof UploadNotActiveError) {
+            const latest = await db
+              .selectFrom('document_uploads')
+              .select('state')
+              .where('id', '=', uploadId)
+              .executeTakeFirst();
+            return reply.code(409).send({ error: 'upload_not_active', state: latest?.state ?? 'unknown' });
+          }
           if (err instanceof UploadForbiddenError) {
             await db
               .updateTable('document_uploads')
