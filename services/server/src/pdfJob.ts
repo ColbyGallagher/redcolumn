@@ -261,13 +261,18 @@ export interface PdfJobDeps {
   attempts?: { begin(revisionId: string): boolean; end(revisionId: string): void };
 }
 
+/** PDFium and the page checks start their messages this way; file and database errors do not. */
+function isAboutPdf(err: unknown): err is Error {
+  return err instanceof Error && err.message.startsWith('PDF');
+}
+
 /**
  * What is kept in the database, where members can read it. Only a message about the PDF itself is
  * kept; any other (a file or database error, say) may name a server path and goes to the log alone.
  */
 function storedError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : '';
-  if (!raw.startsWith('PDF')) return 'The server could not read this file';
+  if (!isAboutPdf(err)) return 'The server could not read this file';
+  const raw = err.message;
   return raw.length > MAX_ERROR_MESSAGE_LENGTH ? `${raw.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...` : raw;
 }
 
@@ -416,6 +421,11 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       'PDF page inspection completed',
     );
   } catch (err) {
+    if (payload.resume && !isAboutPdf(err)) {
+      // `failed` is for good, and the drive may only be away or the permissions wrong.
+      logger?.warn({ err, revisionId: payload.revisionId }, 'Left an unfinished PDF for the next start');
+      return;
+    }
     const message = storedError(err);
     logger?.warn(
       { err, revisionId: payload.revisionId, documentId: payload.documentId },

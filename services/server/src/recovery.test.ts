@@ -18,7 +18,7 @@ import { loadConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { startServer } from './index.ts';
 import { runMigrations } from './migrate.ts';
-import { PdfAttemptLog, recoverInterruptedWork } from './recovery.ts';
+import { acquireRecoveryLock, PdfAttemptLog, recoverInterruptedWork } from './recovery.ts';
 import { blankPdf } from './testSupport.ts';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
@@ -495,6 +495,36 @@ describe('recovery after an interrupted stop (Postgres 17)', { skip: !DATABASE_U
     }
   });
 
+  it('leaves a revision whose file is there but cannot be read, and reads it once it can be', async () => {
+    let tried = 0;
+    class Locked extends LocalDiskBlobStore {
+      override resolveLocalPath(): string {
+        return null as unknown as string;
+      }
+      override async get(): Promise<never> {
+        tried += 1;
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      }
+    }
+    try {
+      const { base } = await doomedServer();
+      const revisionId = await complete(base, await sendUpload(base, 'S-100'));
+      // More starts than a PDF that stops the server is given.
+      for (let start = 1; start <= 4; start++) {
+        running = await startServer(env, { blobStore: new Locked(blobDir) });
+        await until('the file to be tried', () => tried === start);
+        // Waits for the job to finish.
+        await running.stop();
+        running = undefined;
+        assert.equal((await revision(revisionId)).processing_status, 'processing');
+      }
+      running = await startServer(env);
+      await assertRead(revisionId);
+    } finally {
+      await cleanUp();
+    }
+  });
+
   for (const [when, offset] of [['more than an hour ago', -2 * HOUR_MS], ['by a clock since moved back', 2 * HOUR_MS]] as const) {
     it(`counts from one again when the last attempt began ${when}`, async () => {
       try {
@@ -739,6 +769,24 @@ describe('recovery after an interrupted stop (Postgres 17)', { skip: !DATABASE_U
     }
   });
 
+  it('waits a moment for a server that is still stopping', async () => {
+    let held: { release: () => Promise<void> } | null = null;
+    try {
+      const { base } = await doomedServer();
+      const revisionId = await complete(base, await sendUpload(base, 'S-100'));
+      held = await acquireRecoveryLock(env.DATABASE_URL!);
+      assert.ok(held);
+      const starting = startServer(env);
+      await sleep(700);
+      await held.release();
+      running = await starting;
+      await assertRead(revisionId);
+    } finally {
+      await held?.release();
+      await cleanUp();
+    }
+  });
+
   it('stays up when the connection holding its lock is dropped', async () => {
     try {
       running = await startServer(env);
@@ -798,8 +846,8 @@ describe('recovery after an interrupted stop (Postgres 17)', { skip: !DATABASE_U
       }
     }
     try {
-      const revisionId = await unread();
-      running = await startServer(env, { blobStore: new Failing(blobDir) });
+      const { base } = await doomedServer(new Failing(blobDir));
+      const revisionId = await complete(base, await sendUpload(base, 'S-100'));
       await until('the reading to fail', async () => (await revision(revisionId)).processing_status === 'failed');
       assert.equal((await revision(revisionId)).processing_error, 'The server could not read this file');
     } finally {
