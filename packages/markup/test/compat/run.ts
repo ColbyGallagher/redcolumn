@@ -4,6 +4,10 @@
 //   REDCOLUMN_COMPAT_DIR  folder with the Revu-made sample PDF and BAX (default: reference_data at the repo root)
 //   REVU_SETTINGS_DIR     Revu's settings folder (.btx, .blx, .bhx, .bpx). Without it those files are not run.
 //   REDCOLUMN_PYTHON      python with pypdf; PyMuPDF (fitz) is needed for the render check. Default: python.
+//   REDCOLUMN_COMPAT_PDF  one more PDF of your own to run through the PDF checks. It stays on your machine:
+//                         with it, nothing is written into the repository.
+//   REDCOLUMN_COMPAT_OUT  write compat-results.json, compatibility.md and matrix.html here instead of the
+//                         usual places (`pnpm compat` does this, so a check never changes docs/).
 //
 // Synthetic fixtures (synthetic.ts) are built into a temporary folder on every run.
 //
@@ -33,7 +37,7 @@ import type { Markup, MarkupStyle, MarkupType } from '../../src/model.ts';
 import type { Dropped } from '../../src/diagnostics.ts';
 import { makeTempDir, removeTempDir } from '../../../../scripts/lib/safe-node.mjs';
 import { DEFAULT_SCALE } from '../../../measure/src/index.ts';
-import { renderMatrix, type Cell, type FixtureRecord, type Results, type Table } from './matrix.ts';
+import { renderMatrix, renderMatrixHtml, type Cell, type FixtureRecord, type Results, type Table } from './matrix.ts';
 import { buildSyntheticFixtures } from './synthetic.ts';
 import { parseXml, type XmlElement } from '../../src/xml.ts';
 
@@ -42,6 +46,8 @@ const REPO = resolve(here, '../../../..');
 const COMPAT_DIR = resolve(process.env.REDCOLUMN_COMPAT_DIR ?? join(REPO, 'reference_data'));
 const SETTINGS_DIR = process.env.REVU_SETTINGS_DIR ? resolve(process.env.REVU_SETTINGS_DIR) : null;
 const PYTHON = process.env.REDCOLUMN_PYTHON ?? 'python';
+const LOCAL_PDF = process.env.REDCOLUMN_COMPAT_PDF ? resolve(process.env.REDCOLUMN_COMPAT_PDF) : null;
+const OUT_DIR = process.env.REDCOLUMN_COMPAT_OUT ? resolve(process.env.REDCOLUMN_COMPAT_OUT) : null;
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 
 // ---- Features ----------------------------------------------------------------------------------
@@ -150,7 +156,7 @@ interface ManifestEntry {
   pair?: string;
   /** The rows a fixture was made to cover: while it is missing, only they read Not run (test/compat/revu-fixtures.md says how to make it). */
   covers?: string[];
-  source: 'revu' | 'synthetic';
+  source: FixtureRecord['source'];
 }
 
 interface Fixture extends ManifestEntry {
@@ -679,6 +685,8 @@ async function main() {
   process.once('exit', () => removeTempDir(syntheticDir));
   await buildSyntheticFixtures(syntheticDir);
   const fixtures = expand(manifest.fixtures, syntheticDir, skipped);
+  // Never counted as Revu-made (nothing says what wrote it), so it cannot turn a cell Supported.
+  if (LOCAL_PDF) fixtures.push({ id: 'local-pdf', format: 'pdf', base: 'compat', source: 'local', file: LOCAL_PDF, name: basename(LOCAL_PDF) });
 
   // Columns and rows that no fixture reached get a reason, so they read Not run rather than —.
   if (!existsSync(COMPAT_DIR)) for (const col of ANNOTATION_COLUMNS) notRun(results.annotations, col, 'REDCOLUMN_COMPAT_DIR not found');
@@ -758,11 +766,14 @@ async function main() {
     }
   }
 
-  const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : makeTempDir('redcolumn-compat-');
+  // A local PDF's name and markups must never reach the committed matrix.
+  const redirect = OUT_DIR ?? (LOCAL_PDF ? makeTempDir('redcolumn-compat-') : null);
+  const outDir = redirect ?? (existsSync(COMPAT_DIR) ? COMPAT_DIR : makeTempDir('redcolumn-compat-'));
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'compat-results.json'), JSON.stringify(results, null, 1) + '\n');
-  const docPath = join(REPO, 'docs', 'compatibility.md');
+  const docPath = redirect ? join(redirect, 'compatibility.md') : join(REPO, 'docs', 'compatibility.md');
   writeFileSync(docPath, renderMatrix(results) + '\n');
+  if (redirect) writeFileSync(join(redirect, 'matrix.html'), renderMatrixHtml(results));
   console.log(`results: ${join(outDir, 'compat-results.json')}`);
   console.log(`matrix:  ${docPath}`);
   for (const s of skipped) console.log(`NOT RUN: ${s}`);

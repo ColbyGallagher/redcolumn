@@ -85,6 +85,21 @@ BLUEBEAM_VISUAL_PDF=/path/to/drawing.pdf pnpm visual:bluebeam
 
 Expect some failures there: overlapping markups and Bluebeam features redcolumn draws differently show up too. Read the report rather than the count.
 
+## Compatibility check
+
+One command for the whole Bluebeam compatibility check: the fixtures and matrix in `packages/markup/test/compat`, plus, for a PDF of your own, a page-by-page report.
+
+```bash
+pnpm compat                          # fixtures and matrix only; says the visual part was not run
+pnpm compat path/to/drawing.pdf      # or REDCOLUMN_COMPAT_PDF=...
+```
+
+The result is one self-contained `report.html`, written to a new folder in the system temp folder (`--out` or `REDCOLUMN_COMPAT_REPORT` picks another, outside the repository). For every page it shows Chrome's PDF viewer, redcolumn and the difference, with figures, and it lists the annotations by type with whether redcolumn imported each. Chrome stands in for Bluebeam, as in the visual check above; redcolumn runs with its default Preferences. It needs Google Chrome, Playwright's Chromium, and Python with `pypdf` and `PyMuPDF` (`REDCOLUMN_PYTHON`). The other variables are those of `packages/markup/test/compat/run.ts`.
+
+Never commit your PDF or the report. `pnpm compat` leaves `docs/compatibility.md` alone; `pnpm --filter @nb/markup compat` regenerates it.
+
+It does not judge how alike the pictures are: read the report. It fails only when a step could not run or a fixture threw.
+
 ## Coverage
 
 `coverage.ts` lists every command id. Each entry is one of:

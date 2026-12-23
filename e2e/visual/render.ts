@@ -91,8 +91,17 @@ export async function chromeShots(bytes: Uint8Array, pages: PageInfo[], px: numb
   }
 }
 
+/** What a report needs of a markup redcolumn imported. */
+export interface ImportedMarkup {
+  pageIndex: number;
+  points: [number, number][];
+  type: string;
+  /** The annotations it came from, by their position in the page's /Annots. */
+  pdfAnnot?: { index: number; members?: number[]; owned?: number[] };
+}
+
 /** The same pages in redcolumn, and the points of every markup it imported (page coordinates, y down). */
-export async function redcolumnShots(url: string, file: string, pages: PageInfo[], px: number): Promise<{ shots: PageShot[]; markups: { pageIndex: number; points: [number, number][] }[] }> {
+export async function redcolumnShots(url: string, file: string, pages: PageInfo[], px: number): Promise<{ shots: PageShot[]; markups: ImportedMarkup[] }> {
   const browser = await chromium.launch();
   try {
     const side = Math.max(...pages.map((p) => Math.max(p.width, p.height)));
@@ -123,7 +132,7 @@ export async function redcolumnShots(url: string, file: string, pages: PageInfo[
       if (scale[0] < px * 0.8) throw new Error(`redcolumn shows page ${i + 1} at ${scale[0].toFixed(2)} px/pt, too small to compare`);
       shots.push({ image: decode(await settled(page, clip)), origin: [from![0] - clip.x, from![1] - clip.y], scale });
     }
-    const markups = await page.evaluate(() => (window.__nb.tools.store.all() as unknown as { pageIndex: number; points: [number, number][] }[]).map((m) => ({ pageIndex: m.pageIndex, points: m.points })));
+    const markups = await page.evaluate(() => (window.__nb.tools.store.all() as unknown as ImportedMarkup[]).map((m) => ({ pageIndex: m.pageIndex, points: m.points, type: m.type, pdfAnnot: m.pdfAnnot })));
     return { shots, markups };
   } finally {
     await browser.close();

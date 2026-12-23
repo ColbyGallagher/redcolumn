@@ -50,5 +50,8 @@ When the files are in place:
 pnpm --filter @nb/markup compat
 ```
 
+`pnpm compat` runs the same checks and writes an HTML report, with a page-by-page comparison for a PDF
+of your own (see "Compatibility check" in `e2e/README.md`). It does not change `docs/compatibility.md`.
+
 Then look at **Items that did not come through** in `docs/compatibility.md`. Fix what fails to round
 trip, or list it under **Known limits** in `test/compat/matrix.ts`, so nothing is dropped silently.
