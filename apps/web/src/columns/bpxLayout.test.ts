@@ -139,3 +139,17 @@ test('our markup list goes out as a Revu profile and comes back the same', () =>
   ]);
   assert.deepEqual(back.custom.map((c) => c.type), ['number', 'text']);
 });
+
+test('a column listed only in the display order carries no definition, so it is not imported', () => {
+  const xml = `<?xml version="1.0" encoding="utf-8"?>
+<RevuProfile Version="1" Name="P"><Record Key="MarkupList">
+  <CustomColumns><BSIColumnItem Index="1" Subtype="Text"><Name>Ghost</Name><Deleted>False</Deleted><Multiline>False</Multiline></BSIColumnItem></CustomColumns>
+  <Columns><Column Key="Subject"><Width>208</Width><Visible>True</Visible><Added>True</Added></Column></Columns>
+  <DisplayOrder><Column Key="Subject" /><Column Key="Status" /><Column Key="UserDefined1" /></DisplayOrder>
+</Record></RevuProfile>`;
+  const p = parseBpx(xml);
+  assert.deepEqual(p.columns.map((c) => [c.key, c.stored]), [['Subject', undefined], ['Status', false], ['UserDefined1', false]]);
+  const { layout, custom } = layoutFromBpx(p, ids());
+  assert.deepEqual(layout.map((l) => l.key), ['subject']);
+  assert.deepEqual(custom, []);
+});
