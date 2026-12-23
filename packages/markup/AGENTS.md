@@ -36,3 +36,12 @@ the bytes again (pdf-lib), and assert on the dictionary and on the re-imported m
 both an edited markup and an unchanged one (unchanged must compare equal to the original), as
 `src/bluebeam.test.ts` does. Test files are `src/*.test.ts`: this package's glob is not recursive,
 so keep tests directly in `src/` or add them to the `test` script.
+
+## Units written to the PDF
+
+A measurement's `/Measure` (`/X`, `/A`, `/V`, `/R`, `/TargetUnitConversion`) and a volume's `/Depth` are written in the
+scale's length unit, with areas and volumes in the preferred units from `@nb/measure` (`setPreferredLengthUnit`,
+`setPreferredAreaUnit`, `setPreferredVolumeUnit`). Those are module-level globals set only by the web app's settings,
+and the stores pass scales through `inPreferredLengthUnit`; a caller that sets none of them (sync, desktop, headless,
+tests) writes each scale's own units, so the same document saves differently by caller. A test that needs the
+preferred units sets them explicitly and resets them to `null` in a `finally`.

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { parseBtx as parse, parsePdfObject, turnedPath } from './toolchest.ts';
 import type { MarkupStyle, MarkupType } from './model.ts';
 import { customHatchId } from './hatches.ts';
+import { hasVector } from './vectorPicture.ts';
 import type { Dropped } from './diagnostics.ts';
 
 const base: MarkupStyle = { stroke: '#e11d48', fill: null, width: 1, opacity: 1 };
@@ -227,6 +228,23 @@ ${item('Widget', 'Bluebeam.PDF.Annotations.AnnotationSymbol', '<</Subtype/Stamp>
   const embedded = attachment!.template?.[0]?.attachment;
   assert.deepEqual(embedded && { name: embedded.name, mime: embedded.mime, size: embedded.size, text: Buffer.from(embedded.data, 'base64').toString() }, { name: 'notes.txt', mime: 'text/plain', size: 5, text: 'hello' });
   assert.equal(set.items.filter((i) => !i.type).length, 1);
+});
+
+test('a symbol tool drawn by its appearance places that drawing as a picture; one with none stays unsupported', async () => {
+  const form = withStream('/Subtype/Form/Type/XObject/BBox[0 0 20 10]', Buffer.from('0 0 1 RG 1 w 0 0 m 20 10 l S'));
+  const xml = `<BluebeamRevuToolSet Version="1"><Title>Symbols</Title>
+<ToolChestItem Version="1"><Name>Valve</Name><Type>Bluebeam.PDF.Annotations.AnnotationSymbol</Type><Raw>${hexZ('<</Subtype/Stamp/Subj(Valve)/Rect[0 0 20 10]/AP<</N/BBObjPtr_SYM>>>>')}</Raw>${resource('SYM', form)}</ToolChestItem>
+${item('Widget', 'Bluebeam.PDF.Annotations.AnnotationSymbol', '<</Subtype/Stamp>>')}
+</BluebeamRevuToolSet>`;
+  const dropped: Dropped[] = [];
+  const [valve, bare] = (await parse(xml, defaults, 'Symbols', dropped)).items;
+  assert.equal(valve!.type, 'image');
+  assert.equal(valve!.name, 'Valve');
+  const placed = valve!.template?.[0];
+  assert.ok(placed && hasVector(placed), 'kept as its vector drawing');
+  assert.deepEqual(placed.points, [[0, 0], [20, 10]]);
+  assert.equal(bare!.type, null);
+  assert.deepEqual(dropped.map((d) => d.item), ['2. Widget']);
 });
 
 /** A tool set's hatch tile, as Revu keeps it among the tool's resources: an 18 pt tile scaled by /Matrix. */

@@ -9,6 +9,12 @@ export interface BpxColumn {
   visible: boolean;
   /** Whether the column is in the list at all (a column that is not added is not offered). */
   added: boolean;
+  /**
+   * False for a column Revu lists in the display order without storing it under <Columns> (seen in
+   * Revu's files; why is not documented, so nothing is assumed about it). Such a column is kept in its place, not added and not
+   * shown, and written back the same way: in the order only.
+   */
+  stored?: false;
 }
 
 /** A custom column a profile defines (`UserDefinedN` in the list). */
@@ -34,7 +40,8 @@ const text = (e: XmlElement, tag: string) => child(e, tag)?.textContent.trim() ?
 
 /**
  * Reads the markup list of a Revu profile (.bpx). Throws when it is not one, or has no markup list.
- * Columns and custom columns it cannot keep are listed in `dropped`.
+ * Columns and custom columns it cannot keep are listed in `dropped`. A column named in the display
+ * order but not stored is kept as not stored (`stored: false`).
  */
 export function parseBpx(xml: string, fallbackName = 'Imported profile', dropped: Dropped[] = []): BpxProfile {
   let root: XmlElement;
@@ -60,8 +67,8 @@ export function parseBpx(xml: string, fallbackName = 'Imported profile', dropped
   }
   // <Columns> is how Revu stores them; <DisplayOrder> is the order the list shows.
   const order = (child(list, 'DisplayOrder')?.children ?? []).flatMap((c) => (c.tagName === 'Column' && c.attrs.Key ? [c.attrs.Key] : []));
-  for (const k of order) if (!byKey.has(k)) dropped.push({ item: `Column ${k}`, reason: 'listed in the display order but not stored' });
-  const columns = [...new Set([...order, ...byKey.keys()])].flatMap((k) => (byKey.has(k) ? [byKey.get(k)!] : []));
+  const unstored = (key: string): BpxColumn => ({ key, width: 100, visible: false, added: false, stored: false });
+  const columns = [...new Set([...order, ...byKey.keys()])].map((k) => byKey.get(k) ?? unstored(k));
 
   const customColumns = (child(list, 'CustomColumns')?.children ?? []).flatMap((c, i): BpxCustomColumn[] => {
     if (c.tagName !== 'BSIColumnItem') return [];
