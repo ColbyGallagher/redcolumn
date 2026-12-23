@@ -4,8 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { writeAtomic } from './atomic';
 import { listenForCode, SignInClosed } from './loopback';
+import { isHostId, normalizeHostName, parseHostAddress, pinnedAddressOrigin, PinStore, type HostAddress } from './pins';
 import { pkcePair } from './pkce';
 import { normalizePolicyServerOrigin, type ManagedPolicy } from './policy';
+import { probeCandidates, type ProbeResult } from './probe';
 
 export interface DesktopServerUser {
   id: string;
@@ -50,14 +52,36 @@ export interface DesktopServersOptions {
   cipher: TokenCipher;
   openExternal: (url: string) => Promise<void>;
   fetchImpl?: typeof fetch;
+  /** The pins Chromium's certificate check reads. Filled by load(). */
+  pins?: PinStore;
+  /**
+   * Requests to hosted servers: Electron's net.fetch, which uses that check. Node's fetch does
+   * not, so without this they fail.
+   */
+  hostedFetch?: typeof fetch;
+  probe?: typeof probeCandidates;
   listen?: typeof listenForCode;
   now?: () => number;
   deviceName?: string;
 }
 
+/** A workspace hosted on someone's computer, identified by its key and not by its address. */
+export interface HostedServer {
+  hostId: string;
+  /** The `host:port` in use: one of `addresses`. */
+  address: string;
+  addresses: string[];
+}
+
+export type AddHostedResult =
+  | { result: 'added'; origin: string; state: DesktopServersState }
+  | { result: 'not-allowed' | 'address-in-use' | Exclude<ProbeResult, 'match'> };
+
 interface StoredConfig {
   servers: string[];
   selectedOrigin: string | null;
+  /** Left out when there are none, so files without hosted servers are as before. */
+  hosted?: HostedServer[];
 }
 
 interface StoredRefreshEntry {
@@ -69,6 +93,41 @@ interface CachedAccess {
   accessToken: string;
   expiresAt: number;
   user: DesktopServerUser;
+}
+
+const MAX_HOSTED = 32;
+const MAX_ADDRESSES = 8;
+
+const addressText = ({ host, port }: HostAddress) => `${host}:${port}`;
+
+/** 1 to 8 valid addresses, without repeats; null when any of them is not one. */
+function parseAddresses(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_ADDRESSES) return null;
+  const parsed = value.map(parseHostAddress);
+  if (parsed.some((a) => !a)) return null;
+  return [...new Set((parsed as HostAddress[]).map(addressText))];
+}
+
+/**
+ * The `hosted` list of servers.json. An entry with anything wrong in it is left out whole, as is one
+ * that repeats an earlier entry's key or address.
+ */
+export function parseHostedServers(value: unknown): HostedServer[] {
+  const out: HostedServer[] = [];
+  const ids = new Set<string>();
+  const taken = new Set<string>();
+  for (const item of Array.isArray(value) ? value.slice(0, MAX_HOSTED) : []) {
+    if (!item || typeof item !== 'object') continue;
+    const { hostId, address, addresses } = item as Record<string, unknown>;
+    const list = parseAddresses(addresses);
+    const current = parseHostAddress(address);
+    if (!isHostId(hostId) || !list || !current || !list.includes(addressText(current))) continue;
+    if (ids.has(hostId) || list.some((a) => taken.has(a))) continue;
+    ids.add(hostId);
+    for (const a of list) taken.add(a);
+    out.push({ hostId, address: addressText(current), addresses: list });
+  }
+  return out;
 }
 
 const ENC_PREFIX = Buffer.from('enc:');
@@ -122,11 +181,16 @@ export class DesktopServers {
   private readonly cipher: TokenCipher;
   private readonly openExternal: (url: string) => Promise<void>;
   private readonly fetchImpl: typeof fetch;
+  private readonly hostedFetch: typeof fetch | null;
+  private readonly pins: PinStore;
+  private readonly probe: typeof probeCandidates;
   private readonly listen: typeof listenForCode;
   private readonly now: () => number;
   private readonly deviceName: string;
 
   private userServers: string[] = [];
+  /** As stored. activeHosted() is what may be used. */
+  private hosted: HostedServer[] = [];
   private selectedOrigin: string | null = null;
   /** Refresh tokens by server origin. Kept in main process only; persisted encrypted via safeStorage. */
   private refreshTokens = new Map<string, StoredRefreshEntry>();
@@ -143,6 +207,9 @@ export class DesktopServers {
     this.cipher = options.cipher;
     this.openExternal = options.openExternal;
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.hostedFetch = options.hostedFetch ?? null;
+    this.pins = options.pins ?? new PinStore();
+    this.probe = options.probe ?? probeCandidates;
     this.listen = options.listen ?? listenForCode;
     this.now = options.now ?? Date.now;
     this.deviceName = options.deviceName ?? os.hostname();
@@ -152,6 +219,7 @@ export class DesktopServers {
     await this.loadConfig();
     await this.loadTokens();
     this.reconcileWithPolicy();
+    this.syncPins();
   }
 
   private async loadConfig(): Promise<void> {
@@ -170,8 +238,10 @@ export class DesktopServers {
       }
       const sel = normalizePolicyServerOrigin(parsed.selectedOrigin);
       this.selectedOrigin = sel;
+      this.hosted = parseHostedServers(parsed.hosted);
     } catch {
       this.userServers = [];
+      this.hosted = [];
       this.selectedOrigin = null;
     }
   }
@@ -181,6 +251,7 @@ export class DesktopServers {
     const payload: StoredConfig = {
       servers: this.userServers,
       selectedOrigin: this.selectedOrigin,
+      ...(this.hosted.length ? { hosted: this.hosted } : {}),
     };
     await writeAtomic(this.configFile, JSON.stringify(payload, null, 2), { mode: 0o600 });
   }
@@ -240,7 +311,8 @@ export class DesktopServers {
   private configuredOrigins(): string[] {
     const out: string[] = [];
     const seen = new Set<string>();
-    for (const origin of [...this.policy.presetServers, ...this.userServers]) {
+    const hosted = this.activeHosted().map((h) => pinnedAddressOrigin(h.address));
+    for (const origin of [...this.policy.presetServers, ...this.userServers, ...hosted]) {
       if (!isServerAllowedByPolicy(origin, this.policy)) continue;
       if (!seen.has(origin)) {
         seen.add(origin);
@@ -250,9 +322,64 @@ export class DesktopServers {
     return out;
   }
 
+  /** Host names of the https servers that are not hosted ones. Their certificate check stays Chromium's. */
+  private ordinaryHosts(): Set<string> {
+    const origins = [...this.policy.presetServers, ...this.userServers].filter(
+      (o) => o.startsWith('https:') && isServerAllowedByPolicy(o, this.policy),
+    );
+    return new Set(origins.map((o) => normalizeHostName(new URL(o).hostname)));
+  }
+
+  /**
+   * The hosted servers in use, with the addresses that are: those policy allows and no ordinary
+   * server shares a host name with.
+   */
+  private activeHosted(): HostedServer[] {
+    const ordinary = this.ordinaryHosts();
+    return this.hosted.flatMap((server) => {
+      const addresses = server.addresses.filter(
+        (a) => isServerAllowedByPolicy(pinnedAddressOrigin(a), this.policy) && !ordinary.has(parseHostAddress(a)!.host),
+      );
+      if (!addresses.length) return [];
+      const address = addresses.includes(server.address) ? server.address : addresses[0]!;
+      return [{ hostId: server.hostId, address, addresses }];
+    });
+  }
+
+  private syncPins(): void {
+    this.pins.replace(
+      this.activeHosted().map(({ hostId, addresses }) => ({ hostId, hosts: addresses.map((a) => parseHostAddress(a)!.host) })),
+    );
+  }
+
+  /** Drops the sign-ins stored for these addresses, leaving an ordinary server's alone. */
+  private forgetSignIns(addresses: readonly string[]): void {
+    for (const origin of addresses.map(pinnedAddressOrigin)) {
+      if (this.policy.presetServers.includes(origin) || this.userServers.includes(origin)) continue;
+      this.refreshTokens.delete(origin);
+      this.accessTokens.delete(origin);
+    }
+  }
+
+  /** How to reach `origin`: a hosted server's requests must pass Chromium's certificate check. */
+  private fetchFor(origin: string): typeof fetch {
+    const ordinary = this.policy.presetServers.includes(origin) || this.userServers.includes(origin);
+    if (ordinary || !this.hosted.some((h) => h.addresses.some((a) => pinnedAddressOrigin(a) === origin))) {
+      return this.fetchImpl;
+    }
+    const hostedFetch = this.hostedFetch;
+    return async (input, init) => {
+      if (!hostedFetch) throw new Error('This server cannot be reached from here.');
+      // As Node's fetch: no cookies. A hosted server never redirects, and a token must not follow one.
+      return hostedFetch(input, { ...init, credentials: 'omit', redirect: 'error' });
+    };
+  }
+
   /** Origins currently permitted for CSP `connect-src` and renderer requests. */
   allowedOrigins(): string[] {
-    return this.configuredOrigins();
+    // Every address of a hosted server, so that moving to another one needs no reload.
+    const hosted = this.activeHosted().flatMap((h) => h.addresses.map(pinnedAddressOrigin));
+    return [...new Set([...this.configuredOrigins(), ...hosted])];
   }
 
   list(): DesktopServersState {
@@ -288,11 +415,78 @@ export class DesktopServers {
     if (!isServerAllowedByPolicy(origin, this.policy)) {
       throw new Error('This server is not allowed by your organisation.');
     }
+    const url = new URL(origin);
+    if (url.protocol === 'https:' && this.pins.pinsFor(url.hostname)) {
+      // Listing a pinned name as an ordinary server would take its pin away.
+      if (this.configuredOrigins().includes(origin)) return this.list();
+      throw new Error('A workspace hosted on another computer uses this name. Remove it first.');
+    }
     if (!this.policy.presetServers.includes(origin) && !this.userServers.includes(origin)) {
       this.userServers.push(origin);
       await this.saveConfig();
     }
     return this.list();
+  }
+
+  /**
+   * Adds a workspace hosted on another computer, or new addresses for one already known. The key at
+   * an address is checked first and pinned second; only then may Chromium contact it. The
+   * arguments come from an invite link the person accepted, or from this computer's own host:
+   * never from the network.
+   */
+  async addHostedServer(input: { hostId: string; addresses: readonly string[] }): Promise<AddHostedResult> {
+    const { hostId } = input;
+    const given = parseAddresses(input.addresses);
+    if (!isHostId(hostId) || !given) throw new Error('That is not a hosted server.');
+    const allowed = given.filter((a) => isServerAllowedByPolicy(pinnedAddressOrigin(a), this.policy));
+    if (!allowed.length) return { result: 'not-allowed' };
+    /** Without the addresses another server, hosted or not, already answers at. */
+    const free = () => {
+      const ordinary = this.ordinaryHosts();
+      const taken = new Set(this.hosted.filter((h) => h.hostId !== hostId).flatMap((h) => h.addresses));
+      return allowed.filter((a) => !taken.has(a) && !ordinary.has(parseHostAddress(a)!.host));
+    };
+    const candidates = free();
+    if (!candidates.length) return { result: 'address-in-use' };
+    const found = await this.probe(candidates.map((a) => parseHostAddress(a)!), hostId);
+    if (found.result !== 'match') return { result: found.result };
+    const address = addressText(found.address);
+
+    // A name another hosted server is pinned to would accept this key too. Keep such an address only
+    // if this key answers there, as it does for two workspaces hosted on one computer.
+    const shared = new Set(
+      this.hosted.filter((h) => h.hostId !== hostId).flatMap((h) => h.addresses.map((a) => parseHostAddress(a)!.host)),
+    );
+    const answers = await Promise.all(
+      candidates.map(async (a) => {
+        const parsed = parseHostAddress(a)!;
+        return a === address || !shared.has(parsed.host) || (await this.probe([parsed], hostId)).result === 'match';
+      }),
+    );
+    // Looked at again: the list may have changed while the addresses were tried.
+    const stillFree = new Set(free());
+    const addresses = candidates.filter((a, i) => answers[i] && stillFree.has(a));
+    if (!addresses.includes(address)) return { result: 'address-in-use' };
+    if (this.hosted.filter((h) => h.hostId !== hostId).length >= MAX_HOSTED) {
+      throw new Error('There are too many hosted workspaces. Remove one first.');
+    }
+
+    const before = this.hosted;
+    const previous = before.find((h) => h.hostId === hostId);
+    this.hosted = [...before.filter((h) => h.hostId !== hostId), { hostId, address, addresses }];
+    // A sign-in stored for one of these origins was made with another server, unless it is this one's own.
+    const own = previous?.address === address ? address : null;
+    this.forgetSignIns([...addresses, ...(previous?.addresses ?? [])].filter((a) => a !== own));
+    this.syncPins();
+    try {
+      await this.saveTokens();
+      await this.saveConfig();
+    } catch (err) {
+      this.hosted = before;
+      this.syncPins();
+      throw err;
+    }
+    return { result: 'added', origin: pinnedAddressOrigin(address), state: this.list() };
   }
 
   async remove(rawOrigin: string): Promise<DesktopServersState> {
@@ -302,6 +496,11 @@ export class DesktopServers {
     }
     await this.signOut(origin).catch(() => undefined);
     this.userServers = this.userServers.filter((item) => item !== origin);
+    const gone = new Set(this.activeHosted().filter((h) => pinnedAddressOrigin(h.address) === origin).map((h) => h.hostId));
+    this.forgetSignIns(this.hosted.filter((h) => gone.has(h.hostId)).flatMap((h) => h.addresses));
+    this.hosted = this.hosted.filter((h) => !gone.has(h.hostId));
+    this.syncPins();
+    if (gone.size) await this.saveTokens().catch(() => undefined);
     if (this.selectedOrigin === origin) {
       this.selectedOrigin = null;
     }
@@ -357,7 +556,7 @@ export class DesktopServers {
 
       const code = await loop.code;
       const tokenUrl = new URL('/api/auth/desktop/token', origin).href;
-      const res = await this.fetchImpl(tokenUrl, {
+      const res = await this.fetchFor(origin)(tokenUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -437,7 +636,7 @@ export class DesktopServers {
     const refreshUrl = new URL('/api/auth/desktop/refresh', origin).href;
     let res: Response;
     try {
-      res = await this.fetchImpl(refreshUrl, {
+      res = await this.fetchFor(origin)(refreshUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -488,6 +687,8 @@ export class DesktopServers {
     const origin = normalizeServerOrigin(rawOrigin);
     const stored = this.refreshTokens.get(origin);
     const cached = this.accessTokens.get(origin);
+    // Chosen now: remove() forgets a hosted server while this waits.
+    const send = this.fetchFor(origin);
     this.refreshTokens.delete(origin);
     this.accessTokens.delete(origin);
     await this.saveTokens().catch(() => undefined);
@@ -502,7 +703,7 @@ export class DesktopServers {
       headers.authorization = `Bearer ${cached.accessToken}`;
     }
     try {
-      await this.fetchImpl(logoutUrl, {
+      await send(logoutUrl, {
         method: 'POST',
         headers,
         body: JSON.stringify(stored ? { refresh_token: stored.refreshToken } : {}),
