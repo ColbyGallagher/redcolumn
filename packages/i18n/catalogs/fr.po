@@ -16253,8 +16253,8 @@ msgid "The client’s word for each status, which ones count as closed out, and 
 msgstr "Le terme du client pour chaque statut, ceux qui comptent comme clos, et tout autre mot de même sens lorsqu’il est saisi dans le registre (séparez-les par des virgules)."
 
 #: apps/web/src/components/RegisterDialogs.tsx
-msgid "The export can fill in a copy of this file with Excel, keeping its title block, logos, merged headings and styles. The sheet name, header row, first column and headings below must be the file’s own. Text cells above the table, widths and protection are not used: the file keeps its own."
-msgstr "L’exportation peut remplir une copie de ce fichier avec Excel, en conservant son cartouche, ses logos, ses titres fusionnés et ses styles. Le nom de la feuille, la ligne d’en-tête, la première colonne et les titres ci-dessous doivent être ceux du fichier. Les cellules de texte au-dessus du tableau, les largeurs et la protection ne sont pas utilisées : le fichier garde les siennes."
+msgid "The export can fill in a copy of this file, keeping its title block, logos, merged headings and styles. The sheet name, header row, first column and headings below must be the file’s own. Text cells above the table, widths and protection are not used: the file keeps its own."
+msgstr "L’exportation peut remplir une copie de ce fichier, en conservant son cartouche, ses logos, ses titres fusionnés et ses styles. Le nom de la feuille, la ligne d’en-tête, la première colonne et les titres ci-dessous doivent être ceux du fichier. Les cellules de texte au-dessus du tableau, les largeurs et la protection ne sont pas utilisées : le fichier garde les siennes."
 
 #: apps/web/src/components/RegisterDialogs.tsx
 msgid "The file’s headings match this template."
@@ -28896,9 +28896,37 @@ msgstr "Les titres {replace} disent {phrase}."
 msgid "{what} sheets are titled {words}."
 msgstr "Les feuilles {what} sont intitulées {words}."
 
+#: apps/web/src/sheetsync/fillCopy.ts
+msgid "Save the register under another name: the client’s blank file is kept as it is."
+msgstr "Enregistrez le registre sous un autre nom : le fichier vierge du client est conservé tel quel."
+
+#: apps/web/src/sheetsync/fillCopy.ts
+msgid "The client’s file is protected, so rows cannot be written into it. Unprotect the sheet and the workbook in Excel, save it, and export again."
+msgstr "Le fichier du client est protégé, les lignes ne peuvent donc pas y être écrites. Ôtez la protection de la feuille et du classeur dans Excel, enregistrez-le et exportez à nouveau."
+
 #: apps/web/src/sheetsync/useSheetSync.ts
 msgid "Could not create the workbook."
 msgstr "Impossible de créer le classeur."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "This workbook has long formulas filled down too many cells to be rewritten without Excel. In Excel, add the blank rows the comments need to the table, or clear those formulas, then save it and export again."
+msgstr "Ce classeur contient de longues formules recopiées vers le bas sur trop de cellules pour être réécrites sans Excel. Dans Excel, ajoutez au tableau les lignes vides dont les commentaires ont besoin, ou effacez ces formules, puis enregistrez et exportez de nouveau."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "{ref} is part of an array formula that covers other cells, so it cannot be written over without Excel. Clear that formula in the client’s file, and export again."
+msgstr "{ref} fait partie d’une formule matricielle qui couvre d’autres cellules et ne peut donc pas être remplacée sans Excel. Effacez cette formule dans le fichier du client, puis exportez à nouveau."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has an array formula across the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
+msgstr "« {sheet} » a une formule matricielle à cheval sur l’endroit où les lignes sont ajoutées, il est donc impossible d’ajouter des lignes sans Excel. Ajoutez {count} lignes vides au tableau dans Excel, enregistrez et exportez à nouveau."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has cells or references at the last row of the sheet, so rows cannot be added without Excel. Clear them in Excel, save the file, and export again."
+msgstr "« {sheet} » a des cellules ou des références à la dernière ligne de la feuille ; impossible d’ajouter des lignes sans Excel. Effacez-les dans Excel, enregistrez le fichier et exportez de nouveau."
+
+#: apps/web/src/sheetsync/xlsxPatch.ts
+msgid "“{sheet}” has notes or form controls below the place rows are added, so rows cannot be added without Excel. Add {count} blank rows to the table in Excel, save it, and export again."
+msgstr "« {sheet} » a des notes ou des contrôles de formulaire sous l’endroit où les lignes sont ajoutées, il est donc impossible d’ajouter des lignes sans Excel. Ajoutez {count} lignes vides au tableau dans Excel, enregistrez et exportez à nouveau."
 
 #: apps/web/src/stamps/imageStamps.ts
 msgid "The stamps were not saved: the browser has no room left for stamps. Delete some stamps and try again."

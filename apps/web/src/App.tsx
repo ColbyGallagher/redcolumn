@@ -7751,16 +7751,27 @@ export function App() {
     const name = `${activeOpen.file.name.replace(/\.pdf$/i, '')} ${template.name}`;
     const excel = localExcel();
     if (fill && template.clientFile && excel?.readSource && excel.fill) {
-      // The client's own file: read it to place the rows, then Excel fills a copy in.
+      // The client's own file: read it to place the rows, then a copy is filled in (by Excel, or here without it).
       try {
-        const plan = planFill(await readWorkbook(await excel.readSource(template.clientFile.id)), register);
+        const source = await excel.readSource(template.clientFile.id);
+        const plan = planFill(await readWorkbook(source), register);
         if (!plan.ok) {
           setError(plan.problem);
           return;
         }
-        const saved = await excel.fill(template.clientFile.id, name, plan.fill);
+        const { fillRegister, refuseBlankFile } = await import('./sheetsync/fillCopy');
+        const saved = await fillRegister(excel, template.clientFile.id, name, source, plan.fill);
         if (!saved) return;
-        setNotice(msg('{name} saved: the register in a copy of {name2}.', { name: saved.name, name2: template.clientFile.name }));
+        let savedAs = saved.name;
+        if (saved.bytes) {
+          // Filled here: asked where to save only now, so a cancel leaves the dialog open and says nothing was saved.
+          const blob = new Blob([saved.bytes as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+          const picked = await saveAsWithPicker(savedAs, blob.type, blob, refuseBlankFile(source, allowExportTarget));
+          if (picked === null) return;
+          if (picked === 'unsupported') anchorDownload(savedAs, blob);
+          else savedAs = picked.name;
+        }
+        setNotice(msg('{name} saved: the register in a copy of {name2}.', { name: savedAs, name2: template.clientFile.name }));
       } catch (err) {
         setError(err instanceof Error ? err.message : msg('The client’s file could not be filled in.'));
         return;
