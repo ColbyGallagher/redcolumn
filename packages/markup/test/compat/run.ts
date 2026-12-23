@@ -374,24 +374,29 @@ interface PdfRun {
 }
 
 const pdfRuns = new Map<string, PdfRun>();
-async function pdfRun(file: string, bytes: Uint8Array): Promise<PdfRun> {
+export async function pdfRun(file: string, bytes: Uint8Array): Promise<PdfRun> {
   const cached = pdfRuns.get(file);
   if (cached) return cached;
   const p = await pipeline(bytes);
   const dir = makeTempDir('redcolumn-compat-');
   const rt = join(dir, 'roundtrip.pdf');
   const ed = join(dir, 'edited.pdf');
-  writeFileSync(rt, p.roundtrip);
-  writeFileSync(ed, p.edited);
-  const run: PdfRun = {
-    pipeline: p,
-    items: await annotationItems(bytes),
-    unedited: compare(file, rt, false),
-    edited: compare(file, ed, true),
-    pages: (await PDFDocument.load(bytes, { updateMetadata: false })).getPageCount(),
-  };
-  pdfRuns.set(file, run);
-  return run;
+  // Both are full copies of the file, which may be a private one: they go once compared.
+  try {
+    writeFileSync(rt, p.roundtrip);
+    writeFileSync(ed, p.edited);
+    const run: PdfRun = {
+      pipeline: p,
+      items: await annotationItems(bytes),
+      unedited: compare(file, rt, false),
+      edited: compare(file, ed, true),
+      pages: (await PDFDocument.load(bytes, { updateMetadata: false })).getPageCount(),
+    };
+    pdfRuns.set(file, run);
+    return run;
+  } finally {
+    removeTempDir(dir);
+  }
 }
 
 function recordPdf(results: Results, fx: Fixture, run: PdfRun) {

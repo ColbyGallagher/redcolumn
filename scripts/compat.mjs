@@ -14,12 +14,16 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { flag, root, show } from './lib/cli.mjs';
-import { makeTempDir } from './lib/safe-node.mjs';
+import { makeTempDir, removeTempDir } from './lib/safe-node.mjs';
 
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const outFlag = flag(args, '--out', true);
 // pnpm runs the script at the repository root; paths are meant from where the command was typed.
 const from = process.env.INIT_CWD ?? process.cwd();
+if (args.length > 1) {
+  console.error(`Give one PDF at a time, not ${args.length} arguments: ${args.join(' ')}`);
+  process.exit(1);
+}
 const given = args[0] ?? process.env.REDCOLUMN_COMPAT_PDF;
 const pdf = given ? resolve(from, given) : null;
 const asked = outFlag ?? process.env.REDCOLUMN_COMPAT_REPORT;
@@ -42,11 +46,20 @@ const env = { ...process.env, REDCOLUMN_COMPAT_OUT: out };
 if (pdf) env.REDCOLUMN_COMPAT_PDF = pdf;
 else delete env.REDCOLUMN_COMPAT_PDF;
 
-let failed = show('pnpm', ['--filter', '@nb/markup', 'compat'], { env }) !== 0;
+// Both steps write copies of the PDF. They go in this folder, which is removed here: a step that
+// times out, crashes or is stopped with Ctrl+C cannot clean up after itself.
+const work = makeTempDir('rc-compat-');
+// With a handler, Ctrl+C stops the step that is running and leaves this script to remove the folder.
+process.on('SIGINT', () => {});
 const matrixFile = join(out, 'matrix.html');
-if (pdf) {
-  failed = show('pnpm', ['--filter', '@nb/e2e', 'exec', 'playwright', 'test', '--config', 'visual/compat.config.ts'], { env }) !== 0 || failed;
-} else {
+let failed;
+try {
+  failed = show('pnpm', ['--filter', '@nb/markup', 'compat'], { env: { ...env, TEMP: work, TMP: work, TMPDIR: work } }) !== 0;
+  if (pdf) failed = show('pnpm', ['--filter', '@nb/e2e', 'exec', 'playwright', 'test', '--config', 'visual/compat.config.ts'], { env: { ...env, REDCOLUMN_COMPAT_WORK: work } }) !== 0 || failed;
+} finally {
+  removeTempDir(work);
+}
+if (!pdf) {
   const { reportHtml } = await import('../e2e/visual/compatPages.ts');
   writeFileSync(join(out, 'report.html'), reportHtml({ pages: [], markups: [], chromeVersion: null, matrix: existsSync(matrixFile) ? readFileSync(matrixFile, 'utf8') : null }));
   console.log('NOT RUN: the visual comparison (no test PDF: give one as an argument or in REDCOLUMN_COMPAT_PDF)');

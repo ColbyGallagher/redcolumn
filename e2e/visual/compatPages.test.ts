@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import type { Image } from './compare.ts';
-import { blankEdge, byType, fewerColours, matchImports, measurePlacement, pageDiff, reportHtml } from './compatPages.ts';
+import { blankEdge, byType, checkShown, fewerColours, matchImports, measurePlacement, onePage, pageDiff, reportHtml, timeoutFor } from './compatPages.ts';
 
 /** A white picture with solid rectangles [x0, y0, x1, y1, r, g, b] painted on it. */
 function picture(...rects: number[][]): Image {
@@ -100,4 +101,93 @@ test('subjects from the file are escaped', () => {
   });
   assert.doesNotMatch(out, /<img onerror/);
   assert.match(out, /&lt;img onerror=x&gt;/);
+});
+
+test('a Space stands for no annotation: its index is its place in /BSISpaces', () => {
+  const listed = matchImports([annot(0, 0, 'Caret')], [{ pageIndex: 0, type: 'space', pdfAnnot: { index: 0, space: true } }]);
+  assert.deepEqual(listed.map((a) => a.imported), [null]);
+});
+
+test('a pale fill only one viewer drew is counted and painted orange', () => {
+  // Each is within 40 levels of white, and too light for compare.ts to ask a partner of.
+  for (const [r, g, b] of [[215, 235, 255], [255, 255, 216], [230, 230, 230]]) {
+    const d = pageDiff(picture([5, 5, 25, 25, r!, g!, b!]), picture());
+    // The square's 400 pixels less its outline, whose neighbourhood is not flat (76), of 1600.
+    assert.equal(d.stats.colour, 324 / 1600);
+    assert.equal(d.stats.differing, 324 / 1600);
+    assert.deepEqual(pixel(d.image, 10, 10), [255, 140, 0]);
+  }
+});
+
+test('a flat area a few levels off is the same colour', () => {
+  const d = pageDiff(picture([5, 5, 25, 25, 200, 200, 200]), picture([5, 5, 25, 25, 203, 203, 203]));
+  assert.equal(d.stats.differing, 0);
+});
+
+test('a small page is calibrated: its squares stay apart', () => {
+  // A 100 x 100 pt page at 2 px/pt from (30, 30): side 10 pt, centred on (25, 25), (75, 25), (25, 75).
+  const [width, height] = [260, 260];
+  const data = new Uint8Array(width * height * 4).fill(255);
+  for (const [cx, cy] of [[25, 25], [75, 25], [25, 75]])
+    for (let y = 30 + (cy! - 5) * 2; y < 30 + (cy! + 5) * 2; y++) for (let x = 30 + (cx! - 5) * 2; x < 30 + (cx! + 5) * 2; x++) data.set([0, 0, 0], (y * width + x) * 4);
+  assert.deepEqual(measurePlacement({ width, height, data }, 100, 100, { origin: [30, 30], scale: [2, 2] }), { origin: [30, 30], scale: [2, 2] });
+});
+
+test('a placement far from where the viewer shows the page is refused', () => {
+  const [width, height] = [440, 440];
+  const data = new Uint8Array(width * height * 4).fill(255);
+  for (const [cx, cy] of [[50, 50], [150, 50], [50, 150]])
+    for (let y = 6 + (cy! - 10) * 2; y < 6 + (cy! + 10) * 2; y++) for (let x = 10 + (cx! - 10) * 2; x < 10 + (cx! + 10) * 2; x++) data.set([0, 0, 0], (y * width + x) * 4);
+  assert.throws(() => measurePlacement({ width, height, data }, 200, 200, { origin: [20, 6], scale: [2, 2] }), /from where Chrome/);
+});
+
+test('a screenshot that is not of the page is refused, a page of any other colour is not', () => {
+  // A viewer: grey (80) around a 20 x 20 page at (10, 10).
+  const viewer = (...inside: number[]) => picture([0, 0, 40, 40, 80, 80, 80], [10, 10, 30, 30, ...inside]);
+  const place = { origin: [10, 10] as [number, number], scale: [1, 1] as [number, number] };
+  checkShown(viewer(20, 20, 20), viewer(255, 255, 255), place, 20, 20, 1);
+  assert.throws(() => checkShown(viewer(80, 80, 80), viewer(255, 255, 255), place, 20, 20, 1), /did not show page 1/);
+  assert.throws(() => checkShown(picture(), viewer(255, 255, 255), place, 20, 20, 1), /did not show page 1/);
+});
+
+test('one page is kept with the catalog, so a layer that is off stays off', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([100, 100]);
+  doc.addPage([200, 200]);
+  const layer = doc.context.register(doc.context.obj({ Type: 'OCG', Name: PDFString.of('Hidden') }));
+  doc.catalog.set(PDFName.of('OCProperties'), doc.context.obj({ OCGs: [layer], D: { OFF: [layer] } }));
+  const kept = await PDFDocument.load(await onePage(await doc.save(), 1));
+  assert.deepEqual(kept.getPages().map((p) => p.getSize().width), [200]);
+  assert.ok(kept.catalog.get(PDFName.of('OCProperties')));
+});
+
+test('the time limit grows with the page count', () => {
+  // 200 pages wait at least 5.3 s each, more than the 600 s a run had before.
+  assert.ok(timeoutFor(200) > 600_000 + 200 * 5_300);
+});
+
+test('form fields and links are listed apart, not as markups that were not imported', () => {
+  const markups = matchImports([annot(0, 0, 'Widget'), annot(0, 1, 'Link')], []);
+  assert.deepEqual(byType(markups), []);
+  const out = reportHtml({
+    pages: [{ page: 1, rotate: 0, chrome: 'data:,', redcolumn: 'data:,', difference: 'data:,', stats: { differing: 0, missing: 0, extra: 0, colour: 0 } }],
+    markups,
+    chromeVersion: '1',
+    matrix: null,
+  });
+  assert.match(out, /Not markups: 1 Widget, 1 Link\./);
+  assert.doesNotMatch(out, /<td>NO<\/td>|<tr class="no">/);
+});
+
+test('the report states what its figures do not see, and has no viewport units', () => {
+  const out = reportHtml({
+    pages: [{ page: 1, rotate: 0, chrome: 'data:,', redcolumn: 'data:,', difference: 'data:,', stats: { differing: 0, missing: 0, extra: 0, colour: 0 } }],
+    markups: [],
+    chromeVersion: '1',
+    matrix: null,
+  });
+  assert.match(out, /outer 2 pixels/);
+  assert.match(out, /within 3 pixels/);
+  assert.match(out, /more than 8 of 255/);
+  assert.doesNotMatch(out, /\d(vh|vw|vmin|vmax)\b/);
 });
