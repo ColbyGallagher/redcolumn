@@ -136,9 +136,9 @@ export function blankEdge(image: Image, n = 2): Image {
   return { ...image, data };
 }
 
-/** Rounds every colour to one of 16 levels, which makes the report's PNGs much smaller. */
+/** Rounds every colour to a multiple of 5 (at most 2 levels off, too little to see), which shrinks the PNGs. */
 export function fewerColours(image: Image): Image {
-  return { ...image, data: image.data.map((v, i) => (i % 4 === 3 ? v : Math.round(v / 17) * 17)) };
+  return { ...image, data: image.data.map((v, i) => (i % 4 === 3 ? v : Math.round(v / 5) * 5)) };
 }
 
 /** How many annotations of each type there are, and how many of them were imported. */

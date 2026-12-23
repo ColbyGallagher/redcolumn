@@ -65,9 +65,9 @@ test('the outer pixels are blanked, and nothing inside them', () => {
   assert.deepEqual(pixel(out, 2, 2), [0, 0, 0]);
 });
 
-test('colours are rounded to 16 levels, alpha untouched', () => {
-  // 100 / 17 = 5.9 rounds to 6 (102); 8 / 17 to 0; 250 / 17 to 15 (255).
-  assert.deepEqual([...fewerColours({ width: 1, height: 1, data: new Uint8Array([100, 8, 250, 255]) }).data], [102, 0, 255, 255]);
+test('colours are rounded to multiples of 5, alpha untouched', () => {
+  // 101 is nearest 100, 8 nearest 10, 253 nearest 255; the fourth byte is alpha.
+  assert.deepEqual([...fewerColours({ width: 1, height: 1, data: new Uint8Array([101, 8, 253, 254]) }).data], [100, 10, 255, 254]);
 });
 
 const annot = (pageIndex: number, index: number, type: string) => ({ pageIndex, index, type, subject: '' });

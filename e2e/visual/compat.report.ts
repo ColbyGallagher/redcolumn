@@ -14,7 +14,7 @@ import { makeTempDir, removeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 /** Pixels per point the two viewers are compared at, and shown at in the report (a smaller file). */
 const PX = 2;
-const SHOWN = 1.6;
+const SHOWN = 1.5;
 
 /** Every annotation on every page. Pop-up windows are left out: they belong to their markup. */
 async function annotations(bytes: Uint8Array): Promise<Annot[]> {
