@@ -33,6 +33,8 @@ export interface PdfInspectJobPayload {
   revisionId: string;
   sha256: string;
   sheetSuggestions: SheetSuggestion[];
+  /** Set by startup recovery: a revision left `processing` by a stopped server is claimed too. */
+  resume?: boolean;
 }
 
 export type JobHandler<TPayload = unknown> = (payload: TPayload) => Promise<void>;
@@ -255,6 +257,8 @@ export interface PdfJobDeps {
   db: Kysely<Database>;
   blobStore: BlobStore;
   logger?: Logger;
+  /** Told when a PDF is started and finished, so that one which stops the server can be noticed. */
+  attempts?: { begin(revisionId: string): void; end(revisionId: string): void };
 }
 
 function truncateError(err: unknown): string {
@@ -278,7 +282,7 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     .updateTable('revisions')
     .set({ processing_status: 'processing', processing_error: null })
     .where('id', '=', payload.revisionId)
-    .where('processing_status', '=', 'pending')
+    .where('processing_status', 'in', payload.resume ? ['pending', 'processing'] : ['pending'])
     .returning('id')
     .executeTakeFirst();
 
@@ -287,6 +291,7 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     return;
   }
 
+  deps.attempts?.begin(payload.revisionId);
   try {
     const pages = await readPdfMetadataFromBlob(blobStore, payload.projectId, payload.sha256);
     if (pages.length === 0) {
@@ -414,6 +419,9 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       .where('id', '=', payload.revisionId)
       .where('processing_status', 'in', ['pending', 'processing'])
       .execute();
+  } finally {
+    // Reached unless the process stops, which is what the record is kept for.
+    deps.attempts?.end(payload.revisionId);
   }
 }
 
