@@ -332,7 +332,7 @@ export function RegisterTemplatesDialog({ templates, initialId, standards, listC
             )}
             {onPickClientFile && draft.clientFile && (
               <p className="hint-text">
-                {msg('The export can fill in a copy of this file with Excel, keeping its title block, logos, merged headings and styles. The sheet name, header row, first column and headings below must be the file’s own. Text cells above the table, widths and protection are not used: the file keeps its own.')}
+                {msg('The export can fill in a copy of this file, keeping its title block, logos, merged headings and styles. The sheet name, header row, first column and headings below must be the file’s own. Text cells above the table, widths and protection are not used: the file keeps its own.')}
               </p>
             )}
             {fileCheck &&

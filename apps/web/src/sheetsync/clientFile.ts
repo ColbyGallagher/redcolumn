@@ -9,7 +9,8 @@ import type { CellValue, ReadSheet, ReadWorkbook } from './xlsxRead';
  * Filling the client's own register file. Many clients mandate their file: its title block, logos,
  * merged headings and styles. So the export does not rebuild it. The page reads the client's blank
  * file to work out where the rows go, and the desktop app has Excel write them into a copy
- * (apps/desktop/src/excel.ts), which keeps everything else in the file as it was.
+ * (apps/desktop/src/excel.ts), or without Excel fills it itself (fillCopy.ts); either keeps everything else
+ * in the file as it was.
  *
  * The client's file is outside data: it is read with the same limits as an import, nothing in it is
  * evaluated, and what goes to Excel is cell positions and values only.
