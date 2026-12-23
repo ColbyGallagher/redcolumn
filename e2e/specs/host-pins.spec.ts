@@ -4,8 +4,10 @@
 // server listens on 127.0.0.1 only, and Chromium is told that the *.local names are that address.
 import { createHash, createPublicKey } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
+import { createSecureServer } from 'node:http2';
 import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { _electron as electron, expect, test } from '@playwright/test';
@@ -15,15 +17,24 @@ import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 const ROOT = resolve(import.meta.dirname, '../..');
 const user = { id: 'u1', email: 'alex@example.test', name: 'Alex', role: 'user', isAdmin: false };
 
-/** An https server with WebSockets, keeping the host and path of each request it is given. */
-async function serve(key: string, issued: Date, seen: string[]) {
-  const cert = issueCertificate({ privateKey: key, names: [], addresses: ['127.0.0.1'], now: issued });
+const hostIdOf = (key: string) => createHash('sha256').update(createPublicKey(key).export({ type: 'spki', format: 'der' })).digest('base64url');
+
+/**
+ * An https server with WebSockets, keeping the host and path of each request it is given. With
+ * `names`, it offers HTTP/2 too and its certificate lists those host names.
+ */
+async function serve(key: string, issued: Date, seen: string[], names?: string[]) {
+  const cert = issueCertificate({ privateKey: key, names: names ?? [], addresses: ['127.0.0.1'], now: issued });
   const sockets = new Set<Duplex>();
-  const server: Server = createServer({ key, cert }, (req, res) => {
-    seen.push(`${req.headers.host} ${req.url}`);
+  const answer = (req: IncomingMessage, res: ServerResponse) => {
+    seen.push(`${req.headers[':authority'] ?? req.headers.host} ${req.url}`);
     res.writeHead(200, { 'access-control-allow-origin': '*', 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify({ access_token: 'access', refresh_token: 'refresh', expires_in: 900, user }));
-  });
+  };
+  const server: Server = names
+    ? (createSecureServer({ key, cert, allowHTTP1: true }, (req, res) => answer(req as unknown as IncomingMessage, res as unknown as ServerResponse)) as unknown as Server)
+    : createServer({ key, cert }, answer);
+  server.on('connection', (socket) => sockets.add(socket));
   server.on('upgrade', (req, socket) => {
     seen.push(`${req.headers.host} ${req.url}`);
     sockets.add(socket);
@@ -36,16 +47,50 @@ async function serve(key: string, issued: Date, seen: string[]) {
     port: (server.address() as AddressInfo).port,
     close: () => {
       for (const socket of sockets) socket.destroy();
-      server.closeAllConnections();
       server.close();
     },
   };
 }
 
+/** Starts the app on a profile of its own, holding this servers.json. */
+async function launch(config: unknown) {
+  const profile = makeTempDir('rc-e2e-pins-');
+  writeFileSync(join(profile, 'servers.json'), JSON.stringify(config));
+  const app = await electron.launch({
+    cwd: join(ROOT, 'apps/desktop'),
+    args: ['.', `--user-data-dir=${profile}`, '--host-resolver-rules=MAP *.local 127.0.0.1'],
+    env: { ...process.env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile, XDG_CONFIG_HOME: profile, RECOLUMN_POLICY_FILE: '' },
+  });
+  const close = async () => {
+    const proc = app.process();
+    const exited = proc.exitCode !== null ? Promise.resolve() : new Promise<void>((done) => proc.once('exit', () => done()));
+    await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
+    await Promise.race([exited, new Promise((done) => setTimeout(done, 5000))]);
+    if (proc.exitCode === null) proc.kill();
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
+    } catch (err) {
+      console.warn(`Could not remove ${profile}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  try {
+    const page = await app.firstWindow();
+    await page.waitForSelector('.menubar', { timeout: 30_000 });
+    const byFetch = (url: string) =>
+      page.evaluate((u) => fetch(u, { cache: 'no-store' }).then((r) => `accepted ${r.status}`, () => 'refused'), url);
+    const byNet = (url: string) =>
+      app.evaluate(({ net }, u) => net.fetch(u, { cache: 'no-store' }).then((r) => `accepted ${r.status}`, (e: Error) => e.message), url);
+    return { app, page, byFetch, byNet, close };
+  } catch (err) {
+    await close();
+    throw err;
+  }
+}
+
 test('a pinned host is reached with its key only, and other certificates are checked as before', async () => {
   test.skip(test.info().project.name !== 'desktop', 'certificate pinning belongs to the desktop app');
   const right = createHostKey();
-  const hostId = createHash('sha256').update(createPublicKey(right).export({ type: 'spki', format: 'der' })).digest('base64url');
+  const hostId = hostIdOf(right);
   const other = createHostKey();
   const now = new Date();
   const longAgo = new Date('2001-01-01T00:00:00.000Z');
@@ -70,23 +115,15 @@ test('a pinned host is reached with its key only, and other certificates are che
   // Ordinary servers, so that the page's CSP lets it try them: only their certificate stops it.
   const unpinned = ['plain', 'expired'].flatMap((kind) => ['fetch', 'wss', 'net'].map((by) => name(`${kind}-${by}`, kind === 'plain' ? wrong : expired)));
 
-  const profile = makeTempDir('rc-e2e-pins-');
-  writeFileSync(
-    join(profile, 'servers.json'),
-    JSON.stringify({ servers: unpinned.map((a) => `https://${a}`), selectedOrigin: null, hosted: [{ hostId, address: pinned[0], addresses: pinned }] }),
-  );
-  const app = await electron.launch({
-    cwd: join(ROOT, 'apps/desktop'),
-    args: ['.', `--user-data-dir=${profile}`, '--host-resolver-rules=MAP *.local 127.0.0.1'],
-    env: { ...process.env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile, XDG_CONFIG_HOME: profile, RECOLUMN_POLICY_FILE: '' },
+  const { app, page, byFetch: fetchUrl, byNet: netUrl, close } = await launch({
+    servers: unpinned.map((a) => `https://${a}`),
+    selectedOrigin: null,
+    hosted: [{ hostId, address: pinned[0], addresses: pinned }],
   });
   try {
-    const page = await app.firstWindow();
-    await page.waitForSelector('.menubar', { timeout: 30_000 });
     const address = (kind: string) => [...pinned, ...unpinned].find((a) => a.startsWith(`${kind}.local:`))!;
 
-    const byFetch = (kind: string) =>
-      page.evaluate((url) => fetch(url, { cache: 'no-store' }).then((r) => `accepted ${r.status}`, () => 'refused'), `https://${address(kind)}/page`);
+    const byFetch = (kind: string) => fetchUrl(`https://${address(kind)}/page`);
     const bySocket = (kind: string) =>
       page.evaluate(
         (url) =>
@@ -100,11 +137,7 @@ test('a pinned host is reached with its key only, and other certificates are che
           }),
         `wss://${address(kind)}/socket`,
       );
-    const byNet = (kind: string) =>
-      app.evaluate(
-        ({ net }, url) => net.fetch(url, { cache: 'no-store' }).then((r) => `accepted ${r.status}`, (e: Error) => e.message),
-        `https://${address(kind)}/main`,
-      );
+    const byNet = (kind: string) => netUrl(`https://${address(kind)}/main`);
 
     expect(await byFetch('right-fetch')).toBe('accepted 200');
     expect(await bySocket('right-wss')).toBe('accepted');
@@ -152,16 +185,37 @@ test('a pinned host is reached with its key only, and other certificates are che
       ].sort(),
     );
   } finally {
-    const proc = app.process();
-    const exited = proc.exitCode !== null ? Promise.resolve() : new Promise<void>((done) => proc.once('exit', () => done()));
-    await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
-    await Promise.race([exited, new Promise((done) => setTimeout(done, 5000))]);
-    if (proc.exitCode === null) proc.kill();
+    await close();
     for (const server of [good, goodExpired, wrong, expired]) server.close();
-    try {
-      rmSync(profile, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
-    } catch (err) {
-      console.warn(`Could not remove ${profile}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+});
+
+// Chromium reuses an open HTTP/2 connection for another host name at the same address and port when
+// the certificate lists that name, without asking the verify function (main.ts turns HTTP/2 off).
+test('a connection to one host is not reused for another name its certificate lists', async () => {
+  test.skip(test.info().project.name !== 'desktop', 'certificate pinning belongs to the desktop app');
+  const first = createHostKey();
+  const seen: string[] = [];
+  const names = ['fetch', 'net'].flatMap((by) => ['first', 'second', 'open'].map((kind) => `${kind}-${by}.local`));
+  const server = await serve(first, new Date(), seen, names);
+  const at = (name: string) => `${name}.local:${server.port}`;
+  const entry = (key: string, ...addresses: string[]) => ({ hostId: hostIdOf(key), address: addresses[0], addresses });
+
+  const { byFetch, byNet, close } = await launch({
+    servers: [`https://${at('open-fetch')}`, `https://${at('open-net')}`],
+    selectedOrigin: null,
+    // The second names are pinned to another computer's key.
+    hosted: [entry(first, at('first-fetch'), at('first-net')), entry(createHostKey(), at('second-fetch'), at('second-net'))],
+  });
+  try {
+    for (const [by, get] of [['fetch', byFetch], ['net', byNet]] as const) {
+      expect(await get(`https://${at(`first-${by}`)}/`)).toBe('accepted 200');
+      expect.soft(await get(`https://${at(`second-${by}`)}/`), `second-${by}`).not.toContain('accepted');
+      expect.soft(await get(`https://${at(`open-${by}`)}/`), `open-${by}`).not.toContain('accepted');
     }
+    expect(seen).toEqual([`${at('first-fetch')} /`, `${at('first-net')} /`]);
+  } finally {
+    await close();
+    server.close();
   }
 });

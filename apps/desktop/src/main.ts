@@ -123,6 +123,14 @@ const anyUnsaved = () => [...windows.values()].some((w) => w.unsaved);
 let quitting = false;
 let windowStateStore: WindowStateStore | null = null;
 
+// Certificate pinning (pins.ts) depends on these two, so they stay, and they must come before the app
+// is ready. Over HTTP/2 Chromium reuses an open connection for another host name with the same address
+// and port when the certificate lists that name, without calling the verify function: one pinned
+// server could answer for another, or for an unpinned one. HTTP/3 (QUIC) shares connections the
+// same way.
+app.commandLine.appendSwitch('disable-http2');
+app.commandLine.appendSwitch('disable-quic');
+
 const smoke = isSmokeRun();
 // Before the lock: the lock belongs to the user-data folder, and a smoke run must not share the person's.
 if (smoke) app.setPath('userData', smokeUserData());
