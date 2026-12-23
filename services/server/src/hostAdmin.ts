@@ -5,6 +5,10 @@
 // or the environment, and nothing writes them out: result messages are fixed text, and the log
 // records error codes only. An error's own message is never passed on, because it can quote the
 // request, a connection string or the contents of the database.
+//
+// The caller must close stdin, since the request is read to its end, and set its own time limit: a
+// backup or restore runs for as long as the data takes, and nothing here gives up on it.
+import { realpathSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -82,6 +86,7 @@ const ERROR_MESSAGES = {
   migration_mismatch: 'An applied migration differs from this version',
   user_exists: 'An account with this email address already exists',
   folder_unusable: 'A folder in the request could not be read or written',
+  disk_full: 'There is no space left on the disk',
   output_not_empty: 'The backup output folder is not empty',
   backup_invalid: 'The backup is missing, incomplete or damaged',
   backup_newer: 'The backup was made by a newer version',
@@ -201,7 +206,6 @@ const FOLDER_ERRORS = new Set([
   'EISDIR',
   'ENAMETOOLONG',
   'ENOENT',
-  'ENOSPC',
   'ENOTDIR',
   'EPERM',
   'EROFS',
@@ -217,6 +221,7 @@ function classify(task: HostAdminTask, err: unknown): HostAdminErrorCode {
   if (err instanceof AdminError) return err.code;
   const { code, syscall } = (err ?? {}) as Cause;
   if (syscall?.startsWith('spawn')) return 'pg_tools_unavailable';
+  if (code === 'ENOSPC') return 'disk_full';
   if (typeof code === 'string' && FOLDER_ERRORS.has(code)) return 'folder_unusable';
   if (task === 'createAdmin' && code === '23505') return 'user_exists';
   if (task === 'backup') return 'backup_failed';
@@ -417,12 +422,23 @@ export async function runHostAdmin(io: HostAdminIo): Promise<number> {
   return result.ok ? 0 : 1;
 }
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (isMain) {
+/** True if Node was started on this file, by its own path or through a link or junction to it. */
+function isScript(): boolean {
+  try {
+    // Node names this module by its real path, but leaves `argv[1]` as it was typed.
+    return import.meta.url === pathToFileURL(realpathSync(process.argv[1]!)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isScript()) {
   // First: the request names the connection, and inherited PG* variables would change it.
   for (const key of Object.keys(process.env)) {
     if (key.toUpperCase().startsWith('PG')) delete process.env[key];
   }
+  // A caller that stops reading the log must not turn a good request into a failure.
+  process.stderr.on('error', () => {});
   const log = createLogger('info', process.stderr);
   let answered = false;
   const stdout = (line: string, written?: () => void) => {

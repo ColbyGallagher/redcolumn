@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { access, chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { access, chmod, copyFile, mkdir, readdir, readFile, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { createServer, type AddressInfo } from 'node:net';
 import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { pgToolPath } from './admin.ts';
 import { authenticateLocalUser } from './auth.ts';
@@ -128,6 +130,22 @@ describe('host admin request validation', () => {
       const error = expectFailure((await run(request)).result, 'invalid_request');
       assert.equal(error.field, field, JSON.stringify(request));
     }
+  });
+
+  it('refuses a request that is not valid UTF-8', async () => {
+    // A lone 0xff in the name: read leniently, this would be a good request with a different name.
+    const [before, after] = JSON.stringify(valid[0]).split('Ada"') as [string, string];
+    const out: string[] = [];
+    const code = await runHostAdmin({
+      stdin: (async function* () {
+        yield Buffer.concat([Buffer.from(before), Buffer.from([0xff]), Buffer.from(`"${after}`)]);
+      })(),
+      stdout: (line) => out.push(line),
+      log: createLogger('info', { write: () => {} }),
+    });
+    assert.equal(code, 1);
+    assert.equal(out.length, 1);
+    expectFailure(JSON.parse(out[0]!) as HostAdminResult, 'invalid_request');
   });
 
   it('refuses a request over the size limit', async () => {
@@ -417,12 +435,22 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
   });
 
   /** Runs the entry as its caller will: a new process, with the request on stdin and nothing else. */
-  async function runProcess(request: unknown, env: NodeJS.ProcessEnv) {
-    const child = spawn(process.execPath, ['--experimental-strip-types', HOST_ADMIN], { env, cwd: join(root, 'empty') });
+  async function runProcess(
+    request: unknown,
+    env: NodeJS.ProcessEnv,
+    options: { script?: string; nodeArgs?: string[]; closeStderr?: boolean } = {},
+  ) {
+    const args = ['--experimental-strip-types', ...(options.nodeArgs ?? []), options.script ?? HOST_ADMIN];
+    const child = spawn(process.execPath, args, { env, cwd: join(root, 'empty') });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
+    // Closed before the request is sent, so every log line meets a closed pipe.
+    if (options.closeStderr) {
+      child.stderr.destroy();
+      await once(child.stderr, 'close');
+    }
     // An oversized request is answered before it is all read, so the rest of the write can fail.
     child.stdin.on('error', () => {});
     child.stdin.end(typeof request === 'string' ? request : JSON.stringify(request));
@@ -536,6 +564,88 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     assert.equal(code, 0, JSON.stringify(result));
     assert.ok(result.ok && result.task === 'migrationStatus');
     assert.equal(result.state, 'current');
+  });
+
+  it('runs when started through a link to its folder', async () => {
+    await mkdir(join(root, 'empty'), { recursive: true });
+    const link = join(root, 'linked src');
+    // A junction on Windows, which needs no extra rights; a symbolic link elsewhere.
+    await symlink(dirname(HOST_ADMIN), link, 'junction');
+    try {
+      const { code, result } = await runProcess(
+        { task: 'migrationStatus', databaseUrl: urlFor(names.main) },
+        envWithPath(join(root, 'empty')),
+        { script: join(link, 'hostAdmin.ts') },
+      );
+      assert.equal(code, 0);
+      assert.equal(result.ok, true);
+    } finally {
+      await unlink(link);
+    }
+  });
+
+  it('succeeds when nothing reads its log', async () => {
+    await mkdir(join(root, 'empty'), { recursive: true });
+    const { code, result } = await runProcess(
+      { task: 'migrationStatus', databaseUrl: urlFor(names.main) },
+      envWithPath(join(root, 'empty')),
+      { closeStderr: true },
+    );
+    assert.equal(code, 0, JSON.stringify(result));
+    assert.equal(result.ok, true);
+  });
+
+  it('gives one result and a failing exit code for an uncaught error', async () => {
+    await mkdir(join(root, 'empty'), { recursive: true });
+    // A database that accepts the connection and says nothing keeps the task waiting.
+    const silent = createServer((socket) => socket.on('error', () => {}));
+    silent.listen(0, '127.0.0.1');
+    await once(silent, 'listening');
+    // Loaded into the child: once the request has been read, something throws outside any handler.
+    const thrower = join(root, 'throw-later.mjs');
+    await writeFile(
+      thrower,
+      `process.stdin.once('end', () => setTimeout(() => {
+        throw new Error(process.env.RC_TEST_THROW);
+      }, 200));\n`,
+    );
+    try {
+      const databaseUrl = `postgres://redcolumn:${DB_PASSWORD}@127.0.0.1:${(silent.address() as AddressInfo).port}/redcolumn`;
+      const { code, result, stderr } = await runProcess(
+        { task: 'migrationStatus', databaseUrl },
+        { ...envWithPath(join(root, 'empty')), RC_TEST_THROW: `lost ${databaseUrl}` },
+        { nodeArgs: ['--import', pathToFileURL(thrower).href] },
+      );
+      assert.equal(code, 1);
+      expectFailure(result, 'internal_error');
+      assert.ok(!result.ok && result.task === null);
+      assert.match(stderr, /task failed/);
+    } finally {
+      silent.close();
+    }
+  });
+
+  it('reports a backup whose database connection was lost as failed', async () => {
+    const lose = async (_url: string, outFile: string) => {
+      const ended = await admin.pool.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND state = 'idle in transaction'`,
+        [names.main],
+      );
+      assert.equal(ended.rowCount, 1);
+      // Long enough for the news to reach the client while no query is waiting for it.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await writeFile(outFile, 'PGDMP-fictional-stand-in');
+    };
+    const { result } = await call({ task: 'backup', blobDir, outDir: join(root, 'lost') }, { execPgDump: lose });
+    expectFailure(result, 'backup_failed');
+  });
+
+  it('gives a full disk its own code', async () => {
+    const full = async () => {
+      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC', syscall: 'write' });
+    };
+    const { result } = await call({ task: 'backup', blobDir, outDir: join(root, 'full') }, { execPgDump: full });
+    expectFailure(result, 'disk_full');
   });
 
   // Last: it leaves the database looking as a newer version would.

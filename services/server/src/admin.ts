@@ -452,6 +452,9 @@ export async function runBackup(options: {
   let rowCounts: Record<string, number> = {};
   const dumpPath = join(outDir, DATABASE_DUMP_FILENAME);
   const client = await pool.connect();
+  // A connection lost while pg_dump runs would otherwise be an uncaught error; the next query fails.
+  const ignoreLostConnection = () => {};
+  client.on('error', ignoreLostConnection);
   try {
     await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const snapRes = await client.query<{ snapshot_id: string }>('SELECT pg_export_snapshot() AS snapshot_id');
@@ -475,6 +478,7 @@ export async function runBackup(options: {
     await client.query('ROLLBACK').catch(() => undefined);
     throw err;
   } finally {
+    client.off('error', ignoreLostConnection);
     client.release();
   }
   const dumpHash = await hashFileSha256(dumpPath);
