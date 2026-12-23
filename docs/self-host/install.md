@@ -141,7 +141,15 @@ Documents on a server do not yet offer changes to the file (page operations, cro
 
 ### After an interrupted stop
 
-At each start the server settles what a stop cut off. PDFs it had not finished reading are read again; one that was being read at three stops is marked failed, so that it cannot keep the server from staying up. The count is kept in `<BLOB_DIR>.pdf-attempts.json`, beside the blob directory. An upload cut off while completing can be completed again if all of its bytes arrived, and is otherwise marked failed. The partly uploaded files of uploads untouched for seven days are deleted.
+At each start the server settles what a stop cut off:
+
+- PDFs it had not finished reading are read again. One that was being read at three stops, each attempt within an hour of the one before, is marked failed, so that it cannot keep the server from staying up. You can upload the file again to the same document under another revision label.
+- An upload cut off while completing can be completed again if all of its bytes arrived. It is marked failed if only some did, or if its file had already been stored.
+- The partly uploaded files of uploads untouched for seven days are deleted.
+
+If a file cannot be found or read (for example, a drive that is not mounted), what depends on it is left as it is until a later start. The same happens to everything when another server is already using the database: the new one starts, but settles nothing.
+
+The count of attempts is kept in `<BLOB_DIR>.pdf-attempts.json`, beside the blob directory, or in `<BLOB_DIR>/.pdf-attempts.json` when that file cannot be written. Backups leave it out. If neither can be written, PDFs left unfinished are not read again until one can.
 
 ### Database roles
 
