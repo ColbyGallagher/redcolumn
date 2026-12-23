@@ -2,7 +2,7 @@
 // JSON result line goes to stdout. Logs go to stderr.
 //
 // The request carries the database address and passwords, so nothing here reads them from arguments
-// or the environment, and nothing writes them out: result messages are fixed text, and the log
+// or the environment, and nothing writes them out: a failed result is an error code, and the log
 // records error codes only. An error's own message is never passed on, because it can quote the
 // request, a connection string or the contents of the database.
 //
@@ -22,11 +22,12 @@ import {
   runVerify,
   type PgDumpExecutor,
   type PgRestoreExecutor,
+  type VerifyReport,
 } from './admin.ts';
 import { createLocalUser } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
-import { checkMigrations, runMigrations } from './migrate.ts';
+import { checkMigrations, MigrationRefusal, runMigrations } from './migrate.ts';
 
 export const MAX_REQUEST_BYTES = 64 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -44,29 +45,9 @@ export type MigrationState = 'current' | 'pending' | 'newer' | 'mismatched';
 
 export type HostAdminSuccess =
   | { ok: true; task: 'createAdmin'; userId: string; email: string }
-  | {
-      ok: true;
-      task: 'backup';
-      createdAt: string;
-      schemaVersion: string | null;
-      databaseBytes: number;
-      blobCount: number;
-    }
-  | {
-      ok: true;
-      task: 'restore';
-      schemaVersion: string | null;
-      blobCount: number;
-      assetsChecked: number;
-      pendingMigrations: string[];
-    }
-  | {
-      ok: true;
-      task: 'verify';
-      assetsChecked: number;
-      streamsChecked: number;
-      rowCounts: Record<string, number>;
-    }
+  | { ok: true; task: 'backup'; schemaVersion: string | null; blobCount: number }
+  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[] }
+  | { ok: true; task: 'verify' }
   | {
       ok: true;
       task: 'migrationStatus';
@@ -78,39 +59,43 @@ export type HostAdminSuccess =
       unknown: string[];
     };
 
-const ERROR_MESSAGES = {
-  invalid_request: 'The request is not valid',
-  database_auth_failed: 'The database refused the sign-in',
-  database_unavailable: 'The database could not be reached',
-  database_newer: 'The database was migrated by a newer version',
-  migration_mismatch: 'An applied migration differs from this version',
-  user_exists: 'An account with this email address already exists',
-  folder_unusable: 'A folder in the request could not be read or written',
-  disk_full: 'There is no space left on the disk',
-  output_not_empty: 'The backup output folder is not empty',
-  backup_invalid: 'The backup is missing, incomplete or damaged',
-  backup_newer: 'The backup was made by a newer version',
-  pg_tools_unavailable: 'pg_dump or pg_restore could not be run',
-  backup_failed: 'The backup did not finish',
-  restore_failed: 'The restore did not finish',
-  verification_failed: 'Verification found problems',
-  internal_error: 'The task failed',
-} as const;
+export type HostAdminErrorCode =
+  | 'invalid_request'
+  | 'database_auth_failed'
+  | 'database_unavailable'
+  | 'database_newer'
+  | 'migration_mismatch'
+  | 'user_exists'
+  | 'folder_unusable'
+  | 'disk_full'
+  | 'output_not_empty'
+  | 'backup_invalid'
+  | 'backup_newer'
+  | 'pg_tools_unavailable'
+  | 'backup_failed'
+  | 'restore_failed'
+  | 'verification_failed'
+  | 'internal_error';
 
-export type HostAdminErrorCode = keyof typeof ERROR_MESSAGES;
+/** A damaged install can have a problem per file, so a list is cut to its first entries. */
+const MAX_LISTED_PROBLEMS = 100;
+
+export interface ProblemList {
+  count: number;
+  first: string[];
+}
 
 export interface VerificationProblems {
-  pendingMigrations: string[];
-  mismatchedMigrations: string[];
-  unknownMigrations: string[];
-  missingBlobs: string[];
-  mismatchedBlobs: string[];
-  nonMonotonicStreams: string[];
+  pendingMigrations: ProblemList;
+  mismatchedMigrations: ProblemList;
+  unknownMigrations: ProblemList;
+  missingBlobs: ProblemList;
+  mismatchedBlobs: ProblemList;
+  nonMonotonicStreams: ProblemList;
 }
 
 export interface HostAdminError {
   code: HostAdminErrorCode;
-  message: string;
   /** `invalid_request`: the field at fault, when it is one this program knows. */
   field?: string;
   /** `verify`, `verification_failed`: what was found. */
@@ -125,9 +110,21 @@ export type HostAdminResult = HostAdminSuccess | HostAdminFailure;
 function failure(
   task: HostAdminTask | null,
   code: HostAdminErrorCode,
-  extra: Omit<HostAdminError, 'code' | 'message'> = {},
+  extra: Omit<HostAdminError, 'code'> = {},
 ): HostAdminFailure {
-  return { ok: false, task, error: { code, message: ERROR_MESSAGES[code], ...extra } };
+  return { ok: false, task, error: { code, ...extra } };
+}
+
+function problemsIn(report: VerifyReport): VerificationProblems {
+  const list = (entries: string[]) => ({ count: entries.length, first: entries.slice(0, MAX_LISTED_PROBLEMS) });
+  return {
+    pendingMigrations: list(report.migrations.pending),
+    mismatchedMigrations: list(report.migrations.mismatched),
+    unknownMigrations: list(report.migrations.unknown),
+    missingBlobs: list(report.missingBlobs),
+    mismatchedBlobs: list(report.mismatchedBlobs),
+    nonMonotonicStreams: list(report.nonMonotonicStreams),
+  };
 }
 
 type FieldCheck = (value: string) => boolean;
@@ -142,8 +139,8 @@ const isDatabaseUrl: FieldCheck = (value) => {
     if (!url.hostname || !url.port || !url.username || !url.password || url.hash) return false;
     if (!/^\/[^/]+$/.test(url.pathname)) return false;
     for (const part of [url.username, url.password, url.pathname]) decodeURIComponent(part);
-    // Other parameters can override the address above, for one reader of it and not another.
-    return [...url.searchParams.keys()].every((key) => key === 'sslmode');
+    // A parameter can override the address above, for one reader of it and not another.
+    return url.search === '';
   } catch {
     return false;
   }
@@ -218,7 +215,7 @@ interface Cause {
 }
 
 function classify(task: HostAdminTask, err: unknown): HostAdminErrorCode {
-  if (err instanceof AdminError) return err.code;
+  if (err instanceof AdminError || err instanceof MigrationRefusal) return err.code;
   const { code, syscall } = (err ?? {}) as Cause;
   if (syscall?.startsWith('spawn')) return 'pg_tools_unavailable';
   if (code === 'ENOSPC') return 'disk_full';
@@ -268,9 +265,6 @@ async function runTask(
 
   switch (request.task) {
     case 'createAdmin': {
-      const status = await checkMigrations(pool);
-      if (status.unknown.length > 0) return failure(request.task, 'database_newer');
-      if (status.mismatched.length > 0) return failure(request.task, 'migration_mismatch');
       await runMigrations(pool);
       const { email, name, password } = request;
       const user = await createLocalUser(db, { email, name, password, role: 'admin' });
@@ -282,9 +276,7 @@ async function runTask(
       return {
         ok: true,
         task: request.task,
-        createdAt: manifest.createdAt,
         schemaVersion: manifest.schemaVersion,
-        databaseBytes: manifest.database.sizeBytes,
         blobCount: manifest.blobs.length,
       };
     }
@@ -308,31 +300,13 @@ async function runTask(
         task: request.task,
         schemaVersion: manifest.schemaVersion,
         blobCount: manifest.blobs.length,
-        assetsChecked: verification.assetsChecked,
         pendingMigrations: verification.migrations.pending,
       };
     }
     case 'verify': {
       const report = await runVerify({ pool, blobDir: request.blobDir });
-      if (!report.ok) {
-        return failure(request.task, 'verification_failed', {
-          problems: {
-            pendingMigrations: report.migrations.pending,
-            mismatchedMigrations: report.migrations.mismatched,
-            unknownMigrations: report.migrations.unknown,
-            missingBlobs: report.missingBlobs,
-            mismatchedBlobs: report.mismatchedBlobs,
-            nonMonotonicStreams: report.nonMonotonicStreams,
-          },
-        });
-      }
-      return {
-        ok: true,
-        task: request.task,
-        assetsChecked: report.assetsChecked,
-        streamsChecked: report.streamsChecked,
-        rowCounts: report.rowCounts,
-      };
+      if (!report.ok) return failure(request.task, 'verification_failed', { problems: problemsIn(report) });
+      return { ok: true, task: request.task };
     }
     case 'migrationStatus': {
       const status = await checkMigrations(pool);

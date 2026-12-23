@@ -30,6 +30,16 @@ function unknownVersions(applied: ReadonlyMap<string, string>, files: readonly M
   return [...applied.keys()].filter((version) => !known.has(version)).sort();
 }
 
+/** Why `runMigrations` would not touch a database, for a caller that has to say which. */
+export class MigrationRefusal extends Error {
+  readonly code: 'database_newer' | 'migration_mismatch';
+  constructor(code: MigrationRefusal['code'], message: string) {
+    super(message);
+    this.name = 'MigrationRefusal';
+    this.code = code;
+  }
+}
+
 export interface MigrationRunResult {
   appliedNow: string[];
   alreadyApplied: string[];
@@ -136,7 +146,8 @@ export async function runMigrations(
 
     const unknown = unknownVersions(appliedMap, files);
     if (unknown.length > 0) {
-      throw new Error(
+      throw new MigrationRefusal(
+        'database_newer',
         `Database has migrations this build does not know (${unknown.join(', ')}); it was migrated by a newer version`,
       );
     }
@@ -148,7 +159,10 @@ export async function runMigrations(
       const existingChecksum = appliedMap.get(file.version);
       if (existingChecksum !== undefined) {
         if (existingChecksum !== file.checksum) {
-          throw new Error(`Migration ${file.filename} checksum mismatch (applied migration was modified)`);
+          throw new MigrationRefusal(
+            'migration_mismatch',
+            `Migration ${file.filename} checksum mismatch (applied migration was modified)`,
+          );
         }
         alreadyApplied.push(file.filename);
         continue;
