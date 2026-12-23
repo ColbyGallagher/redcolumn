@@ -4,6 +4,7 @@ import { loadConfig } from './config.ts';
 import { createDb } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
+import { recoverInterruptedWork } from './recovery.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 
 export * from './admin.ts';
@@ -20,6 +21,7 @@ export * from './oidc.ts';
 export * from './oidcRoutes.ts';
 export * from './pdfJob.ts';
 export * from './pipeline.ts';
+export * from './recovery.ts';
 export * from './uploadRoutes.ts';
 export * from './ws.ts';
 
@@ -37,9 +39,12 @@ export async function startServer(env: NodeJS.ProcessEnv = process.env): Promise
   // Document content is read through this database role, under row-level security.
   await ensureReaderRole(pool);
 
-  const { app } = buildServer({ config, db, pool, logger });
+  const { app, blobStore, jobRunner } = buildServer({ config, db, pool, logger });
+  // Before listening, so nothing under way now is taken for something a stop interrupted.
+  const recovered = await recoverInterruptedWork({ db, blobStore, jobRunner, blobDir: config.blobDir, logger });
   const address = await app.listen({ host: config.host, port: config.port });
   logger.info({ address }, 'Server listening');
+  await recovered.queueRevisions();
 
   const stop = async () => {
     await app.close();
