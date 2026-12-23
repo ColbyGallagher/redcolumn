@@ -585,6 +585,8 @@ async function decodedStream(s: PDFStream, budget: InflateBudget): Promise<Uint8
   const filters = f instanceof PDFArray ? f.asArray() : f ? [f] : [];
   if (filters.length > MAX_FILTERS || s.dict.has(PDFName.of('DecodeParms')) || s.dict.has(PDFName.of('DP'))) return null;
   let bytes = s.getContents();
+  // Unfiltered bytes count too: /Contents may name one stream any number of times.
+  if (!filters.length && (budget.left -= bytes.length) < 0) return null;
   for (const x of filters) {
     if (!(x instanceof PDFName) || x.decodeText() !== 'FlateDecode') return null;
     try {

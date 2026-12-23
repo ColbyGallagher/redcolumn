@@ -184,6 +184,21 @@ const pictureTool = (id: string, pdf: string): ToolChestItem => ({
   template: [{ id: '', type: 'image', pageIndex: 0, points: [[0, 0], [20, 10]], style: base, status: 'none', author: '', createdAt: 0, modifiedAt: 0, vector: { pdf, width: 20, height: 10 } }],
 });
 
+test('a vector picture that repeats one unfiltered content stream past the limit drops from .btx', async () => {
+  const src = await PDFDocument.create();
+  const page = src.addPage([20, 10]);
+  const ctx = src.context;
+  const stream = ctx.register(PDFRawStream.of(ctx.obj({}) as PDFDict, new Uint8Array(1024 * 1024).fill(0x20)));
+  page.node.set(PDFName.of('Contents'), ctx.obj(Array(MAX_INFLATED_BYTES / (1024 * 1024) + 1).fill(stream)));
+  const dropped: Dropped[] = [];
+  const bad = pictureTool('Bad', Buffer.from(await src.save()).toString('base64'));
+  const good = await PDFDocument.create();
+  good.addPage([20, 10]);
+  const btx = await writeBtx({ title: 'T', items: [bad, pictureTool('Good', Buffer.from(await good.save()).toString('base64'))] }, dropped);
+  assert.deepEqual((await parseBtx(btx, defaults)).items.map((i) => i.name), ['Good']);
+  assert.equal(dropped.length, 1);
+});
+
 test('a vector picture whose content stream cannot be read drops only that tool from .btx', async () => {
   const goodPdf = await (async () => {
     const d = await PDFDocument.create();
