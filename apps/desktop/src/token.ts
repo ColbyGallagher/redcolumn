@@ -2,6 +2,10 @@ import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import pkcs11js from 'pkcs11js';
+import { ecdsaToDer } from './der';
+import type { OsStore, StoreKind } from './osStore';
+
+export { ecdsaToDer };
 
 /**
  * Smart cards and USB tokens, through their PKCS#11 driver (OpenSC, YubiKey, SafeNet, Thales…).
@@ -36,8 +40,10 @@ export interface TokenCertificate {
   others: Uint8Array[];
   /** A private key with the certificate's ID is visible; null when keys only show after the PIN. */
   hasKey: boolean | null;
-  /** The PIN is entered on the reader's own keypad. */
+  /** The PIN is entered on the reader's own keypad (or, for an ID in the system's store, in the system's own window). */
   pinPad: boolean;
+  /** An ID the operating system keeps (osStore.ts), not one on a card reached through a driver. */
+  store?: StoreKind;
 }
 
 export interface TokenProblem {
@@ -99,23 +105,6 @@ type Handle = Buffer;
 /** A token's identity across sessions: its serial number and label (padded fields, trimmed). */
 const tokenKey = (info: pkcs11js.TokenInfo) => `${info.serialNumber.trim()}\u0000${info.label.trim()}`;
 
-/** A DER INTEGER for an unsigned big-endian value. */
-function derInt(b: Buffer): Buffer {
-  let i = 0;
-  while (i < b.length - 1 && b[i] === 0) i++;
-  const v = b[i]! & 0x80 ? Buffer.concat([Buffer.from([0]), b.subarray(i)]) : b.subarray(i);
-  return Buffer.concat([Buffer.from([0x02]), derLength(v.length), v]);
-}
-function derLength(n: number): Buffer {
-  return n < 0x80 ? Buffer.from([n]) : n < 0x100 ? Buffer.from([0x81, n]) : Buffer.from([0x82, n >> 8, n & 0xff]);
-}
-/** PKCS#11 ECDSA's r‖s as the DER SEQUENCE a CMS carries. */
-export function ecdsaToDer(raw: Buffer): Buffer {
-  const half = raw.length / 2;
-  const body = Buffer.concat([derInt(raw.subarray(0, half)), derInt(raw.subarray(half))]);
-  return Buffer.concat([Buffer.from([0x30]), derLength(body.length), body]);
-}
-
 /** A PKCS#11 failure in words a person can act on. */
 function explain(err: unknown): Error {
   const code = (err as { code?: number }).code;
@@ -139,10 +128,15 @@ export class TokenService {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly known: Driver[];
   private readonly storeFile: string;
+  private readonly os: OsStore | null;
 
-  /** `known` replaces the common install paths (tests). */
-  constructor(storeFile: string, known?: [string, string][]) {
+  /**
+   * `known` replaces the common install paths (tests); `os` is the system's own store of IDs. Nothing passes it yet:
+   * the main process must ask the person before such an ID signs (Windows does not), which comes with the code that starts it.
+   */
+  constructor(storeFile: string, known?: [string, string][], os?: OsStore) {
     this.storeFile = storeFile;
+    this.os = os?.kind ? os : null;
     this.known = (known ?? KNOWN[process.platform] ?? []).map(([name, p]) => ({ id: `known:${p}`, name, path: p, added: false }));
   }
 
@@ -247,6 +241,15 @@ export class TokenService {
         problems.push({ module: driver.name, problem: err instanceof Error ? err.message : String(err) });
       }
     }
+    if (this.os) {
+      try {
+        for (const c of await this.os.certificates()) {
+          certificates.push({ ref: JSON.stringify({ m: `os:${this.os.kind}`, k: c.sha1 }), label: c.label, token: '', module: '', certificate: c.certificate, others: c.others, hasKey: true, pinPad: true, store: this.os.kind! });
+        }
+      } catch (err) {
+        problems.push({ module: this.os.name, problem: err instanceof Error ? err.message : String(err) });
+      }
+    }
     return { certificates, problems };
   }
 
@@ -264,6 +267,12 @@ export class TokenService {
       parsed = JSON.parse(ref) as typeof parsed;
     } catch {
       throw new Error('That key is not on this computer.');
+    }
+    if (this.os && parsed?.m === `os:${this.os.kind}`) {
+      // The system asks for whatever it needs in its own window; a PIN typed here is never sent.
+      if (pin !== null) throw new Error('This Digital ID does not take a PIN here.');
+      if (typeof parsed.k !== 'string') throw new Error('That key is not on this computer.');
+      return this.os.sign(parsed.k, hash, createHash(hash.replace('-', '').toLowerCase()).update(data).digest());
     }
     const driver = (await this.drivers()).find((d) => d.id === parsed.m);
     if (!driver || typeof parsed.t !== 'string' || typeof parsed.k !== 'string' || !/^[0-9a-f]*$/.test(parsed.k)) throw new Error('That card’s driver is no longer set up on this computer.');

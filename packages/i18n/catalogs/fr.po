@@ -254,6 +254,10 @@ msgid "Bookmarks"
 msgstr "Signets"
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "Bottom Panel"
+msgstr "Panneau du bas"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Bring Forward"
 msgstr "Avancer d’un plan"
 
@@ -412,6 +416,10 @@ msgstr "Fermer les onglets à droite"
 #: apps/web/src/App.tsx
 msgid "Close the Markups list"
 msgstr "Fermer la liste des marquages"
+
+#: apps/web/src/App.tsx
+msgid "Close the bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Close the panel"
@@ -702,6 +710,10 @@ msgid "Dock the Markups list at the bottom"
 msgstr "Ancrer la liste des marquages en bas"
 
 #: apps/web/src/App.tsx
+msgid "Dock {panel} at the Bottom"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Dock {panel} on the Left"
 msgstr "Ancrer {panel} à gauche"
 
@@ -726,12 +738,16 @@ msgid "Drag to a side of the window to dock the Markups list there"
 msgstr "Faites glisser vers un côté de la fenêtre pour y ancrer la liste des marquages"
 
 #: apps/web/src/App.tsx
-msgid "Drag to resize, click to collapse"
-msgstr "Faites glisser pour redimensionner, cliquez pour réduire"
+msgid "Drag to a side of the window to dock this panel there"
+msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Drag to the left or right side of the window to dock this panel there"
-msgstr "Faites glisser vers le côté gauche ou droit de la fenêtre pour y ancrer ce panneau"
+msgid "Drag to a side or the bottom of the window to dock this panel there"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Drag to resize, click to collapse"
+msgstr "Faites glisser pour redimensionner, cliquez pour réduire"
 
 #: apps/web/src/App.tsx
 msgid "Drop a PDF here or File → Open Recent"
@@ -1126,10 +1142,6 @@ msgstr "Le récapitulatif des marquages a échoué : {value}"
 msgid "Markups"
 msgstr "Marquages"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
-msgid "Markups List"
-msgstr "Liste des marquages"
-
 #: apps/web/src/App.tsx
 msgid "Markups exported as a Bluebeam BAX file. In Revu: Markups › Import Markups."
 msgstr "Marquages exportés au format BAX de Bluebeam. Dans Revu : Marquages › Importer des marquages."
@@ -1225,6 +1237,10 @@ msgstr "Nouveau jeu d’outils"
 #: apps/web/src/App.tsx
 msgid "New Tool Set…"
 msgstr "Nouveau jeu d’outils…"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "New Window for This Document"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "New from template failed: {value}"
@@ -1401,6 +1417,10 @@ msgstr "Ouvrir la liste des marquages"
 #: apps/web/src/App.tsx
 msgid "Open the Markups list in its own window"
 msgstr "Ouvrir la liste des marquages dans sa propre fenêtre"
+
+#: apps/web/src/App.tsx
+msgid "Open the bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Open the file from the Project first, then make your changes."
@@ -1697,6 +1717,10 @@ msgstr "Rétablir la barre d’outils par défaut"
 #: apps/web/src/App.tsx
 msgid "Resetting the form"
 msgstr "Réinitialisation du formulaire"
+
+#: apps/web/src/App.tsx
+msgid "Resize bottom panel"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Resize markups panel"
@@ -2233,6 +2257,10 @@ msgstr "Le moteur de rendu PDF a redémarré. {lost} {lost2, plural, one {docume
 #: apps/web/src/App.tsx
 msgid "The PDF renderer stopped again. Use Retry on the page to restart it."
 msgstr "Le moteur de rendu PDF s’est de nouveau arrêté. Utilisez Réessayer sur la page pour le redémarrer."
+
+#: apps/web/src/App.tsx
+msgid "The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "The browser blocked the new window. Allow pop-ups for this site and try again."
@@ -3264,10 +3292,6 @@ msgid "Balance Split"
 msgstr "Équilibrer la séparation"
 
 #: apps/web/src/commands/appCommands.ts
-msgid "Bottom Panel"
-msgstr "Panneau du bas"
-
-#: apps/web/src/commands/appCommands.ts
 msgid "Break Portal Link (Experimental)"
 msgstr "Rompre le lien de portail (expérimental)"
 
@@ -3566,6 +3590,10 @@ msgstr "Colonnes et statuts des marquages…"
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupList.tsx
 msgid "Markup Summary…"
 msgstr "Récapitulatif des marquages…"
+
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
+msgid "Markups List"
+msgstr "Liste des marquages"
 
 #: apps/web/src/commands/appCommands.ts
 msgid "Markups as Bluebeam BAX…"
@@ -7405,7 +7433,7 @@ msgstr ""
 msgid "Customize Toolbars"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -13827,11 +13855,6 @@ msgstr "in (défini par Unités)"
 msgid "mm (set by Units)"
 msgstr "mm (défini par Unités)"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
-msgctxt "tool"
-msgid "Smart Fill"
-msgstr "Remplissage intelligent"
-
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds"
 msgstr ""
@@ -13839,6 +13862,11 @@ msgstr ""
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "seconds (0: off)"
 msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/i18n/names.ts
+msgctxt "tool"
+msgid "Smart Fill"
+msgstr "Remplissage intelligent"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "{count, plural, one {# Digital ID} other {# Digital IDs}} added."
@@ -14243,6 +14271,10 @@ msgstr "Sauvegardé vers {place} le {date}. Les modifications sont copiées auto
 #: apps/web/src/components/ProfilesDialog.tsx
 msgid "Backup cancelled."
 msgstr "Sauvegarde annulée."
+
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/model3d/ViewCube.tsx
+msgid "Bottom"
+msgstr ""
 
 #: apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Columns & Statuses"
@@ -16783,6 +16815,10 @@ msgstr ""
 #: apps/web/src/components/Ribbon.tsx
 msgid "New Blank PDF"
 msgstr "Nouveau PDF vierge"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "New Window"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "No plans"
@@ -25926,10 +25962,6 @@ msgstr ""
 
 #: apps/web/src/model3d/ViewCube.tsx
 msgid "Back view"
-msgstr ""
-
-#: apps/web/src/model3d/ViewCube.tsx
-msgid "Bottom"
 msgstr ""
 
 #: apps/web/src/model3d/ViewCube.tsx

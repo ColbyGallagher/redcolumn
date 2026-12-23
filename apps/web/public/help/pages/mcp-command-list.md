@@ -131,7 +131,7 @@ Undo, clipboard, selection, align, arrange, and the Modify tools. (74 commands)
 
 ## View
 
-Zoom, page layout, split, snapping, rulers and display aids. (44 commands)
+Zoom, page layout, split, snapping, rulers and display aids. (47 commands)
 
 | ID | Command | Notes |
 |---|---|---|
@@ -150,6 +150,7 @@ Zoom, page layout, split, snapping, rulers and display aids. (44 commands)
 | `view.split` | Split Vertical | on/off |
 | `view.splitHorizontal` | Split Horizontal | on/off |
 | `view.splitSame` | Split Same Document |  |
+| `view.newWindow` | New Window for This Document |  |
 | `view.syncDocument` | Synchronise Document |  |
 | `view.syncPage` | Synchronise Page |  |
 | `view.switchPanes` | Switch Split Panes |  |

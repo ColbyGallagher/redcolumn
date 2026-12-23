@@ -22,6 +22,19 @@ To look at two pages of one drawing at once (a plan and its details, say) while 
 - Markups are shared: one you draw, move or delete in one pane changes in the other straight away.
 - Turn on **Synchronise Document** or **Synchronise Page** (below) to make them scroll together.
 
+## Open the document in a second window
+
+On two screens, choose {{View > New Window for This Document}}. The document in front opens in a window of its own, which you can drag to the other screen and maximise.
+
+- The window has its own page and zoom, so you can keep a sheet's details there while you work on the plan in the main window.
+- It is the same document: a markup drawn in either window shows in the other at once, and Undo, Save and the Markups list cover both.
+- Keyboard shortcuts work in the window: page keys, zoom keys, [[Delete]], [[Ctrl+Z]] and the tool keys act on the window's view. Choose tools from the main window's toolbar: the last window you clicked or typed in is the one they work on, so click in the main window before pressing keys for it. A panel or dialog that a shortcut opens ([[Ctrl+F]], for example) shows in the main window: click there before typing in it.
+- **Synchronise Document** and **Synchronise Page** work between the two windows too.
+- If the document in front of the main window changes, the second window follows it.
+- Close the window, or choose **New Window for This Document** again, to go back to one view. {{View > Split Vertical}} brings the second view back into the main window beside the first.
+
+> **Note:** If your browser blocks pop-ups, the second view opens beside the first instead. Allow pop-ups for this site to get a separate window.
+
 ## Move them together (Sync)
 
 Turn on **Sync** in the status bar so both panes pan, zoom and change page together.

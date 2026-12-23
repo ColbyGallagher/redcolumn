@@ -5,7 +5,8 @@ import { bpxFromLayout } from '../columns/bpxLayout';
 import { listColumns, resolveLayout } from '../columns/listColumns';
 import { toolLabel, type Tool } from '../markup/MarkupTools';
 import { availableBackends, backendLabel, backUpProfiles, hasBackup, restoreProfiles, stopBackingUp, useProfileBackup } from '../workspace/profileBackup';
-import { profiles, updateWorkspace, useProfiles, type WorkspaceState } from '../workspace/profiles';
+import { profiles, updateWorkspace, useProfiles, type WorkspaceState, dockOf, withDock } from '../workspace/profiles';
+import { findPanel, movePanel } from '../workspace/dockLayout';
 import { InlineName } from './InlineName';
 import { LEFT_TABS, leftTitles, type LeftTab } from './MenuBar';
 import { ALL_TOOLS } from './ToolBar';
@@ -250,10 +251,14 @@ export function ProfilesDialog({ documentColumns, canApplyToDocument, onApplyToD
                           title={msg('The side of the window this panel is docked on (or drag its rail button or title across)')}
                           onClick={(e) => {
                             e.preventDefault();
-                            edit((s) => ({ ...s, rightPanels: s.rightPanels.includes(id) ? s.rightPanels.filter((x) => x !== id) : [...s.rightPanels, id] }));
+                            edit((s) => {
+                              // A profile with a dock tree keeps its places there (a panel at the bottom goes to the left).
+                              if (s.dock) return withDock(s, movePanel(dockOf(s), id, { zone: findPanel(dockOf(s), id)?.zone === 'left' ? 'right' : 'left', stack: 0 }));
+                              return { ...s, rightPanels: s.rightPanels.includes(id) ? s.rightPanels.filter((x) => x !== id) : [...s.rightPanels, id] };
+                            });
                           }}
                         >
-                          {ws.rightPanels.includes(id) ? msg('Right') : msg('Left')}
+                          {ws.dock && findPanel(dockOf(ws), id)?.zone === 'bottom' ? msg('Bottom') : ws.rightPanels.includes(id) ? msg('Right') : msg('Left')}
                         </button>
                       </label>
                     ))}
