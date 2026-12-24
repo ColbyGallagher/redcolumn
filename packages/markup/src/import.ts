@@ -35,7 +35,7 @@ import {
 } from './bluebeam';
 import { markupDigest } from './digest';
 import { readBsiLegend } from './bsiLegend';
-import { bluebeamLabelLook, ownMeasureScale, savedValueText } from './measureLook';
+import { bluebeamLabelLook, editedCaption, ownMeasureScale, savedValueText } from './measureLook';
 import { readLineStyle } from './lineStyle';
 import { blendModeOfPdf, effectiveBlendMode, styleCapabilities, type LineDash } from './style';
 import { importHatch } from './bluebeamHatch';
@@ -507,6 +507,12 @@ export function importAnnotations(
             // Its styled parts were for the old text: take them from the rich text it left, if that agrees.
             delete m.spans;
             Object.assign(m, richSpans(r, a, edited, m.style));
+            redraw.add(m);
+          }
+          // Revu's Show Caption may have hidden or shown the total since we saved.
+          const caption = r ? editedCaption(m, r) : null;
+          if (caption) {
+            m.style = caption;
             redraw.add(m);
           }
           markups.push(m);

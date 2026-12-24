@@ -13,8 +13,12 @@ export interface MigrationFile {
   version: string;
   name: string;
   filename: string;
+  /** With LF line endings, whatever the checkout has. */
   sql: string;
+  /** Of `sql`: what a new schema_migrations row records. */
   checksum: string;
+  /** Recorded checksums that differ from this file in line endings at most. */
+  acceptedChecksums: string[];
 }
 
 export interface MigrationCheckResult {
@@ -30,9 +34,23 @@ function unknownVersions(applied: ReadonlyMap<string, string>, files: readonly M
   return [...applied.keys()].filter((version) => !known.has(version)).sort();
 }
 
+/** Why `runMigrations` stopped, for a caller that has to say which. Earlier migrations may have been applied. */
+export class MigrationRefusal extends Error {
+  readonly code: 'database_newer' | 'migration_mismatch';
+  constructor(code: MigrationRefusal['code'], message: string) {
+    super(message);
+    this.name = 'MigrationRefusal';
+    this.code = code;
+  }
+}
+
 export interface MigrationRunResult {
   appliedNow: string[];
   alreadyApplied: string[];
+}
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
 export function listMigrationFiles(migrationsDir: string = DEFAULT_MIGRATIONS_DIR): MigrationFile[] {
@@ -51,9 +69,14 @@ export function listMigrationFiles(migrationsDir: string = DEFAULT_MIGRATIONS_DI
       throw new Error(`Duplicate migration version "${version}"`);
     }
     seenVersions.add(version);
-    const sql = readFileSync(join(migrationsDir, filename), 'utf8');
-    const checksum = createHash('sha256').update(sql, 'utf8').digest('hex');
-    files.push({ version, name, filename, sql, checksum });
+    const asCheckedOut = readFileSync(join(migrationsDir, filename), 'utf8');
+    // Git's core.autocrlf decides the line endings, so they are not part of the migration. LF is what
+    // servers built from LF files have always recorded.
+    const sql = asCheckedOut.replaceAll('\r\n', '\n');
+    const checksum = sha256(sql);
+    // Earlier servers recorded the bytes they read: LF, CRLF throughout, or a mix as in this very file.
+    const acceptedChecksums = [checksum, sha256(sql.replaceAll('\n', '\r\n')), sha256(asCheckedOut)];
+    files.push({ version, name, filename, sql, checksum, acceptedChecksums });
   }
   return files;
 }
@@ -83,6 +106,20 @@ async function withMigrationLock<T>(pool: pg.Pool, fn: (client: pg.PoolClient) =
   }
 }
 
+/** Recorded checksums by version. One that differs from its file only in line endings reads as the file's. */
+function appliedChecksums(
+  rows: readonly { version: string; checksum: string }[],
+  files: readonly MigrationFile[],
+): Map<string, string> {
+  const byVersion = new Map(files.map((file) => [file.version, file]));
+  return new Map(
+    rows.map(({ version, checksum }) => {
+      const file = byVersion.get(version);
+      return [version, file?.acceptedChecksums.includes(checksum) ? file.checksum : checksum];
+    }),
+  );
+}
+
 export async function checkMigrations(
   pool: pg.Pool,
   migrationsDir: string = DEFAULT_MIGRATIONS_DIR,
@@ -92,14 +129,12 @@ export async function checkMigrations(
     const existsRes = await client.query<{ exists: boolean }>(
       `SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists`,
     );
-    const appliedMap = new Map<string, string>();
+    let appliedMap = new Map<string, string>();
     if (existsRes.rows[0]?.exists) {
       const rows = await client.query<{ version: string; checksum: string }>(
         'SELECT version, checksum FROM schema_migrations ORDER BY version ASC',
       );
-      for (const row of rows.rows) {
-        appliedMap.set(row.version, row.checksum);
-      }
+      appliedMap = appliedChecksums(rows.rows, files);
     }
 
     const applied: string[] = [];
@@ -129,14 +164,12 @@ export async function runMigrations(
     const existingRes = await client.query<{ version: string; checksum: string }>(
       'SELECT version, checksum FROM schema_migrations ORDER BY version ASC',
     );
-    const appliedMap = new Map<string, string>();
-    for (const row of existingRes.rows) {
-      appliedMap.set(row.version, row.checksum);
-    }
+    const appliedMap = appliedChecksums(existingRes.rows, files);
 
     const unknown = unknownVersions(appliedMap, files);
     if (unknown.length > 0) {
-      throw new Error(
+      throw new MigrationRefusal(
+        'database_newer',
         `Database has migrations this build does not know (${unknown.join(', ')}); it was migrated by a newer version`,
       );
     }
@@ -148,7 +181,10 @@ export async function runMigrations(
       const existingChecksum = appliedMap.get(file.version);
       if (existingChecksum !== undefined) {
         if (existingChecksum !== file.checksum) {
-          throw new Error(`Migration ${file.filename} checksum mismatch (applied migration was modified)`);
+          throw new MigrationRefusal(
+            'migration_mismatch',
+            `Migration ${file.filename} checksum mismatch (applied migration was modified)`,
+          );
         }
         alreadyApplied.push(file.filename);
         continue;

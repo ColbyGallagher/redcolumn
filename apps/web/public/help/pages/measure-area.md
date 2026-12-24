@@ -10,7 +10,7 @@ Measures the area inside an outline: floors, ceilings, paving, roofs.
 
    ![The kitchen floor area](img/measure-area.png)
 
-The area is shown in the middle, for example *887.50 sf*.
+The area is shown in the middle, for example *887.50 sf*. Tick **Side lengths** on the ribbon's Markup Format tab to label each side with its length, and untick **Total area** to show only the sides (the area is still listed in the Markups list and the Measurements panel).
 
 ## More options (Properties panel)
 

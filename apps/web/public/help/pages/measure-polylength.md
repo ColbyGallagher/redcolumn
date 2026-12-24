@@ -10,7 +10,7 @@ Measures the total length along a path with several sections: pipe runs, cable r
 
    ![A polylength along a path](img/measure-polylength.png)
 
-The total of all sections is shown. Tick **Segment lengths** in the ribbon to label each section with its own length too.
+The total of all sections is shown. Tick **Segment lengths** in the ribbon to label each section with its own length too, and untick **Total length** to show only the sections' lengths (the total is still listed in the Markups list and the Measurements panel).
 
 > **Tip:** Clicked in the wrong place? Press [[Backspace]] to remove the last point.
 

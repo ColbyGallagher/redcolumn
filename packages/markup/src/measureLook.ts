@@ -27,6 +27,26 @@ function fromBluebeam(r: PdfDictValue): boolean {
 }
 
 /**
+ * Our own polylength's or area's style with the labels Revu's Show Caption now gives it, where its flags
+ * no longer say what we saved from `/NBData`'s style; null where they still agree. No value ticked (128)
+ * hides the total and leaves the segment lengths only if Show Segment Values is on; a value ticked shows
+ * the total. /Cap turns the whole label off or on.
+ */
+export function editedCaption(m: Pick<Markup, 'type' | 'style'>, r: PdfDictValue): MarkupStyle | null {
+  if ((m.type !== 'polylength' && m.type !== 'area') || typeof r.MeasurementTypes !== 'number') return null;
+  const { showLabel, showTotalLabel, ...rest } = m.style;
+  if (r.Cap === false) return showLabel === false ? null : { ...m.style, showLabel: false };
+  // We save a hidden label as /Cap false: true means it was turned on since.
+  const turnedOn = showLabel === false && r.Cap === true;
+  const label = showLabel === undefined || turnedOn ? {} : { showLabel };
+  if (r.MeasurementTypes !== 128) return turnedOn || showTotalLabel === false ? { ...rest, ...label } : null;
+  const segments = r.Segments === true;
+  const ourSegments = m.type === 'polylength' ? m.style.showSegmentLabels !== false : m.style.showSegmentLabels === true;
+  if (!turnedOn && showTotalLabel === false && segments === ourSegments) return null;
+  return { ...rest, ...label, showTotalLabel: false, showSegmentLabels: segments };
+}
+
+/**
  * The style that draws an imported measurement as Bluebeam does: plain text with nothing behind it,
  * and (from `/APDraw`, what its appearance draws) the labels it shows, where they sit and which way
  * they read, and the size of its arrowheads and angle arc. Empty for other markups and other tools.
@@ -45,6 +65,11 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   // A polylength's own Show Segment Values switch.
   const ownSegments = type === 'polylength' && typeof r.Segments === 'boolean' ? r.Segments : undefined;
   if (ownSegments === false) look.showSegmentLabels = false;
+  // No value ticked but Show Segment Values on: a polylength shows its segments' lengths, an area its
+  // sides', without the total.
+  const noTotal = (type === 'polylength' || type === 'area') && r.Cap !== false && r.MeasurementTypes === 128 && r.Segments === true;
+  if (noTotal) look.showTotalLabel = false;
+  if (noTotal && type === 'area') look.showSegmentLabels = true;
   const draw = dict(r.APDraw);
   if (!draw) return look;
   const texts = arr(draw.Texts).map((t) => {
@@ -77,6 +102,14 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
 
   const captionLines = (str(r.Contents) ?? '').split(/\r\n?|\n/).map((l) => l.trim());
   const value = captionLines.at(-1)!;
+  // With the total off, every text drawn is a segment's (or a label line).
+  if (noTotal) {
+    const labels = captionLines.slice(0, -1).filter(Boolean);
+    const closed = type === 'area';
+    look.segmentLabelShifts = segmentShifts(shape, texts.filter((t) => !labels.includes(t.text.trim())), closed ? points.length : points.length - 1, closed) ?? undefined;
+    if (!look.segmentLabelShifts) delete look.segmentLabelShifts;
+    return look;
+  }
   const main = texts.find((t) => value && t.text.endsWith(value)) ?? texts[0]!;
   const last = points.length - 1;
   const [from, to] = type === 'polylength' ? [points[last - 1]!, points[last]!] : type === 'radius' ? [points[0]!, points[last]!] : [points[0]!, points[1]!];
@@ -108,16 +141,24 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
     const count = sided ? points.length : last;
     if (sided && segments.length) look.showSegmentLabels = true;
     if (!segments.length || ownSegments === false) look.showSegmentLabels = false;
-    else if (segments.length === count) {
-      look.segmentLabelShifts = segments.map((t, i) => {
-        const [a, b] = [points[i]!, points[(i + 1) % points.length]!];
-        const bulge = shape.extra?.bulges?.[i] ?? 0;
-        const mid = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        return [round(t.at[0] - mid[0]!), round(t.at[1] - mid[1]!)];
-      });
+    else {
+      const shifts = segmentShifts(shape, segments, count, sided);
+      if (shifts) look.segmentLabelShifts = shifts;
     }
   }
   return look;
+}
+
+/** Each segment's drawn text as its offset from the segment's middle, where there is one text per segment; else null. */
+function segmentShifts(shape: Shape, segments: { at: Point }[], count: number, closed: boolean): [number, number][] | null {
+  const { points } = shape;
+  if (segments.length !== count) return null;
+  return segments.map((t, i) => {
+    const [a, b] = [points[i]!, points[closed ? (i + 1) % points.length : i + 1]!];
+    const bulge = shape.extra?.bulges?.[i] ?? 0;
+    const mid = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    return [round(t.at[0] - mid[0]!), round(t.at[1] - mid[1]!)];
+  });
 }
 
 /** A formatted value's number, unit and the size of its last decimal place. */

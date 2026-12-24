@@ -35,7 +35,7 @@ function pngBytes(image: Image): Buffer {
   return PNG.sync.write(png);
 }
 
-function dataUri(image: Image): string {
+export function dataUri(image: Image): string {
   return `data:image/png;base64,${pngBytes(image).toString('base64')}`;
 }
 

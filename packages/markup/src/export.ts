@@ -16,7 +16,7 @@ import { stampLayout, stampTick } from './stamp';
 import { TYPE_INFO } from './types';
 import { boundsOf, bulgeToCubic, contentBox, expandCurves, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, MITER_LIMIT, rotatePoint, rotationCentre, threadReplies, type CubicCurve, type Markup, type MarkupStyle, type MarkupType, type Point, type Reply, type StatusChange } from './model';
 import { baseTextStyle, spansOf, styleRuns } from './textSpans';
-import { brokenAroundLabels, dimensionText, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines } from './render';
+import { brokenAroundLabels, dimensionText, drawnLabels, labelBox, lineGap, measurementLabel, segmentLabels, textBaselineOffset, textBoxLines, totalShown } from './render';
 import { hatchDraw, resolveHatch, type HatchDraw } from './hatches';
 import { blendsFillOnly, dashPattern, HATCH_PATTERNS, pdfBlendName, labelStyle, lineEnds, styleCapabilities, textColor, type LineEnding } from './style';
 import { daFontName, fontKeyword, fontPermissions, isNamedFont, isTrueTypeOutline, type FontKeyword } from './fonts';
@@ -751,8 +751,7 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
     resources.ColorSpace = { CsH: ['Pattern', 'DeviceRGB'] };
   }
 
-  const whole = measurementLabel(m, ctx.scale);
-  for (const label of whole ? [whole, ...segmentLabels(m, ctx.scale)] : []) {
+  for (const label of drawnLabels(m, ctx.scale)) {
     const font = ctx.fonts.get(standardFont(style, true))!;
     const { size, background } = labelStyle(m);
     const texts = label.lines.map((l) => safeText(font, l));
@@ -1135,11 +1134,10 @@ function boundsWithText(ctx: Ctx, m: Markup): { x: number; y: number; w: number;
     x1 = Math.max(x1, cx + rx);
     y1 = Math.max(y1, cy + ry);
   };
-  const label = measurementLabel(m, ctx.scale);
   const labelFont = ctx.fonts.get(standardFont(m.style, true));
-  if (label && labelFont) {
+  if (labelFont) {
     const { size } = labelStyle(m);
-    for (const l of [label, ...segmentLabels(m, ctx.scale)]) {
+    for (const l of drawnLabels(m, ctx.scale)) {
       const box = labelBox(l.lines.map((t) => safeText(labelFont, t)), size, (t) => labelFont.widthOfTextAtSize(t, size));
       const [rx, ry] = [box.w / 2, box.h / 2];
       // A turned label reaches as far as its corners do.
@@ -1451,6 +1449,8 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
         ...(m.type === 'polylength' ? { IT: 'PolyLineDimension', LE: le, RiseDrop: 0 } : { IT: 'PolyLineAngle' }),
         MeasurementTypes: REVU_MEASUREMENT_TYPES[m.type]!,
         ...revuCaption(m),
+        // Total turned off: Revu's Show Caption with no value ticked (128) shows only the segment values.
+        ...(m.type === 'polylength' && !totalShown(m) ? { MeasurementTypes: 128, Segments: m.style.showSegmentLabels !== false } : {}),
       };
       break;
     case 'area':
@@ -1464,6 +1464,8 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
         Measure: measureDict(ctx.scale),
         ...(REVU_MEASUREMENT_TYPES[m.type] ? { MeasurementTypes: REVU_MEASUREMENT_TYPES[m.type] } : {}),
         ...revuCaption(m),
+        // Total turned off: no value ticked (128); Show Segment Values as its side lengths are.
+        ...(m.type === 'area' && !totalShown(m) ? { MeasurementTypes: 128, Segments: m.style.showSegmentLabels === true } : {}),
         ...revuDepth(m, ctx.scale),
         // Cutouts as Bluebeam records them, so it measures them too.
         ...(holes.length ? { Cutouts: holes.map((h) => flat(h.map((p) => apply(matrix, p)))) } : {}),

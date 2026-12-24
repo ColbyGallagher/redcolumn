@@ -374,6 +374,17 @@ export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureL
   });
 }
 
+/** False for a Polylength or Area whose total is turned off (`showTotalLabel`); its segment or side lengths can still show. */
+export function totalShown(m: Pick<Markup, 'type' | 'style'>): boolean {
+  return !((m.type === 'polylength' || m.type === 'area') && m.style.showTotalLabel === false);
+}
+
+/** The labels drawn on a measurement: its total (unless turned off) and its segments' lengths. None while its label is hidden. */
+export function drawnLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel[] {
+  const whole = measurementLabel(m, scale);
+  return whole ? [...(totalShown(m) ? [whole] : []), ...segmentLabels(m, scale)] : [];
+}
+
 /** A measurement label line's width, from the label font's standard metrics (as export measures it). */
 export function labelWidthOf(m: Markup): (s: string) => number {
   const { size } = labelStyle(m);
@@ -393,9 +404,7 @@ export function labelHit(m: Markup, p: Point, scale: Scale | undefined, toleranc
     return Math.abs(gx * cos + gy * sin) <= w / 2 + tolerance && Math.abs(-gx * sin + gy * cos) <= h / 2 + tolerance;
   };
   const { size } = labelStyle(m);
-  // The labels drawing shows: the total, then each segment's (none while the label is hidden).
-  const whole = measurementLabel(m, scale);
-  if ((whole ? [whole, ...segmentLabels(m, scale)] : []).some((l) => {
+  if (drawnLabels(m, scale).some((l) => {
     const { w, h } = labelBox(l.lines, size, widthOf);
     return inBox(l.at, l.angle, w, h);
   })) return true;
@@ -410,7 +419,7 @@ export function labelHit(m: Markup, p: Point, scale: Scale | undefined, toleranc
  * the markup), a locked markup, or a hidden label.
  */
 export function labelMoveKnob(m: Markup): Point | null {
-  if (m.locked || m.type === 'manual' || dimensionLine(m)) return null;
+  if (m.locked || m.type === 'manual' || dimensionLine(m) || !totalShown(m)) return null;
   const label = measurementLabel(m);
   if (!label) return null;
   const size = m.style.fontSize ?? 10;
@@ -825,8 +834,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       }
     }
   }
-  const whole = measurementLabel(m, scale);
-  for (const label of whole ? [whole, ...segmentLabels(m, scale)] : []) {
+  for (const label of drawnLabels(m, scale)) {
     const { size, background } = labelStyle(m);
     ctx.font = cssFont(style, size, true);
     ctx.textAlign = 'center';

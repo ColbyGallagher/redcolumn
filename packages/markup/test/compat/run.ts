@@ -4,6 +4,12 @@
 //   REDCOLUMN_COMPAT_DIR  folder with the Revu-made sample PDF and BAX (default: reference_data at the repo root)
 //   REVU_SETTINGS_DIR     Revu's settings folder (.btx, .blx, .bhx, .bpx). Without it those files are not run.
 //   REDCOLUMN_PYTHON      python with pypdf; PyMuPDF (fitz) is needed for the render check. Default: python.
+//   REDCOLUMN_COMPAT_PDF  one more PDF of your own to run through the PDF checks. It stays on your machine:
+//                         with it, nothing is written into the repository.
+//   REDCOLUMN_COMPAT_OUT  write compat-results.json, compatibility.md and matrix.html here instead of the
+//                         usual places (`pnpm compat` does this, so a check never changes docs/).
+//
+// Synthetic fixtures (synthetic.ts) are built into a temporary folder on every run.
 //
 //   pnpm --filter @nb/markup compat
 //
@@ -29,15 +35,19 @@ import { DEFAULT_STATUSES } from '../../src/columns.ts';
 import { markupsFromXfdf, markupsToXfdf } from '../../src/xfdf.ts';
 import type { Markup, MarkupStyle, MarkupType } from '../../src/model.ts';
 import type { Dropped } from '../../src/diagnostics.ts';
+import { makeTempDir, removeTempDir } from '../../../../scripts/lib/safe-node.mjs';
 import { DEFAULT_SCALE } from '../../../measure/src/index.ts';
-import { renderMatrix, type Cell, type FixtureRecord, type Results, type Table } from './matrix.ts';
-import { makeTempDir } from '../../../../scripts/lib/safe-node.mjs';
+import { renderMatrix, renderMatrixHtml, type Cell, type FixtureRecord, type Results, type Table } from './matrix.ts';
+import { buildSyntheticFixtures } from './synthetic.ts';
+import { parseXml, type XmlElement } from '../../src/xml.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(here, '../../../..');
 const COMPAT_DIR = resolve(process.env.REDCOLUMN_COMPAT_DIR ?? join(REPO, 'reference_data'));
 const SETTINGS_DIR = process.env.REVU_SETTINGS_DIR ? resolve(process.env.REVU_SETTINGS_DIR) : null;
 const PYTHON = process.env.REDCOLUMN_PYTHON ?? 'python';
+const LOCAL_PDF = process.env.REDCOLUMN_COMPAT_PDF ? resolve(process.env.REDCOLUMN_COMPAT_PDF) : null;
+const OUT_DIR = process.env.REDCOLUMN_COMPAT_OUT ? resolve(process.env.REDCOLUMN_COMPAT_OUT) : null;
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 
 // ---- Features ----------------------------------------------------------------------------------
@@ -137,7 +147,7 @@ const notRun = (t: Table, col: string, reason: string, row?: string) => (t.notRu
 interface ManifestEntry {
   id: string;
   format: 'pdf' | 'bax' | 'xfdf' | 'fdf' | 'btx' | 'blx' | 'bhx' | 'bpx';
-  base: 'compat' | 'settings';
+  base: 'compat' | 'settings' | 'synthetic';
   /** A file in the base folder. */
   path?: string;
   /** Every file in the base folder with this extension, instead of one path. */
@@ -146,7 +156,7 @@ interface ManifestEntry {
   pair?: string;
   /** The rows a fixture was made to cover: while it is missing, only they read Not run (test/compat/revu-fixtures.md says how to make it). */
   covers?: string[];
-  source: 'revu' | 'synthetic';
+  source: FixtureRecord['source'];
 }
 
 interface Fixture extends ManifestEntry {
@@ -154,10 +164,10 @@ interface Fixture extends ManifestEntry {
   name: string;
 }
 
-function expand(entries: ManifestEntry[], skipped: string[]): Fixture[] {
+function expand(entries: ManifestEntry[], syntheticDir: string, skipped: string[]): Fixture[] {
   const out: Fixture[] = [];
   for (const e of entries) {
-    const dir = e.base === 'compat' ? COMPAT_DIR : SETTINGS_DIR;
+    const dir = e.base === 'compat' ? COMPAT_DIR : e.base === 'synthetic' ? syntheticDir : SETTINGS_DIR;
     if (!dir) {
       skipped.push(`${e.id}: REVU_SETTINGS_DIR is not set`);
       continue;
@@ -364,24 +374,29 @@ interface PdfRun {
 }
 
 const pdfRuns = new Map<string, PdfRun>();
-async function pdfRun(file: string, bytes: Uint8Array): Promise<PdfRun> {
+export async function pdfRun(file: string, bytes: Uint8Array): Promise<PdfRun> {
   const cached = pdfRuns.get(file);
   if (cached) return cached;
   const p = await pipeline(bytes);
   const dir = makeTempDir('redcolumn-compat-');
   const rt = join(dir, 'roundtrip.pdf');
   const ed = join(dir, 'edited.pdf');
-  writeFileSync(rt, p.roundtrip);
-  writeFileSync(ed, p.edited);
-  const run: PdfRun = {
-    pipeline: p,
-    items: await annotationItems(bytes),
-    unedited: compare(file, rt, false),
-    edited: compare(file, ed, true),
-    pages: (await PDFDocument.load(bytes, { updateMetadata: false })).getPageCount(),
-  };
-  pdfRuns.set(file, run);
-  return run;
+  // Both are full copies of the file, which may be a private one: they go once compared.
+  try {
+    writeFileSync(rt, p.roundtrip);
+    writeFileSync(ed, p.edited);
+    const run: PdfRun = {
+      pipeline: p,
+      items: await annotationItems(bytes),
+      unedited: compare(file, rt, false),
+      edited: compare(file, ed, true),
+      pages: (await PDFDocument.load(bytes, { updateMetadata: false })).getPageCount(),
+    };
+    pdfRuns.set(file, run);
+    return run;
+  } finally {
+    removeTempDir(dir);
+  }
 }
 
 function recordPdf(results: Results, fx: Fixture, run: PdfRun) {
@@ -488,6 +503,77 @@ async function recordFdf(results: Results, fx: Fixture, fdf: Uint8Array, pdf: Ui
   }
   for (const [feature, row] of perRow) add(t, feature, 'FDF round trip', row.items, row.failed, revu, row.extra);
   return read;
+}
+
+/** The row of an XFDF annotation element, by its name. */
+const XFDF_ROWS: Record<string, string> = {
+  highlight: 'Text markup',
+  underline: 'Text markup',
+  strikeout: 'Text markup',
+  squiggly: 'Text markup',
+  text: 'Notes & text',
+  freetext: 'Notes & text',
+  square: 'Shapes & lines',
+  circle: 'Shapes & lines',
+  line: 'Shapes & lines',
+  polygon: 'Shapes & lines',
+  polyline: 'Shapes & lines',
+  ink: 'Shapes & lines',
+  stamp: 'Stamps',
+  fileattachment: 'Attachments',
+};
+
+/**
+ * An XFDF file another tool wrote: every annotation element in it is an item, and must be read as a
+ * markup (by its name) that then round trips through our XFDF. A nested pop-up is an item of its own,
+ * which comes through only if its position and open state do. An attachment must bring its file.
+ * Replies are counted with the markup they answer. Returns the number of markups read.
+ */
+function recordXfdfFile(results: Results, fx: Fixture, xml: string): number {
+  const t = results.annotations;
+  const revu = fx.source === 'revu';
+  const read = markupsFromXfdf(xml, () => IDENTITY);
+  const back = new Map(markupsFromXfdf(markupsToXfdf(read, () => IDENTITY), () => IDENTITY).map((m) => [m.id, m]));
+  const byId = new Map(read.map((m) => [m.id, m]));
+  const local = (e: XmlElement) => e.tagName.replace(/^.*:/, '').toLowerCase();
+  const annots = (function find(e: XmlElement): XmlElement | undefined {
+    return e.children.find((c) => local(c) === 'annots') ?? e.children.map(find).find(Boolean);
+  })(parseXml(xml));
+  const names = new Set<string>();
+  for (const e of annots?.children ?? []) {
+    if (e.attrs.inreplyto) continue;
+    const tag = local(e);
+    const label = `${fx.name} · ${tag} ${e.attrs.name ?? ''}`.trimEnd();
+    const row = XFDF_ROWS[tag] ?? 'Other';
+    names.add(e.attrs.name ?? '');
+    const m = e.attrs.name ? byId.get(e.attrs.name) : undefined;
+    let problem = m ? differences(m, back.get(m.id)) : 'not read from the XFDF';
+    if (m && !problem && tag === 'fileattachment' && e.children.some((c) => local(c) === 'data') && !m.attachment?.data) problem = 'the attached file is not read';
+    if (m && !problem && tag === 'stamp' && m.type !== 'stamp' && m.type !== 'image') problem = `read as ${m.type}, not a stamp`;
+    add(t, row, 'XFDF round trip', 1, problem ? [`${label}: ${problem}`] : [], revu);
+    for (const p of e.children.filter((c) => local(c) === 'popup')) {
+      // Where it sits and whether it is open must be read, and come back the same.
+      const name = `${label} pop-up${p.attrs.open === 'yes' ? ' (open)' : ''}`;
+      add(t, 'Pop-ups', 'XFDF round trip', 1, m ? popupDifferences(p, m, back.get(m.id)).map((d) => `${name}: ${d}`) : [`${name}: its markup was not read`], revu);
+    }
+  }
+  const extra = read.filter((m) => !names.has(m.id)).map((m) => `${fx.name} · ${m.type} ${m.id}: read but not an element of the XFDF`);
+  if (extra.length) add(t, 'Other', 'XFDF round trip', 0, [], revu, extra);
+  return read.length;
+}
+
+/** How a markup's pop-up as read (identity page matrix) differs from its `<popup>` element, and after a round trip. */
+function popupDifferences(e: XmlElement, read: Markup, back: Markup | undefined): string[] {
+  const n = (e.attrs.rect ?? '').split(/[,\s]+/).map(Number);
+  const want = { x: Math.min(n[0]!, n[2]!), y: Math.min(n[1]!, n[3]!), w: Math.abs(n[2]! - n[0]!), h: Math.abs(n[3]! - n[1]!) };
+  const open = e.attrs.open === 'yes' || e.attrs.open === 'true';
+  const near = (a: typeof want, b: typeof want) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.w - b.w) < 0.01 && Math.abs(a.h - b.h) < 0.01;
+  if (!read.popup) return ['not read'];
+  const d: string[] = [];
+  if (!near(read.popup.rect, want)) d.push('position not read');
+  if (read.popup.open !== open) d.push('open state not read');
+  if (!back?.popup || !near(back.popup.rect, read.popup.rect) || back.popup.open !== read.popup.open) d.push('not the same after a round trip');
+  return d;
 }
 
 /** What did not come back the same, or null when the markup came back as it was. */
@@ -598,7 +684,14 @@ async function main() {
   const skipped: string[] = [];
   const results: Results = { annotations: newTable(ANNOTATION_ROWS, ANNOTATION_COLUMNS), exchange: newTable(EXCHANGE_ROWS, EXCHANGE_COLUMNS), fixtures: [], skipped };
   if (!existsSync(COMPAT_DIR)) skipped.push(`REDCOLUMN_COMPAT_DIR not found: ${COMPAT_DIR}`);
-  const fixtures = expand(manifest.fixtures, skipped);
+  // A fresh private folder, made here and not on import (matrix.test.ts imports this module).
+  const syntheticDir = makeTempDir('redcolumn-compat-synthetic-');
+  // Removed however the run ends, including a fixture build that throws.
+  process.once('exit', () => removeTempDir(syntheticDir));
+  await buildSyntheticFixtures(syntheticDir);
+  const fixtures = expand(manifest.fixtures, syntheticDir, skipped);
+  // Never counted as Revu-made (nothing says what wrote it), so it cannot turn a cell Supported.
+  if (LOCAL_PDF) fixtures.push({ id: 'local-pdf', format: 'pdf', base: 'compat', source: 'local', file: LOCAL_PDF, name: basename(LOCAL_PDF) });
 
   // Columns and rows that no fixture reached get a reason, so they read Not run rather than —.
   if (!existsSync(COMPAT_DIR)) for (const col of ANNOTATION_COLUMNS) notRun(results.annotations, col, 'REDCOLUMN_COMPAT_DIR not found');
@@ -662,9 +755,7 @@ async function main() {
         for (const s of read.skipped) results.skipped.push(`${fx.name}: ${s}`);
         rec.items = read.markups.length + read.skipped.length;
       } else if (fx.format === 'xfdf') {
-        const back = markupsFromXfdf(readFileSync(fx.file, 'utf8'), () => IDENTITY);
-        recordXfdf(results, fx, back);
-        rec.items = back.length;
+        rec.items = recordXfdfFile(results, fx, readFileSync(fx.file, 'utf8'));
       } else {
         await recordSettings(results, fx);
         rec.items = count(readFileSync(fx.file, 'utf8'), fx.format === 'btx' ? /<ToolChestItem\b/g : fx.format === 'blx' ? /<LineStyle\b/g : fx.format === 'bhx' ? /<Hatch\b/g : /<Column\b|<BSIColumnItem\b/g);
@@ -680,11 +771,14 @@ async function main() {
     }
   }
 
-  const outDir = existsSync(COMPAT_DIR) ? COMPAT_DIR : makeTempDir('redcolumn-compat-');
+  // A local PDF's name and markups must never reach the committed matrix.
+  const redirect = OUT_DIR ?? (LOCAL_PDF ? makeTempDir('redcolumn-compat-') : null);
+  const outDir = redirect ?? (existsSync(COMPAT_DIR) ? COMPAT_DIR : makeTempDir('redcolumn-compat-'));
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'compat-results.json'), JSON.stringify(results, null, 1) + '\n');
-  const docPath = join(REPO, 'docs', 'compatibility.md');
+  const docPath = redirect ? join(redirect, 'compatibility.md') : join(REPO, 'docs', 'compatibility.md');
   writeFileSync(docPath, renderMatrix(results) + '\n');
+  if (redirect) writeFileSync(join(redirect, 'matrix.html'), renderMatrixHtml(results));
   console.log(`results: ${join(outDir, 'compat-results.json')}`);
   console.log(`matrix:  ${docPath}`);
   for (const s of skipped) console.log(`NOT RUN: ${s}`);

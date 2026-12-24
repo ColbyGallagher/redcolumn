@@ -143,7 +143,7 @@ export {
 } from './table';
 export { lineRects, markupLines, selectRange, selectWords, wordAt, type WordBox } from './textSelect';
 export { align, arrangeUnits, centerOnPage, distribute, flip, matchSize, insidePolygon, insideRect, multiplyOffsets, paintedStyle, restack, scaledAbout, shapeBounds, touchesPolygon, touchesRect, type Alignment, type Axis } from './arrange';
-export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSource, handlePositions, labelHandles, labelMoveKnob, measurementLabel, segmentLabels, labelHit, onImageLoad, notifyImagesChanged, setVectorPainter, type VectorPainter, rotateHandle, textBaselineOffset, textBlockShift, textBoxLines, textMeasurer, type LineRun, type TextLine } from './render';
+export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSource, handlePositions, labelHandles, labelMoveKnob, measurementLabel, segmentLabels, drawnLabels, totalShown, labelHit, onImageLoad, notifyImagesChanged, setVectorPainter, type VectorPainter, rotateHandle, textBaselineOffset, textBlockShift, textBoxLines, textMeasurer, type LineRun, type TextLine } from './render';
 export { importAnnotations, isCustomNoteIcon, type ImportableAnnotation, type ImportResult } from './import';
 export { markupDigest, unchangedSinceImport } from './digest';
 export { autoSizedPoints, canAutoSize, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle } from './edits';

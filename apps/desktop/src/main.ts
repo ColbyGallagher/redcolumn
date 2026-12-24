@@ -1,6 +1,6 @@
 import { setStrings, t } from './i18n';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, screen, session, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -20,6 +20,7 @@ import { DEV_ORIGIN, isDev } from './dev';
 import { openIntoWindow } from './open-file';
 import { captureOpenFiles, LaunchQueue, type LaunchItem } from './launch';
 import { LINK_SCHEME } from './links';
+import { createCertificateVerifier, PinStore } from './pins';
 import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowlist, restoreLastDir, startDir } from './paths';
 import { SystemFonts, systemFontDirs } from './fonts';
 import { RevuSettings, revuSettingsRoot } from './revuSettings';
@@ -122,6 +123,14 @@ const anyUnsaved = () => [...windows.values()].some((w) => w.unsaved);
 let quitting = false;
 let windowStateStore: WindowStateStore | null = null;
 
+// Certificate pinning (pins.ts) depends on these two, so they stay, and they must come before the app
+// is ready. Over HTTP/2 Chromium reuses an open connection for another host name with the same address
+// and port when the certificate lists that name, without calling the verify function: one pinned
+// server could answer for another, or for an unpinned one. HTTP/3 (QUIC) shares connections the
+// same way.
+app.commandLine.appendSwitch('disable-http2');
+app.commandLine.appendSwitch('disable-quic');
+
 const smoke = isSmokeRun();
 // Before the lock: the lock belongs to the user-data folder, and a smoke run must not share the person's.
 if (smoke) app.setPath('userData', smokeUserData());
@@ -157,11 +166,17 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   for (const problem of policy.problems) console.warn(`Managed policy: ${problem}`);
   /** The message a refused call gives; the page hides what policy turns off, so it should never be seen. */
   const managed = (what: string) => new Error(`${what} is turned off by your organisation.`);
+  // Before any window or request: Chromium keeps a certificate's answer for half an hour. A host
+  // without a pin is checked as if this were not set (pins.ts).
+  const pins = new PinStore();
+  session.defaultSession.setCertificateVerifyProc(createCertificateVerifier(pins));
   const servers = new DesktopServers({
     dir: app.getPath('userData'),
     policy,
     cipher: safeStorage,
     openExternal: (url) => shell.openExternal(url),
+    pins,
+    hostedFetch: (input, init) => net.fetch(String(input), init),
   });
   await servers.load();
   registerAppProtocol(() => servers.allowedOrigins());

@@ -42,6 +42,7 @@ import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts
 import { OpPipeline, type OpPipelineHooks } from './pipeline.ts';
 import { registerProcessRoutes } from './processRoutes.ts';
 import { registerProjectRoutes } from './projectRoutes.ts';
+import { PdfAttemptLog } from './recovery.ts';
 import { registerReleaseRoutes } from './releaseRoutes.ts';
 import { registerReleaseJobs } from './releaseStore.ts';
 import { registerReviewRoutes } from './reviewRoutes.ts';
@@ -176,7 +177,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     new InProcessJobRunner({
       onError: (err, job) => logger.error({ err, jobId: job.id, jobName: job.name }, 'Background job failed'),
     });
-  registerPdfJobs(jobRunner, { db, blobStore, logger });
+  registerPdfJobs(jobRunner, { db, blobStore, logger, attempts: new PdfAttemptLog(config.blobDir, logger) });
   registerReleaseJobs(jobRunner, { db, logger, notifications: notificationDeps, broadcaster });
 
   const app = Fastify({

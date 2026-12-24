@@ -105,7 +105,16 @@ async function file() {
     // 14: a length with no value ticked, its appearance drawing only the line.
     measured({ Subtype: 'Line', IT: 'LineDimension', L: [320, 260, 380, 260], MeasurementTypes: 128 }, '320 260 m 380 260 l S'),
     // 15: a length with its caption off (/Cap false), though its appearance draws the value.
-    measured({ Subtype: 'Line', IT: 'LineDimension', L: [320, 300, 380, 300], Cap: false, Contents: text('423.33 mm') }, `320 300 m 380 300 l S ${label(line('423.33 mm', 350, 306))}`),
+    measured({ Subtype: 'Line', IT: 'LineDimension', L: [320, 300, 380, 300], Cap: false, Contents: text('423.33 mm') }, `320 300 m 380 300 l S ${label(line('423.33 mm', 350, 306))}`),    // 16: a polylength with no value ticked (/MeasurementTypes 128) but Show Segment Values on: only the segments' lengths, 8 pt off each.
+    measured(
+      { Subtype: 'PolyLine', IT: 'PolyLineDimension', Vertices: [200, 300, 300, 300, 300, 360], MeasurementTypes: 128, Segments: true },
+      `200 300 m 300 300 l 300 360 l S ${label(line('705.56 mm', 250, 308))} ${label(line('423.33 mm', 308, 330))}`,
+    ),
+    // 17: an area with no value ticked but Show Segment Values on: only its sides' lengths, 8 pt outside each.
+    measured(
+      { Subtype: 'Polygon', IT: 'PolygonDimension', Vertices: [200, 360, 300, 360, 300, 300, 200, 300], MeasurementTypes: 128, Segments: true },
+      `200 360 m 300 360 l 300 300 l 200 300 l s ${label(line('705.56 mm', 250, 368))} ${label(line('423.33 mm', 308, 330))} ${label(line('705.56 mm', 250, 292))} ${label(line('423.33 mm', 192, 330))}`,
+    ),
   ];
   page.node.set(PDFName.of('Annots'), ctx.obj(refs));
   return { bytes: await doc.save(), refs, width };
@@ -115,7 +124,7 @@ async function imported() {
   const { bytes, refs, width } = await file();
   const extras = (await readPdfExtras(bytes))!;
   const base = { rect: { x: 0, y: 0, w: 400, h: 400 }, color: '#ff0000', interior: null, opacity: 1, borderWidth: 1, contents: '', author: 'Pat', intent: '', cloudy: false, da: '', appData: '', flags: 4, vertices: [], ink: [], line: null, link: null };
-  const subtypes = ['Line', 'Polygon', 'PolyLine', 'PolyLine', 'Polygon', 'PolyLine', 'Polygon', 'Polygon', 'Line', 'Polygon', 'PolyLine', 'PolyLine', 'PolyLine', 'PolyLine', 'Line', 'Line'];
+  const subtypes = ['Line', 'Polygon', 'PolyLine', 'PolyLine', 'Polygon', 'PolyLine', 'Polygon', 'Polygon', 'Line', 'Polygon', 'PolyLine', 'PolyLine', 'PolyLine', 'PolyLine', 'Line', 'Line', 'PolyLine', 'Polygon'];
   const annots: ImportableAnnotation[] = refs.map((ref, index) => ({ ...base, index, objectNumber: ref.objectNumber, subtype: subtypes[index]! }));
   const { markups } = importAnnotations(0, annots, () => null, extras);
   // The scale as the file's /Measure gives it.
@@ -255,7 +264,7 @@ test('an imported Dimension has its text in the line', async () => {
 test('saving keeps untouched measurements exactly, and redraws an edited one the same way', async () => {
   const { bytes, markups } = await imported();
   const edited = markups.map((m) => (m.pdfAnnot?.index === 0 ? { ...m, points: [[100, 300], [280, 300]] as [number, number][] } : m));
-  const out = await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, edited, { imported: { 0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] } });
+  const out = await exportWithAnnotations(bytes.slice().buffer as ArrayBuffer, edited, { imported: { 0: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] } });
   assertValidPdf(out, 'edited Bluebeam measurement');
   const dicts = async (b: Uint8Array) => {
     const doc = await PDFDocument.load(b);
@@ -275,4 +284,27 @@ test('an appearance that draws through another form says nothing about what it s
   // Strings keep their escapes, and a matrix places them.
   const drawn = readAppearance('q 1 0 0 1 5 0 cm BT /Helv 10 Tf 1 0 0 1 10 20 Tm (a\\(b\\)\\260) Tj ET Q', [1, 0, 0, 1, 0, 0], () => 8)!;
   assert.deepEqual(drawn.texts, [{ text: 'a(b)°', at: [19, 23.5], dir: [1, 0] }]);
+});
+
+test("a Revu polylength showing only its segment values has its total turned off, its segments where drawn", async () => {
+  const { at, scale } = await imported();
+  const m = at(16);
+  assert.equal(m.style.showTotalLabel, false);
+  assert.notEqual(m.style.showLabel, false, 'the segments still show');
+  // Page space flips y (400 - y): the first segment runs (200, 100) to (300, 100), middle (250, 100), its
+  // text at (250, 92); the second (300, 100) to (300, 40), middle (300, 70), its text at (308, 70).
+  assert.deepEqual(m.style.segmentLabelShifts, [[0, -8], [8, 0]]);
+  assert.deepEqual(segmentLabels(m, scale).map((s) => s.text), ['705.56 mm', '423.33 mm']);
+});
+
+test('a Revu area showing only its side values has its total turned off and its sides on', async () => {
+  const { at, scale } = await imported();
+  const m = at(17);
+  assert.equal(m.style.showTotalLabel, false);
+  assert.equal(m.style.showSegmentLabels, true);
+  // Page space flips y (400 - y): corners (200, 40), (300, 40), (300, 100), (200, 100). The top side's
+  // middle is (250, 40) and its text (250, 32); the right side's (300, 70) and (308, 70); the bottom's
+  // (250, 100) and (250, 108); the left's (200, 70) and (192, 70).
+  assert.deepEqual(m.style.segmentLabelShifts, [[0, -8], [8, 0], [0, 8], [-8, 0]]);
+  assert.equal(segmentLabels(m, scale).length, 4);
 });
