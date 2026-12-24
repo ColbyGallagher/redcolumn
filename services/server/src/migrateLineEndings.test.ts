@@ -137,6 +137,19 @@ describe('migration line endings (Postgres 17)', { skip: !DATABASE_URL ? 'DATABA
     });
   }
 
+  it('refuses a lone carriage return, a byte order mark and a missing last newline', async () => {
+    const pool = await databaseFrom('lf');
+    for (const change of [
+      (text: string) => text.replace('\n', '\r'),
+      (text: string) => `\uFEFF${text}`,
+      (text: string) => text.trimEnd(),
+    ]) {
+      const dir = await checkout('lf');
+      await writeFile(join(dir, FIRST), change(LF[FIRST]!));
+      assert.deepEqual((await checkMigrations(pool, dir)).mismatched, [FIRST], String(change));
+    }
+  });
+
   for (const made of ['lf', 'crlf'] as const) {
     for (const opened of ['lf', 'crlf'] as const) {
       it(`refuses a changed migration: database from ${made} files, ${opened} files`, async () => {
