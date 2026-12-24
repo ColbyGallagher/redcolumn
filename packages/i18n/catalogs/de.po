@@ -3195,6 +3195,10 @@ msgstr "Unbekannte Funktion {v}. Spaltennamen stehen in [eckigen Klammern]."
 msgid "Without its sign"
 msgstr "Ohne Vorzeichen"
 
+#: apps/web/src/columns/subtotals.ts
+msgid "Avg {value}"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "3D Display & Scene"
 msgstr "3D-Anzeige & Szene"
@@ -6238,6 +6242,10 @@ msgid "Auto"
 msgstr "Automatisch"
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Average"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "Bluebeam’s checkmark: ticked off, separate from the status."
 msgstr "Das Häkchen von Bluebeam: abgehakt, unabhängig vom Status."
 
@@ -6260,6 +6268,10 @@ msgstr "Speichern noch nicht möglich: {value}"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Choices"
 msgstr "Auswahlmöglichkeiten"
+
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "Chosen from the column’s name; pick one to set it."
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
@@ -6369,6 +6381,10 @@ msgstr "Noch keine eigenen Spalten. Fügen Sie unten eine hinzu."
 msgid "No status"
 msgstr "Kein Status"
 
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "None (a rate, such as Unit Cost)"
+msgstr ""
+
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx
 msgid "Required"
 msgstr "Erforderlich"
@@ -6414,6 +6430,10 @@ msgid "Statuses markups can be given in the list and Properties. Reviewers see t
 msgstr "Status, die Markierungen in der Liste und in den Eigenschaften erhalten können. Prüfer sehen die Farbe neben jeder Markierung."
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Sum"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "The Spaces the markup lies in."
 msgstr "Die Räume, in denen die Markierung liegt."
 
@@ -6456,6 +6476,10 @@ msgstr "Die Beschriftung oder Blattnummer der Seite."
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "This document is read-only; columns can be viewed and exported but not changed."
 msgstr "Dieses Dokument ist schreibgeschützt; Spalten können angezeigt und exportiert, aber nicht geändert werden."
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
+msgid "Total"
+msgstr "Gesamt"
 
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Type"
@@ -11060,10 +11084,6 @@ msgstr "Mengenermittlung"
 #: apps/web/src/components/MarkupList.tsx
 msgid "Takeoff view: show the items of each measurement’s assembly, with their quantities, under it"
 msgstr ""
-
-#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
-msgid "Total"
-msgstr "Gesamt"
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Type text to match. !text excludes, =text is exact, >10 or <=5 compare numbers, (blank) finds empty cells."

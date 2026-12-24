@@ -3195,6 +3195,10 @@ msgstr "Fonction inconnue {v}. Les noms de colonnes se placent entre [crochets].
 msgid "Without its sign"
 msgstr "Sans son signe"
 
+#: apps/web/src/columns/subtotals.ts
+msgid "Avg {value}"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "3D Display & Scene"
 msgstr "Affichage et scène 3D"
@@ -6238,6 +6242,10 @@ msgid "Auto"
 msgstr "Auto"
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Average"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "Bluebeam’s checkmark: ticked off, separate from the status."
 msgstr "Coche de Bluebeam : cochée, distincte du statut."
 
@@ -6260,6 +6268,10 @@ msgstr "Enregistrement impossible pour l’instant : {value}"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Choices"
 msgstr "Choix"
+
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "Chosen from the column’s name; pick one to set it."
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
@@ -6369,6 +6381,10 @@ msgstr "Aucune colonne personnalisée pour l’instant. Ajoutez-en une ci-dessou
 msgid "No status"
 msgstr "Aucun statut"
 
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "None (a rate, such as Unit Cost)"
+msgstr ""
+
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx
 msgid "Required"
 msgstr "Obligatoire"
@@ -6414,6 +6430,10 @@ msgid "Statuses markups can be given in the list and Properties. Reviewers see t
 msgstr "Statuts que les marquages peuvent recevoir dans la liste et dans Propriétés. Les réviseurs voient la couleur à côté de chaque marquage."
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Sum"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "The Spaces the markup lies in."
 msgstr "Les espaces dans lesquels se trouve le marquage."
 
@@ -6456,6 +6476,10 @@ msgstr "Le libellé ou le numéro de feuille de la page."
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "This document is read-only; columns can be viewed and exported but not changed."
 msgstr "Ce document est en lecture seule ; les colonnes peuvent être consultées et exportées, mais pas modifiées."
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
+msgid "Total"
+msgstr "Total"
 
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Type"
@@ -11060,10 +11084,6 @@ msgstr "Métré"
 #: apps/web/src/components/MarkupList.tsx
 msgid "Takeoff view: show the items of each measurement’s assembly, with their quantities, under it"
 msgstr ""
-
-#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
-msgid "Total"
-msgstr "Total"
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Type text to match. !text excludes, =text is exact, >10 or <=5 compare numbers, (blank) finds empty cells."

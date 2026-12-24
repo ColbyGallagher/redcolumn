@@ -91,7 +91,7 @@ import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits 
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
-import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, QUICK_KEYS, QUICK_TOOLS_ID, RECENT_TOOLS_ID, RIGHT_BY_DEFAULT, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem } from './workspace/profiles';
+import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, QUICK_KEYS, QUICK_TOOLS_ID, RECENT_TOOLS_ID, RIGHT_BY_DEFAULT, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem, type ToolSet } from './workspace/profiles';
 import { dockAllOn, findPanel, movePanel, resetDock, resetOrder, zonePanels, type DockLayout, type DockZone } from './workspace/dockLayout';
 import { quickLayout } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
@@ -244,7 +244,7 @@ import { PagesPanel, resetThumbnails } from './components/PagesPanel';
 import { commandPages } from './commands/pageTargets';
 import { SearchPanel, type DocHit, type SearchMemory } from './components/SearchPanel';
 import { librarySource, openSource } from './search/sources';
-import { countsFromHits, type CountTool } from './search/countFromHits';
+import { countsFromHits, countToolFor, type CountTool } from './search/countFromHits';
 import { MenuBar, leftTitles, type BottomTab, type LeftTab } from './components/MenuBar';
 import { ModifyPanel } from './components/ModifyPanel';
 import { PageNav } from './components/PageNav';
@@ -594,6 +594,14 @@ function indexEntry(s: SheetInfo | undefined): SheetIndex['sheets'][number] {
 function marksFor(store: AppDocument): TaughtMark[] {
   return [...profiles.active().state.taughtMarks, ...(standardOf(store)?.marks ?? [])];
 }
+
+/** The Tool Library's count tools (not the Recent Tools), as Text and Symbol Search count with them. */
+const chestCountTools = (chests: readonly ToolSet[]): CountTool[] =>
+  chests
+    .filter((t) => t.id !== RECENT_TOOLS_ID)
+    .flatMap((t) => t.items)
+    .filter((i) => i.type === 'count')
+    .map((i): CountTool => ({ id: i.id, name: i.label || i.subject || 'Count', style: i.style, ...(i.subject ? { subject: i.subject } : {}), ...(i.label ? { label: i.label } : {}), ...(i.markups ? { markups: i.markups } : {}) }));
 
 /** The documents open in either pane, so an export never suggests (or silently replaces) one of them. */
 let openDocumentFiles: () => readonly { id: string; name: string }[] = () => [];
@@ -11065,11 +11073,7 @@ export function App() {
                 : undefined
             }
             readOnly={activeReadOnly}
-            countTools={ws.toolChests
-              .filter((t) => t.id !== RECENT_TOOLS_ID)
-              .flatMap((t) => t.items)
-              .filter((i) => i.type === 'count')
-              .map((i): CountTool => ({ id: i.id, name: i.label || i.subject || 'Count', style: i.style, ...(i.subject ? { subject: i.subject } : {}), ...(i.label ? { label: i.label } : {}), ...(i.markups ? { markups: i.markups } : {}) }))}
+            countTools={chestCountTools(ws.toolChests)}
             onApplyCount={
               activeOpen
                 ? (found, tool) => {
@@ -13396,7 +13400,9 @@ export function App() {
                   return;
                 }
                 if (action === 'count') {
-                  made.push(...countsFromHits(hits.map((h) => ({ pageIndex: h.pageIndex, point: h.match.center })), { base, style: styles.count, subject: 'Symbol Search' }));
+                  // Made as the count tool that was armed (its subject, look, label and layer), not as "Symbol Search".
+                  const tool = countToolFor(c.tools.toolBeforeSearch(), chestCountTools(ws.toolChests), styles.count, c.tools.getState().defaults.count?.subject);
+                  made.push(...countsFromHits(hits.map((h) => ({ pageIndex: h.pageIndex, point: h.match.center })), { base, style: styles.count, subject: 'Symbol Search', tool }));
                 } else {
                   for (const h of hits) {
                     const r = h.match.rect;

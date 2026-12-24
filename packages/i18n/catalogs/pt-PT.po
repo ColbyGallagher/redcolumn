@@ -3195,6 +3195,10 @@ msgstr "Função desconhecida {v}. Os nomes das colunas vão entre [parênteses 
 msgid "Without its sign"
 msgstr "Sem o sinal"
 
+#: apps/web/src/columns/subtotals.ts
+msgid "Avg {value}"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "3D Display & Scene"
 msgstr "Visualização e cena 3D"
@@ -6238,6 +6242,10 @@ msgid "Auto"
 msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Average"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "Bluebeam’s checkmark: ticked off, separate from the status."
 msgstr "A marca de verificação do Bluebeam: assinalada, separada do estado."
 
@@ -6260,6 +6268,10 @@ msgstr "Ainda não é possível guardar: {value}"
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Choices"
 msgstr "Opções"
+
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "Chosen from the column’s name; pick one to set it."
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "Columns ({count})"
@@ -6369,6 +6381,10 @@ msgstr "Ainda não há colunas personalizadas. Adicione uma abaixo."
 msgid "No status"
 msgstr "Sem estado"
 
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "None (a rate, such as Unit Cost)"
+msgstr ""
+
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx
 msgid "Required"
 msgstr "Obrigatório"
@@ -6414,6 +6430,10 @@ msgid "Statuses markups can be given in the list and Properties. Reviewers see t
 msgstr "Estados que as marcações podem ter na lista e nas Propriedades. Os revisores veem a cor junto a cada marcação."
 
 #: apps/web/src/components/ColumnsDialog.tsx
+msgid "Sum"
+msgstr ""
+
+#: apps/web/src/components/ColumnsDialog.tsx
 msgid "The Spaces the markup lies in."
 msgstr "Os espaços em que a marcação se encontra."
 
@@ -6456,6 +6476,10 @@ msgstr "A etiqueta ou o número de folha da página."
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "This document is read-only; columns can be viewed and exported but not changed."
 msgstr "Este documento é só de leitura; as colunas podem ser vistas e exportadas, mas não alteradas."
+
+#: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
+msgid "Total"
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/takeoff/reports.ts
 msgid "Type"
@@ -11059,10 +11083,6 @@ msgstr "Medições"
 
 #: apps/web/src/components/MarkupList.tsx
 msgid "Takeoff view: show the items of each measurement’s assembly, with their quantities, under it"
-msgstr ""
-
-#: apps/web/src/components/MarkupList.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/model3d/Review.tsx apps/web/src/takeoff/reports.ts
-msgid "Total"
 msgstr ""
 
 #: apps/web/src/components/MarkupList.tsx

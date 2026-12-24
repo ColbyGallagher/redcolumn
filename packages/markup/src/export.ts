@@ -2152,6 +2152,8 @@ function writeColumns(doc: PDFDocument, columns: readonly CustomColumn[], used: 
     if (c.type === 'number' || c.type === 'formula') {
       if (!d.has(PDFName.of('Format'))) d.set(PDFName.of('Format'), PDFName.of('Normal'));
       if (c.decimals !== undefined && d.lookupMaybe(PDFName.of('Precision'), PDFNumber)?.asNumber() !== c.decimals) d.set(PDFName.of('Precision'), PDFNumber.of(c.decimals));
+      // How the column is totalled is ours (Bluebeam has no such setting): a private key, written only once set.
+      if (c.total && nameValue(d, 'NBTotal') !== c.total) d.set(PDFName.of('NBTotal'), PDFName.of(c.total));
     }
     if (c.type === 'formula' && c.formula) setText('Expression', c.formula);
     if (c.type === 'date' && !d.has(PDFName.of('Format'))) d.set(PDFName.of('Format'), pdfText('MM/dd/yyyy'));

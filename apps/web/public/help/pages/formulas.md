@@ -8,7 +8,7 @@ Put a value's name in square brackets: `[Length]`, `[Unit Cost]`, `[Wall Height]
 
 | In | You can name |
 |---|---|
-| A calculation column | any column of the Markups list: `[Length]`, `[Area]`, `[Page]`, `[Status]` and your own columns |
+| A calculation column | any column of the Markups list: `[Length]`, `[Area]`, `[Page]`, `[Status]` and your own columns; `[Quantity]` (or `[Qty]`) is the Measurement column, unless a column of yours has that name |
 | An assembly item | the measurement's `[Quantity]`, `[Length]`, `[Perimeter]`, `[Area]`, `[Volume]`, `[Wall Area]`, `[Depth]` and `[Count]`; any number or calculation column; and the assembly's variables |
 
 Lengths, areas and volumes are in the page's units: feet and square feet on a feet scale, metres and square metres on a metric one.

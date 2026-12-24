@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { DEFAULT_STYLES, type CustomColumn, type Markup } from '@nb/markup';
-import { DEFAULT_SCALE } from '@nb/measure';
+import { calibratedScale, DEFAULT_SCALE } from '@nb/measure';
 import type { SheetInfo } from '@nb/sheets';
 import type { CellContext } from '../columns/listColumns.ts';
 import {
@@ -21,7 +21,7 @@ import {
   serializeBcf,
   type BcfConfig,
 } from './bcf.ts';
-import { buildSummary, type SummarySource } from './exportSummary.ts';
+import { buildSummary, sumRows, type SummarySource, type Table } from './exportSummary.ts';
 
 const real = readFileSync(new URL('./fixtures/batch-config.bcf', import.meta.url), 'utf8');
 
@@ -236,4 +236,161 @@ test('the last export\'s choices come back with the new title and without filter
   assert.equal(back.Columns.find((c) => c.Key === 'Subject')!.Filter, undefined);
   assert.equal(rememberedChoices(null, 't'), null);
   assert.equal(rememberedChoices('not json', 't'), null);
+});
+
+test('totals are rows under their columns, one per unit, and the unit column is headed Unit', () => {
+  const base = defaultBcf('t', defaultColumns([], 'f.pdf', ['subject', 'measurement']));
+  const config: BcfConfig = { ...base, ExportFormat: 2, IncludeContent: true, IncludeTotals: true, IncludeUnits: true, Sorts: [{ Item1: 'Subject', Item2: true }] };
+  // Two 10 pt lines (lengths) and a 10 x 10 pt area: feet and square feet must not be added together.
+  const area = markup({ id: 'c', subject: 'Floor', type: 'area', points: [[0, 0], [10, 0], [10, 10], [0, 10]] });
+  const [file] = buildSummary(config, [source([markup({ id: 'a', subject: 'Wall', type: 'length' }), markup({ id: 'b', subject: 'Wall', type: 'length' }), area])]);
+  const pdf = file!.pdf!;
+  assert.deepEqual(pdf.columns.map((c) => c.label), ['Subject', 'Measurement', 'Unit']);
+  assert.deepEqual(pdf.totals, []);
+  const rows = pdf.rows.filter((r) => !r.total);
+  const totals = pdf.rows.filter((r) => r.total);
+  const lengthUnit = rows.find((r) => r.cells[0] === 'Wall')!.cells[2]!;
+  const areaUnit = rows.find((r) => r.cells[0] === 'Floor')!.cells[2]!;
+  assert.notEqual(lengthUnit, areaUnit);
+  const wall = Number(rows.find((r) => r.cells[0] === 'Wall')!.cells[1]);
+  const floor = Number(rows.find((r) => r.cells[0] === 'Floor')!.cells[1]);
+  // A total per subject, then a grand total for each unit.
+  assert.deepEqual(
+    totals.map((r) => r.cells),
+    [
+      ['Floor total', String(floor), areaUnit],
+      ['Wall total', String(wall * 2), lengthUnit],
+      [`Grand Total (${areaUnit})`, String(floor), areaUnit],
+      [`Grand Total (${lengthUnit})`, String(wall * 2), lengthUnit],
+    ],
+  );
+});
+
+test('a rate column such as Unit Cost is not totalled; an amount is', () => {
+  const cols: CustomColumn[] = [
+    { id: 'rate', name: 'Unit Cost', type: 'number' },
+    { id: 'cost', name: 'Cost', type: 'number' },
+  ];
+  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:rate', 'custom:cost'])), IncludeTotals: true, IncludeContent: false, FormatNumbers: false };
+  const src = source([markup({ id: 'a', subject: 'Door', fields: { rate: '4', cost: '8' } }), markup({ id: 'b', subject: 'Door', fields: { rate: '6', cost: '12' } })]);
+  src.ctx = { ...src.ctx, columns: cols };
+  const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
+  assert.deepEqual(lines, ['Subject,Unit Cost,Cost', 'Door,,20']);
+});
+
+test("a column's Total setting decides its total, whatever its name", () => {
+  const cols: CustomColumn[] = [
+    { id: 'rate', name: 'Unit Cost', type: 'number', total: 'average' },
+    { id: 'cost', name: 'Cost', type: 'number', total: 'none' },
+    { id: 'waste', name: 'Waste %', type: 'number', total: 'sum' },
+  ];
+  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:rate', 'custom:cost', 'custom:waste'])), IncludeTotals: true, IncludeContent: false, FormatNumbers: false };
+  const src = source([markup({ id: 'a', subject: 'Door', fields: { rate: '4', cost: '8', waste: '1' } }), markup({ id: 'b', subject: 'Door', fields: { rate: '6', cost: '12', waste: '2' } })]);
+  src.ctx = { ...src.ctx, columns: cols };
+  const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
+  // Unit Cost: (4 + 6) / 2 = 5, an average; Cost: set to none; Waste %: 1 + 2 = 3, set to sum.
+  assert.deepEqual(lines, ['Subject,Unit Cost,Cost,Waste %', 'Door,Avg 5,,3']);
+});
+
+test('feet and inches stay whole under IncludeUnits: one unit ft, one total', () => {
+  const base = defaultBcf('t', defaultColumns([], 'f.pdf', ['subject', 'measurement']));
+  const config: BcfConfig = { ...base, ExportFormat: 2, IncludeContent: true, IncludeTotals: true, IncludeUnits: true, Sorts: [{ Item1: 'Subject', Item2: true }] };
+  // A 10 pt line is 5.5 ft (5'-6"); a 10 * (24.5 / 12) / 5.5 pt line is 24.5 in = 2.041666… ft (2'-0 1/2").
+  const scale = calibratedScale(10, 5.5, 'ft');
+  const long = markup({ id: 'a', subject: 'Wall', type: 'length' });
+  const short = markup({ id: 'b', subject: 'Wall', type: 'length', points: [[0, 0], [(10 * (24.5 / 12)) / 5.5, 0]] });
+  const src = source([long, short]);
+  src.ctx = { ...src.ctx, scaleOf: () => scale };
+  const pdf = buildSummary(config, [src])[0]!.pdf!;
+  assert.deepEqual(pdf.columns.map((c) => c.label), ['Subject', 'Measurement', 'Unit']);
+  // Before the fix the second row was ["Wall", "2'-0", "1/2\""].
+  assert.deepEqual(pdf.rows.filter((r) => !r.total).map((r) => r.cells), [
+    ['Wall', `5'-6"`, 'ft'],
+    ['Wall', `2'-0 1/2"`, 'ft'],
+  ]);
+  // 5.5 + 2.041666… = 7.541666…, shown to two places: one total, not one per "unit".
+  assert.deepEqual(pdf.rows.filter((r) => r.total).map((r) => r.cells), [['Wall total', '7.54', 'ft']]);
+});
+
+test('totals read the numbers the way the number locale writes them', async () => {
+  const { setNumberLocale } = await import('@nb/i18n');
+  const cols: CustomColumn[] = [{ id: 'cost', name: 'Cost', type: 'number', decimals: 2, total: 'sum' }];
+  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:cost'])), IncludeTotals: true, IncludeContent: true, FormatNumbers: true };
+  const src = source([markup({ id: 'a', subject: 'Door', fields: { cost: '10.5' } }), markup({ id: 'b', subject: 'Door', fields: { cost: '2.25' } })]);
+  src.ctx = { ...src.ctx, columns: cols };
+  try {
+    setNumberLocale('de-DE');
+    const lines = buildSummary(config, [src])[0]!.text!.split('\r\n');
+    // The rows read "10,50" and "2,25": two decimals, so 10.5 + 2.25 = 12.75 (it was rounded to 13).
+    assert.deepEqual(lines, ['Subject,Cost', 'Door,"10,50"', 'Door,"2,25"', 'Door total,"12,75"']);
+  } finally {
+    setNumberLocale('en-US');
+  }
+});
+
+test('a total of numbers that are not finite is blank, not 0', () => {
+  const base = defaultBcf('t', defaultColumns([], 'f.pdf', ['subject', 'measurement']));
+  const config: BcfConfig = { ...base, ExportFormat: 2, IncludeContent: false, IncludeTotals: true, IncludeUnits: false, Sorts: [{ Item1: 'Subject', Item2: true }] };
+  const src = source([markup({ id: 'a', subject: 'Wall', type: 'length' }), markup({ id: 'b', subject: 'Wall', type: 'length' })]);
+  src.ctx = { ...src.ctx, scaleOf: () => ({ ...DEFAULT_SCALE, metersPerPoint: Infinity }) };
+  const rows = buildSummary(config, [src])[0]!.pdf!.rows;
+  // combine() has no finite number to add, so there is nothing to show (it was "0").
+  assert.deepEqual(rows.map((r) => r.cells[1]), ['']);
+});
+
+test('a group of 100,000 rows is totalled in a single pass without throwing', () => {
+  const n = 100_000;
+  const table: Table = {
+    columns: [
+      { id: 'Subject', label: 'Subject', width: 100 },
+      { id: 'Cost', label: 'Cost', width: 50, numeric: true, total: 'sum' },
+    ],
+    rows: Array.from({ length: n }, () => ({ texts: ['Wall', '1.50'], nums: [null, 1.5], color: '' })),
+  };
+  const t0 = performance.now();
+  const rows = sumRows('Wall', table, Array.from({ length: n }, (_, i) => i), 0, 'en-US');
+  // 100,000 * 1.5 = 150000, with the two decimals the rows show.
+  assert.deepEqual(rows.map((r) => r.texts), [['Wall', '150000.00']]);
+  assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
+});
+
+test('a total reads each column in the locale its cells were written in (measurements: number locale; numbers: only with FormatNumbers)', async () => {
+  const { setNumberLocale, numberLocale } = await import('@nb/i18n');
+  const mk = (measure: boolean, rows: [string, number][]): Table => ({
+    columns: [
+      { id: 'Subject', label: 'Subject', width: 100 },
+      { id: 'Q', label: 'Q', width: 50, numeric: true, ...(measure ? { measure: true } : { total: 'sum' as const }) },
+    ],
+    rows: rows.map(([t, n]) => ({ texts: ['Wall', t], nums: [null, n], color: '' })),
+  });
+  const total = (table: Table, formatNumbers: boolean) => sumRows('Wall', table, table.rows.map((_, i) => i), 0, formatNumbers ? numberLocale() : null)[0]!.texts[1];
+  try {
+    setNumberLocale('de-DE');
+    // Measurements are in de-DE even with FormatNumbers off: "1,500 m" has three decimals (it was read as 0: 2.75 → 3 m).
+    assert.equal(total(mk(true, [['1,500 m', 1.5], ['1,250 m', 1.25]]), false), '2.750 m');
+    // "1.500 mm" is a digit group, 0 decimals (it was read as 3: 1750.000 mm).
+    assert.equal(total(mk(true, [['1.500 mm', 1500], ['250 mm', 250]]), false), '1750 mm');
+    assert.equal(total(mk(true, [['1,500 m', 1.5], ['1,250 m', 1.25]]), true), '2,750 m');
+    assert.equal(total(mk(true, [['1.500 mm', 1500], ['250 mm', 250]]), true), '1750 mm');
+    // A number column with FormatNumbers off is plain: "1.5" and "1.25" have 1 and 2 decimals, point as the mark.
+    assert.equal(total(mk(false, [['1.5', 1.5], ['1.25', 1.25]]), false), '2.75');
+    assert.equal(total(mk(false, [['1,50', 1.5], ['1,25', 1.25]]), true), '2,75');
+    setNumberLocale('en-US');
+    assert.equal(total(mk(true, [['1,500 m', 1500], ['1,250 m', 1250]]), false), '2750 m');
+    assert.equal(total(mk(false, [['1.5', 1.5], ['1.25', 1.25]]), true), '2.75');
+  } finally {
+    setNumberLocale('en-US');
+  }
+});
+
+test('a cell without a number does not set the decimals of a total', () => {
+  const table: Table = {
+    columns: [
+      { id: 'Subject', label: 'Subject', width: 100 },
+      { id: 'Q', label: 'Q', width: 50, numeric: true, total: 'sum' },
+    ],
+    rows: [['10', 10], ['20', 20], ['v1.2345', null]].map(([t, n]) => ({ texts: ['Wall', t as string], nums: [null, n as number | null], color: '' })),
+  };
+  // 10 + 20 = 30 with no decimals; "v1.2345" is not a number (it made 30.0000).
+  assert.deepEqual(sumRows('Wall', table, [0, 1, 2], 0, 'en-US').map((r) => r.texts), [['Wall', '30']]);
 });

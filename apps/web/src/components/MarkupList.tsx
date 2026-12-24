@@ -22,6 +22,7 @@ import {
 } from '../columns/listColumns';
 import { updateWorkspace, useWorkspace, type MarkupListSettings } from '../workspace/profiles';
 import { askText } from './AskText';
+import { averageText, combine, isAdditive, listColumnTotal, subtotalsOf } from '../columns/subtotals';
 import { settings as settingsStore, useSettings } from '../settings/settings';
 import { ContextMenu, type MenuEntry } from './ContextMenu';
 import { FilterBuilderDialog } from './FilterBuilderDialog';
@@ -98,7 +99,7 @@ const ROW_GUESS = 30;
 
 /** A row of the list body: a group header, a markup, or a reply under its markup. */
 type Line =
-  | { kind: 'group'; label: string; count: number }
+  | { kind: 'group'; label: string; count: number; subtotals: Record<string, string> }
   | { kind: 'markup'; row: ListRowData; nested?: boolean }
   /** A group of markups (Group in the ribbon): its members follow, nested under it, as in Bluebeam. */
   | { kind: 'cluster'; groupId: string; rows: ListRowData[] }
@@ -221,7 +222,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
 
   const all = useMemo(() => listColumns(columnSet.columns), [columnSet.columns]);
   const layout = useMemo(() => resolveLayout(settings.columns, all), [settings.columns, all]);
-  const visible = layout.filter((c) => !c.hidden);
+  const visible = useMemo(() => layout.filter((c) => !c.hidden), [layout]);
   const ctx: CellContext = useMemo(
     () => ({ scaleOf, sheets, statuses: columnSet.statuses, columns: columnSet.columns, spaces, assemblies, idLabel: (m) => temporaryId(store, m.id) }),
     [scaleOf, sheets, columnSet, spaces, assemblies, store],
@@ -253,7 +254,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const lines = useMemo(() => {
     const out: Line[] = [];
     for (const { label, rows: list } of groups) {
-      if (groupBy) out.push({ kind: 'group', label, count: list.length });
+      if (groupBy) out.push({ kind: 'group', label, count: list.length, subtotals: subtotalsOf(list, visible, formatNumber) });
       if (groupBy && folded.has(label)) continue;
       const push = (row: ListRowData, nested: boolean) => {
         const threaded = threadReplies(row.markup.replies ?? []);
@@ -290,7 +291,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       }
     }
     return out;
-  }, [groups, groupBy, folded, closed, takeoff, assemblies, ctx]);
+  }, [groups, groupBy, folded, closed, takeoff, assemblies, ctx, visible]);
 
   // Unwrapped, every row is one fixed height (see the list's CSS), measured from the first markup
   // row. Wrapped, rows grow with their comments: each rendered row's height is measured and kept,
@@ -526,18 +527,14 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     }
     return out;
   }, [rows, scaleOf]);
-  const sums = visible.filter((c) => c.custom && (c.custom.type === 'number' || c.custom.type === 'formula'));
-  const sumOf = (key: string, decimals?: number) => {
-    let s = 0;
-    let any = false;
-    for (const r of rows) {
-      const n = r.cells[key]?.num;
-      if (n != null && Number.isFinite(n)) {
-        s += n;
-        any = true;
-      }
-    }
-    return any ? formatNumber(s, decimals) : '';
+  // Each number column as its Total setting says: summed, averaged, or left out (a rate such as Unit Cost).
+  const sums = visible.filter((c) => c.custom && (c.custom.type === 'number' || c.custom.type === 'formula') && isAdditive(c));
+  const sumOf = (c: (typeof visible)[number]) => {
+    const total = listColumnTotal(c);
+    const value = combine(rows.map((r) => r.cells[c.key]?.num), total);
+    if (value === null) return '';
+    const text = formatNumber(value, c.custom?.decimals);
+    return total === 'average' ? averageText(text) : text;
   };
 
   /** Markups a list edit applies to: the whole selection when this row is part of one. */
@@ -1024,12 +1021,21 @@ export const MarkupList = memo(function MarkupList(props: Props) {
               {lines.slice(start, end).map((line) => {
                 const treeKey = visible.some((c) => c.key === 'subject') ? 'subject' : visible[0]?.key;
                 if (line.kind === 'group') {
-                  const { label } = line;
+                  const { label, subtotals } = line;
+                  // The heading spans the columns up to the first one with a subtotal; each subtotal sits under its column.
+                  const first = visible.findIndex((c) => subtotals[c.key]);
+                  const span = first < 0 ? visible.length : Math.max(1, first);
                   return (
                     <tr key={`group:${label}`} data-key={`group:${label}`} className="group-row" onClick={() => toggleFold(label)}>
-                      <td colSpan={visible.length}>
+                      <td colSpan={span}>
                         <span className="fold">{folded.has(label) ? '▸' : '▾'}</span> {label} <span className="count">{line.count}</span>
                       </td>
+                      {first >= 0 &&
+                        visible.slice(span).map((c) => (
+                          <td key={c.key} className={`subtotal${c.align === 'right' ? ' num' : ''}`}>
+                            {subtotals[c.key] ?? ''}
+                          </td>
+                        ))}
                     </tr>
                   );
                 }
@@ -1237,7 +1243,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                 <tr>
                   {visible.map((c, i) => (
                     <td key={c.key} className={c.align === 'right' ? 'num' : ''}>
-                      {sums.includes(c) ? sumOf(c.key, (c.custom as CustomColumn).decimals) : i === 0 ? msg('Total') : ''}
+                      {sums.includes(c) ? sumOf(c) : i === 0 ? msg('Total') : ''}
                     </td>
                   ))}
                 </tr>

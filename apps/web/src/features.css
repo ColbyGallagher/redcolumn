@@ -968,7 +968,8 @@
 
 .markups-scroll {
   flex: 1;
-  min-height: 0;
+  /* A few rows at least, however much the toolbar above wraps; past that the dock scrolls. */
+  min-height: 96px;
   overflow: auto;
 }
 
@@ -1360,6 +1361,13 @@
   flex-direction: column;
   gap: 4px;
   margin-bottom: 12px;
+}
+
+/* `.modal input { flex: 1 }` is for rows; in this column it would squash the box to its text's height. */
+.modal .col-field > input:not([type='checkbox']):not([type='radio']):not([type='color']),
+.col-field > select,
+.col-field > textarea {
+  flex: none;
 }
 
 .col-field > span:first-child {
@@ -3348,6 +3356,12 @@ html.list-dragging * {
   user-select: none;
 }
 
+.markups tr.group-row td.subtotal {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .markups tr.group-row .fold {
   display: inline-block;
   width: 12px;
@@ -4510,6 +4524,17 @@ html.list-dragging * {
 
 .visual-search .vs-head {
   justify-content: space-between;
+}
+
+/* The buttons wrap inside the box rather than running out of it (and off the window). */
+.visual-search .vs-apply {
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+.visual-search {
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
 }
 
 .visual-search .vs-nav span {
