@@ -103,6 +103,14 @@ const BUNDLED = [
     note: "Search by meaning in the desktop app embeds page text with this model: the publisher\'s 8-bit quantised ONNX export and its tokenizer, unmodified, shipped as resources/semantic (revision 4262131b, apps/desktop/scripts/fetch-search-models.mjs).",
     file: 'mdbr-leaf-ir.txt',
   },
+  {
+    name: 'PostgreSQL',
+    version: '17.12',
+    licence: 'PostgreSQL',
+    homepage: 'https://www.postgresql.org',
+    note: 'Not in the installer: the desktop app downloads it when hosting on a computer is first set up, as a package built from EDB’s Windows binaries by apps/desktop/scripts/package-postgres.mjs. The package has its own licences folder, for PostgreSQL, the libraries beside it (two of them GNU LGPL) and the three Microsoft Visual C++ runtime files.',
+    file: 'postgresql.txt',
+  },
 ];
 
 const out = [
