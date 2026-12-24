@@ -23,13 +23,18 @@ const LF: Record<string, string> = {
   [SECOND]: 'CREATE TABLE doors (\n  id TEXT PRIMARY KEY,\n  room TEXT REFERENCES rooms\n);\n',
 };
 const crlf = (text: string): string => text.replaceAll('\n', '\r\n');
+/** Only the first line's ending changed. */
+const endFirstLineWith = (ending: string, text: string): string => {
+  const at = text.indexOf('\n');
+  return text.slice(0, at) + ending + text.slice(at + 1);
+};
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 type Ending = 'lf' | 'crlf' | 'mixed';
 const AS: Record<Ending, (text: string) => string> = {
   lf: (text) => text,
   crlf,
-  mixed: (text) => text.replace('\n', '\r\n'),
+  mixed: (text) => endFirstLineWith('\r\n', text),
 };
 
 const dirs: string[] = [];
@@ -140,7 +145,7 @@ describe('migration line endings (Postgres 17)', { skip: !DATABASE_URL ? 'DATABA
   it('refuses a lone carriage return, a byte order mark and a missing last newline', async () => {
     const pool = await databaseFrom('lf');
     for (const change of [
-      (text: string) => text.replace('\n', '\r'),
+      (text: string) => endFirstLineWith('\r', text),
       (text: string) => `\uFEFF${text}`,
       (text: string) => text.trimEnd(),
     ]) {
