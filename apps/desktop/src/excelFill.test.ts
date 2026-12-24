@@ -48,6 +48,7 @@ test('fillWorkbook copies the client’s file, has Excel fill the copy, and mark
   const deps: FillDeps = {
     copy: async (from, to) => void calls.push(`copy ${path.win32.basename(from)} > ${path.win32.basename(to)}`),
     remove: async (p) => void calls.push(`remove ${path.win32.basename(p)}`),
+    replace: async (from, to) => void calls.push(`replace ${path.win32.basename(to)} with ${path.win32.basename(from)}`),
     run: async (script, text) => {
       assert.equal(script, FILL_SCRIPT);
       input = JSON.parse(text) as Record<string, unknown>;
@@ -55,8 +56,11 @@ test('fillWorkbook copies the client’s file, has Excel fill the copy, and mark
     },
   };
   await fillWorkbook('C:\\client\\blank.xlsx', 'C:\\out\\filled.xlsx', request(), deps);
-  assert.deepEqual(calls, ['copy blank.xlsx > filled.xlsx']);
-  assert.equal(input.path, 'C:\\out\\filled.xlsx');
+  // Excel fills a temporary copy in the same folder, which then takes the chosen name.
+  const temp = path.win32.basename(input.path as string);
+  assert.match(temp, /^rc-[0-9a-f]{8}\.xlsx$/);
+  assert.equal(path.win32.dirname(input.path as string), 'C:\\out');
+  assert.deepEqual(calls, [`copy blank.xlsx > ${temp}`, `replace filled.xlsx with ${temp}`]);
   assert.deepEqual(input.columns, [
     { col: 2, cells: [1, 2] },
     { col: 4, cells: ["'1/2 way along the kerb", "'=SUM(A1)"] },
@@ -69,22 +73,71 @@ test('fillWorkbook copies the client’s file, has Excel fill the copy, and mark
 
 test('fillWorkbook never writes the client’s file, and leaves no copy that Excel could not fill', async () => {
   const removed: string[] = [];
+  const copies: string[] = [];
   const deps = (answer: string | Error): FillDeps => ({
-    copy: async () => undefined,
-    remove: async (p) => void removed.push(path.win32.basename(p)),
+    copy: async (_from, to) => void copies.push(to),
+    remove: async (p) => void removed.push(p),
+    replace: async () => assert.fail('not expected'),
     run: async () => {
       if (answer instanceof Error) throw answer;
       return answer;
     },
   });
-  const never: FillDeps = { copy: async () => assert.fail('not expected'), remove: async () => assert.fail('not expected'), run: async () => assert.fail('not expected') };
+  const never: FillDeps = { copy: async () => assert.fail('not expected'), remove: async () => assert.fail('not expected'), replace: async () => assert.fail('not expected'), run: async () => assert.fail('not expected') };
   await assert.rejects(fillWorkbook('C:\\client\\Blank.xlsx', 'c:\\client\\blank.xlsx', request(), never), /under another name/);
 
   await assert.rejects(fillWorkbook('C:\\client\\blank.xlsx', 'C:\\out\\a.xlsx', request(), deps('no-excel')), /needs Excel/);
   await assert.rejects(fillWorkbook('C:\\client\\blank.xlsx', 'C:\\out\\b.xlsx', request(), deps('protected')), /blank\.xlsx is protected/);
   await assert.rejects(fillWorkbook('C:\\client\\blank.xlsx', 'C:\\out\\c.xlsx', request(), deps('error: Insert method of Range class failed')), /could not fill in blank\.xlsx: Insert method/);
   await assert.rejects(fillWorkbook('C:\\client\\blank.xlsx', 'C:\\out\\d.xlsx', request(), deps(new Error('Excel did not answer in time.'))), /did not answer/);
-  assert.deepEqual(removed, ['a.xlsx', 'b.xlsx', 'c.xlsx', 'd.xlsx']);
+  assert.equal(removed.length, 4);
+  assert.deepEqual(removed, copies, 'each temporary copy is removed, and nothing else');
+});
+
+// An in-memory folder: what is on disk after each way a fill can end.
+function folder(files: Map<string, string>, answer: string | Error, fail: { copy?: boolean; replace?: boolean } = {}): FillDeps {
+  return {
+    copy: async (from, to) => {
+      if (fail.copy) throw new Error('the disk is full');
+      files.set(to, files.get(from)!);
+    },
+    remove: async (p) => void files.delete(p),
+    replace: async (from, to) => {
+      if (fail.replace) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      files.set(to, files.get(from)!);
+      files.delete(from);
+    },
+    run: async (_script, text) => {
+      const at = (JSON.parse(text) as { path: string }).path;
+      // Excel may have saved part of the work before it failed.
+      files.set(at, answer === 'ok' ? 'filled' : 'half filled');
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+}
+
+test('fillWorkbook leaves a register that was already there as it was unless the fill succeeds', async () => {
+  const source = 'C:\\client\\blank.xlsx';
+  const dest = 'C:\\out\\register.xlsx';
+  const before: [string, string][] = [[source, 'blank'], [dest, 'last month']];
+  const failures: [string | Error, { copy?: boolean; replace?: boolean }, RegExp][] = [
+    ['no-excel', {}, /needs Excel/],
+    ['protected', {}, /protected/],
+    ['no-sheet', {}, /no longer has a sheet/],
+    ['error: Insert failed', {}, /Insert failed/],
+    [new Error('Excel did not answer in time.'), {}, /did not answer/],
+    ['ok', { copy: true }, /register.xlsx could not be saved: the disk is full/],
+    ['ok', { replace: true }, /register.xlsx could not be saved. It may be open/],
+  ];
+  for (const [answer, fail, message] of failures) {
+    const files = new Map(before);
+    await assert.rejects(fillWorkbook(source, dest, request(), folder(files, answer, fail)), message);
+    assert.deepEqual([...files], before, String(answer));
+  }
+  const files = new Map(before);
+  await fillWorkbook(source, dest, request(), folder(files, 'ok'));
+  assert.deepEqual([...files], [before[0], [dest, 'filled']]);
 });
 
 test('the fill script opens the file with macros, events and link updates off', () => {
