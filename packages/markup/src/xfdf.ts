@@ -4,6 +4,7 @@ import { importAnnotations, type ImportableAnnotation } from './import';
 import { flatten, markupShape } from './geometry';
 import { boundsOf, isTextType, markupBounds, rotatePoint, rotationCentre, threadReplies, type Markup, type Point } from './model';
 import { markupLines } from './textSelect';
+import { sanitizePhotos } from './photos';
 import { attachReplies, mergeAttached } from './replyAttach';
 import { lineEnds, type LineEnding } from './style';
 import { parseXml as parseXmlElement, type XmlElement } from './xml';
@@ -290,10 +291,12 @@ export function markupsFromXfdf(xml: string, invertFor: (pageIndex: number) => M
     }
     if (a.attrs['nb-data']) {
       try {
-        const m = JSON.parse(unbase64(a.attrs['nb-data'])) as Markup;
+        const { photos: rawPhotos, ...m } = JSON.parse(unbase64(a.attrs['nb-data'])) as Markup;
+        // The file is not ours to trust: only well-formed photos come back.
+        const photos = sanitizePhotos(rawPhotos);
         // The <popup> element wins: another tool may have moved or opened it since.
         const popup = popupOf(a, invertFor(pageIndex));
-        out.push({ ...m, pageIndex, replies: [], ...(popup ? { popup } : {}) });
+        out.push({ ...m, pageIndex, replies: [], ...(popup ? { popup } : {}), ...(photos ? { photos } : {}) });
         return;
       } catch {
         // Fall through to a standard import.

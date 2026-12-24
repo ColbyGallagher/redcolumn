@@ -14,6 +14,7 @@ import type { Markup, MarkupStyle, Point, Rect } from './model';
 import { MAX_FONT_STRING, familyFromPdfName, findLengths, trimQuotesAndSpace, type FontFamily } from './fonts.ts';
 import type { LineEnding, TextAlign, VerticalAlign } from './style';
 import type { Viewport } from './viewports';
+import { sanitizePhotos } from './photos.ts';
 import { escapeRegExp } from '@nb/sheets';
 
 /** Where our own copy of a markup rides in a PDF object; must match export.ts's. */
@@ -438,7 +439,8 @@ export function importSpaces(pageIndex: number, page: PdfPageExtras, now: number
     } catch {
       // Bluebeam's own Space.
     }
-    const { pdfAnnot: _stale, style: ourStyle, ...rest } = ours;
+    const { pdfAnnot: _stale, style: ourStyle, photos: rawPhotos, ...rest } = ours;
+    const photos = sanitizePhotos(rawPhotos);
     // Our colours stay unless Bluebeam's colour is no longer the one we wrote.
     const sameColor = !!ourStyle && (ourStyle.fill ?? ourStyle.stroke) === color;
     // The name we wrote for a Space with none stays none.
@@ -451,6 +453,7 @@ export function importSpaces(pageIndex: number, page: PdfPageExtras, now: number
       createdAt: now,
       modifiedAt: now,
       ...rest,
+      ...(photos ? { photos } : {}),
       id: rest.id ?? `pdf-space-${pageIndex}-${i}`,
       type: 'space',
       pageIndex,
@@ -498,6 +501,8 @@ export function importColumns(raw: readonly PdfDictValue[]): CustomColumn[] {
     if (def) col.defaultValue = type === 'checkmark' ? String(def.toLowerCase() === 'true') : def;
     const precision = num(c.Precision);
     if (precision !== null && (type === 'number' || type === 'formula')) col.decimals = precision;
+    const total = nameOf(c.NBTotal);
+    if ((type === 'number' || type === 'formula') && (total === 'sum' || total === 'average' || total === 'none')) col.total = total;
     const expr = str(c.Expression);
     if (type === 'formula' && expr) col.formula = expr;
     if (type === 'choice') col.options = arr(c.Items ?? c.Options ?? c.Choices).flatMap((o) => (typeof o === 'string' ? [o] : arr(o).filter((x): x is string => typeof x === 'string').slice(-1)));

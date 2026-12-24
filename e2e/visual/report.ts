@@ -15,7 +15,7 @@ export interface Row {
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-function dataUri(image: Image): string {
+export function dataUri(image: Image): string {
   const png = new PNG({ width: image.width, height: image.height });
   png.data = Buffer.from(image.data);
   return `data:image/png;base64,${PNG.sync.write(png).toString('base64')}`;

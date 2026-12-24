@@ -1,4 +1,5 @@
 import { DEFAULT_STYLES, estimatingFromJson, MARKUP_TYPES, type EstimatingFile, type Markup, type MarkupStyle, type MarkupType } from '@nb/markup';
+import { withCheckedPhotos } from '../markup/readMarkupJson';
 import { exportStandard, parseStandardFile, type DrawingStandard } from '../sheets/standards';
 import type { ToolChestItem, ToolSet } from '../workspace/profiles';
 
@@ -98,7 +99,7 @@ function readTool(v: unknown): ToolChestItem {
     tool.markups = v.markups.map((m: unknown): Markup => {
       if (!isObject(m) || !isType(m.type)) fail("a tool's markup has no type redcolumn knows");
       if (JSON.stringify(m).length > MAX_IMAGE) fail("a tool's markup is too large");
-      return { ...(structuredClone(m) as unknown as Markup), id: crypto.randomUUID(), style: readStyle(m.style, m.type) };
+      return withCheckedPhotos({ ...(structuredClone(m) as unknown as Markup), id: crypto.randomUUID(), style: readStyle(m.style, m.type) });
     });
   }
   return tool;

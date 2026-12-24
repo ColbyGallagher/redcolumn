@@ -3,10 +3,11 @@ import { ColorField } from './ColorMenu';
 import { lazy } from '../i18n/lazy';
 import { keyed } from '../i18n/keyed';
 import { useMemo, useRef, useState } from 'react';
-import { COLUMN_TYPES, importColumnsXml, MARKUP_LABELS, columnsToXml, type ColumnSet, type ColumnType, type CustomColumn, type Markup, type MarkupStatusDef } from '@nb/markup';
+import { COLUMN_TYPES, importColumnsXml, MARKUP_LABELS, columnsToXml, type ColumnSet, type ColumnTotal, type ColumnType, type CustomColumn, type Markup, type MarkupStatusDef } from '@nb/markup';
 import { FUNCTION_NAMES, parseFormula } from '../columns/formula';
-import { BUILT_IN_COLUMNS, cellsFor, customKey, listColumns, newColumnName, resolveLayout, type CellContext } from '../columns/listColumns';
+import { BUILT_IN_COLUMNS, cellsFor, FORMULA_ALIASES, customKey, listColumns, newColumnName, resolveLayout, type CellContext } from '../columns/listColumns';
 import type { MarkupListSettings } from '../workspace/profiles';
+import { columnTotal, defaultTotal, totalForType } from '../columns/subtotals';
 
 interface Props {
   initial: ColumnSet;
@@ -55,7 +56,7 @@ function formulaError(c: CustomColumn, all: readonly CustomColumn[]): string | n
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
-  const names = new Set([...BUILT_IN_COLUMNS.map((b) => b.label.toLowerCase()), 'comment', 'color', ...all.map((x) => x.name.trim().toLowerCase())]);
+  const names = new Set([...BUILT_IN_COLUMNS.map((b) => b.label.toLowerCase()), 'comment', 'color', ...Object.keys(FORMULA_ALIASES), ...all.map((x) => x.name.trim().toLowerCase())]);
   const missing = [...c.formula.matchAll(/\[([^\]]*)\]/g)].map((m) => m[1]!.trim()).find((n) => !names.has(n.toLowerCase()));
   return missing !== undefined ? msg('No column named [{missing}]', { missing }) : null;
 }
@@ -109,6 +110,7 @@ export function ColumnsDialog({ initial, readOnly, sample, cellContext, profileT
       type,
       ...(type === 'choice' ? { options: ['Option 1', 'Option 2'] } : {}),
       ...(type === 'formula' ? { formula: '', decimals: 2 } : {}),
+      ...(defaultTotal(type) ? { total: defaultTotal(type) } : {}),
     };
     setColumns((cs) => [...cs, c]);
     setSelectedId(c.id);
@@ -309,6 +311,7 @@ export function ColumnsDialog({ initial, readOnly, sample, cellContext, profileT
                               type: t.value,
                               ...(t.value === 'choice' && !selected.options?.length ? { options: ['Option 1', 'Option 2'] } : {}),
                               ...(t.value === 'formula' && selected.formula === undefined ? { formula: '' } : {}),
+                              total: totalForType(t.value, selected.total),
                             })
                           }
                         >
@@ -439,6 +442,18 @@ export function ColumnsDialog({ initial, readOnly, sample, cellContext, profileT
                           </option>
                         ))}
                       </select>
+                    </label>
+                  )}
+
+                  {(selected.type === 'number' || selected.type === 'formula') && (
+                    <label className="col-field inline">
+                      <span>{msg('Total')}</span>
+                      <select data-testid="column-total" value={columnTotal(selected).total} onChange={(e) => patch({ total: e.target.value as ColumnTotal })}>
+                        <option value="sum">{msg('Sum')}</option>
+                        <option value="average">{msg('Average')}</option>
+                        <option value="none">{msg('None (a rate, such as Unit Cost)')}</option>
+                      </select>
+                      {columnTotal(selected).fromName && <small className="hint-text">{msg('Chosen from the column’s name; pick one to set it.')}</small>}
                     </label>
                   )}
 

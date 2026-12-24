@@ -1,3 +1,4 @@
+import { sanitizePhotos } from './photos';
 import { sanitizeGrouping, type GroupingProposal } from './aiGrouping';
 import { MARKUP_TYPES, type AiMethod, type AiOrigin, type Markup, type Point, type ProposedQuantity, type Rect, type SourceKind, type SourceRef } from './model';
 
@@ -201,9 +202,10 @@ function rejectedOf(v: unknown, pageCount?: number): RejectedDraft | null {
   if (!Array.isArray(raw.points) || !raw.points.length || !raw.points.every((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]))) return null;
   if (!isObj(raw.style)) return null;
   if (pageCount !== undefined && raw.pageIndex >= pageCount) return null;
-  const { ai: rawAi, pdfAnnot: _stale, ...rest } = raw;
+  const { ai: rawAi, pdfAnnot: _stale, photos: rawPhotos, ...rest } = raw;
   const ai = sanitizeAiOrigin(rawAi, pageCount);
-  const m = { ...rest, ...(ai ? { ai } : {}) } as Markup;
+  const photos = sanitizePhotos(rawPhotos);
+  const m = { ...rest, ...(ai ? { ai } : {}), ...(photos ? { photos } : {}) } as Markup;
   return { markup: m, by: v.by, at: v.at };
 }
 

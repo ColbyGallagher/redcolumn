@@ -33,7 +33,17 @@ export interface CustomColumn {
   formula?: string;
   /** Decimal places for `number` and `formula` columns. */
   decimals?: number;
+  /**
+   * What the Markups list and summary show under a `number` or `formula` column: the sum, the
+   * average, or nothing (a rate such as Unit Cost). Unset on columns made before the setting existed.
+   */
+  total?: ColumnTotal;
 }
+
+/** How a number column is totalled. */
+export type ColumnTotal = 'sum' | 'average' | 'none';
+
+export const COLUMN_TOTALS: readonly ColumnTotal[] = ['sum', 'average', 'none'];
 
 export interface MarkupStatusDef {
   /** Stored on the markup; `none` means no status. */
@@ -76,6 +86,8 @@ export function columnsToXml(set: ColumnSet): string {
       `Required="${c.required ? 'true' : 'false'}"`,
       c.defaultValue ? `Default="${escapeXml(c.defaultValue)}"` : '',
       c.decimals !== undefined ? `Decimals="${c.decimals}"` : '',
+      // Only number and calculation columns are totalled (a text column's leftover setting is not written).
+      c.total && (c.type === 'number' || c.type === 'formula') ? `Total="${c.total}"` : '',
     ].filter(Boolean);
     const children = [
       ...(c.options ?? []).map((o) => `    <Option>${escapeXml(o)}</Option>`),
@@ -173,6 +185,7 @@ export function columnsFromXml(xml: string, parser: DOMParser = new DOMParser())
     const name = el.getAttribute('Name')?.trim();
     if (!name || !TYPES.has(type)) continue;
     const decimals = el.getAttribute('Decimals');
+    const total = el.getAttribute('Total') as ColumnTotal | null;
     columns.push({
       id: el.getAttribute('Id') || crypto.randomUUID(),
       name,
@@ -180,6 +193,7 @@ export function columnsFromXml(xml: string, parser: DOMParser = new DOMParser())
       required: el.getAttribute('Required') === 'true',
       ...(el.getAttribute('Default') ? { defaultValue: el.getAttribute('Default')! } : {}),
       ...(decimals !== null && decimals !== '' ? { decimals: Number(decimals) } : {}),
+      ...(total && (type === 'number' || type === 'formula') && COLUMN_TOTALS.includes(total) ? { total } : {}),
       ...(type === 'choice' ? { options: Array.from(el.getElementsByTagName('Option')).map((o) => o.textContent ?? '') } : {}),
       ...(type === 'formula' ? { formula: el.getElementsByTagName('Formula')[0]?.textContent ?? '' } : {}),
     });

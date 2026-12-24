@@ -2,7 +2,7 @@
 // check reads Not run rather than a pass. Run with the compat loader (see package.json).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { renderMatrix, statusOf, type Cell, type Results, type Table } from './matrix.ts';
+import { renderMatrix, renderMatrixHtml, statusOf, type Cell, type Results, type Table } from './matrix.ts';
 import { parseCompare } from './run.ts';
 
 const cell = (over: Partial<Cell>): Cell => ({ items: 0, revuItems: 0, failed: [], failedCount: 0, extra: [], extraCount: 0, ...over });
@@ -62,6 +62,20 @@ test('compare.py output with no problems is a clean report', () => {
   assert.equal(r.annotations.size, 0);
   assert.equal(r.renderFailed.length, 0);
   assert.equal(r.structure.length, 0);
+});
+
+test('the HTML matrix shows the same statuses and escapes what a file named', () => {
+  const t = (cells: Table['cells']): Table => ({ rows: ['Stamps'], columns: ['XFDF round trip'], cells, notRun: {} });
+  const out = renderMatrixHtml({
+    annotations: t({ Stamps: { 'XFDF round trip': cell({ items: 2, revuItems: 2, failed: ['<a> & b'], failedCount: 1 }) } }),
+    exchange: t({}),
+    fixtures: [{ id: 'local-pdf', format: 'pdf', source: 'local', file: 'x<y>.pdf', status: 'ok', items: 2 }],
+    skipped: [],
+  });
+  assert.match(out, /<b>Partial<\/b> 1\/2/);
+  assert.match(out, /x&lt;y&gt;\.pdf/);
+  assert.match(out, /&lt;a&gt; &amp; b/);
+  assert.doesNotMatch(out, /<a>/);
 });
 
 test('the rendered doc names failures, shows extras, and marks a missing column Not run', () => {

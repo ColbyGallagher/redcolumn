@@ -36,6 +36,11 @@ export interface UpdateServiceOptions {
   fetchLatest: () => Promise<{ tag: string; url: string } | null>;
   /** Documents have unsaved changes, so the app must not restart on its own. */
   hasUnsavedChanges: () => boolean;
+  /**
+   * When the native updater fails (the Mac's, which cannot always replace the app), offer the
+   * release page as an update without a native updater does, instead of saying nothing.
+   */
+  releasePageOnError?: boolean;
   /** A download with no progress for this long counts as stalled, so a check can start over. Default 10 minutes. */
   stallMs?: number;
   /** How long to wait for a cancelled download to stop before giving up until the next launch. Default 10 seconds. */
@@ -48,6 +53,11 @@ export type InstallResult = { ok: true } | { ok: false; reason: string };
 /** Whether this build updates itself: the packaged Windows app, on x64 or on Arm. */
 export function canSelfUpdate(opts: { packaged: boolean; platform: string; arch: string }): boolean {
   return opts.packaged && opts.platform === 'win32' && (opts.arch === 'x64' || opts.arch === 'arm64');
+}
+
+/** Whether the Mac app updates itself (mac-update.ts): the packaged app, on Apple Silicon or Intel. */
+export function canSelfUpdateMac(opts: { packaged: boolean; platform: string; arch: string }): boolean {
+  return opts.packaged && opts.platform === 'darwin' && (opts.arch === 'x64' || opts.arch === 'arm64');
 }
 
 /**
@@ -74,6 +84,7 @@ export class UpdateService {
   private progressAt = 0;
   /** The running download: cancelling it is the only way to start over (see NativeUpdater.checkForUpdates). */
   private download: { cancel(): void; done: Promise<void> } | null = null;
+  private fallback: Promise<void> | null = null;
 
   constructor(opts: UpdateServiceOptions) {
     this.opts = opts;
@@ -93,7 +104,9 @@ export class UpdateService {
     native.on('update-downloaded', (info) => this.set({ status: 'ready', latest: info.version }));
     native.on('error', () => {
       // A failed download is retried at the next launch; the person is not told twice.
-      if (this.state.status !== 'ready') this.set({ status: 'unavailable' });
+      if (this.state.status === 'ready') return;
+      if (opts.releasePageOnError) void this.fallBack();
+      else this.set({ status: 'unavailable' });
     });
   }
 
@@ -128,8 +141,10 @@ export class UpdateService {
         }
       } else await this.checkRelease();
     } catch {
-      this.set({ status: 'unavailable' });
+      if (this.opts.releasePageOnError) await this.fallBack();
+      else this.set({ status: 'unavailable' });
     }
+    if (this.fallback) await this.fallback;
     // The native updater reports through its events; one that said nothing leaves the check unanswered.
     if (this.state.status === 'checking') this.set({ status: 'unavailable' });
     return this.state;
@@ -154,6 +169,14 @@ export class UpdateService {
       }
     }
     return this.run();
+  }
+
+  /** The release page instead of the in-app update (releasePageOnError). Overlapping failures share one look. */
+  private fallBack(): Promise<void> {
+    this.fallback ??= this.checkRelease()
+      .catch(() => this.set({ status: 'unavailable' }))
+      .finally(() => (this.fallback = null));
+    return this.fallback;
   }
 
   private async checkRelease() {

@@ -59,6 +59,7 @@ interface Window {
         all(): NbMarkup[];
         remove(ids: string[]): void;
         hasScale(pageIndex: number): boolean;
+        annotationsImported(): boolean;
         update(id: string, patch: Record<string, unknown>): void;
         checkpoint(): void;
         setScale(pages: number[], scale: unknown): void;
