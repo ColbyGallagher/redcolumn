@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useRef, useState } from 'react';
 import type { PageText } from '@nb/sheets';
@@ -135,7 +136,7 @@ export function EraseRegionsPanel({ regions, drawing, pageCount, currentPage, te
           {keyed(msgParts('{input} Leave blank', { input: <input type="radio" checked={!cover} onChange={() => setCover(false)} /> }))}
         </label>
         <label>
-          {keyed(msgParts('{input} Cover with{input2}', { input: <input type="radio" checked={cover} onChange={() => setCover(true)} />, input2: <input type="color" value={fill} aria-label={msg('Cover colour')} onChange={(e) => { setFill(e.target.value); setCover(true); }} /> }))}
+          {keyed(msgParts('{input} Cover with{input2}', { input: <input type="radio" checked={cover} onChange={() => setCover(true)} />, input2: <ColorField value={fill} aria-label={msg('Cover colour')} onChange={(picked) => { setFill(picked); setCover(true); }} /> }))}
         </label>
       </fieldset>
       <label className="lr-row">

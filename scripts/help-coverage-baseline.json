@@ -1,6 +1,5 @@
 [
   "document.addBookmark",
-  "document.convertDrawingAgain",
   "document.copyPageSnapshot",
   "document.insertBlank",
   "document.insertPages",
@@ -24,7 +23,6 @@
   "edit.nudgeUpLarge",
   "edit.paste",
   "edit.pasteInPlace",
-  "edit.redo",
   "edit.selectAll",
   "edit.ungroup",
   "file.about",
@@ -69,7 +67,6 @@
   "window.model3dSheets",
   "window.model3dViews",
   "window.panels",
-  "window.resetLayout",
   "window.ribbon",
   "window.ribbonTabs",
   "window.rightPanel"

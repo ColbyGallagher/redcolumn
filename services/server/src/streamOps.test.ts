@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { PROTOCOL_VERSION, type Operation, type OpsState } from '@nb/ops';
@@ -13,6 +12,7 @@ import { runMigrations } from './migrate.ts';
 import type { ProjectRegisterData } from './register.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { createDocumentFixture } from './testSupport.ts';
+import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
@@ -37,7 +37,7 @@ describe('POST /api/projects/:projectId/streams/:streamId/ops (Postgres)', { ski
     dbHandle = createDb(DATABASE_URL!);
     await runMigrations(dbHandle.pool);
     await ensureReaderRole(dbHandle.pool);
-    blobDir = await mkdtemp(join(tmpdir(), 'rc-stream-ops-blobs-'));
+    blobDir = makeTempDir('rc-stream-ops-blobs-');
   });
 
   after(async () => {

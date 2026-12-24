@@ -95,6 +95,8 @@ export interface PrintJobSettings {
   width: number;
   height: number;
   greyscale: boolean;
+  /** Two-sided printing; left out, the printer's own setting. */
+  duplex?: 'one-sided' | 'long-edge' | 'short-edge';
 }
 
 export interface RedcolumnDesktop {
@@ -136,7 +138,7 @@ export interface RedcolumnDesktop {
   /** With settings, prints straight to the named printer; without, the system's print dialog opens. */
   finishPrint(job: string, settings?: PrintJobSettings): Promise<void>;
   listPrinters(): Promise<PrinterList>;
-  /** Opens the printer's own settings window (Windows). */
+  /** Opens the printer's own settings: Printing Preferences on Windows, Printers & Scanners on a Mac. */
   printerProperties(name: string): Promise<void>;
   cancelPrint(job: string): Promise<void>;
   /** Checks now (Help › Check for Updates) and answers once the check is done. */
@@ -191,6 +193,8 @@ export interface RedcolumnDesktop {
   systemLocale?: string;
   /** Gives the main process the interface language's text for its dialogs (desktop/mainStrings.ts). */
   setInterfaceStrings?(strings: Record<string, string>): void;
+  /** The hot folder's settle time and extra poll interval, in seconds (Preferences › Import/Export › Hot Folder). */
+  setHotFolderTiming?(timing: { settleSeconds: number; pollSeconds: number }): void;
   /** Colour of the title-bar buttons' symbols (Windows), so they contrast with the active theme. */
   setTitleBarSymbols?(color: string): void;
   /** Experimental (read through desktop/embedHost.ts, only with its setting on; asked on every render, so it must be quick): refuses a command an embedding host cannot allow (one that rewrites a document its own records are linked to); null leaves the command as it was. */

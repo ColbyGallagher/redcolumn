@@ -218,8 +218,22 @@ test.describe('markup format tab: units and scale', () => {
     await app.tool('length');
     const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
     await expect(group).toBeVisible();
-    // The page's own (calibrated) scale is the one shown.
-    await expect(group.getByLabel('Scale', { exact: true })).toContainText('Calibrated');
+    // The page's own (calibrated) scale is the one shown, by what it works out to: 100 pt is 10 ft,
+    // so 1" (72 pt) is 7.2 ft = 7 ft 2.4 in, which is 2 3/8 in to the nearest sixteenth.
+    await expect(group.getByLabel('Scale', { exact: true })).toContainText(`1" = 7'-2 3/8"`);
+    // The picker is wide enough to show that whole reading, not cut short (its text plus the arrow's room).
+    const room = await group.getByLabel('Scale', { exact: true }).evaluate((select: HTMLSelectElement) => {
+      const style = getComputedStyle(select);
+      const probe = document.createElement('span');
+      probe.style.font = style.font;
+      probe.style.whiteSpace = 'pre';
+      probe.textContent = select.selectedOptions[0]!.textContent;
+      document.body.append(probe);
+      const text = probe.getBoundingClientRect().width;
+      probe.remove();
+      return { needed: Math.ceil(text + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)), width: select.clientWidth, maxWidth: style.maxWidth, inRibbon: !!select.closest('.ribbon') };
+    });
+    expect(room.needed, JSON.stringify(room)).toBeLessThanOrEqual(room.width);
   });
 
   test('switching the units rewords the page scale and keeps its size', async ({ app }) => {

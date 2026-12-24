@@ -1,5 +1,6 @@
 import { msg } from '@nb/i18n';
-import { decodePDFRawStream, PDFArray, PDFContext, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObjectParser, PDFRawStream, PDFRef, PDFString, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFContext, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObjectParser, PDFRawStream, PDFRef, PDFString, type PDFObject } from 'pdf-lib';
+import { decodePdfStream } from '@nb/markup/inflate';
 import { highestObjectNumber, lastXref, saveIncremental, snapshot } from './incremental';
 
 /**
@@ -35,7 +36,7 @@ export async function vriKey(contents: Uint8Array): Promise<string> {
 }
 
 function streamBytes(obj: PDFObject | undefined): Uint8Array | null {
-  if (obj instanceof PDFRawStream) return decodePDFRawStream(obj).decode();
+  if (obj instanceof PDFRawStream) return decodePdfStream(obj);
   return null;
 }
 
@@ -293,7 +294,7 @@ function xrefAt(bytes: Uint8Array, offset: number, ctx: PDFContext): XrefSection
   if (w.length !== 3 || w.some((x) => x === null || x < 0 || x > 8)) throw new Error(msg('Unreadable cross-reference stream'));
   const [w0, w1, w2] = w as [number, number, number];
   const rowSize = w0 + w1 + w2;
-  let data = decodePDFRawStream(stream).decode();
+  let data = decodePdfStream(stream);
   const parms = dict.lookupMaybe(PDFName.of('DecodeParms'), PDFDict);
   const predictor = num(parms?.get(PDFName.of('Predictor'))) ?? 1;
   if (predictor >= 10) {
@@ -360,7 +361,7 @@ function resolve(bytes: Uint8Array, latest: Map<number, XrefEntry>, n: number, g
   if (holder?.type !== 1) throw new Error(msg('Object {n} {g} is not in the file', { n: String(n), g: String(g) }));
   const { obj: stream } = objectAt(bytes, holder.offset, ctx, { n: e.offset, g: holder.gen }, true);
   if (!(stream instanceof PDFRawStream) || stream.dict.get(PDFName.of('Type')) !== PDFName.of('ObjStm')) throw new Error(msg('Not an object stream'));
-  const data = decodePDFRawStream(stream).decode();
+  const data = decodePdfStream(stream);
   const first = num(stream.dict.get(PDFName.of('First')));
   const count = num(stream.dict.get(PDFName.of('N')));
   if (first === null || count === null) throw new Error(msg('Unreadable object stream'));

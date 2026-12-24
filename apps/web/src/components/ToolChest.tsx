@@ -7,11 +7,12 @@ import { toolLabel, type Tool } from '../markup/MarkupTools';
 import { importRevuFiles, isRevuLibraryFile, REVU_LIBRARY_ACCEPT } from '../toolchest/revuLibraries';
 import { revuToolSetFile, toolSetFile } from '../toolchest/toolSets';
 import { toolComment, toolMarkupLabel } from '../toolchest/toolColumns';
-import { RECENT_TOOLS_ID, renameToolItem, updateWorkspace, useWorkspace, type ToolChestItem, type ToolSet } from '../workspace/profiles';
+import { QUICK_TOOLS_ID, RECENT_TOOLS_ID, renameToolItem, updateWorkspace, useWorkspace, type ToolChestItem, type ToolSet } from '../workspace/profiles';
+import { QUICK_KEYS, quickEntries, quickPlace } from '../workspace/quickSlots';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
 import { useSettings } from '../settings/settings';
 import { InlineName } from './InlineName';
-import { MARKUP_TOOLS, MEASURE_TOOLS } from './ToolBar';
+import { ALL_TOOLS } from './ToolBar';
 
 /** Saves `blob` as a download named after `name` (characters a file name cannot hold become _). */
 function download(blob: Blob, name: string, ext: string) {
@@ -227,6 +228,17 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
     updateWorkspace((w) => {
       const item = w.toolChests.find((t) => t.id === from)?.items.find((i) => i.id === itemId);
       if (!item) return w;
+      if (to === QUICK_TOOLS_ID) {
+        // Quick Tools go by key slot: onto a tool, it takes that tool's slot; otherwise the first free one.
+        const quick = w.toolChests.find((t) => t.id === to);
+        if (!quick) return w;
+        const slot = before ? quickEntries(quick.items).find((e) => e.item.id === before)?.slot ?? -1 : -1;
+        const placed = from === to ? item : { ...item, id: crypto.randomUUID() };
+        return {
+          ...w,
+          toolChests: w.toolChests.map((t) => (t.id === to ? { ...t, items: quickPlace(t.items, placed, slot >= 0 ? slot : null) } : t.id === from ? { ...t, items: t.items.filter((i) => i.id !== itemId) } : t)),
+        };
+      }
       return {
         ...w,
         toolChests: w.toolChests.map((t) => {
@@ -245,6 +257,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
     e.preventDefault();
     e.stopPropagation();
     const isRecent = set.id === RECENT_TOOLS_ID;
+    const isQuick = set.id === QUICK_TOOLS_ID;
     setMenu({
       x: e.clientX,
       y: e.clientY,
@@ -253,7 +266,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
         { label: msg('Detail View'), checked: set.view === 'detail', onClick: () => editSet(set.id, (s) => ({ ...s, view: 'detail' })) },
         { sep: true },
         { label: msg('Add Selected Markup'), disabled: !onAddSelected || isRecent, onClick: () => onAddSelected?.(set.id) },
-        { label: msg('Rename…'), disabled: isRecent, onClick: () => setNaming({ setId: set.id }) },
+        { label: msg('Rename…'), disabled: isRecent || isQuick, onClick: () => setNaming({ setId: set.id }) },
         {
           label: msg('Scale Tools to Page Scale'),
           checked: !!set.scaleToPage,
@@ -461,8 +474,9 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
                     <span>{msg('Label')}</span>
                   </div>
                 )}
-                {set.items.map((item) => {
+                {(set.id === QUICK_TOOLS_ID ? quickEntries(set.items) : set.items.map((item, slot) => ({ item, slot }))).map(({ item, slot }) => {
                   const active = presetId === item.id;
+                  const quickKey = set.id === QUICK_TOOLS_ID ? QUICK_KEYS[slot] : undefined;
                   return naming?.itemId === item.id ? (
                     <div key={item.id} className="tool-item editing">
                       <InlineName initial={set.view === 'detail' ? item.subject || item.label : item.label} placeholder={msg('Tool name')} onDone={finishNaming} />
@@ -497,6 +511,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
                       onClick={() => onUse(item)}
                       onContextMenu={(e) => itemMenu(e, set, item)}
                     >
+                      {quickKey && <kbd className="tool-quickkey" aria-label={msg('Key {key}', { key: quickKey })}>{quickKey}</kbd>}
                       <ToolPreview item={item} size={set.view === 'detail' ? 28 : 40} />
                       {set.view === 'detail' ? (
                         <span className="tool-text">
@@ -512,7 +527,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
                 })}
                 {!set.items.length && (
                   <p className="toolset-empty">
-                    {isRecent ? msg('Tools you draw with appear here.') : msg('Right-click a markup → Add to Tool Library, or drag a tool here.')}
+                    {isRecent ? msg('Tools you draw with appear here.') : set.id === QUICK_TOOLS_ID ? msg('Drag tools here. The first eleven run from the keys ` 1 2 3 4 5 6 7 8 9 0.') : msg('Right-click a markup → Add to Tool Library, or drag a tool here.')}
                   </p>
                 )}
               </div>
@@ -529,7 +544,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
         </div>
         {standardOpen && (
           <div className="toolset-items standard">
-            {[...MARKUP_TOOLS, ...MEASURE_TOOLS].map(({ tool: t, icon }) => (
+            {ALL_TOOLS.map(({ tool: t, icon }) => (
               <button key={t} className={`btn tool${tool === t && !presetId ? ' active' : ''}`} disabled={!enabled} title={toolLabel(t)} onClick={() => onSetTool(t)}>
                 {icon}
               </button>

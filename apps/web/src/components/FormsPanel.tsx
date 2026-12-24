@@ -1,9 +1,11 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { lazy } from '../i18n/lazy';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useRef, useState } from 'react';
 import type { FieldChanges, FieldType, FieldVisibility, FormField, FormModel } from '../documents/forms';
 import { CALC_LABELS, type CalcOp, type FieldFormat } from '../documents/formScripts';
+import type { ScriptEvent } from '../documents/formRuntime';
 import { useSettings } from '../settings/settings';
 
 export type NewFieldType = Exclude<FieldType, 'button'> | 'button';
@@ -42,11 +44,18 @@ interface Props {
   onImport: (file: File) => void;
 }
 
+const EVENT_LABELS = lazy((): Record<ScriptEvent, string> => ({
+  keystroke: msg('Keystroke'),
+  validate: msg('Validate'),
+  calculate: msg('Calculate'),
+  format: msg('Format'),
+}));
+
 /** A field's value, edited in the list. */
 function ValueEditor({ f, disabled, onFill }: { f: FormField; disabled: boolean; onFill: (v: string) => void }) {
   const [draft, setDraft] = useState(f.value);
   useEffect(() => setDraft(f.value), [f.value]);
-  const off = disabled || f.readOnly || !!f.calculation;
+  const off = disabled || f.readOnly || !!f.calculation || !!f.scripts.calculate;
   if (f.type === 'checkbox') return <input type="checkbox" checked={f.value !== 'Off' && f.value !== ''} disabled={off} onChange={(e) => onFill(e.target.checked ? (f.widgets[0]?.onValue ?? 'Yes') : 'Off')} />;
   if (f.type === 'radio' || f.type === 'dropdown')
     return (
@@ -134,17 +143,17 @@ function Properties({ f, all, onUpdate, onDelete }: { f: FormField; all: readonl
             </label>
           )}
           <label className="row" title={msg('Text colour')}>
-            {keyed(msgParts('Text{input}', { input: <input type="color" value={f.textColor} onChange={(e) => run({ textColor: e.target.value })} /> }))}
+            {keyed(msgParts('Text{input}', { input: <ColorField value={f.textColor} onChange={(picked) => run({ textColor: picked })} /> }))}
           </label>
           <label className="row" title={msg('Border colour (untick for none)')}>
             <input type="checkbox" checked={!!f.borderColor} onChange={(e) => run({ borderColor: e.target.checked ? '#000000' : null })} />
             {msg('Border')}
-            {f.borderColor && <input type="color" value={f.borderColor} onChange={(e) => run({ borderColor: e.target.value })} />}
+            {f.borderColor && <ColorField value={f.borderColor} onChange={(picked) => run({ borderColor: picked })} />}
           </label>
           <label className="row" title={msg('Background colour (untick for none)')}>
             <input type="checkbox" checked={!!f.backgroundColor} onChange={(e) => run({ backgroundColor: e.target.checked ? '#ffffff' : null })} />
             {msg('Fill')}
-            {f.backgroundColor && <input type="color" value={f.backgroundColor} onChange={(e) => run({ backgroundColor: e.target.value })} />}
+            {f.backgroundColor && <ColorField value={f.backgroundColor} onChange={(picked) => run({ backgroundColor: picked })} />}
           </label>
         </div>
         <label className="row">
@@ -280,15 +289,29 @@ function Properties({ f, all, onUpdate, onDelete }: { f: FormField; all: readonl
                 value={fmt?.kind ?? ''}
                 onChange={(e) => {
                   const k = e.target.value;
-                  setFormat(k === 'number' ? { kind: 'number', decimals: 2, separator: true, currency: '', currencyFirst: true, negativeParens: false } : k === 'percent' ? { kind: 'percent', decimals: 0 } : k === 'date' ? { kind: 'date', pattern: 'dd/mm/yyyy' } : null);
+                  setFormat(
+                    k === 'number'
+                      ? { kind: 'number', decimals: 2, separator: true, currency: '', currencyFirst: true, negativeParens: false }
+                      : k === 'percent'
+                        ? { kind: 'percent', decimals: 0 }
+                        : k === 'date'
+                          ? { kind: 'date', pattern: 'dd/mm/yyyy' }
+                          : k === 'time'
+                            ? { kind: 'time', pattern: 'h:MM tt' }
+                            : k === 'special'
+                              ? { kind: 'special', psf: 0 }
+                              : null,
+                  );
                 }}
               >
                 <option value="">{msg('None')}</option>
                 <option value="number">{msg('Number')}</option>
                 <option value="percent">{msg('Percent')}</option>
                 <option value="date">{msg('Date')}</option>
+                <option value="time">{msg('Time')}</option>
+                <option value="special">{msg('Special (zip code, phone, SSN)')}</option>
               </select>
-              {fmt && fmt.kind !== 'date' && (
+              {fmt && (fmt.kind === 'number' || fmt.kind === 'percent') && (
                 <>
                   {keyed(msgParts('{input}dp', { input: <input type="number" min={0} max={6} style={{ width: 48 }} value={fmt.decimals} title={msg('Decimal places')} onChange={(e) => setFormat({ ...fmt, decimals: Math.max(0, Math.min(6, Math.round(Number(e.target.value)) || 0)) })} /> }))}
                 </>
@@ -308,6 +331,21 @@ function Properties({ f, all, onUpdate, onDelete }: { f: FormField; all: readonl
                   {keyed(msgParts('{input}(negative)', { input: <input type="checkbox" checked={fmt.negativeParens} onChange={(e) => setFormat({ ...fmt, negativeParens: e.target.checked })} /> }))}
                 </label>
               </div>
+            )}
+            {fmt?.kind === 'time' && (
+              <label className="row">
+                {keyed(msgParts('Pattern{select}', { select: <select value={fmt.pattern} onChange={(e) => setFormat({ kind: 'time', pattern: e.target.value })}> {['HH:MM', 'h:MM tt', 'HH:MM:ss', 'h:MM:ss tt'].concat(fmt.pattern).filter((p, i, a) => a.indexOf(p) === i).map((p) => ( <option key={p} value={p}> {p} </option> ))} </select> }))}
+              </label>
+            )}
+            {fmt?.kind === 'special' && (
+              <label className="row">
+                <select value={fmt.psf} onChange={(e) => setFormat({ kind: 'special', psf: Number(e.target.value) })}>
+                  <option value={0}>{msg('Zip code')}</option>
+                  <option value={1}>{msg('Zip code + 4')}</option>
+                  <option value={2}>{msg('Phone number')}</option>
+                  <option value={3}>{msg('Social security number')}</option>
+                </select>
+              </label>
             )}
             {fmt?.kind === 'date' && (
               <label className="row">
@@ -399,6 +437,18 @@ export function FormsPanel(p: Props) {
           }}
         />
       </div>
+      {!!p.model?.scriptNotes?.length && (
+        <details className="script-notes">
+          <summary>{msg('{count, plural, one {# part of the form\'s scripts is not run} other {# parts of the form\'s scripts are not run}}', { count: p.model.scriptNotes.length })}</summary>
+          <ul>
+            {p.model.scriptNotes.map((n, i) => (
+              <li key={i}>
+                <b>{n.field}</b> · {EVENT_LABELS()[n.event]}: <code>{n.text}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {!fields.length && <p className="empty">{p.model ? msg('This document has no form fields. Choose a type and draw a field on the page.') : msg('Reading the form…')}</p>}
       {required.length > 0 && (
         <p className="print-hint">

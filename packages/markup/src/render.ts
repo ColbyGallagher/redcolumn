@@ -5,7 +5,7 @@ import { layoutParagraphs } from './textLists';
 import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
 import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
-import { boundsOf, contentBox, curveHandles, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
+import { boundsOf, contentBox, curveHandles, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, pointsInOwnFrame, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
 import { COUNT_SYMBOL_REF, countSymbolImageBox } from './countSymbol';
 import { TYPE_INFO } from './types';
 import { legendLayout, legendRows, legendSymbol } from './legend';
@@ -371,6 +371,36 @@ export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureL
     const at: [number, number] = shift ? [mid[0] + shift[0], mid[1] + shift[1]] : mid;
     return { text, lines: [text], at, angle };
   });
+}
+
+/** A measurement label line's width, from the label font's standard metrics (as export measures it). */
+export function labelWidthOf(m: Markup): (s: string) => number {
+  const { size } = labelStyle(m);
+  const rough = (s: string) => s.length * size * 0.6;
+  return standardMeasure(m.style.fontFamily, m.style.bold ?? true, !!m.style.italic, size, rough) ?? rough;
+}
+
+/**
+ * True if `p` is on one of the labels a markup draws: a measurement's total and segment lengths
+ * (each label's box, turned with it), or a Dimension's text; within `tolerance`. A label moved off
+ * the line is still part of its markup, so clicking it picks the markup.
+ */
+export function labelHit(m: Markup, p: Point, scale: Scale | undefined, tolerance: number, widthOf: (s: string) => number = labelWidthOf(m)): boolean {
+  const inBox = (at: readonly number[], angle: number, w: number, h: number) => {
+    const [gx, gy] = [p[0] - at[0]!, p[1] - at[1]!];
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    return Math.abs(gx * cos + gy * sin) <= w / 2 + tolerance && Math.abs(-gx * sin + gy * cos) <= h / 2 + tolerance;
+  };
+  const { size } = labelStyle(m);
+  // The labels drawing shows: the total, then each segment's (none while the label is hidden).
+  const whole = measurementLabel(m, scale);
+  if ((whole ? [whole, ...segmentLabels(m, scale)] : []).some((l) => {
+    const { w, h } = labelBox(l.lines, size, widthOf);
+    return inBox(l.at, l.angle, w, h);
+  })) return true;
+  const dim = dimensionText(m);
+  // Its text is set at its own size: the label's widths scaled to it.
+  return !!dim && inBox(dim.at, dim.angle, (widthOf(dim.text) * dim.size) / size, dim.size * 1.2);
 }
 
 /**
@@ -1088,7 +1118,18 @@ export function drawSelection(ctx: CanvasRenderingContext2D, m: Markup, zoom: nu
   ctx.lineWidth = px;
   ctx.strokeStyle = '#3b82f6';
   ctx.setLineDash(m.locked ? [] : [4 * px, 3 * px]);
-  ctx.strokeRect(b.x, b.y, b.w, b.h);
+  const pointsTurn = TURNED_BY_POINTS.has(m.type) ? (m.pointsTurn ?? 0) : 0;
+  if (pointsTurn) {
+    // A turned three-point arc's box turns with it, about its own middle; its point handles stay on its points.
+    const [cx, cy] = rotationCentre(m);
+    const own = markupBounds({ ...m, points: pointsInOwnFrame(m), pointsTurn: undefined, rotation: 0 });
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((pointsTurn * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+    ctx.strokeRect(own.x, own.y, own.w, own.h);
+    ctx.restore();
+  } else ctx.strokeRect(b.x, b.y, b.w, b.h);
   ctx.setLineDash([]);
   if (m.locked) {
     ctx.restore();
@@ -1206,15 +1247,20 @@ export function drawSelection(ctx: CanvasRenderingContext2D, m: Markup, zoom: nu
 export function rotateHandle(m: Markup, zoom: number): { at: [number, number]; stem: [number, number] } | null {
   const byPoints = TURNED_BY_POINTS.has(m.type);
   if (m.locked || !(ROTATABLE.has(m.type) || byPoints)) return null;
-  // A callout's knob sits above its text box, which is what turns (its leaders reach elsewhere).
-  const b = m.type === 'callout' && m.points.length >= 4 ? contentBox(m) : markupBounds({ ...m, rotation: 0 });
+  // A callout's knob sits above its text box, which is what turns (its leaders reach elsewhere). A turned
+  // three-point arc's knob sits above it in its own frame, turned with it (`pointsTurn`).
+  const b =
+    m.type === 'callout' && m.points.length >= 4
+      ? contentBox(m)
+      : markupBounds(byPoints ? { ...m, points: pointsInOwnFrame(m), pointsTurn: undefined, rotation: 0 } : { ...m, rotation: 0 });
   const c = rotationCentre(m);
+  const turn = byPoints ? (m.pointsTurn ?? 0) : (m.rotation ?? 0);
   // A three-point arc's middle need not be its drawn box's: its knob sits straight above the middle it
   // turns about, so grabbing it does not turn it.
   const x = byPoints ? c[0] : b.x + b.w / 2;
   const top: [number, number] = [x, b.y];
   const at: [number, number] = [x, b.y - 18 / zoom];
-  return { stem: rotatePoint(top, c, m.rotation ?? 0), at: rotatePoint(at, c, m.rotation ?? 0) };
+  return { stem: rotatePoint(top, c, turn), at: rotatePoint(at, c, turn) };
 }
 
 /**

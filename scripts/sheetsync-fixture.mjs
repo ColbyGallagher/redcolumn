@@ -10,15 +10,15 @@
 // The LibreOffice fixture (fixtures/libreoffice.xlsx) is made by hand: open the source this prints,
 // make the same three edits, and save as .xlsx.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HIDDEN_SHEET, buildWorkbook, excelSerial, listRange } from '../apps/web/src/sheetsync/xlsx.ts';
+import { makeTempDir } from './lib/safe-node.mjs';
 
 const PASSWORD = 'kestrel';
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '../apps/web/src/sheetsync/fixtures');
-const dir = mkdtempSync(path.join(tmpdir(), 'sheetsync-'));
+const dir = makeTempDir('sheetsync-');
 const source = path.join(dir, 'source.xlsx');
 const broken = path.join(dir, 'broken.xlsx');
 

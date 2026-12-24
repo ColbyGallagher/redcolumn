@@ -33,6 +33,7 @@ export { applyBookmarkTemplate, DEFAULT_BOOKMARK_TEMPLATE, parseBookmarkTemplate
 export { categoriesToXml, parseCategoriesXml, type RevuCategory, type RevuCategorySet } from './setCategories';
 export { parseBpx, type BpxColumn, type BpxCustomColumn, type BpxProfile } from './bpx';
 export * from './columns';
+export { markEditedLinks, remapLinkColumns, sameFieldValue, sanitizeFieldLinks, withoutLinksTo } from './fieldLinks';
 export * from './assemblies';
 export * from './portals';
 export * from './aiReview';
@@ -100,6 +101,7 @@ export {
 } from './bookmarks';
 export { markupAnchor, scaleOfMarkup, viewportAt, viewportRectFromCorners, type Viewport } from './viewports';
 export { importGeoRegions, isGeoViewport, projectionOfWkt } from './geo';
+export { attachReplies, existingMarkupFor, markupNamed, type LooseReply } from './replyAttach';
 export { isSpace, spaceName, spaceOf, spacePath, spacesContaining, spaceTree } from './spaces';
 export { legendRows, legendSymbol, type LegendRow } from './legend';
 export {
@@ -140,7 +142,7 @@ export {
 } from './table';
 export { lineRects, markupLines, selectRange, selectWords, wordAt, type WordBox } from './textSelect';
 export { align, arrangeUnits, centerOnPage, distribute, flip, matchSize, insidePolygon, insideRect, multiplyOffsets, paintedStyle, restack, scaledAbout, shapeBounds, touchesPolygon, touchesRect, type Alignment, type Axis } from './arrange';
-export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSource, handlePositions, labelHandles, labelMoveKnob, measurementLabel, segmentLabels, onImageLoad, notifyImagesChanged, setVectorPainter, type VectorPainter, rotateHandle, textBaselineOffset, textBlockShift, textBoxLines, textMeasurer, type LineRun, type TextLine } from './render';
+export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSource, handlePositions, labelHandles, labelMoveKnob, measurementLabel, segmentLabels, labelHit, onImageLoad, notifyImagesChanged, setVectorPainter, type VectorPainter, rotateHandle, textBaselineOffset, textBlockShift, textBoxLines, textMeasurer, type LineRun, type TextLine } from './render';
 export { importAnnotations, isCustomNoteIcon, type ImportableAnnotation, type ImportResult } from './import';
 export { markupDigest, unchangedSinceImport } from './digest';
 export { autoSizedPoints, canAutoSize, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle } from './edits';
@@ -152,3 +154,5 @@ export type { Dropped } from './diagnostics';
 export { markupSnapPoints } from './snapPoints';
 export * from './cad';
 export { itemsFrom, removeCountItems, splitCount, type CountSplit } from './countSplit';
+// Bounded decompression; loading it also caps pdf-lib's stream decoders (see inflateBounded.ts).
+export { InflateBudget, InflateLimitError, inflateBounded, MAX_INFLATED_BYTES, PDF_DECODE_LIMIT } from './inflateBounded';

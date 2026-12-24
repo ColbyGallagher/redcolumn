@@ -355,3 +355,19 @@ spline paths are reported by name. The DWG reader keeps the leader flags and geo
 not decode DIMSTYLE yet, so DWG leader arrowheads are reported as "style unavailable".
 Optional pinned external checks are in `apps/web/test/fixtures/cad/README.md`; no external
 drawings are committed.
+
+## Measuring accuracy (2026-12)
+
+A committed corpus (`apps/web/test/fixtures/cad/accuracy/`, `corpus.test.ts`) measures known
+lengths and areas through the converted PDF the way the viewer does. Every length was already
+within 0.001" of the drawn value. What came out wrong:
+
+- A viewport drew the whole model behind a PDF clip. The clip hid it, but the line work was
+  still on the page, so measurements snapped to lines hidden outside the viewport (one measured
+  58.64 m for a 23.456 m line) and a hatch counted once per viewport. Viewports now keep only
+  what shows through them (`crop.ts`); dashed lines that are cut keep their dash phase.
+- Metric lengths showed two decimals in every unit (12,345.00 mm). They now show whole
+  millimetres in mm and cm drawings and centimetres in metre drawings.
+
+DWG and DXF no longer carry the Experimental label.
+

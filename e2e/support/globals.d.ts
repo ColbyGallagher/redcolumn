@@ -18,10 +18,22 @@ interface NbCommand {
 interface Window {
   __nb: {
     /** The right pane's viewer, while the view is split. */
-    viewerB: { pageSize(pageIndex: number): { width: number; height: number } | null; currentPageIndex: number } | null;
-    viewer: {
+    viewerB: {
+      pageSize(pageIndex: number): { width: number; height: number } | null;
       currentPageIndex: number;
       pageToClient(p: [number, number], pageIndex: number): [number, number];
+      getView(): { pageIndex: number; zoom: number; mode: string; panX: number; panY: number };
+    } | null;
+    /** The right pane's markup tools, while the view is split. */
+    toolsB: {
+      setTool(tool: string): void;
+      getState(): { tool: string; selected: Set<string> };
+      store: { all(): NbMarkup[] };
+    } | null;
+    viewer: {
+      currentPageIndex: number;
+      pageToClient(p: [number, number], pageIndex?: number): [number, number];
+      clientToPage(x: number, y: number, pageIndex?: number): [number, number];
       fit(): void;
       zoomToRect(r: { x: number; y: number; w: number; h: number }, margin?: number): void;
       goToPage(i: number): void;
@@ -30,7 +42,11 @@ interface Window {
       getView(): { pageIndex: number; zoom: number; mode: string; panX: number; panY: number };
       pageSize(pageIndex: number): { width: number; height: number } | null;
       zoomBy(factor: number, x?: number, y?: number): void;
-      pageView(): { pageIndex: number; zoom: number; rotation: number };
+      pageView(): { pageIndex: number; centre: [number, number]; zoom: number; rotation: number };
+      setPageView(view: { pageIndex: number; centre: [number, number]; zoom: number; rotation: number }): void;
+      readonly currentZoom: number;
+      setStitch(layout: { pageIndex: number; toWorld: number[]; clips: unknown[] }[] | null, focusPage?: number): void;
+      updateStitch(layout: { pageIndex: number; toWorld: number[]; clips: unknown[] }[]): boolean;
     };
     tools: {
       setTool(tool: string): void;

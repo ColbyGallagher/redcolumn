@@ -3,6 +3,8 @@ import { useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } fro
 import { cssFont, setTableCell, tableCellFormat, tableCellRect, tableCellStyle, tableOf, tableRegion, textColor, type Markup, type MarkupDocument } from '@nb/markup';
 import { useSettings } from '../settings/settings';
 import type { TileViewer } from '../viewer/TileViewer';
+import { useViewChange } from '../viewer/useViewChange';
+import { useCommitOnRequest } from './openEditors';
 
 const MIN_EDIT_FONT_PX = 13;
 
@@ -23,6 +25,8 @@ interface Props {
  * along the cells, Enter moves down, and Shift+Enter starts a new line in the cell.
  */
 export function TableCellEditor({ markup, row, col, typed, store, viewer, onDone }: Props) {
+  // Placed over the drawing in screen pixels: follow the view as it pans and zooms.
+  useViewChange(viewer);
   const ref = useRef<HTMLTextAreaElement>(null);
   const next = useRef<{ row: number; col: number } | undefined>(undefined);
   const { spellCheck } = useSettings();
@@ -46,12 +50,17 @@ export function TableCellEditor({ markup, row, col, typed, store, viewer, onDone
   // When zoomed out, enlarge the editor so the text being typed stays readable.
   const scale = Math.max(viewer.zoomFor(markup.pageIndex), MIN_EDIT_FONT_PX / fontSize);
 
+  const done = useRef(false);
   const finish = () => {
+    // Once: a commit asked for can be followed by the blur.
+    if (done.current) return;
+    done.current = true;
     const text = ref.current?.value ?? '';
     const live = store.get(markup.id);
     if (live && text !== (tableOf(live).cells[row]?.[col] ?? '')) store.update(markup.id, { table: setTableCell(live, row, col, text) });
     onDone(next.current);
   };
+  useCommitOnRequest(finish);
 
   const move = (e: ReactKeyboardEvent<HTMLTextAreaElement>, to: { row: number; col: number } | undefined) => {
     e.preventDefault();

@@ -1,10 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildWorkbook, type LooseCell, type SheetSpec } from '../../apps/web/src/sheetsync/xlsx.ts';
 import { readWorkbook, workbookParts, type CellValue } from '../../apps/web/src/sheetsync/xlsxRead.ts';
 import { expect, test, type App } from '../support/app.ts';
+import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 // Comment registers: make a template for a client, export the comments in its layout, fill the
 // workbook in as the designer would, and import it.
@@ -20,15 +19,6 @@ async function addMarkups(app: App, comments: (string | null)[]) {
     );
   }, comments);
   await expect.poll(async () => (await rows(app)).length).toBe(comments.length);
-}
-
-/** Whether Excel is installed: filling a client's file drives it. */
-function hasExcel(): boolean {
-  try {
-    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "if ([Type]::GetTypeFromProgID('Excel.Application')) { 'yes' } else { 'no' }"], { encoding: 'utf8', windowsHide: true }).trim() === 'yes';
-  } catch {
-    return false;
-  }
 }
 
 test.describe('comment register', () => {
@@ -96,8 +86,8 @@ test.describe('comment register', () => {
   });
 
   test('a register fills in a copy of the client’s own file, which keeps its title block and what is under its table', async ({ app }) => {
-    test.skip(app.kind !== 'desktop' || process.platform !== 'win32', 'Excel fills the client’s file in, in the Windows desktop app');
-    test.skip(!hasExcel(), 'Excel is not installed here');
+    // With Excel installed, Excel writes the copy; without it the page does, and asks where to save it.
+    test.skip(app.kind !== 'desktop' || process.platform !== 'win32', 'A client’s file is filled in by the Windows desktop app');
     test.setTimeout(180_000);
     // The client's blank register (the fictional Kestrel Road set): a title block, the header on row 5,
     // two blank rows, then a sign-off block.
@@ -109,7 +99,7 @@ test.describe('comment register', () => {
       { row: 7, col: 0, value: 'Reviewed by' },
       { row: 7, col: 2, value: 'Signature' },
     ];
-    const blank = join(mkdtempSync(join(tmpdir(), 'e2e-register-')), 'KR client register.xlsx');
+    const blank = join(makeTempDir('e2e-register-'), 'KR client register.xlsx');
     writeFileSync(blank, buildWorkbook([{ name: 'Review Comments', filter: false, table: [], cells }]));
 
     await app.open('plan.pdf');
