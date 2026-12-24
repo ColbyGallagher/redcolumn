@@ -6,6 +6,7 @@ import {
   createSession,
   extractCookieToken,
   formatSessionCookie,
+  withSignInAccount,
   type UserProfile,
 } from './auth.ts';
 import type { OidcConfig, ServerConfig } from './config.ts';
@@ -364,10 +365,18 @@ export function registerOidcRoutes(app: FastifyInstance, options: RegisterOidcRo
         return redirectWithOidcError(reply, config, resolved.errorCode, true);
       }
 
-      const session = await createSession(db, resolved.user.id, config.sessionTtlMs, {
-        userAgent: request.headers['user-agent'],
-        ipAddress: request.ip,
-      });
+      const session = await withSignInAccount(db, resolved.user.id, null, async (trx) =>
+        // Looked at again with the account locked: single sign-on never stands in for it.
+        (await isTotpEnabled(trx, resolved.user.id))
+          ? ('totp_required' as const)
+          : createSession(trx, resolved.user.id, config.sessionTtlMs, {
+              userAgent: request.headers['user-agent'],
+              ipAddress: request.ip,
+            }),
+      );
+      // Disabled, or two-factor turned on, while this ran.
+      if (!session) return redirectWithOidcError(reply, config, 'account_disabled', true);
+      if (session === 'totp_required') return redirectWithOidcError(reply, config, 'totp_required', true);
 
       reply.header('Set-Cookie', [
         formatClearOidcStateCookie({ secure: config.cookieSecure }),

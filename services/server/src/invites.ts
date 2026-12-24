@@ -338,7 +338,7 @@ export async function acceptInvite(
   const now = new Date();
   let pendingNotifications: PendingLaneJoinNotification[] = [];
   const txResult = await db.transaction().execute(async (trx): Promise<
-    | { ok: true; user: UserProfile; needsSession: boolean }
+    | Extract<AcceptInviteResult, { ok: true }>
     | { ok: false; status: number; code: Extract<AcceptInviteResult, { ok: false }>['code'] }
   > => {
     // Returning a refusal commits the transaction, so every refusal below comes before the first
@@ -539,7 +539,13 @@ export async function acceptInvite(
       .where('id', '=', invite.id)
       .execute();
 
-    return { ok: true, user, needsSession };
+    // With the account, not after it: a password reset cannot see the account until this commits,
+    // and then finds the session too.
+    const session = needsSession
+      ? await createSession(trx, user.id, options.sessionTtlMs, options.sessionClient)
+      : undefined;
+
+    return session ? { ok: true, user, session } : { ok: true, user };
   });
 
   if (!txResult.ok) {
@@ -552,12 +558,7 @@ export async function acceptInvite(
     logger: options.logger,
   });
 
-  if (txResult.needsSession) {
-    const session = await createSession(db, txResult.user.id, options.sessionTtlMs, options.sessionClient);
-    return { ok: true, user: txResult.user, session };
-  }
-
-  return { ok: true, user: txResult.user };
+  return txResult;
 }
 
 export async function listAccessibleSessions(

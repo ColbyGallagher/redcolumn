@@ -9,6 +9,7 @@ import {
   formatSessionCookie,
   lookupSession,
   verifyAccountPassword,
+  withSignInAccount,
   type SessionInfo,
 } from './auth.ts';
 import type { ServerConfig } from './config.ts';
@@ -133,14 +134,13 @@ export function registerAccountRoutes(app: FastifyInstance, options: RegisterAcc
     const result = await verifyMfaChallenge(db, totpKeys, policy, challengeToken, code);
     if (!result.ok) return reply.code(401).send({ error: result.reason });
 
-    const user = await db
-      .selectFrom('users')
-      .select(['id', 'email', 'name', 'role', 'is_admin'])
-      .where('id', '=', result.userId)
-      .executeTakeFirst();
-    if (!user) return reply.code(401).send({ error: 'invalid_challenge' });
-
-    const created = await createSession(db, user.id, config.sessionTtlMs, clientInfo(request));
+    const signedIn = await withSignInAccount(db, result.userId, result.passwordHash, async (trx, user) => ({
+      user,
+      created: await createSession(trx, user.id, config.sessionTtlMs, clientInfo(request)),
+    }));
+    // The password was changed, or the account disabled, after the challenge was checked.
+    if (!signedIn) return reply.code(401).send({ error: 'invalid_challenge' });
+    const { user, created } = signedIn;
     reply.header(
       'Set-Cookie',
       formatSessionCookie(config.sessionCookieName, created.token, {

@@ -2,7 +2,7 @@
 // challenges that sit between a correct password and a session.
 import { randomUUID } from 'node:crypto';
 import type { Kysely } from 'kysely';
-import { generateSessionToken, hashSessionToken } from './auth.ts';
+import { generateSessionToken, hashSessionToken, withSignInAccount } from './auth.ts';
 import type { Database } from './db.ts';
 import { clearFailedLogins, isLockedNow, recordFailedLogin, type LockoutPolicy } from './lockout.ts';
 import {
@@ -195,18 +195,27 @@ export async function redeemSecondFactor(
   return spent !== undefined;
 }
 
+/**
+ * Opens the second step for a password that matched `passwordHash`. Returns null, creating nothing,
+ * if that is no longer the account's password or the account is disabled.
+ */
 export async function createMfaChallenge(
   db: Kysely<Database>,
   userId: string,
+  passwordHash: string,
   now: Date = new Date(),
-): Promise<{ token: string; expiresAt: Date }> {
+): Promise<{ token: string; expiresAt: Date } | null> {
   const token = generateSessionToken();
   const expiresAt = new Date(now.getTime() + MFA_CHALLENGE_TTL_MS);
-  await db
-    .insertInto('totp_challenges')
-    .values({ id: randomUUID(), token_hash: hashSessionToken(token), user_id: userId, expires_at: expiresAt })
-    .execute();
-  // Spent and expired challenges are of no use to anyone; a day later they are dropped.
+  const created = await withSignInAccount(db, userId, passwordHash, (trx) =>
+    trx
+      .insertInto('totp_challenges')
+      .values({ id: randomUUID(), token_hash: hashSessionToken(token), user_id: userId, expires_at: expiresAt })
+      .execute(),
+  );
+  if (!created) return null;
+  // Spent and expired challenges are of no use to anyone; a day later they are dropped. Not in the
+  // transaction above: these are other accounts' rows too.
   await db
     .deleteFrom('totp_challenges')
     .where('expires_at', '<', new Date(now.getTime() - 24 * 60 * 60 * 1000))
@@ -215,14 +224,16 @@ export async function createMfaChallenge(
 }
 
 export type MfaVerification =
-  | { ok: true; userId: string }
+  /** `passwordHash` is the password the challenge rests on, for `withSignInAccount`. */
+  | { ok: true; userId: string; passwordHash: string }
   | { ok: false; reason: 'invalid_challenge' | 'invalid_code' };
 
 /**
  * Finishes the second step of a sign-in: the challenge must be open, the account not locked or
  * disabled, and the code right. A wrong code counts against the challenge (burned after
  * MFA_CHALLENGE_MAX_ATTEMPTS) and against the account's lockout. On success the challenge is spent
- * and the account's failure count cleared; the caller then creates the session.
+ * and the account's failure count cleared; the caller then creates the session through
+ * `withSignInAccount`, since the password can be reset before it does.
  */
 export async function verifyMfaChallenge(
   db: Kysely<Database>,
@@ -242,6 +253,9 @@ export async function verifyMfaChallenge(
       'totp_challenges.attempts as attempts',
       'users.disabled_at as disabled_at',
       'users.locked_until as locked_until',
+      // Read in the same statement as the open challenge. A reset consumes the challenge as it
+      // changes the hash, so this is the hash of the password that opened it.
+      'users.password_hash as password_hash',
     ])
     .where('totp_challenges.token_hash', '=', hashSessionToken(token))
     .where('totp_challenges.consumed_at', 'is', null)
@@ -289,7 +303,7 @@ export async function verifyMfaChallenge(
     .executeTakeFirst();
   if (!spent) return { ok: false, reason: 'invalid_challenge' };
   await clearFailedLogins(db, challenge.user_id);
-  return { ok: true, userId: challenge.user_id };
+  return { ok: true, userId: challenge.user_id, passwordHash: challenge.password_hash };
 }
 
 /**

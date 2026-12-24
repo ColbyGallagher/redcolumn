@@ -115,7 +115,7 @@ export async function revokeAllAccountSessions(db: Kysely<Database>, userId: str
   const now = new Date();
   return db.transaction().execute(async (trx) => {
     // Serialize against concurrent desktop token rotation / auth-code exchange (which lock FOR SHARE).
-    await trx.selectFrom('users').select('id').where('id', '=', userId).forUpdate().executeTakeFirst();
+    await trx.selectFrom('users').select('id').where('id', '=', userId).forNoKeyUpdate().executeTakeFirst();
     const revoked = await trx
       .updateTable('sessions')
       .set({ revoked_at: now })
@@ -150,7 +150,7 @@ export async function revokeOtherAccountSessions(
 ): Promise<string[]> {
   const now = new Date();
   return db.transaction().execute(async (trx) => {
-    await trx.selectFrom('users').select('id').where('id', '=', userId).forUpdate().executeTakeFirst();
+    await trx.selectFrom('users').select('id').where('id', '=', userId).forNoKeyUpdate().executeTakeFirst();
     const current = await trx
       .selectFrom('sessions')
       .select('refresh_family_id')
