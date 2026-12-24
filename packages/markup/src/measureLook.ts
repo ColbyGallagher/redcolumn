@@ -163,10 +163,29 @@ function segmentShifts(shape: Shape, segments: { at: Point }[], count: number, c
 
 /** A formatted value's number, unit and the size of its last decimal place. */
 function parts(s: string) {
-  const m = /^(-?[\d,]*\.?\d+)(.*)$/.exec(s);
-  if (!m) return null;
-  const digits = m[1]!.replace(/,/g, '');
-  return { n: Number(digits), unit: m[2]!.trim(), step: 10 ** -(digits.split('.')[1]?.length ?? 0) };
+  let i = 0;
+  if (s[i] === '-') i++;
+  let hasDigit = false;
+  let seenDot = false;
+  while (i < s.length) {
+    const ch = s[i]!;
+    if (ch >= '0' && ch <= '9') {
+      hasDigit = true;
+      i++;
+    } else if (ch === ',' && !seenDot) {
+      i++;
+    } else if (ch === '.' && !seenDot) {
+      seenDot = true;
+      i++;
+    } else {
+      break;
+    }
+  }
+  if (!hasDigit) return null;
+  const digits = s.slice(0, i).replace(/,/g, '');
+  const n = Number(digits);
+  if (!Number.isFinite(n)) return null;
+  return { n, unit: s.slice(i).trim(), step: 10 ** -(digits.split('.')[1]?.length ?? 0) };
 }
 
 /**

@@ -112,10 +112,13 @@ export interface ImportedMarkup {
   points: [number, number][];
   type: string;
   /** The annotations it came from, by their position in the page's /Annots; for a Space, in /BSISpaces. */
-  pdfAnnot?: { index: number; members?: number[]; owned?: number[]; space?: boolean };
+  pdfAnnot?: { index: number; members?: number[]; owned?: number[]; space?: boolean; nm?: string; id?: string };
+  nm?: string;
+  scale?: unknown;
+  markup?: unknown;
 }
 
-/** The same pages in redcolumn, and the points of every markup it imported (page coordinates, y down). */
+/** The same pages in redcolumn, and every markup it imported (page coordinates, y down) with its active scale. */
 export async function redcolumnShots(url: string, file: string, pages: PageInfo[], px: number, compat = false): Promise<{ shots: PageShot[]; markups: ImportedMarkup[] }> {
   const browser = await chromium.launch();
   try {
@@ -159,7 +162,21 @@ export async function redcolumnShots(url: string, file: string, pages: PageInfo[
       if (scale[0] < px * 0.8) throw new Error(`redcolumn shows page ${i + 1} at ${scale[0].toFixed(2)} px/pt, too small to compare`);
       shots.push({ image: decode(await settled(page, clip, compat)), origin: [from![0] - clip.x, from![1] - clip.y], scale });
     }
-    const markups = await page.evaluate(() => (window.__nb.tools.store.all() as unknown as ImportedMarkup[]).map((m) => ({ pageIndex: m.pageIndex, points: m.points, type: m.type, pdfAnnot: m.pdfAnnot })));
+    const markups = await page.evaluate(() => {
+      const store = window.__nb.tools.store as { all: () => unknown[]; scaleOf?: (m: unknown) => unknown };
+      return store.all().map((raw) => {
+        const m = raw as ImportedMarkup;
+        return {
+          pageIndex: m.pageIndex,
+          type: m.type,
+          points: m.points,
+          pdfAnnot: m.pdfAnnot,
+          nm: m.pdfAnnot?.nm ?? m.pdfAnnot?.id,
+          scale: store.scaleOf ? store.scaleOf(m) : undefined,
+          markup: m,
+        };
+      });
+    });
     return { shots, markups };
   } finally {
     await browser.close();

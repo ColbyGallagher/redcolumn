@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Markup compatibility — redcolumn</title>
+    <meta name="description" content="Side-by-side visual and measurement compatibility checks comparing Bluebeam Revu markups against redcolumn across shapes, hatches, measurements, callouts, and rotated pages." />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/icon-192.png" type="image/png" />
+    <link rel="stylesheet" href="/home/home.css" />
+    <link rel="stylesheet" href="/markup-compatibility/compat.css" />
+    <script src="/markup-compatibility/compat.js" defer></script>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/home/"><img src="/icon-192.png" alt="" width="28" height="28" />redcolumn</a>
+      <nav aria-label="Main">
+        <a href="/home/">Home</a>
+        <a href="/markup-compatibility/" aria-current="page">Markup compatibility</a>
+        <a href="/downloads">Downloads</a>
+        <a href="/help/">Help</a>
+        <a class="btn small" href="/">Use in web app</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero mc-hero">
+        <div class="wrap">
+          <h1>Markup compatibility</h1>
+          <p class="lead">Every markup from our Bluebeam Revu specimen is imported into redcolumn and checked three ways: editable import, pixel-level visual match against Bluebeam's saved appearance, and exact measurement value agreement.</p>
+          <p class="small muted" id="mc-meta">Loading comparison report…</p>
+          <div class="mc-kpis" id="mc-kpis" aria-label="Summary metrics"></div>
+          <div class="mc-cats" id="mc-cats" aria-label="Category breakdown"></div>
+        </div>
+      </section>
+
+      <section class="mc-toolbar-wrap" aria-label="Filter and sort controls">
+        <div class="wrap mc-toolbar">
+          <label class="mc-search-wrap">
+            <span class="sr-only">Search markups</span>
+            <input type="search" id="mc-search" placeholder="Search markup, category, page, or value…" autocomplete="off" />
+          </label>
+          <div class="mc-pills" id="mc-status-pills" role="group" aria-label="Filter by status"></div>
+          <label class="mc-select-wrap">
+            <span class="small muted">Category</span>
+            <select id="mc-category"></select>
+          </label>
+          <label class="mc-select-wrap">
+            <span class="small muted">Focus</span>
+            <select id="mc-focus">
+              <option value="all">All checks</option>
+              <option value="measured">Has measurement value</option>
+              <option value="rotated-page">Rotated page (90°/180°/270°)</option>
+              <option value="rotated-markup">Rotated markup (/Rotation)</option>
+            </select>
+          </label>
+          <label class="mc-select-wrap">
+            <span class="small muted">Sort</span>
+            <select id="mc-sort">
+              <option value="fail-first">Failures first</option>
+              <option value="page">Page order</option>
+              <option value="diff-desc">Highest visual diff</option>
+              <option value="name">Name (A–Z)</option>
+              <option value="category">Category</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="wrap mc-results-section">
+        <div class="mc-results-bar">
+          <p class="small muted" id="mc-count"></p>
+          <button type="button" class="btn small" id="mc-reset" hidden>Reset filters</button>
+        </div>
+        <div class="mc-list" id="mc-list"></div>
+        <p class="mc-empty muted" id="mc-empty" hidden>No markups match the current filters.</p>
+      </section>
+    </main>
+
+    <div class="mc-lightbox" id="mc-lightbox" hidden role="dialog" aria-modal="true" aria-label="Enlarged comparison image">
+      <div class="mc-lightbox-inner">
+        <div class="mc-lightbox-head">
+          <strong id="mc-lb-title"></strong>
+          <button type="button" class="btn small" id="mc-lb-close">Close</button>
+        </div>
+        <img id="mc-lb-img" alt="" />
+      </div>
+    </div>
+
+    <footer class="foot">
+      <div class="wrap foot-row">
+        <span>redcolumn — free PDF markup and takeoff</span>
+        <nav aria-label="Footer">
+          <a href="/home/">Home</a>
+          <a href="/downloads">Downloads</a>
+          <a href="/help/">Help</a>
+          <a href="https://github.com/ColbyGallagher/redcolumn">GitHub</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

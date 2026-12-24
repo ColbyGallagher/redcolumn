@@ -4,6 +4,14 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRe
 
 export interface Item {
   name: string;
+  nm: string;
+  subtype: string;
+  intent: string;
+  category: string;
+  /** True when the annotation itself carries a non-zero /Rotation. */
+  rotated: boolean;
+  /** Expected measurement value from /Contents (last line), for measured annotations. */
+  expectedValue?: string;
   pageIndex: number;
   /** [x0, y0, x1, y1] in points on the displayed page, y down. */
   box: [number, number, number, number];
@@ -18,6 +26,21 @@ export interface PageInfo {
 
 /** Not markups, or not drawn on the page by redcolumn. */
 const SKIP = new Set(['Popup', 'Widget', 'Link']);
+const MEASURE_IT = /Dimension$|Angle$|Radius$|Volume$|Count$|SketchToScale$/;
+const TEXT_MARKUP_SUBTYPES = new Set(['Highlight', 'Underline', 'StrikeOut', 'Squiggly']);
+
+function categorize(subtype: string, intent: string, pattern: string, measured: boolean, subj: string): string {
+  if (pattern) return 'Hatches';
+  if (intent === 'PolygonCount') return 'Counts';
+  if (measured || MEASURE_IT.test(intent)) return 'Measurements';
+  if (TEXT_MARKUP_SUBTYPES.has(subtype)) return 'Text Markups';
+  if (subtype === 'Stamp') return /legend/i.test(subj) ? 'Stamps & Legends' : 'Stamps & Legends';
+  if (subtype === 'FileAttachment' || intent === 'SquareImage') return 'Images & Attachments';
+  if (intent === 'PolygonCloud' || intent === 'FreeTextCallout') return 'Clouds & Callouts';
+  if (subtype === 'FreeText' || subtype === 'Text') return 'Text & Notes';
+  if (subtype === 'Line' || subtype === 'PolyLine' || subtype === 'Ink' || intent === 'CircleArc') return 'Lines & Arrows';
+  return 'Shapes';
+}
 
 export async function readItems(bytes: Uint8Array, names?: Map<string, string>): Promise<{ pages: PageInfo[]; items: Item[] }> {
   const doc = await PDFDocument.load(bytes);
@@ -55,8 +78,28 @@ export async function readItems(bytes: Uint8Array, names?: Map<string, string>):
       const [p, q] = [toView(x0, y0), toView(x1, y1)];
       // A real file's markups are named by their subject; hatched ones say so, for accepted.ts.
       const pattern = word('PatternName');
-      const name = names?.get(word('NM')) ?? `${pattern ? `hatch ${pattern}` : word('Subj') || subtype} #${index}`;
-      items.push({ name, pageIndex, box: [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])] });
+      const subj = word('Subj');
+      const intent = word('IT');
+      const nm = word('NM');
+      const hasMeasure = !!get('Measure');
+      const measured = hasMeasure || MEASURE_IT.test(intent);
+      const rotVal = get('Rotation');
+      const rotated = rotVal instanceof PDFNumber && rotVal.asNumber() % 360 !== 0;
+      const rawContents = word('Contents').trim();
+      const expectedValue = hasMeasure && rawContents && intent !== 'PolygonCount' ? rawContents.split(/\r\n?|\n/).at(-1)!.trim() : undefined;
+      const name = names?.get(nm) ?? `${pattern ? `hatch ${pattern}` : subj || subtype} #${index}`;
+      const category = categorize(subtype, intent, pattern, measured, subj);
+      items.push({
+        name,
+        nm,
+        subtype,
+        intent,
+        category,
+        rotated,
+        ...(expectedValue ? { expectedValue } : {}),
+        pageIndex,
+        box: [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])],
+      });
     }
   }
   return { pages, items };

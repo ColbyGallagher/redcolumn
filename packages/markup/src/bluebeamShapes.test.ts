@@ -137,3 +137,88 @@ test('Slash leans forward, like "/"', async () => {
   assert.ok(low![0] < 0 && low![1] > 0, `${low}`);
   assert.ok(high![0] > 0 && high![1] < 0, `${high}`);
 });
+
+const MEASURE_20 = {
+  Type: 'Measure',
+  Subtype: 'RL',
+  X: [{ Type: 'NumberFormat', U: 'mm', C: 7.055555, D: 100 }],
+  A: [{ Type: 'NumberFormat', U: 'sq m', C: 1e-6, D: 100 }],
+  V: [{ Type: 'NumberFormat', U: 'cu m', C: 1e-9, D: 100 }],
+};
+
+// Vertical segment in user space (150, 100) -> (150, 200), centred at (150, 150) -> page (150, 250).
+// Rotated 90° clockwise about (150, 250): (150, 300) -> (100, 250) and (150, 200) -> (200, 250).
+for (const [name, extra, type] of [
+  ['polyline', {}, 'polyline'],
+  ['polylength measurement', { IT: 'PolyLineDimension', Measure: MEASURE_20 }, 'polylength'],
+  ['sketch to scale polyline', { IT: 'PolyLineSketchToScale', Measure: MEASURE_20 }, 'polylength'],
+] as const) {
+  test(`a rotated Bluebeam ${name} is imported rotated and drops /Rotation when edited`, async () => {
+    const { bytes, markup } = await importOne({ Subtype: 'PolyLine', Vertices: [150, 100, 150, 200], Rect: [95, 145, 205, 155], Rotation: 90, ...extra });
+    assert.equal(markup.type, type);
+    assert.deepEqual(rounded(markup.points), [[100, 250], [200, 250]]);
+    await assertKeptAsItWas(bytes, markup);
+
+    const saved = await save(bytes, { ...markup, points: translated(markup, 10, 0) });
+    assertValidPdf(saved, `moved rotated ${name}`);
+    const d = await savedAnnot(saved);
+    assert.equal(d.get(PDFName.of('Rotation')), undefined);
+  });
+}
+
+// Measured & Sketch-to-Scale polygons (Area, Volume, Sketch-to-Scale Polygon/Rectangle/Ellipse) rotated 90° clockwise.
+for (const [name, intent, type] of [
+  ['area measurement', 'PolygonDimension', 'area'],
+  ['volume measurement', 'PolygonVolume', 'volume'],
+  ['sketch to scale polygon', 'PolygonSketchToScale', 'area'],
+  ['sketch to scale rectangle', 'RectangleSketchToScale', 'area'],
+  ['sketch to scale ellipse', 'EllipseSketchToScale', 'area'],
+] as const) {
+  test(`a rotated Bluebeam ${name} is imported rotated (including cutouts) and drops /Rotation when edited`, async () => {
+    const hole = [140, 110, 160, 110, 150, 130];
+    const { bytes, markup } = await importOne({
+      Subtype: 'Polygon',
+      IT: intent,
+      Measure: MEASURE_20,
+      Vertices: TRIANGLE,
+      Cutouts: [hole],
+      Rect: [125, 65, 175, 175],
+      Rotation: 90,
+    });
+    assert.equal(markup.type, type);
+    assert.deepEqual(rounded(markup.points), TURNED);
+    // Hole rotated 90° clockwise about (150, 280): (140, 290)->(140, 270), (160, 290)->(140, 290), (150, 270)->(160, 280).
+    assert.deepEqual(rounded(markup.holes![0]!), [[140, 270], [140, 290], [160, 280]]);
+    await assertKeptAsItWas(bytes, markup);
+
+    const saved = await save(bytes, { ...markup, points: translated(markup, 10, 0) });
+    assertValidPdf(saved, `moved rotated ${name}`);
+    const d = await savedAnnot(saved);
+    assert.equal(d.get(PDFName.of('Rotation')), undefined);
+  });
+}
+
+test('a rotated Bluebeam angle and radius measurement are imported rotated', async () => {
+  // Angle: vertices [150, 100, 150, 150, 200, 150], rect centred at (150, 150) -> page (150, 250).
+  const angle = await importOne({ Subtype: 'PolyLine', IT: 'PolyLineAngle', Measure: MEASURE_20, Vertices: [150, 100, 150, 150, 200, 150], Rect: [100, 100, 200, 200], Rotation: 90 });
+  assert.equal(angle.markup.type, 'angle');
+  assert.deepEqual(rounded(angle.markup.points), [[100, 250], [150, 250], [150, 300]]);
+
+  // Radius: [rim, centre, end] = [(150, 100), (150, 150), (200, 150)] -> model stores [centre, rim, end].
+  const rad = await importOne({ Subtype: 'Polygon', IT: 'PolygonRadius', Measure: MEASURE_20, Vertices: [150, 100, 150, 150, 200, 150], Rect: [100, 100, 200, 200], Rotation: 90 });
+  assert.equal(rad.markup.type, 'radius');
+  assert.deepEqual(rounded(rad.markup.points), [[150, 250], [100, 250], [150, 300]]);
+});
+
+test('a Bluebeam filled shape with /CA < 1 and /FillOpacity keeps stroke and fill opacities independent', async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 400]);
+  const ref = doc.context.register(doc.context.obj({ Type: 'Annot', Subtype: 'Square', C: [1, 0, 0], IC: [1, 1, 0], CA: 0.5, FillOpacity: 1, Rect: [50, 50, 150, 150] }));
+  page.node.set(PDFName.of('Annots'), doc.context.obj([ref]));
+  const bytes = await doc.save();
+  const extras = (await readPdfExtras(bytes))!;
+  const [markup] = importAnnotations(0, [{ ...base, index: 0, objectNumber: ref.objectNumber, subtype: 'Square', interior: '#ffff00', opacity: 0.5 }], () => null, extras).markups;
+  assert.equal(markup!.style.opacity, 1);
+  assert.equal(markup!.style.strokeOpacity, 0.5);
+  assert.equal(markup!.style.fillOpacity, undefined);
+});

@@ -649,6 +649,22 @@ test('a default style\'s margin reads as the text inset in points', () => {
   assert.equal(parseDefaultStyle('font: Helvetica 12pt').textMargin, undefined);
 });
 
+test('a /Measure with /X in feet and /D in feet and inches reads as feet-inches', () => {
+  const s = scaleFromMeasure({
+    R: "0.25 in = 1 ft' in\"",
+    X: [{ U: "'", C: 0.05555556, D: 4 }],
+    D: [
+      { U: "'", C: 1, D: 4 },
+      { U: '"', C: 12, D: 4 },
+    ],
+  });
+  assert.ok(s);
+  assert.equal(s.unit, 'ft');
+  assert.equal(s.feetInches, true);
+  assert.equal(s.precision, 4);
+  assert.equal(s.ownUnits, true);
+});
+
 test('a newer importer refreshes other tools\' markups that were not edited, and leaves edited and deleted ones', async () => {
   const { MarkupStore } = await import('./store.ts');
   const { markupDigest } = await import('./digest.ts');

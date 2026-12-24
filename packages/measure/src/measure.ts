@@ -74,6 +74,10 @@ export interface MeasureProps {
   bulges?: readonly number[];
   /** Cutouts' curved segments: per cutout, its bulges as for `bulges` (ignored unless one per edge). */
   holeBulges?: readonly (readonly number[] | null | undefined)[];
+  /** Exact cubic Bézier control points `[c1, c2]` per segment (used over `bulges` when present). */
+  curves?: readonly (readonly [Pt, Pt] | null | undefined)[];
+  /** Cutouts' exact cubic Bézier control points, parallel to `holes`. */
+  holeCurves?: readonly (readonly (readonly [Pt, Pt] | null | undefined)[] | null | undefined)[];
   /** Internal: the points are already a stretched, sampled arc (not a three-point arc). */
   flattened?: boolean;
   /** Manual measurements: the typed quantity. */
@@ -221,17 +225,68 @@ export function expandArcs(points: readonly Pt[], bulges: readonly number[] | un
   return out;
 }
 
-/** Length of a path whose segments may be arcs. */
-export function pathLengthArcs(points: readonly Pt[], bulges: readonly number[] | undefined, closed = false): number {
-  if (!bulges?.some(Boolean)) return pathLength(points, closed);
+/** Samples a cubic Bézier segment from `p` to `q` with control points `c1, c2`, returning points after `p` up to `q`. */
+function sampleCubic(p: Pt, c1: Pt, c2: Pt, q: Pt, steps = 32): [number, number][] {
+  const out: [number, number][] = [];
+  for (let s = 1; s <= steps; s++) {
+    const t = s / steps;
+    const u = 1 - t;
+    out.push([
+      u * u * u * p[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * q[0],
+      u * u * u * p[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * q[1],
+    ]);
+  }
+  return out;
+}
+
+/** Length of a path whose segments may be cubic Béziers or circular arcs. */
+export function pathLengthArcs(
+  points: readonly Pt[],
+  bulges: readonly number[] | undefined,
+  closed = false,
+  curves?: readonly (readonly [Pt, Pt] | null | undefined)[],
+): number {
+  const hasCurves = !!curves?.some(Boolean);
+  if (!hasCurves && !bulges?.some(Boolean)) return pathLength(points, closed);
   let sum = 0;
   const n = closed && points.length > 2 ? points.length : points.length - 1;
-  for (let i = 0; i < n; i++) sum += arcSegment(points[i]!, points[(i + 1) % points.length]!, bulges[i] ?? 0).length;
+  for (let i = 0; i < n; i++) {
+    const p = points[i]!;
+    const q = points[(i + 1) % points.length]!;
+    const c = curves?.[i];
+    if (c) {
+      let prev = p;
+      for (const pt of sampleCubic(p, c[0], c[1], q)) {
+        sum += Math.hypot(pt[0] - prev[0], pt[1] - prev[1]);
+        prev = pt;
+      }
+    } else {
+      sum += arcSegment(p, q, bulges?.[i] ?? 0).length;
+    }
+  }
   return sum;
 }
 
-/** Area of a shape whose edges may be arcs. */
-export function polygonAreaArcs(points: readonly Pt[], bulges: readonly number[] | undefined): number {
+/** Area of a shape whose edges may be cubic Béziers or circular arcs. */
+export function polygonAreaArcs(
+  points: readonly Pt[],
+  bulges: readonly number[] | undefined,
+  curves?: readonly (readonly [Pt, Pt] | null | undefined)[],
+): number {
+  if (curves?.some(Boolean)) {
+    const sampled: [number, number][] = [];
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i]!;
+      const q = points[(i + 1) % points.length]!;
+      if (i === 0) sampled.push([p[0], p[1]]);
+      const c = curves[i];
+      if (c) sampled.push(...sampleCubic(p, c[0], c[1], q));
+      else if (bulges?.[i]) sampled.push(...arcPoints(p, q, bulges[i]!));
+      else if (i + 1 < points.length) sampled.push([q[0], q[1]]);
+    }
+    if (sampled.length > 1 && (curves[points.length - 1] || bulges?.[points.length - 1])) sampled.pop();
+    return polygonArea(sampled);
+  }
   if (!bulges?.some(Boolean)) return polygonArea(points);
   let twice = 0;
   let segments = 0;
@@ -474,12 +529,21 @@ export function angleAt(a: Pt, b: Pt, c: Pt): number {
 }
 
 /** Plan area of a polygon less its cutouts, in square points. */
-function netArea(points: readonly Pt[], holes: MeasureProps['holes'], bulges?: readonly number[], holeBulges?: MeasureProps['holeBulges']): number {
+function netArea(
+  points: readonly Pt[],
+  holes: MeasureProps['holes'],
+  bulges?: readonly number[],
+  holeBulges?: MeasureProps['holeBulges'],
+  curves?: MeasureProps['curves'],
+  holeCurves?: MeasureProps['holeCurves'],
+): number {
   const hole = (h: readonly Pt[], i: number) => {
+    const hc = holeCurves?.[i];
     const b = holeBulges?.[i];
+    if (hc?.some(Boolean)) return polygonAreaArcs(h, b ?? undefined, hc);
     return b && b.length === h.length ? polygonAreaArcs(h, b) : polygonArea(h);
   };
-  return Math.max(0, polygonAreaArcs(points, bulges) - (holes ?? []).reduce((sum, h, i) => sum + (h.length > 2 ? hole(h, i) : 0), 0));
+  return Math.max(0, polygonAreaArcs(points, bulges, curves) - (holes ?? []).reduce((sum, h, i) => sum + (h.length > 2 ? hole(h, i) : 0), 0));
 }
 
 /**
@@ -557,9 +621,21 @@ function applyY(kind: MeasureKind, points: readonly Pt[], props: MeasureProps, x
   if (y === undefined || !(x > 0) || Math.abs(y / x - 1) < 1e-9) return { points, props };
   const s = y / x;
   const map = (p: Pt): Pt => [p[0], p[1] * s];
+  const mapCurves = (cs: readonly (readonly [Pt, Pt] | null | undefined)[] | null | undefined) =>
+    cs?.map((c) => (c ? ([map(c[0]), map(c[1])] as const) : null));
   const curved = kind === 'arcLength' ? points.length >= 3 : props.bulges?.some(Boolean);
   const holesCurved = props.holeBulges?.some((b) => b?.some(Boolean));
-  if (!curved && !holesCurved) return { points: points.map(map), props: props.holes ? { ...props, holes: props.holes.map((h) => h.map(map)) } : props };
+  if (!curved && !holesCurved) {
+    return {
+      points: points.map(map),
+      props: {
+        ...props,
+        ...(props.holes ? { holes: props.holes.map((h) => h.map(map)) } : {}),
+        ...(props.curves ? { curves: mapCurves(props.curves) } : {}),
+        ...(props.holeCurves ? { holeCurves: props.holeCurves.map((hc) => (hc ? mapCurves(hc) : null)) } : {}),
+      },
+    };
+  }
   const { bulges: _b, holeBulges: _hb, ...rest } = props;
   const holes = props.holes?.map((h, i) => {
     const hb = props.holeBulges?.[i];
@@ -624,15 +700,15 @@ export function planValue(kind: MeasureKind, points: readonly Pt[], metersPerPoi
     case 'polylength':
     case 'diameter':
     case 'radius':
-      return (kind === 'polylength' ? pathLengthArcs(points, props.bulges) : pathLength(points.slice(0, 2))) * metersPerPoint;
+      return (kind === 'polylength' ? pathLengthArcs(points, props.bulges, false, props.curves) : pathLength(points.slice(0, 2))) * metersPerPoint;
     case 'arcLength':
       return (points.length >= 3 && !props.flattened ? arcLength3(points[0]!, points[1]!, points[2]!) : pathLength(points)) * metersPerPoint;
     case 'perimeter':
-      return pathLengthArcs(points, props.bulges, true) * metersPerPoint;
+      return pathLengthArcs(points, props.bulges, true, props.curves) * metersPerPoint;
     case 'area':
-      return netArea(points, props.holes, props.bulges, props.holeBulges) * metersPerPoint * metersPerPoint;
+      return netArea(points, props.holes, props.bulges, props.holeBulges, props.curves, props.holeCurves) * metersPerPoint * metersPerPoint;
     case 'volume':
-      return netArea(points, props.holes, props.bulges, props.holeBulges) * metersPerPoint * metersPerPoint * (props.depth ?? 0);
+      return netArea(points, props.holes, props.bulges, props.holeBulges, props.curves, props.holeCurves) * metersPerPoint * metersPerPoint * (props.depth ?? 0);
     case 'count':
       return points.length;
     case 'angle':
@@ -665,8 +741,8 @@ export function measureDetails(kind: MeasureKind, points: readonly Pt[], metersP
     const out: MeasureDetails = {
       // A sloped area's perimeter stays its plan perimeter on purpose: level eaves keep their plan
       // length while rakes grow with the slope, and which edges are which is not known here.
-      length: pathLengthArcs(points, props.bulges, true) * metersPerPoint,
-      area: measureValue('area', points, metersPerPoint, kind === 'volume' ? { holes: props.holes, bulges: props.bulges, holeBulges: props.holeBulges } : props),
+      length: pathLengthArcs(points, props.bulges, true, props.curves) * metersPerPoint,
+      area: measureValue('area', points, metersPerPoint, kind === 'volume' ? { holes: props.holes, bulges: props.bulges, holeBulges: props.holeBulges, curves: props.curves, holeCurves: props.holeCurves } : props),
     };
     if (props.depth) out.volume = measureValue('volume', points, metersPerPoint, props);
     return out;

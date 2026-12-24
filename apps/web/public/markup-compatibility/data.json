@@ -1,0 +1,7690 @@
+{
+  "generatedAt": "2026-12-24T06:55:10.631Z",
+  "source": "Bluebeam Revu 19-page visual specimen",
+  "summary": {
+    "total": 245,
+    "passed": 202,
+    "accepted": 22,
+    "failed": 21,
+    "imported": 244,
+    "measuredTotal": 52,
+    "measuredPassed": 52,
+    "pages": 19
+  },
+  "items": [
+    {
+      "id": "m-001",
+      "name": "1.01  Rect · 1pt red, no fill #0",
+      "category": "Shapes",
+      "subtype": "Square",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.5
+      },
+      "images": {
+        "ref": "img/m-001-ref.png",
+        "rc": "img/m-001-rc.png",
+        "diff": "img/m-001-diff.png",
+        "width": 227,
+        "height": 129
+      }
+    },
+    {
+      "id": "m-002",
+      "name": "1.02  Rect · 2pt blue, yellow fill #1",
+      "category": "Shapes",
+      "subtype": "Square",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.4,
+        "extra": 1.4,
+        "missingCluster": 16,
+        "extraCluster": 26,
+        "ink": -0.4
+      },
+      "images": {
+        "ref": "img/m-002-ref.png",
+        "rc": "img/m-002-rc.png",
+        "diff": "img/m-002-diff.png",
+        "width": 256,
+        "height": 122
+      }
+    },
+    {
+      "id": "m-003",
+      "name": "1.03  Rect · 40% fill opacity #2",
+      "category": "Shapes",
+      "subtype": "Square",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-003-ref.png",
+        "rc": "img/m-003-rc.png",
+        "diff": "img/m-003-diff.png",
+        "width": 290,
+        "height": 129
+      }
+    },
+    {
+      "id": "m-004",
+      "name": "1.04  Rect · 6pt thick border #3",
+      "category": "Shapes",
+      "subtype": "Square",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.1
+      },
+      "images": {
+        "ref": "img/m-004-ref.png",
+        "rc": "img/m-004-rc.png",
+        "diff": "img/m-004-diff.png",
+        "width": 215,
+        "height": 148
+      }
+    },
+    {
+      "id": "m-005",
+      "name": "1.05  Rect · rotated 25 deg #4",
+      "category": "Shapes",
+      "subtype": "Square",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.4
+      },
+      "images": {
+        "ref": "img/m-005-ref.png",
+        "rc": "img/m-005-rc.png",
+        "diff": "img/m-005-diff.png",
+        "width": 250,
+        "height": 217
+      }
+    },
+    {
+      "id": "m-006",
+      "name": "1.06  Ellipse · 1pt red, no fill #5",
+      "category": "Shapes",
+      "subtype": "Circle",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 2
+      },
+      "images": {
+        "ref": "img/m-006-ref.png",
+        "rc": "img/m-006-rc.png",
+        "diff": "img/m-006-diff.png",
+        "width": 292,
+        "height": 128
+      }
+    },
+    {
+      "id": "m-007",
+      "name": "1.07  Ellipse · 40% fill opacity #7",
+      "category": "Shapes",
+      "subtype": "Circle",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-007-ref.png",
+        "rc": "img/m-007-rc.png",
+        "diff": "img/m-007-diff.png",
+        "width": 296,
+        "height": 137
+      }
+    },
+    {
+      "id": "m-008",
+      "name": "Ellipse #8",
+      "category": "Shapes",
+      "subtype": "Circle",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.1
+      },
+      "images": {
+        "ref": "img/m-008-ref.png",
+        "rc": "img/m-008-rc.png",
+        "diff": "img/m-008-diff.png",
+        "width": 280,
+        "height": 227
+      }
+    },
+    {
+      "id": "m-009",
+      "name": "1.09  Polygon (5+ pts) · 1pt, no fill #9",
+      "category": "Shapes",
+      "subtype": "Polygon",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 1.1
+      },
+      "images": {
+        "ref": "img/m-009-ref.png",
+        "rc": "img/m-009-rc.png",
+        "diff": "img/m-009-diff.png",
+        "width": 234,
+        "height": 188
+      }
+    },
+    {
+      "id": "m-010",
+      "name": "1.10  Polygon · fill + 50% opacity #10",
+      "category": "Shapes",
+      "subtype": "Polygon",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0
+      },
+      "images": {
+        "ref": "img/m-010-ref.png",
+        "rc": "img/m-010-rc.png",
+        "diff": "img/m-010-diff.png",
+        "width": 234,
+        "height": 194
+      }
+    },
+    {
+      "id": "m-011",
+      "name": "1.11  Polygon · concave, 4pt border #11",
+      "category": "Shapes",
+      "subtype": "Polygon",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 2,
+        "ink": -0.1
+      },
+      "images": {
+        "ref": "img/m-011-ref.png",
+        "rc": "img/m-011-rc.png",
+        "diff": "img/m-011-diff.png",
+        "width": 269,
+        "height": 241
+      }
+    },
+    {
+      "id": "m-012",
+      "name": "1.12  Polyline (4 segs) · 1.5pt solid #12",
+      "category": "Lines & Arrows",
+      "subtype": "PolyLine",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.6
+      },
+      "images": {
+        "ref": "img/m-012-ref.png",
+        "rc": "img/m-012-rc.png",
+        "diff": "img/m-012-diff.png",
+        "width": 218,
+        "height": 193
+      }
+    },
+    {
+      "id": "m-013",
+      "name": "1.13  Arc (3-pt) · 1.5pt solid #13",
+      "category": "Lines & Arrows",
+      "subtype": "Circle",
+      "intent": "CircleArc",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-013-ref.png",
+        "rc": "img/m-013-rc.png",
+        "diff": "img/m-013-diff.png",
+        "width": 246,
+        "height": 140
+      }
+    },
+    {
+      "id": "m-014",
+      "name": "1.14  Pen (freehand curve) · 2pt #14",
+      "category": "Lines & Arrows",
+      "subtype": "Ink",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 1.3
+      },
+      "images": {
+        "ref": "img/m-014-ref.png",
+        "rc": "img/m-014-rc.png",
+        "diff": "img/m-014-diff.png",
+        "width": 283,
+        "height": 171
+      }
+    },
+    {
+      "id": "m-015",
+      "name": "1.15  Highlighter · 12pt yellow #15",
+      "category": "Lines & Arrows",
+      "subtype": "Ink",
+      "intent": "",
+      "page": 1,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.3
+      },
+      "images": {
+        "ref": "img/m-015-ref.png",
+        "rc": "img/m-015-rc.png",
+        "diff": "img/m-015-diff.png",
+        "width": 311,
+        "height": 193
+      }
+    },
+    {
+      "id": "m-016",
+      "name": "hatch Brick #0",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 42,
+        "extra": 46.1,
+        "missingCluster": 41,
+        "extraCluster": 60,
+        "ink": 8
+      },
+      "images": {
+        "ref": "img/m-016-ref.png",
+        "rc": "img/m-016-rc.png",
+        "diff": "img/m-016-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-017",
+      "name": "hatch Diagonal Brick #1",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 46.8,
+        "extra": 47.7,
+        "missingCluster": 58,
+        "extraCluster": 59,
+        "ink": 2.6
+      },
+      "images": {
+        "ref": "img/m-017-ref.png",
+        "rc": "img/m-017-rc.png",
+        "diff": "img/m-017-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-018",
+      "name": "hatch Horizontal #2",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 67.3,
+        "extra": 55.4,
+        "missingCluster": 48,
+        "extraCluster": 32,
+        "ink": 10.1
+      },
+      "images": {
+        "ref": "img/m-018-ref.png",
+        "rc": "img/m-018-rc.png",
+        "diff": "img/m-018-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-019",
+      "name": "hatch Vertical #3",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1
+      },
+      "images": {
+        "ref": "img/m-019-ref.png",
+        "rc": "img/m-019-rc.png",
+        "diff": "img/m-019-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-020",
+      "name": "hatch Diagonal Down #4",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 52.1,
+        "extra": 61,
+        "missingCluster": 60,
+        "extraCluster": 60,
+        "ink": 1.3
+      },
+      "images": {
+        "ref": "img/m-020-ref.png",
+        "rc": "img/m-020-rc.png",
+        "diff": "img/m-020-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-021",
+      "name": "hatch Diagonal Up #5",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 50.6,
+        "extra": 56.8,
+        "missingCluster": 60,
+        "extraCluster": 54,
+        "ink": 1.5
+      },
+      "images": {
+        "ref": "img/m-021-ref.png",
+        "rc": "img/m-021-rc.png",
+        "diff": "img/m-021-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-022",
+      "name": "hatch Grid #6",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 23.2,
+        "extra": 17.4,
+        "missingCluster": 27,
+        "extraCluster": 18,
+        "ink": -4.5
+      },
+      "images": {
+        "ref": "img/m-022-ref.png",
+        "rc": "img/m-022-rc.png",
+        "diff": "img/m-022-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-023",
+      "name": "hatch Weave #7",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 36,
+        "extra": 38.3,
+        "missingCluster": 64,
+        "extraCluster": 64,
+        "ink": 2.1
+      },
+      "images": {
+        "ref": "img/m-023-ref.png",
+        "rc": "img/m-023-rc.png",
+        "diff": "img/m-023-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-024",
+      "name": "hatch 10% Dots #8",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.6
+      },
+      "images": {
+        "ref": "img/m-024-ref.png",
+        "rc": "img/m-024-rc.png",
+        "diff": "img/m-024-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-025",
+      "name": "hatch 20% Dots #9",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.2
+      },
+      "images": {
+        "ref": "img/m-025-ref.png",
+        "rc": "img/m-025-rc.png",
+        "diff": "img/m-025-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-026",
+      "name": "hatch 30% Dots #10",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.5
+      },
+      "images": {
+        "ref": "img/m-026-ref.png",
+        "rc": "img/m-026-rc.png",
+        "diff": "img/m-026-diff.png",
+        "width": 279,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-027",
+      "name": "hatch Diagonal Up #11",
+      "category": "Hatches",
+      "subtype": "Circle",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 6.9,
+        "extra": 8.2,
+        "missingCluster": 46,
+        "extraCluster": 60,
+        "ink": 0
+      },
+      "images": {
+        "ref": "img/m-027-ref.png",
+        "rc": "img/m-027-rc.png",
+        "diff": "img/m-027-diff.png",
+        "width": 263,
+        "height": 129
+      }
+    },
+    {
+      "id": "m-028",
+      "name": "hatch Grid #12",
+      "category": "Hatches",
+      "subtype": "Polygon",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 6,
+        "extra": 5.9,
+        "missingCluster": 28,
+        "extraCluster": 37,
+        "ink": 0.4
+      },
+      "images": {
+        "ref": "img/m-028-ref.png",
+        "rc": "img/m-028-rc.png",
+        "diff": "img/m-028-diff.png",
+        "width": 289,
+        "height": 200
+      }
+    },
+    {
+      "id": "m-029",
+      "name": "hatch Diagonal Down #13",
+      "category": "Hatches",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 40.5,
+        "extra": 48,
+        "missingCluster": 60,
+        "extraCluster": 60,
+        "ink": -0.6
+      },
+      "images": {
+        "ref": "img/m-029-ref.png",
+        "rc": "img/m-029-rc.png",
+        "diff": "img/m-029-diff.png",
+        "width": 326,
+        "height": 197
+      }
+    },
+    {
+      "id": "m-030",
+      "name": "hatch Weave #14",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 2,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "redcolumn draws 24.6% less ink (limit 12.0%)"
+      ],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 1,
+        "extraCluster": 0,
+        "ink": -24.6
+      },
+      "images": {
+        "ref": "img/m-030-ref.png",
+        "rc": "img/m-030-rc.png",
+        "diff": "img/m-030-diff.png",
+        "width": 282,
+        "height": 144
+      }
+    },
+    {
+      "id": "m-031",
+      "name": "3.01  Line · Solid 0.5pt hairline #0",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.6
+      },
+      "images": {
+        "ref": "img/m-031-ref.png",
+        "rc": "img/m-031-rc.png",
+        "diff": "img/m-031-diff.png",
+        "width": 406,
+        "height": 44
+      }
+    },
+    {
+      "id": "m-032",
+      "name": "3.02  Line · Solid 4pt thick #1",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.6
+      },
+      "images": {
+        "ref": "img/m-032-ref.png",
+        "rc": "img/m-032-rc.png",
+        "diff": "img/m-032-diff.png",
+        "width": 420,
+        "height": 58
+      }
+    },
+    {
+      "id": "m-033",
+      "name": "3.03  Line · Dashed (default) #2",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.5
+      },
+      "images": {
+        "ref": "img/m-033-ref.png",
+        "rc": "img/m-033-rc.png",
+        "diff": "img/m-033-diff.png",
+        "width": 408,
+        "height": 46
+      }
+    },
+    {
+      "id": "m-034",
+      "name": "3.03  Line · Dashed (default) #3",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 11.6
+      },
+      "images": {
+        "ref": "img/m-034-ref.png",
+        "rc": "img/m-034-rc.png",
+        "diff": "img/m-034-diff.png",
+        "width": 408,
+        "height": 46
+      }
+    },
+    {
+      "id": "m-035",
+      "name": "3.05  Line · Long Dash #4",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.4
+      },
+      "images": {
+        "ref": "img/m-035-ref.png",
+        "rc": "img/m-035-rc.png",
+        "diff": "img/m-035-diff.png",
+        "width": 408,
+        "height": 46
+      }
+    },
+    {
+      "id": "m-036",
+      "name": "3.07  Line · Dash-Dot #5",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.5
+      },
+      "images": {
+        "ref": "img/m-036-ref.png",
+        "rc": "img/m-036-rc.png",
+        "diff": "img/m-036-diff.png",
+        "width": 408,
+        "height": 46
+      }
+    },
+    {
+      "id": "m-037",
+      "name": "3.09  Custom Line · Double Line #6",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.8
+      },
+      "images": {
+        "ref": "img/m-037-ref.png",
+        "rc": "img/m-037-rc.png",
+        "diff": "img/m-037-diff.png",
+        "width": 408,
+        "height": 58
+      }
+    },
+    {
+      "id": "m-038",
+      "name": "3.10  Custom Line · Zigzag / Wave #7",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 4
+      },
+      "images": {
+        "ref": "img/m-038-ref.png",
+        "rc": "img/m-038-rc.png",
+        "diff": "img/m-038-diff.png",
+        "width": 408,
+        "height": 60
+      }
+    },
+    {
+      "id": "m-039",
+      "name": "3.11  Custom Line · Fence / Railway #8",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.7
+      },
+      "images": {
+        "ref": "img/m-039-ref.png",
+        "rc": "img/m-039-rc.png",
+        "diff": "img/m-039-diff.png",
+        "width": 408,
+        "height": 62
+      }
+    },
+    {
+      "id": "m-040",
+      "name": "3.12  Custom Line · Gas / Water (text) #9",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.1,
+        "extra": 0,
+        "missingCluster": 1,
+        "extraCluster": 0,
+        "ink": -7.3
+      },
+      "images": {
+        "ref": "img/m-040-ref.png",
+        "rc": "img/m-040-rc.png",
+        "diff": "img/m-040-diff.png",
+        "width": 408,
+        "height": 46
+      }
+    },
+    {
+      "id": "m-041",
+      "name": "3.13  Rect · Dashed 2pt border #10",
+      "category": "Shapes",
+      "subtype": "Square",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.5
+      },
+      "images": {
+        "ref": "img/m-041-ref.png",
+        "rc": "img/m-041-rc.png",
+        "diff": "img/m-041-diff.png",
+        "width": 380,
+        "height": 74
+      }
+    },
+    {
+      "id": "m-042",
+      "name": "3.14  Ellipse · Dash-Dot 2pt border #11",
+      "category": "Shapes",
+      "subtype": "Circle",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.3
+      },
+      "images": {
+        "ref": "img/m-042-ref.png",
+        "rc": "img/m-042-rc.png",
+        "diff": "img/m-042-diff.png",
+        "width": 374,
+        "height": 89
+      }
+    },
+    {
+      "id": "m-043",
+      "name": "Polygon #12",
+      "category": "Shapes",
+      "subtype": "Polygon",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 2,
+        "extraCluster": 0,
+        "ink": -10.9
+      },
+      "images": {
+        "ref": "img/m-043-ref.png",
+        "rc": "img/m-043-rc.png",
+        "diff": "img/m-043-diff.png",
+        "width": 393,
+        "height": 108
+      }
+    },
+    {
+      "id": "m-044",
+      "name": "3.16  Polyline · Dashed 2pt corners #13",
+      "category": "Lines & Arrows",
+      "subtype": "PolyLine",
+      "intent": "",
+      "page": 3,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-044-ref.png",
+        "rc": "img/m-044-rc.png",
+        "diff": "img/m-044-diff.png",
+        "width": 395,
+        "height": 116
+      }
+    },
+    {
+      "id": "m-045",
+      "name": "4.01  End · Open Arrow #0",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.6
+      },
+      "images": {
+        "ref": "img/m-045-ref.png",
+        "rc": "img/m-045-rc.png",
+        "diff": "img/m-045-diff.png",
+        "width": 298,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-046",
+      "name": "4.03  End · Closed Arrow (filled) #1",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.5
+      },
+      "images": {
+        "ref": "img/m-046-ref.png",
+        "rc": "img/m-046-rc.png",
+        "diff": "img/m-046-diff.png",
+        "width": 298,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-047",
+      "name": "4.04  End · Reverse Open Arrow #2",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.9
+      },
+      "images": {
+        "ref": "img/m-047-ref.png",
+        "rc": "img/m-047-rc.png",
+        "diff": "img/m-047-diff.png",
+        "width": 321,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-048",
+      "name": "4.06  End · Reverse Closed (filled) #3",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.6
+      },
+      "images": {
+        "ref": "img/m-048-ref.png",
+        "rc": "img/m-048-rc.png",
+        "diff": "img/m-048-diff.png",
+        "width": 321,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-049",
+      "name": "4.07  Start Hollow Circle / End Filled Circle #4",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.1
+      },
+      "images": {
+        "ref": "img/m-049-ref.png",
+        "rc": "img/m-049-rc.png",
+        "diff": "img/m-049-diff.png",
+        "width": 316,
+        "height": 66
+      }
+    },
+    {
+      "id": "m-050",
+      "name": "4.08  Start Hollow Square / End Filled Square #5",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.6
+      },
+      "images": {
+        "ref": "img/m-050-ref.png",
+        "rc": "img/m-050-rc.png",
+        "diff": "img/m-050-diff.png",
+        "width": 316,
+        "height": 66
+      }
+    },
+    {
+      "id": "m-051",
+      "name": "4.09  Start Hollow Diamond / End Filled Diamond #6",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.7,
+        "extra": 0,
+        "missingCluster": 7,
+        "extraCluster": 0,
+        "ink": -4.8
+      },
+      "images": {
+        "ref": "img/m-051-ref.png",
+        "rc": "img/m-051-rc.png",
+        "diff": "img/m-051-diff.png",
+        "width": 316,
+        "height": 66
+      }
+    },
+    {
+      "id": "m-052",
+      "name": "4.10  Both Ends · Butt / Tick #7",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.7
+      },
+      "images": {
+        "ref": "img/m-052-ref.png",
+        "rc": "img/m-052-rc.png",
+        "diff": "img/m-052-diff.png",
+        "width": 298,
+        "height": 66
+      }
+    },
+    {
+      "id": "m-053",
+      "name": "4.11  Both Ends · Slash (architectural) #8",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.6
+      },
+      "images": {
+        "ref": "img/m-053-ref.png",
+        "rc": "img/m-053-rc.png",
+        "diff": "img/m-053-diff.png",
+        "width": 325,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-054",
+      "name": "4.12  Both Ends · Filled Arrows #9",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.3
+      },
+      "images": {
+        "ref": "img/m-054-ref.png",
+        "rc": "img/m-054-rc.png",
+        "diff": "img/m-054-diff.png",
+        "width": 298,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-055",
+      "name": "4.13  Thick 4pt Line · Filled Arrow #10",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.4
+      },
+      "images": {
+        "ref": "img/m-055-ref.png",
+        "rc": "img/m-055-rc.png",
+        "diff": "img/m-055-diff.png",
+        "width": 308,
+        "height": 130
+      }
+    },
+    {
+      "id": "m-056",
+      "name": "4.12  Both Ends · Filled Arrows #11",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.3
+      },
+      "images": {
+        "ref": "img/m-056-ref.png",
+        "rc": "img/m-056-rc.png",
+        "diff": "img/m-056-diff.png",
+        "width": 298,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-057",
+      "name": "4.09  Start Hollow Diamond / End Filled Diamond #12",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.4
+      },
+      "images": {
+        "ref": "img/m-057-ref.png",
+        "rc": "img/m-057-rc.png",
+        "diff": "img/m-057-diff.png",
+        "width": 316,
+        "height": 66
+      }
+    },
+    {
+      "id": "m-058",
+      "name": "4.08  Start Hollow Square / End Filled Square #13",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 2.1,
+        "extra": 0,
+        "missingCluster": 18,
+        "extraCluster": 0,
+        "ink": -5.2
+      },
+      "images": {
+        "ref": "img/m-058-ref.png",
+        "rc": "img/m-058-rc.png",
+        "diff": "img/m-058-diff.png",
+        "width": 316,
+        "height": 66
+      }
+    },
+    {
+      "id": "m-059",
+      "name": "4.07  Start Hollow Circle / End Filled Circle #14",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 2.1,
+        "extra": 0,
+        "missingCluster": 19,
+        "extraCluster": 0,
+        "ink": -6.5
+      },
+      "images": {
+        "ref": "img/m-059-ref.png",
+        "rc": "img/m-059-rc.png",
+        "diff": "img/m-059-diff.png",
+        "width": 316,
+        "height": 66
+      }
+    },
+    {
+      "id": "m-060",
+      "name": "4.05  End · Reverse Closed (hollow) #15",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.4
+      },
+      "images": {
+        "ref": "img/m-060-ref.png",
+        "rc": "img/m-060-rc.png",
+        "diff": "img/m-060-diff.png",
+        "width": 321,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-061",
+      "name": "4.02  End · Closed Arrow (hollow) #16",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 2.3,
+        "extra": 0,
+        "missingCluster": 29,
+        "extraCluster": 0,
+        "ink": -6.2
+      },
+      "images": {
+        "ref": "img/m-061-ref.png",
+        "rc": "img/m-061-rc.png",
+        "diff": "img/m-061-diff.png",
+        "width": 298,
+        "height": 75
+      }
+    },
+    {
+      "id": "m-062",
+      "name": "4.15  Polyline · Arrow start + Circle end #17",
+      "category": "Lines & Arrows",
+      "subtype": "PolyLine",
+      "intent": "",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.1
+      },
+      "images": {
+        "ref": "img/m-062-ref.png",
+        "rc": "img/m-062-rc.png",
+        "diff": "img/m-062-diff.png",
+        "width": 322,
+        "height": 110
+      }
+    },
+    {
+      "id": "m-063",
+      "name": "4.16  Arc · Filled Arrow at end #18",
+      "category": "Lines & Arrows",
+      "subtype": "PolyLine",
+      "intent": "",
+      "page": 4,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.3
+      },
+      "images": {
+        "ref": "img/m-063-ref.png",
+        "rc": "img/m-063-rc.png",
+        "diff": "img/m-063-diff.png",
+        "width": 290,
+        "height": 123
+      }
+    },
+    {
+      "id": "m-064",
+      "name": "5.01  Cloud (rect) · default arc, 1pt red #0",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -5.4
+      },
+      "images": {
+        "ref": "img/m-064-ref.png",
+        "rc": "img/m-064-rc.png",
+        "diff": "img/m-064-diff.png",
+        "width": 449,
+        "height": 165
+      }
+    },
+    {
+      "id": "m-065",
+      "name": "5.02  Cloud (polygon, 5 pts) · default arc #1",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -3.6
+      },
+      "images": {
+        "ref": "img/m-065-ref.png",
+        "rc": "img/m-065-rc.png",
+        "diff": "img/m-065-diff.png",
+        "width": 398,
+        "height": 169
+      }
+    },
+    {
+      "id": "m-066",
+      "name": "5.03  Cloud · large arc size #2",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 1.1,
+        "missingCluster": 0,
+        "extraCluster": 8,
+        "ink": -2
+      },
+      "images": {
+        "ref": "img/m-066-ref.png",
+        "rc": "img/m-066-rc.png",
+        "diff": "img/m-066-diff.png",
+        "width": 427,
+        "height": 207
+      }
+    },
+    {
+      "id": "m-067",
+      "name": "5.04  Cloud · inverted arcs #3",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.6
+      },
+      "images": {
+        "ref": "img/m-067-ref.png",
+        "rc": "img/m-067-rc.png",
+        "diff": "img/m-067-diff.png",
+        "width": 402,
+        "height": 119
+      }
+    },
+    {
+      "id": "m-068",
+      "name": "5.05  Cloud · filled + 30% fill opacity #4",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.1
+      },
+      "images": {
+        "ref": "img/m-068-ref.png",
+        "rc": "img/m-068-rc.png",
+        "diff": "img/m-068-diff.png",
+        "width": 449,
+        "height": 165
+      }
+    },
+    {
+      "id": "m-069",
+      "name": "5.06  Cloud · rotated 20 deg #5",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 5,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.1,
+        "extra": 0,
+        "missingCluster": 1,
+        "extraCluster": 0,
+        "ink": -2.3
+      },
+      "images": {
+        "ref": "img/m-069-ref.png",
+        "rc": "img/m-069-rc.png",
+        "diff": "img/m-069-diff.png",
+        "width": 224,
+        "height": 215
+      }
+    },
+    {
+      "id": "m-070",
+      "name": "5.07  Callout · 1 leader, left align, border #6",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.1,
+        "extra": 0,
+        "missingCluster": 1,
+        "extraCluster": 0,
+        "ink": -3.9
+      },
+      "images": {
+        "ref": "img/m-070-ref.png",
+        "rc": "img/m-070-rc.png",
+        "diff": "img/m-070-diff.png",
+        "width": 394,
+        "height": 105
+      }
+    },
+    {
+      "id": "m-071",
+      "name": "5.08  Callout · 1 leader, multi-line + fill #7",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 2.7
+      },
+      "images": {
+        "ref": "img/m-071-ref.png",
+        "rc": "img/m-071-rc.png",
+        "diff": "img/m-071-diff.png",
+        "width": 394,
+        "height": 143
+      }
+    },
+    {
+      "id": "m-072",
+      "name": "5.09  Callout · 2 leaders (multi-leader) #8",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.5,
+        "extra": 0,
+        "missingCluster": 16,
+        "extraCluster": 0,
+        "ink": -3.1
+      },
+      "images": {
+        "ref": "img/m-072-ref.png",
+        "rc": "img/m-072-rc.png",
+        "diff": "img/m-072-diff.png",
+        "width": 464,
+        "height": 140
+      }
+    },
+    {
+      "id": "m-073",
+      "name": "5.10  Callout · rotated 20 deg #9",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 5,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.8,
+        "extra": 0,
+        "missingCluster": 8,
+        "extraCluster": 0,
+        "ink": -5.5
+      },
+      "images": {
+        "ref": "img/m-073-ref.png",
+        "rc": "img/m-073-rc.png",
+        "diff": "img/m-073-diff.png",
+        "width": 400,
+        "height": 227
+      }
+    },
+    {
+      "id": "m-074",
+      "name": "5.11  Cloud+ · standard cloud + callout #10",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.9
+      },
+      "images": {
+        "ref": "img/m-074-ref.png",
+        "rc": "img/m-074-rc.png",
+        "diff": "img/m-074-diff.png",
+        "width": 236,
+        "height": 136
+      }
+    },
+    {
+      "id": "m-075",
+      "name": "Cloud+ #11",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.6,
+        "extra": 0,
+        "missingCluster": 20,
+        "extraCluster": 0,
+        "ink": -9.2
+      },
+      "images": {
+        "ref": "img/m-075-ref.png",
+        "rc": "img/m-075-rc.png",
+        "diff": "img/m-075-diff.png",
+        "width": 287,
+        "height": 86
+      }
+    },
+    {
+      "id": "m-076",
+      "name": "5.12  Cloud+ · multi-line + fill + 2 leaders #12",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.4
+      },
+      "images": {
+        "ref": "img/m-076-ref.png",
+        "rc": "img/m-076-rc.png",
+        "diff": "img/m-076-diff.png",
+        "width": 236,
+        "height": 136
+      }
+    },
+    {
+      "id": "m-077",
+      "name": "Cloud+ #13",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 5,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.4,
+        "extra": 0.2,
+        "missingCluster": 11,
+        "extraCluster": 10,
+        "ink": -1.5
+      },
+      "images": {
+        "ref": "img/m-077-ref.png",
+        "rc": "img/m-077-rc.png",
+        "diff": "img/m-077-diff.png",
+        "width": 293,
+        "height": 169
+      }
+    },
+    {
+      "id": "m-078",
+      "name": "6.01  Text Box · no border, 12pt left #0",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "10.0% of what Chrome draws is missing (limit 8.0%)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 10,
+        "extra": 1.9,
+        "missingCluster": 16,
+        "extraCluster": 5,
+        "ink": -12.5
+      },
+      "images": {
+        "ref": "img/m-078-ref.png",
+        "rc": "img/m-078-rc.png",
+        "diff": "img/m-078-diff.png",
+        "width": 299,
+        "height": 64
+      }
+    },
+    {
+      "id": "m-079",
+      "name": "6.02  Text Box · 1pt border, fill, center/mid #1",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.1
+      },
+      "images": {
+        "ref": "img/m-079-ref.png",
+        "rc": "img/m-079-rc.png",
+        "diff": "img/m-079-diff.png",
+        "width": 299,
+        "height": 92
+      }
+    },
+    {
+      "id": "m-080",
+      "name": "6.03  Text Box · right align, bottom valign #2",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.7,
+        "extra": 0,
+        "missingCluster": 16,
+        "extraCluster": 0,
+        "ink": -12.4
+      },
+      "images": {
+        "ref": "img/m-080-ref.png",
+        "rc": "img/m-080-rc.png",
+        "diff": "img/m-080-diff.png",
+        "width": 299,
+        "height": 94
+      }
+    },
+    {
+      "id": "m-081",
+      "name": "6.04  Text Box · multi-line auto-wrap #3",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 8,
+        "extra": 5.6,
+        "missingCluster": 25,
+        "extraCluster": 16,
+        "ink": -12.5
+      },
+      "images": {
+        "ref": "img/m-081-ref.png",
+        "rc": "img/m-081-rc.png",
+        "diff": "img/m-081-diff.png",
+        "width": 221,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-082",
+      "name": "6.05  Text Box · mixed bold/italic/size/color #4",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 4.1,
+        "extra": 0.9,
+        "missingCluster": 17,
+        "extraCluster": 5,
+        "ink": -5.6
+      },
+      "images": {
+        "ref": "img/m-082-ref.png",
+        "rc": "img/m-082-rc.png",
+        "diff": "img/m-082-diff.png",
+        "width": 221,
+        "height": 147
+      }
+    },
+    {
+      "id": "m-083",
+      "name": "6.06  Text Box · rotated 25 deg #5",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 3.4,
+        "extra": 1.9,
+        "missingCluster": 8,
+        "extraCluster": 6,
+        "ink": -13.2
+      },
+      "images": {
+        "ref": "img/m-083-ref.png",
+        "rc": "img/m-083-rc.png",
+        "diff": "img/m-083-diff.png",
+        "width": 213,
+        "height": 140
+      }
+    },
+    {
+      "id": "m-084",
+      "name": "6.07  Text Box · 18pt bold autosized #6",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "9.8% of what redcolumn draws is not in Chrome (limit 8.0%)",
+        "something extra is drawn: 33 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 7,
+        "extra": 9.8,
+        "missingCluster": 20,
+        "extraCluster": 33,
+        "ink": -10.4
+      },
+      "images": {
+        "ref": "img/m-084-ref.png",
+        "rc": "img/m-084-rc.png",
+        "diff": "img/m-084-diff.png",
+        "width": 258,
+        "height": 76
+      }
+    },
+    {
+      "id": "m-085",
+      "name": "6.08  Typewriter · plain 12pt single line #7",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "FreeTextTypeWriter",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "8.9% of what Chrome draws is missing (limit 8.0%)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 8.9,
+        "extra": 0,
+        "missingCluster": 21,
+        "extraCluster": 0,
+        "ink": -21
+      },
+      "images": {
+        "ref": "img/m-085-ref.png",
+        "rc": "img/m-085-rc.png",
+        "diff": "img/m-085-diff.png",
+        "width": 371,
+        "height": 64
+      }
+    },
+    {
+      "id": "m-086",
+      "name": "6.09  Typewriter · multi-line 10pt blue #8",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "FreeTextTypeWriter",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 1,
+        "extraCluster": 0,
+        "ink": -7.6
+      },
+      "images": {
+        "ref": "img/m-086-ref.png",
+        "rc": "img/m-086-rc.png",
+        "diff": "img/m-086-diff.png",
+        "width": 386,
+        "height": 119
+      }
+    },
+    {
+      "id": "m-087",
+      "name": "6.10  Note · default comment icon #9",
+      "category": "Text & Notes",
+      "subtype": "Text",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.8,
+        "extra": 0,
+        "missingCluster": 23,
+        "extraCluster": 0,
+        "ink": 0.2
+      },
+      "images": {
+        "ref": "img/m-087-ref.png",
+        "rc": "img/m-087-rc.png",
+        "diff": "img/m-087-diff.png",
+        "width": 60,
+        "height": 64
+      }
+    },
+    {
+      "id": "m-088",
+      "name": "6.11  Note · custom icon & color #11",
+      "category": "Text & Notes",
+      "subtype": "Text",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -10.1
+      },
+      "images": {
+        "ref": "img/m-088-ref.png",
+        "rc": "img/m-088-rc.png",
+        "diff": "img/m-088-diff.png",
+        "width": 64,
+        "height": 64
+      }
+    },
+    {
+      "id": "m-089",
+      "name": "6.12  Flag / Pennant label #13",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.6
+      },
+      "images": {
+        "ref": "img/m-089-ref.png",
+        "rc": "img/m-089-rc.png",
+        "diff": "img/m-089-diff.png",
+        "width": 352,
+        "height": 82
+      }
+    },
+    {
+      "id": "m-090",
+      "name": "6.13  Dimension · non-calibrated text #14",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 2.2,
+        "extra": 1.1,
+        "missingCluster": 14,
+        "extraCluster": 8,
+        "ink": -6.9
+      },
+      "images": {
+        "ref": "img/m-090-ref.png",
+        "rc": "img/m-090-rc.png",
+        "diff": "img/m-090-diff.png",
+        "width": 407,
+        "height": 94
+      }
+    },
+    {
+      "id": "m-091",
+      "name": "6.14  File Attachment · paperclip icon #15",
+      "category": "Images & Attachments",
+      "subtype": "FileAttachment",
+      "intent": "",
+      "page": 6,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.1
+      },
+      "images": {
+        "ref": "img/m-091-ref.png",
+        "rc": "img/m-091-rc.png",
+        "diff": "img/m-091-diff.png",
+        "width": 38,
+        "height": 58
+      }
+    },
+    {
+      "id": "m-092",
+      "name": "7.01  Text Highlight · single line, yellow #0",
+      "category": "Text Markups",
+      "subtype": "Highlight",
+      "intent": "",
+      "page": 7,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.1,
+        "extra": 0,
+        "missingCluster": 18,
+        "extraCluster": 0,
+        "ink": -1.1
+      },
+      "images": {
+        "ref": "img/m-092-ref.png",
+        "rc": "img/m-092-rc.png",
+        "diff": "img/m-092-diff.png",
+        "width": 843,
+        "height": 67
+      }
+    },
+    {
+      "id": "m-093",
+      "name": "7.02  Text Highlight · spanning two lines, green/cyan #1",
+      "category": "Text Markups",
+      "subtype": "Highlight",
+      "intent": "",
+      "page": 7,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.1,
+        "extra": 0,
+        "missingCluster": 18,
+        "extraCluster": 0,
+        "ink": -0.7
+      },
+      "images": {
+        "ref": "img/m-093-ref.png",
+        "rc": "img/m-093-rc.png",
+        "diff": "img/m-093-diff.png",
+        "width": 833,
+        "height": 103
+      }
+    },
+    {
+      "id": "m-094",
+      "name": "Underline #2",
+      "category": "Text Markups",
+      "subtype": "Underline",
+      "intent": "",
+      "page": 7,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "9.1% of what Chrome draws is missing (limit 8.0%)",
+        "a part is missing: 38 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 9.1,
+        "extra": 0,
+        "missingCluster": 38,
+        "extraCluster": 0,
+        "ink": -6.4
+      },
+      "images": {
+        "ref": "img/m-094-ref.png",
+        "rc": "img/m-094-rc.png",
+        "diff": "img/m-094-diff.png",
+        "width": 834,
+        "height": 42
+      }
+    },
+    {
+      "id": "m-095",
+      "name": "7.04  Underline · spanning two lines, red #3",
+      "category": "Text Markups",
+      "subtype": "Underline",
+      "intent": "",
+      "page": 7,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "a part is missing: 34 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 7.7,
+        "extra": 0,
+        "missingCluster": 34,
+        "extraCluster": 0,
+        "ink": -6.1
+      },
+      "images": {
+        "ref": "img/m-095-ref.png",
+        "rc": "img/m-095-rc.png",
+        "diff": "img/m-095-diff.png",
+        "width": 728,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-096",
+      "name": "7.05  Strikethrough · single line, red #4",
+      "category": "Text Markups",
+      "subtype": "StrikeOut",
+      "intent": "",
+      "page": 7,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 4.3,
+        "extra": 0,
+        "missingCluster": 24,
+        "extraCluster": 0,
+        "ink": -6.1
+      },
+      "images": {
+        "ref": "img/m-096-ref.png",
+        "rc": "img/m-096-rc.png",
+        "diff": "img/m-096-diff.png",
+        "width": 831,
+        "height": 42
+      }
+    },
+    {
+      "id": "m-097",
+      "name": "7.06  Squiggly · single line, blue/orange #5",
+      "category": "Text Markups",
+      "subtype": "Squiggly",
+      "intent": "Underline",
+      "page": 7,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "a part is missing: 44 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 7.9,
+        "extra": 0,
+        "missingCluster": 44,
+        "extraCluster": 0,
+        "ink": 7.1
+      },
+      "images": {
+        "ref": "img/m-097-ref.png",
+        "rc": "img/m-097-rc.png",
+        "diff": "img/m-097-diff.png",
+        "width": 829,
+        "height": 46
+      }
+    },
+    {
+      "id": "m-098",
+      "name": "Replacement Text #6",
+      "category": "Shapes",
+      "subtype": "Caret",
+      "intent": "Replace",
+      "page": 7,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "8.8% of what redcolumn draws is not in Chrome (limit 8.0%)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 7.9,
+        "extra": 8.8,
+        "missingCluster": 22,
+        "extraCluster": 22,
+        "ink": 9.7
+      },
+      "images": {
+        "ref": "img/m-098-ref.png",
+        "rc": "img/m-098-rc.png",
+        "diff": "img/m-098-diff.png",
+        "width": 40,
+        "height": 37
+      }
+    },
+    {
+      "id": "m-099",
+      "name": "Inserted Text #7",
+      "category": "Text Markups",
+      "subtype": "StrikeOut",
+      "intent": "StrikeOutTextEdit",
+      "page": 7,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 4.7,
+        "extra": 1.9,
+        "missingCluster": 21,
+        "extraCluster": 24,
+        "ink": -2.4
+      },
+      "images": {
+        "ref": "img/m-099-ref.png",
+        "rc": "img/m-099-rc.png",
+        "diff": "img/m-099-diff.png",
+        "width": 224,
+        "height": 42
+      }
+    },
+    {
+      "id": "m-100",
+      "name": "8.01  Length · default, no label, ext lines #0",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,164.30 mm",
+        "actual": "1,164.30 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.5,
+        "extra": 0,
+        "missingCluster": 3,
+        "extraCluster": 0,
+        "ink": -8.2
+      },
+      "images": {
+        "ref": "img/m-100-ref.png",
+        "rc": "img/m-100-rc.png",
+        "diff": "img/m-100-diff.png",
+        "width": 377,
+        "height": 113
+      }
+    },
+    {
+      "id": "m-101",
+      "name": "8.02  Length · custom Label + Value (2 lines) #1",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,164.30 mm",
+        "actual": "1,164.30 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 2.8,
+        "extra": 1.2,
+        "missingCluster": 16,
+        "extraCluster": 7,
+        "ink": -11.7
+      },
+      "images": {
+        "ref": "img/m-101-ref.png",
+        "rc": "img/m-101-rc.png",
+        "diff": "img/m-101-diff.png",
+        "width": 377,
+        "height": 125
+      }
+    },
+    {
+      "id": "m-102",
+      "name": "8.03  Length · angled ~25 deg #2",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "864.88 mm",
+        "actual": "864.88 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.5,
+        "extra": 0,
+        "missingCluster": 9,
+        "extraCluster": 0,
+        "ink": -10.8
+      },
+      "images": {
+        "ref": "img/m-102-ref.png",
+        "rc": "img/m-102-rc.png",
+        "diff": "img/m-102-diff.png",
+        "width": 281,
+        "height": 164
+      }
+    },
+    {
+      "id": "m-103",
+      "name": "8.04  Polylength · 3 segs, total only #3",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,268.54 mm",
+        "actual": "1,268.54 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.3,
+        "extra": 0,
+        "missingCluster": 2,
+        "extraCluster": 0,
+        "ink": -6.9
+      },
+      "images": {
+        "ref": "img/m-103-ref.png",
+        "rc": "img/m-103-rc.png",
+        "diff": "img/m-103-diff.png",
+        "width": 301,
+        "height": 196
+      }
+    },
+    {
+      "id": "m-104",
+      "name": "8.05  Polylength · 3 segs, Show Segment Values #4",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,268.54 mm",
+        "actual": "1,268.54 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 2,
+        "extraCluster": 0,
+        "ink": -12.9
+      },
+      "images": {
+        "ref": "img/m-104-ref.png",
+        "rc": "img/m-104-rc.png",
+        "diff": "img/m-104-diff.png",
+        "width": 310,
+        "height": 207
+      }
+    },
+    {
+      "id": "m-105",
+      "name": "8.06  Perimeter · 4-segment path #5",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "2,159.12 mm",
+        "actual": "2,159.12 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.9
+      },
+      "images": {
+        "ref": "img/m-105-ref.png",
+        "rc": "img/m-105-rc.png",
+        "diff": "img/m-105-diff.png",
+        "width": 313,
+        "height": 170
+      }
+    },
+    {
+      "id": "m-106",
+      "name": "8.07  Diameter · across circle #6",
+      "category": "Measurements",
+      "subtype": "Circle",
+      "intent": "CircleDimension",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "607.75 mm",
+        "actual": "607.75 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 2,
+        "extraCluster": 0,
+        "ink": -4
+      },
+      "images": {
+        "ref": "img/m-106-ref.png",
+        "rc": "img/m-106-rc.png",
+        "diff": "img/m-106-diff.png",
+        "width": 216,
+        "height": 214
+      }
+    },
+    {
+      "id": "m-107",
+      "name": "8.08  Radius · center to rim #7",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonRadius",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "208.45 mm",
+        "actual": "208.45 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -6.8
+      },
+      "images": {
+        "ref": "img/m-107-ref.png",
+        "rc": "img/m-107-rc.png",
+        "diff": "img/m-107-diff.png",
+        "width": 180,
+        "height": 175
+      }
+    },
+    {
+      "id": "m-108",
+      "name": "8.09  Angle · acute (~45 deg) #8",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineAngle",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "40.36°",
+        "actual": "40.36°",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.7,
+        "extra": 0,
+        "missingCluster": 6,
+        "extraCluster": 0,
+        "ink": -5.2
+      },
+      "images": {
+        "ref": "img/m-108-ref.png",
+        "rc": "img/m-108-rc.png",
+        "diff": "img/m-108-diff.png",
+        "width": 250,
+        "height": 169
+      }
+    },
+    {
+      "id": "m-109",
+      "name": "8.10  Angle · obtuse (~125 deg) #9",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineAngle",
+      "page": 8,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "148.19°",
+        "actual": "148.19°",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.7,
+        "extra": 0,
+        "missingCluster": 11,
+        "extraCluster": 0,
+        "ink": -4.7
+      },
+      "images": {
+        "ref": "img/m-109-ref.png",
+        "rc": "img/m-109-rc.png",
+        "diff": "img/m-109-diff.png",
+        "width": 392,
+        "height": 133
+      }
+    },
+    {
+      "id": "m-110",
+      "name": "9.01  Area · polygon with fill + label #0",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.23 sq m",
+        "actual": "0.23 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 1,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-110-ref.png",
+        "rc": "img/m-110-rc.png",
+        "diff": "img/m-110-diff.png",
+        "width": 376,
+        "height": 154
+      }
+    },
+    {
+      "id": "m-111",
+      "name": "hatch Diagonal Brick #1",
+      "category": "Hatches",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.26 sq m",
+        "actual": "0.26 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 13.2,
+        "extra": 14,
+        "missingCluster": 64,
+        "extraCluster": 68,
+        "ink": -7.5
+      },
+      "images": {
+        "ref": "img/m-111-ref.png",
+        "rc": "img/m-111-rc.png",
+        "diff": "img/m-111-diff.png",
+        "width": 397,
+        "height": 174
+      }
+    },
+    {
+      "id": "m-112",
+      "name": "9.03  Area · polygon with cutout (hole) #2",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.4 sq m",
+        "actual": "0.4 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 4,
+        "extraCluster": 0,
+        "ink": -2.3
+      },
+      "images": {
+        "ref": "img/m-112-ref.png",
+        "rc": "img/m-112-rc.png",
+        "diff": "img/m-112-diff.png",
+        "width": 399,
+        "height": 185
+      }
+    },
+    {
+      "id": "m-113",
+      "name": "9.04  Volume · depth set (cu m) #3",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonVolume",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "13.28 cu m",
+        "actual": "13.28 cu m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.5,
+        "extra": 0,
+        "missingCluster": 16,
+        "extraCluster": 0,
+        "ink": -4.1
+      },
+      "images": {
+        "ref": "img/m-113-ref.png",
+        "rc": "img/m-113-rc.png",
+        "diff": "img/m-113-diff.png",
+        "width": 352,
+        "height": 133
+      }
+    },
+    {
+      "id": "m-114",
+      "name": "9.05  Sketch to Scale · Rectangle (no label) #4",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "RectangleSketchToScale",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.27 sq m",
+        "actual": "0.27 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.5
+      },
+      "images": {
+        "ref": "img/m-114-ref.png",
+        "rc": "img/m-114-rc.png",
+        "diff": "img/m-114-diff.png",
+        "width": 331,
+        "height": 122
+      }
+    },
+    {
+      "id": "m-115",
+      "name": "9.06  Sketch to Scale · Polygon #5",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonSketchToScale",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.23 sq m",
+        "actual": "0.23 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -3.8
+      },
+      "images": {
+        "ref": "img/m-115-ref.png",
+        "rc": "img/m-115-rc.png",
+        "diff": "img/m-115-diff.png",
+        "width": 351,
+        "height": 140
+      }
+    },
+    {
+      "id": "m-116",
+      "name": "9.07  Sketch to Scale · Ellipse #6",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "EllipseSketchToScale",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.2 sq m",
+        "actual": "0.2 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.6
+      },
+      "images": {
+        "ref": "img/m-116-ref.png",
+        "rc": "img/m-116-rc.png",
+        "diff": "img/m-116-diff.png",
+        "width": 306,
+        "height": 161
+      }
+    },
+    {
+      "id": "m-117",
+      "name": "9.08  Sketch to Scale · Polyline #7",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineSketchToScale",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,998.26 mm",
+        "actual": "1,998.26 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0
+      },
+      "images": {
+        "ref": "img/m-117-ref.png",
+        "rc": "img/m-117-rc.png",
+        "diff": "img/m-117-diff.png",
+        "width": 372,
+        "height": 149
+      }
+    },
+    {
+      "id": "m-118",
+      "name": "9.09  Count · Checkmark (3 ticks) #8",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.5
+      },
+      "images": {
+        "ref": "img/m-118-ref.png",
+        "rc": "img/m-118-rc.png",
+        "diff": "img/m-118-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-119",
+      "name": "9.09  Count · Checkmark (3 ticks) #9",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.3
+      },
+      "images": {
+        "ref": "img/m-119-ref.png",
+        "rc": "img/m-119-rc.png",
+        "diff": "img/m-119-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-120",
+      "name": "9.09  Count · Checkmark (3 ticks) #10",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.3
+      },
+      "images": {
+        "ref": "img/m-120-ref.png",
+        "rc": "img/m-120-rc.png",
+        "diff": "img/m-120-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-121",
+      "name": "9.10  Count · Circle (3 ticks) #11",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.2
+      },
+      "images": {
+        "ref": "img/m-121-ref.png",
+        "rc": "img/m-121-rc.png",
+        "diff": "img/m-121-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-122",
+      "name": "9.10  Count · Circle (3 ticks) #12",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.2
+      },
+      "images": {
+        "ref": "img/m-122-ref.png",
+        "rc": "img/m-122-rc.png",
+        "diff": "img/m-122-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-123",
+      "name": "9.10  Count · Circle (3 ticks) #13",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.2
+      },
+      "images": {
+        "ref": "img/m-123-ref.png",
+        "rc": "img/m-123-rc.png",
+        "diff": "img/m-123-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-124",
+      "name": "9.11  Count · Triangle (3 ticks) #14",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 9.5
+      },
+      "images": {
+        "ref": "img/m-124-ref.png",
+        "rc": "img/m-124-rc.png",
+        "diff": "img/m-124-diff.png",
+        "width": 73,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-125",
+      "name": "9.11  Count · Triangle (3 ticks) #15",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 9.8
+      },
+      "images": {
+        "ref": "img/m-125-ref.png",
+        "rc": "img/m-125-rc.png",
+        "diff": "img/m-125-diff.png",
+        "width": 73,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-126",
+      "name": "9.11  Count · Triangle (3 ticks) #16",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 9.9
+      },
+      "images": {
+        "ref": "img/m-126-ref.png",
+        "rc": "img/m-126-rc.png",
+        "diff": "img/m-126-diff.png",
+        "width": 73,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-127",
+      "name": "9.12  Count · Custom Symbol (3 ticks) #17",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.3
+      },
+      "images": {
+        "ref": "img/m-127-ref.png",
+        "rc": "img/m-127-rc.png",
+        "diff": "img/m-127-diff.png",
+        "width": 73,
+        "height": 51
+      }
+    },
+    {
+      "id": "m-128",
+      "name": "9.12  Count · Custom Symbol (3 ticks) #18",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-128-ref.png",
+        "rc": "img/m-128-rc.png",
+        "diff": "img/m-128-diff.png",
+        "width": 73,
+        "height": 51
+      }
+    },
+    {
+      "id": "m-129",
+      "name": "9.12  Count · Custom Symbol (3 ticks) #19",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 9,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.5
+      },
+      "images": {
+        "ref": "img/m-129-ref.png",
+        "rc": "img/m-129-rc.png",
+        "diff": "img/m-129-diff.png",
+        "width": 73,
+        "height": 51
+      }
+    },
+    {
+      "id": "m-130",
+      "name": "Approved #0",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "a part is missing: 31 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 6.3,
+        "extra": 0,
+        "missingCluster": 31,
+        "extraCluster": 0,
+        "ink": -12.1
+      },
+      "images": {
+        "ref": "img/m-130-ref.png",
+        "rc": "img/m-130-rc.png",
+        "diff": "img/m-130-diff.png",
+        "width": 371,
+        "height": 84
+      }
+    },
+    {
+      "id": "m-131",
+      "name": "10.03  Stamp · rotated 30 or 90 deg #1",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "",
+      "page": 10,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 4.6,
+        "extra": 0,
+        "missingCluster": 20,
+        "extraCluster": 0,
+        "ink": -6.2
+      },
+      "images": {
+        "ref": "img/m-131-ref.png",
+        "rc": "img/m-131-rc.png",
+        "diff": "img/m-131-diff.png",
+        "width": 253,
+        "height": 180
+      }
+    },
+    {
+      "id": "m-132",
+      "name": "10.04  Stamp · 50% opacity #2",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.1
+      },
+      "images": {
+        "ref": "img/m-132-ref.png",
+        "rc": "img/m-132-rc.png",
+        "diff": "img/m-132-diff.png",
+        "width": 345,
+        "height": 121
+      }
+    },
+    {
+      "id": "m-133",
+      "name": "10.05  Image · placed raster PNG/JPG #3",
+      "category": "Images & Attachments",
+      "subtype": "Square",
+      "intent": "SquareImage",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.5
+      },
+      "images": {
+        "ref": "img/m-133-ref.png",
+        "rc": "img/m-133-rc.png",
+        "diff": "img/m-133-diff.png",
+        "width": 264,
+        "height": 189
+      }
+    },
+    {
+      "id": "m-134",
+      "name": "10.06  Snapshot · vector snapshot #4",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "StampSnapshot",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.7
+      },
+      "images": {
+        "ref": "img/m-134-ref.png",
+        "rc": "img/m-134-rc.png",
+        "diff": "img/m-134-diff.png",
+        "width": 296,
+        "height": 174
+      }
+    },
+    {
+      "id": "m-135",
+      "name": "Rectangle #5",
+      "category": "Shapes",
+      "subtype": "Square",
+      "intent": "",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-135-ref.png",
+        "rc": "img/m-135-rc.png",
+        "diff": "img/m-135-diff.png",
+        "width": 190,
+        "height": 91
+      }
+    },
+    {
+      "id": "m-136",
+      "name": "Arrow #6",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 3.1,
+        "extra": 0,
+        "missingCluster": 12,
+        "extraCluster": 0,
+        "ink": -12
+      },
+      "images": {
+        "ref": "img/m-136-ref.png",
+        "rc": "img/m-136-rc.png",
+        "diff": "img/m-136-diff.png",
+        "width": 313,
+        "height": 101
+      }
+    },
+    {
+      "id": "m-137",
+      "name": "Text Box #7",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 3.1,
+        "extra": 3.4,
+        "missingCluster": 8,
+        "extraCluster": 10,
+        "ink": -11.5
+      },
+      "images": {
+        "ref": "img/m-137-ref.png",
+        "rc": "img/m-137-rc.png",
+        "diff": "img/m-137-diff.png",
+        "width": 181,
+        "height": 92
+      }
+    },
+    {
+      "id": "m-138",
+      "name": "10.07  Blend Mode · Multiply shape #8",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "StampSnapshot",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.7
+      },
+      "images": {
+        "ref": "img/m-138-ref.png",
+        "rc": "img/m-138-rc.png",
+        "diff": "img/m-138-diff.png",
+        "width": 296,
+        "height": 174
+      }
+    },
+    {
+      "id": "m-139",
+      "name": "10.10  Legend · Revu markup legend table #9",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "StampSnapshot",
+      "page": 10,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "95.8% of what Chrome draws is missing (limit 8.0%)",
+        "96.9% of what redcolumn draws is not in Chrome (limit 8.0%)",
+        "a part is missing: 165 px in one spot (limit 30)",
+        "something extra is drawn: 156 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 95.8,
+        "extra": 96.9,
+        "missingCluster": 165,
+        "extraCluster": 156,
+        "ink": -21.7
+      },
+      "images": {
+        "ref": "img/m-139-ref.png",
+        "rc": "img/m-139-rc.png",
+        "diff": "img/m-139-diff.png",
+        "width": 384,
+        "height": 139
+      }
+    },
+    {
+      "id": "m-140",
+      "name": "hatch Diagonal Up #0",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 1.3
+      },
+      "images": {
+        "ref": "img/m-140-ref.png",
+        "rc": "img/m-140-rc.png",
+        "diff": "img/m-140-diff.png",
+        "width": 267,
+        "height": 163
+      }
+    },
+    {
+      "id": "m-141",
+      "name": "R.02  Cloud · polygon (5 pts) #1",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -3.4
+      },
+      "images": {
+        "ref": "img/m-141-ref.png",
+        "rc": "img/m-141-rc.png",
+        "diff": "img/m-141-diff.png",
+        "width": 160,
+        "height": 273
+      }
+    },
+    {
+      "id": "m-142",
+      "name": "R.04  Text Box · bordered, 2 lines #2",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 2.2,
+        "extra": 0.1,
+        "missingCluster": 15,
+        "extraCluster": 1,
+        "ink": -11.2
+      },
+      "images": {
+        "ref": "img/m-142-ref.png",
+        "rc": "img/m-142-rc.png",
+        "diff": "img/m-142-diff.png",
+        "width": 232,
+        "height": 96
+      }
+    },
+    {
+      "id": "m-143",
+      "name": "R.05  Callout · leader + text #3",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 5.5,
+        "extra": 3.1,
+        "missingCluster": 15,
+        "extraCluster": 11,
+        "ink": -13.6
+      },
+      "images": {
+        "ref": "img/m-143-ref.png",
+        "rc": "img/m-143-rc.png",
+        "diff": "img/m-143-diff.png",
+        "width": 269,
+        "height": 161
+      }
+    },
+    {
+      "id": "m-144",
+      "name": "R.07  Area Measurement · fill + label #4",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.26 sq m",
+        "actual": "0.26 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-144-ref.png",
+        "rc": "img/m-144-rc.png",
+        "diff": "img/m-144-diff.png",
+        "width": 151,
+        "height": 248
+      }
+    },
+    {
+      "id": "m-145",
+      "name": "R.08  Count · Checkmark (3 ticks) #5",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.1
+      },
+      "images": {
+        "ref": "img/m-145-ref.png",
+        "rc": "img/m-145-rc.png",
+        "diff": "img/m-145-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-146",
+      "name": "R.08  Count · Checkmark (3 ticks) #6",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0
+      },
+      "images": {
+        "ref": "img/m-146-ref.png",
+        "rc": "img/m-146-rc.png",
+        "diff": "img/m-146-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-147",
+      "name": "R.08  Count · Checkmark (3 ticks) #7",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.1
+      },
+      "images": {
+        "ref": "img/m-147-ref.png",
+        "rc": "img/m-147-rc.png",
+        "diff": "img/m-147-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-148",
+      "name": "Arrow #8",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 11.8
+      },
+      "images": {
+        "ref": "img/m-148-ref.png",
+        "rc": "img/m-148-rc.png",
+        "diff": "img/m-148-diff.png",
+        "width": 254,
+        "height": 53
+      }
+    },
+    {
+      "id": "m-149",
+      "name": "Length Measurement #9",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,066.66 mm",
+        "actual": "1,066.66 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 3.1,
+        "extra": 0.6,
+        "missingCluster": 20,
+        "extraCluster": 4,
+        "ink": -11.4
+      },
+      "images": {
+        "ref": "img/m-149-ref.png",
+        "rc": "img/m-149-rc.png",
+        "diff": "img/m-149-diff.png",
+        "width": 348,
+        "height": 186
+      }
+    },
+    {
+      "id": "m-150",
+      "name": "Right Pointing Tag #10",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "",
+      "page": 11,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 4,
+        "extraCluster": 0,
+        "ink": -5.3
+      },
+      "images": {
+        "ref": "img/m-150-ref.png",
+        "rc": "img/m-150-rc.png",
+        "diff": "img/m-150-diff.png",
+        "width": 330,
+        "height": 120
+      }
+    },
+    {
+      "id": "m-151",
+      "name": "hatch Diagonal Up #0",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 1.5
+      },
+      "images": {
+        "ref": "img/m-151-ref.png",
+        "rc": "img/m-151-rc.png",
+        "diff": "img/m-151-diff.png",
+        "width": 155,
+        "height": 404
+      }
+    },
+    {
+      "id": "m-152",
+      "name": "R.02  Cloud · polygon (5 pts) #1",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -3.9
+      },
+      "images": {
+        "ref": "img/m-152-ref.png",
+        "rc": "img/m-152-rc.png",
+        "diff": "img/m-152-diff.png",
+        "width": 280,
+        "height": 305
+      }
+    },
+    {
+      "id": "m-153",
+      "name": "R.03  Arrow · dashed + filled head #2",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.3
+      },
+      "images": {
+        "ref": "img/m-153-ref.png",
+        "rc": "img/m-153-rc.png",
+        "diff": "img/m-153-diff.png",
+        "width": 163,
+        "height": 224
+      }
+    },
+    {
+      "id": "m-154",
+      "name": "R.04  Text Box · bordered, 2 lines #3",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.8,
+        "extra": 0,
+        "missingCluster": 11,
+        "extraCluster": 1,
+        "ink": -7.3
+      },
+      "images": {
+        "ref": "img/m-154-ref.png",
+        "rc": "img/m-154-rc.png",
+        "diff": "img/m-154-diff.png",
+        "width": 287,
+        "height": 151
+      }
+    },
+    {
+      "id": "m-155",
+      "name": "R.05  Callout · leader + text #4",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.9,
+        "extra": 1.1,
+        "missingCluster": 9,
+        "extraCluster": 3,
+        "ink": -10.4
+      },
+      "images": {
+        "ref": "img/m-155-ref.png",
+        "rc": "img/m-155-rc.png",
+        "diff": "img/m-155-diff.png",
+        "width": 298,
+        "height": 204
+      }
+    },
+    {
+      "id": "m-156",
+      "name": "R.06  Length Measurement · with label #5",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,103.76 mm",
+        "actual": "1,103.76 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.6,
+        "extra": 0.5,
+        "missingCluster": 5,
+        "extraCluster": 4,
+        "ink": -10.6
+      },
+      "images": {
+        "ref": "img/m-156-ref.png",
+        "rc": "img/m-156-rc.png",
+        "diff": "img/m-156-diff.png",
+        "width": 250,
+        "height": 328
+      }
+    },
+    {
+      "id": "m-157",
+      "name": "R.07  Area Measurement · fill + label #6",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.42 sq m",
+        "actual": "0.42 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.3
+      },
+      "images": {
+        "ref": "img/m-157-ref.png",
+        "rc": "img/m-157-rc.png",
+        "diff": "img/m-157-diff.png",
+        "width": 198,
+        "height": 266
+      }
+    },
+    {
+      "id": "m-158",
+      "name": "R.08  Count · Checkmark (3 ticks) #7",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.7
+      },
+      "images": {
+        "ref": "img/m-158-ref.png",
+        "rc": "img/m-158-rc.png",
+        "diff": "img/m-158-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-159",
+      "name": "R.08  Count · Checkmark (3 ticks) #8",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.8
+      },
+      "images": {
+        "ref": "img/m-159-ref.png",
+        "rc": "img/m-159-rc.png",
+        "diff": "img/m-159-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-160",
+      "name": "R.08  Count · Checkmark (3 ticks) #9",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.8
+      },
+      "images": {
+        "ref": "img/m-160-ref.png",
+        "rc": "img/m-160-rc.png",
+        "diff": "img/m-160-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-161",
+      "name": "R.09  Stamp · built-in text #10",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "",
+      "page": 12,
+      "rotate": 180,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.2,
+        "extra": 0,
+        "missingCluster": 11,
+        "extraCluster": 0,
+        "ink": -13
+      },
+      "images": {
+        "ref": "img/m-161-ref.png",
+        "rc": "img/m-161-rc.png",
+        "diff": "img/m-161-diff.png",
+        "width": 324,
+        "height": 44
+      }
+    },
+    {
+      "id": "m-162",
+      "name": "hatch Diagonal Up #0",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 58,
+        "extra": 50.6,
+        "missingCluster": 60,
+        "extraCluster": 46,
+        "ink": 0.4
+      },
+      "images": {
+        "ref": "img/m-162-ref.png",
+        "rc": "img/m-162-rc.png",
+        "diff": "img/m-162-diff.png",
+        "width": 155,
+        "height": 231
+      }
+    },
+    {
+      "id": "m-163",
+      "name": "R.02  Cloud · polygon (5 pts) #1",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.6,
+        "extra": 0,
+        "missingCluster": 16,
+        "extraCluster": 0,
+        "ink": -5.9
+      },
+      "images": {
+        "ref": "img/m-163-ref.png",
+        "rc": "img/m-163-rc.png",
+        "diff": "img/m-163-diff.png",
+        "width": 280,
+        "height": 305
+      }
+    },
+    {
+      "id": "m-164",
+      "name": "R.05  Callout · leader + text #2",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 3.5,
+        "extra": 0.7,
+        "missingCluster": 17,
+        "extraCluster": 3,
+        "ink": -12.2
+      },
+      "images": {
+        "ref": "img/m-164-ref.png",
+        "rc": "img/m-164-rc.png",
+        "diff": "img/m-164-diff.png",
+        "width": 361,
+        "height": 175
+      }
+    },
+    {
+      "id": "m-165",
+      "name": "R.04  Text Box · bordered, 2 lines #3",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.9,
+        "extra": 0,
+        "missingCluster": 13,
+        "extraCluster": 0,
+        "ink": -6.2
+      },
+      "images": {
+        "ref": "img/m-165-ref.png",
+        "rc": "img/m-165-rc.png",
+        "diff": "img/m-165-diff.png",
+        "width": 287,
+        "height": 151
+      }
+    },
+    {
+      "id": "m-166",
+      "name": "R.08  Count · Checkmark (3 ticks) #4",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-166-ref.png",
+        "rc": "img/m-166-rc.png",
+        "diff": "img/m-166-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-167",
+      "name": "R.08  Count · Checkmark (3 ticks) #5",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.8
+      },
+      "images": {
+        "ref": "img/m-167-ref.png",
+        "rc": "img/m-167-rc.png",
+        "diff": "img/m-167-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-168",
+      "name": "R.08  Count · Checkmark (3 ticks) #6",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.1
+      },
+      "images": {
+        "ref": "img/m-168-ref.png",
+        "rc": "img/m-168-rc.png",
+        "diff": "img/m-168-diff.png",
+        "width": 78,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-169",
+      "name": "R.07  Area Measurement · fill + label #7",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.42 sq m",
+        "actual": "0.42 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-169-ref.png",
+        "rc": "img/m-169-rc.png",
+        "diff": "img/m-169-diff.png",
+        "width": 198,
+        "height": 266
+      }
+    },
+    {
+      "id": "m-170",
+      "name": "Arrow #8",
+      "category": "Lines & Arrows",
+      "subtype": "Line",
+      "intent": "LineArrow",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.4
+      },
+      "images": {
+        "ref": "img/m-170-ref.png",
+        "rc": "img/m-170-rc.png",
+        "diff": "img/m-170-diff.png",
+        "width": 293,
+        "height": 98
+      }
+    },
+    {
+      "id": "m-171",
+      "name": "Length Measurement #9",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,026.06 mm",
+        "actual": "1,026.06 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.1,
+        "extra": 0.3,
+        "missingCluster": 12,
+        "extraCluster": 4,
+        "ink": -10.5
+      },
+      "images": {
+        "ref": "img/m-171-ref.png",
+        "rc": "img/m-171-rc.png",
+        "diff": "img/m-171-diff.png",
+        "width": 337,
+        "height": 186
+      }
+    },
+    {
+      "id": "m-172",
+      "name": "Right Pointing Tag #10",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "",
+      "page": 13,
+      "rotate": 270,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 3,
+        "extraCluster": 0,
+        "ink": -3.5
+      },
+      "images": {
+        "ref": "img/m-172-ref.png",
+        "rc": "img/m-172-rc.png",
+        "diff": "img/m-172-diff.png",
+        "width": 394,
+        "height": 140
+      }
+    },
+    {
+      "id": "m-173",
+      "name": "Polylength Measurement #0",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": {
+        "expected": "529.26 mm",
+        "actual": "529.26 mm",
+        "pass": true
+      },
+      "problems": [
+        "26.1% of what Chrome draws is missing (limit 8.0%)",
+        "a part is missing: 69 px in one spot (limit 30)",
+        "redcolumn draws 37.1% less ink (limit 25.0%)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 26.1,
+        "extra": 2.3,
+        "missingCluster": 69,
+        "extraCluster": 12,
+        "ink": -37.1
+      },
+      "images": {
+        "ref": "img/m-173-ref.png",
+        "rc": "img/m-173-rc.png",
+        "diff": "img/m-173-diff.png",
+        "width": 196,
+        "height": 92
+      }
+    },
+    {
+      "id": "m-174",
+      "name": "Polylength Measurement #1",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": {
+        "expected": "529.26 mm",
+        "actual": "529.26 mm",
+        "pass": true
+      },
+      "problems": [
+        "27.4% of what Chrome draws is missing (limit 8.0%)",
+        "a part is missing: 77 px in one spot (limit 30)",
+        "redcolumn draws 37.0% less ink (limit 25.0%)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 27.4,
+        "extra": 2.9,
+        "missingCluster": 77,
+        "extraCluster": 12,
+        "ink": -37
+      },
+      "images": {
+        "ref": "img/m-174-ref.png",
+        "rc": "img/m-174-rc.png",
+        "diff": "img/m-174-diff.png",
+        "width": 179,
+        "height": 204
+      }
+    },
+    {
+      "id": "m-175",
+      "name": "Perimeter Measurement #2",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,065.56 mm",
+        "actual": "1,065.56 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 3.2,
+        "extra": 4.4,
+        "missingCluster": 18,
+        "extraCluster": 28,
+        "ink": -8.3
+      },
+      "images": {
+        "ref": "img/m-175-ref.png",
+        "rc": "img/m-175-rc.png",
+        "diff": "img/m-175-diff.png",
+        "width": 108,
+        "height": 241
+      }
+    },
+    {
+      "id": "m-176",
+      "name": "Area Measurement #3",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.1 sq m",
+        "actual": "0.1 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.1,
+        "extra": 1.8,
+        "missingCluster": 6,
+        "extraCluster": 12,
+        "ink": -5.9
+      },
+      "images": {
+        "ref": "img/m-176-ref.png",
+        "rc": "img/m-176-rc.png",
+        "diff": "img/m-176-diff.png",
+        "width": 180,
+        "height": 219
+      }
+    },
+    {
+      "id": "m-177",
+      "name": "Area Measurement #4",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.1 sq m",
+        "actual": "0.1 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.1,
+        "extra": 0,
+        "missingCluster": 2,
+        "extraCluster": 0,
+        "ink": -4.9
+      },
+      "images": {
+        "ref": "img/m-177-ref.png",
+        "rc": "img/m-177-rc.png",
+        "diff": "img/m-177-diff.png",
+        "width": 239,
+        "height": 228
+      }
+    },
+    {
+      "id": "m-178",
+      "name": "Volume Measurement #5",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonVolume",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.32 cu m",
+        "actual": "0.32 cu m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1,
+        "extra": 0,
+        "missingCluster": 8,
+        "extraCluster": 0,
+        "ink": -6.3
+      },
+      "images": {
+        "ref": "img/m-178-ref.png",
+        "rc": "img/m-178-rc.png",
+        "diff": "img/m-178-diff.png",
+        "width": 271,
+        "height": 271
+      }
+    },
+    {
+      "id": "m-179",
+      "name": "Angle Measurement #6",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineAngle",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "43.28°",
+        "actual": "43.28°",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -5.8
+      },
+      "images": {
+        "ref": "img/m-179-ref.png",
+        "rc": "img/m-179-rc.png",
+        "diff": "img/m-179-diff.png",
+        "width": 148,
+        "height": 161
+      }
+    },
+    {
+      "id": "m-180",
+      "name": "Radius Measurement #7",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonRadius",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "151.97 mm",
+        "actual": "151.97 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.3,
+        "extra": 0,
+        "missingCluster": 2,
+        "extraCluster": 0,
+        "ink": -7.5
+      },
+      "images": {
+        "ref": "img/m-180-ref.png",
+        "rc": "img/m-180-rc.png",
+        "diff": "img/m-180-diff.png",
+        "width": 133,
+        "height": 175
+      }
+    },
+    {
+      "id": "m-181",
+      "name": "Polygon #8",
+      "category": "Shapes",
+      "subtype": "Polygon",
+      "intent": "",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.3
+      },
+      "images": {
+        "ref": "img/m-181-ref.png",
+        "rc": "img/m-181-rc.png",
+        "diff": "img/m-181-diff.png",
+        "width": 168,
+        "height": 210
+      }
+    },
+    {
+      "id": "m-182",
+      "name": "PolyLine #9",
+      "category": "Lines & Arrows",
+      "subtype": "PolyLine",
+      "intent": "",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0
+      },
+      "images": {
+        "ref": "img/m-182-ref.png",
+        "rc": "img/m-182-rc.png",
+        "diff": "img/m-182-diff.png",
+        "width": 214,
+        "height": 207
+      }
+    },
+    {
+      "id": "m-183",
+      "name": "Arc #10",
+      "category": "Lines & Arrows",
+      "subtype": "Circle",
+      "intent": "CircleArc",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 3.5,
+        "extra": 0,
+        "missingCluster": 23,
+        "extraCluster": 0,
+        "ink": -11.2
+      },
+      "images": {
+        "ref": "img/m-183-ref.png",
+        "rc": "img/m-183-rc.png",
+        "diff": "img/m-183-diff.png",
+        "width": 352,
+        "height": 352
+      }
+    },
+    {
+      "id": "m-184",
+      "name": "Image #11",
+      "category": "Images & Attachments",
+      "subtype": "Square",
+      "intent": "SquareImage",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1
+      },
+      "images": {
+        "ref": "img/m-184-ref.png",
+        "rc": "img/m-184-rc.png",
+        "diff": "img/m-184-diff.png",
+        "width": 206,
+        "height": 216
+      }
+    },
+    {
+      "id": "m-185",
+      "name": "Typewritten Text #12",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "FreeTextTypeWriter",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "10.8% of what Chrome draws is missing (limit 8.0%)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 10.8,
+        "extra": 0,
+        "missingCluster": 16,
+        "extraCluster": 0,
+        "ink": -23
+      },
+      "images": {
+        "ref": "img/m-185-ref.png",
+        "rc": "img/m-185-rc.png",
+        "diff": "img/m-185-diff.png",
+        "width": 259,
+        "height": 199
+      }
+    },
+    {
+      "id": "m-186",
+      "name": "Flag #13",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 14,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.2
+      },
+      "images": {
+        "ref": "img/m-186-ref.png",
+        "rc": "img/m-186-rc.png",
+        "diff": "img/m-186-diff.png",
+        "width": 294,
+        "height": 82
+      }
+    },
+    {
+      "id": "m-187",
+      "name": "Polyline Sketch to Scale #14",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineSketchToScale",
+      "page": 14,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,545.81 mm",
+        "actual": "1,545.81 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.4
+      },
+      "images": {
+        "ref": "img/m-187-ref.png",
+        "rc": "img/m-187-rc.png",
+        "diff": "img/m-187-diff.png",
+        "width": 171,
+        "height": 173
+      }
+    },
+    {
+      "id": "m-188",
+      "name": "PolyLine #0",
+      "category": "Lines & Arrows",
+      "subtype": "PolyLine",
+      "intent": "",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.7
+      },
+      "images": {
+        "ref": "img/m-188-ref.png",
+        "rc": "img/m-188-rc.png",
+        "diff": "img/m-188-diff.png",
+        "width": 337,
+        "height": 287
+      }
+    },
+    {
+      "id": "m-189",
+      "name": "Polygon #1",
+      "category": "Shapes",
+      "subtype": "Polygon",
+      "intent": "",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-189-ref.png",
+        "rc": "img/m-189-rc.png",
+        "diff": "img/m-189-diff.png",
+        "width": 283,
+        "height": 276
+      }
+    },
+    {
+      "id": "m-190",
+      "name": "Polygon #2",
+      "category": "Shapes",
+      "subtype": "Polygon",
+      "intent": "",
+      "page": 15,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.2,
+        "extra": 0,
+        "missingCluster": 11,
+        "extraCluster": 0,
+        "ink": -4.9
+      },
+      "images": {
+        "ref": "img/m-190-ref.png",
+        "rc": "img/m-190-rc.png",
+        "diff": "img/m-190-diff.png",
+        "width": 374,
+        "height": 371
+      }
+    },
+    {
+      "id": "m-191",
+      "name": "Polylength Measurement #3",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": {
+        "expected": "1,774.92 mm",
+        "actual": "1,775.27 mm",
+        "pass": true
+      },
+      "problems": [
+        "18.3% of what Chrome draws is missing (limit 8.0%)",
+        "10.2% of what redcolumn draws is not in Chrome (limit 8.0%)",
+        "a part is missing: 124 px in one spot (limit 30)",
+        "something extra is drawn: 101 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 18.3,
+        "extra": 10.2,
+        "missingCluster": 124,
+        "extraCluster": 101,
+        "ink": -12.9
+      },
+      "images": {
+        "ref": "img/m-191-ref.png",
+        "rc": "img/m-191-rc.png",
+        "diff": "img/m-191-diff.png",
+        "width": 302,
+        "height": 259
+      }
+    },
+    {
+      "id": "m-192",
+      "name": "Area Measurement #4",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.35 sq m",
+        "actual": "0.35 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 3,
+        "extraCluster": 0,
+        "ink": -3.7
+      },
+      "images": {
+        "ref": "img/m-192-ref.png",
+        "rc": "img/m-192-rc.png",
+        "diff": "img/m-192-diff.png",
+        "width": 290,
+        "height": 249
+      }
+    },
+    {
+      "id": "m-193",
+      "name": "Volume Measurement #5",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonVolume",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1.05 cu m",
+        "actual": "1.05 cu m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 1,
+        "extraCluster": 0,
+        "ink": -2.7
+      },
+      "images": {
+        "ref": "img/m-193-ref.png",
+        "rc": "img/m-193-rc.png",
+        "diff": "img/m-193-diff.png",
+        "width": 275,
+        "height": 243
+      }
+    },
+    {
+      "id": "m-194",
+      "name": "Cloud #6",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.4
+      },
+      "images": {
+        "ref": "img/m-194-ref.png",
+        "rc": "img/m-194-rc.png",
+        "diff": "img/m-194-diff.png",
+        "width": 258,
+        "height": 188
+      }
+    },
+    {
+      "id": "m-195",
+      "name": "Cloud #7",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -7.1
+      },
+      "images": {
+        "ref": "img/m-195-ref.png",
+        "rc": "img/m-195-rc.png",
+        "diff": "img/m-195-diff.png",
+        "width": 263,
+        "height": 193
+      }
+    },
+    {
+      "id": "m-196",
+      "name": "Call-out #8",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0.1,
+        "missingCluster": 12,
+        "extraCluster": 10,
+        "ink": -0.7
+      },
+      "images": {
+        "ref": "img/m-196-ref.png",
+        "rc": "img/m-196-rc.png",
+        "diff": "img/m-196-diff.png",
+        "width": 265,
+        "height": 141
+      }
+    },
+    {
+      "id": "m-197",
+      "name": "Call-out #9",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 15,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 2.4,
+        "extra": 0,
+        "missingCluster": 22,
+        "extraCluster": 0,
+        "ink": -11.3
+      },
+      "images": {
+        "ref": "img/m-197-ref.png",
+        "rc": "img/m-197-rc.png",
+        "diff": "img/m-197-diff.png",
+        "width": 290,
+        "height": 141
+      }
+    },
+    {
+      "id": "m-198",
+      "name": "Cloud #10",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 15,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -3.3
+      },
+      "images": {
+        "ref": "img/m-198-ref.png",
+        "rc": "img/m-198-rc.png",
+        "diff": "img/m-198-diff.png",
+        "width": 277,
+        "height": 240
+      }
+    },
+    {
+      "id": "m-199",
+      "name": "Length Measurement #0",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,177.76 mm",
+        "actual": "1,177.76 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.5
+      },
+      "images": {
+        "ref": "img/m-199-ref.png",
+        "rc": "img/m-199-rc.png",
+        "diff": "img/m-199-diff.png",
+        "width": 381,
+        "height": 117
+      }
+    },
+    {
+      "id": "m-200",
+      "name": "Length Measurement #1",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": {
+        "expected": "1,177.76 mm",
+        "actual": "1,177.76 mm",
+        "pass": true
+      },
+      "problems": [
+        "31.9% of what Chrome draws is missing (limit 8.0%)",
+        "11.7% of what redcolumn draws is not in Chrome (limit 8.0%)",
+        "a part is missing: 127 px in one spot (limit 30)",
+        "something extra is drawn: 57 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 31.9,
+        "extra": 11.7,
+        "missingCluster": 127,
+        "extraCluster": 57,
+        "ink": -8
+      },
+      "images": {
+        "ref": "img/m-200-ref.png",
+        "rc": "img/m-200-rc.png",
+        "diff": "img/m-200-diff.png",
+        "width": 382,
+        "height": 180
+      }
+    },
+    {
+      "id": "m-201",
+      "name": "Length Measurement #2",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,177.76 mm",
+        "actual": "1,177.76 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.5,
+        "extra": 0,
+        "missingCluster": 4,
+        "extraCluster": 0,
+        "ink": -6.8
+      },
+      "images": {
+        "ref": "img/m-201-ref.png",
+        "rc": "img/m-201-rc.png",
+        "diff": "img/m-201-diff.png",
+        "width": 382,
+        "height": 133
+      }
+    },
+    {
+      "id": "m-202",
+      "name": "Length Measurement #3",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,265.64 mm",
+        "actual": "1,265.64 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.4,
+        "extra": 0,
+        "missingCluster": 5,
+        "extraCluster": 0,
+        "ink": -7.7
+      },
+      "images": {
+        "ref": "img/m-202-ref.png",
+        "rc": "img/m-202-rc.png",
+        "diff": "img/m-202-diff.png",
+        "width": 405,
+        "height": 82
+      }
+    },
+    {
+      "id": "m-203",
+      "name": "Polylength Measurement #4",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": {
+        "expected": "1,679.65 mm",
+        "actual": "1,679.65 mm",
+        "pass": true
+      },
+      "problems": [
+        "something extra is drawn: 42 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.9,
+        "extra": 3.8,
+        "missingCluster": 5,
+        "extraCluster": 42,
+        "ink": 11.7
+      },
+      "images": {
+        "ref": "img/m-203-ref.png",
+        "rc": "img/m-203-rc.png",
+        "diff": "img/m-203-diff.png",
+        "width": 421,
+        "height": 161
+      }
+    },
+    {
+      "id": "m-204",
+      "name": "hatch Brick #5",
+      "category": "Hatches",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.22 sq m",
+        "actual": "0.22 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 16.5,
+        "extra": 14.3,
+        "missingCluster": 57,
+        "extraCluster": 57,
+        "ink": -7.2
+      },
+      "images": {
+        "ref": "img/m-204-ref.png",
+        "rc": "img/m-204-rc.png",
+        "diff": "img/m-204-diff.png",
+        "width": 434,
+        "height": 151
+      }
+    },
+    {
+      "id": "m-205",
+      "name": "Volume Measurement #6",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonVolume",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1.79 cu m",
+        "actual": "1.79 cu m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.5,
+        "extra": 0,
+        "missingCluster": 3,
+        "extraCluster": 0,
+        "ink": -10.9
+      },
+      "images": {
+        "ref": "img/m-205-ref.png",
+        "rc": "img/m-205-rc.png",
+        "diff": "img/m-205-diff.png",
+        "width": 429,
+        "height": 186
+      }
+    },
+    {
+      "id": "m-206",
+      "name": "Diameter Measurement #7",
+      "category": "Measurements",
+      "subtype": "Circle",
+      "intent": "CircleDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "532.75 mm",
+        "actual": "532.75 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.4,
+        "extra": 0,
+        "missingCluster": 7,
+        "extraCluster": 0,
+        "ink": -3.7
+      },
+      "images": {
+        "ref": "img/m-206-ref.png",
+        "rc": "img/m-206-rc.png",
+        "diff": "img/m-206-diff.png",
+        "width": 195,
+        "height": 193
+      }
+    },
+    {
+      "id": "m-207",
+      "name": "Length Measurement #8",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": {
+        "expected": "5'-3/4\"",
+        "actual": "5'-0 3/4\"",
+        "pass": true
+      },
+      "problems": [
+        "8.1% of what Chrome draws is missing (limit 8.0%)",
+        "10.6% of what redcolumn draws is not in Chrome (limit 8.0%)",
+        "a part is missing: 43 px in one spot (limit 30)",
+        "something extra is drawn: 45 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 8.1,
+        "extra": 10.6,
+        "missingCluster": 43,
+        "extraCluster": 45,
+        "ink": -2.6
+      },
+      "images": {
+        "ref": "img/m-207-ref.png",
+        "rc": "img/m-207-rc.png",
+        "diff": "img/m-207-diff.png",
+        "width": 229,
+        "height": 84
+      }
+    },
+    {
+      "id": "m-208",
+      "name": "Area Measurement #9",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "12.36 sf",
+        "actual": "12.36 sf",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.1,
+        "extra": 0,
+        "missingCluster": 1,
+        "extraCluster": 0,
+        "ink": 0.3
+      },
+      "images": {
+        "ref": "img/m-208-ref.png",
+        "rc": "img/m-208-rc.png",
+        "diff": "img/m-208-diff.png",
+        "width": 366,
+        "height": 96
+      }
+    },
+    {
+      "id": "m-209",
+      "name": "Area Measurement #10",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.17 sq m",
+        "actual": "0.17 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 2,
+        "extraCluster": 0,
+        "ink": -6.4
+      },
+      "images": {
+        "ref": "img/m-209-ref.png",
+        "rc": "img/m-209-rc.png",
+        "diff": "img/m-209-diff.png",
+        "width": 151,
+        "height": 103
+      }
+    },
+    {
+      "id": "m-210",
+      "name": "Length Measurement #11",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": {
+        "expected": "531.31 mm",
+        "actual": "531.31 mm",
+        "pass": true
+      },
+      "problems": [
+        "37.9% of what Chrome draws is missing (limit 8.0%)",
+        "10.7% of what redcolumn draws is not in Chrome (limit 8.0%)",
+        "a part is missing: 190 px in one spot (limit 30)",
+        "something extra is drawn: 49 px in one spot (limit 30)",
+        "redcolumn draws 37.2% less ink (limit 25.0%)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 37.9,
+        "extra": 10.7,
+        "missingCluster": 190,
+        "extraCluster": 49,
+        "ink": -37.2
+      },
+      "images": {
+        "ref": "img/m-210-ref.png",
+        "rc": "img/m-210-rc.png",
+        "diff": "img/m-210-diff.png",
+        "width": 256,
+        "height": 94
+      }
+    },
+    {
+      "id": "m-211",
+      "name": "Count Measurement #12",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.6
+      },
+      "images": {
+        "ref": "img/m-211-ref.png",
+        "rc": "img/m-211-rc.png",
+        "diff": "img/m-211-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-212",
+      "name": "Count Measurement #13",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.3
+      },
+      "images": {
+        "ref": "img/m-212-ref.png",
+        "rc": "img/m-212-rc.png",
+        "diff": "img/m-212-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-213",
+      "name": "Count Measurement #14",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.5
+      },
+      "images": {
+        "ref": "img/m-213-ref.png",
+        "rc": "img/m-213-rc.png",
+        "diff": "img/m-213-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-214",
+      "name": "Count Measurement #15",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.5
+      },
+      "images": {
+        "ref": "img/m-214-ref.png",
+        "rc": "img/m-214-rc.png",
+        "diff": "img/m-214-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-215",
+      "name": "Count Measurement #16",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.5
+      },
+      "images": {
+        "ref": "img/m-215-ref.png",
+        "rc": "img/m-215-rc.png",
+        "diff": "img/m-215-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-216",
+      "name": "Count Measurement #17",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 16,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 5.2
+      },
+      "images": {
+        "ref": "img/m-216-ref.png",
+        "rc": "img/m-216-rc.png",
+        "diff": "img/m-216-diff.png",
+        "width": 78,
+        "height": 78
+      }
+    },
+    {
+      "id": "m-217",
+      "name": "Text Box #0",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 5.9,
+        "extra": 1.2,
+        "missingCluster": 18,
+        "extraCluster": 7,
+        "ink": -15.2
+      },
+      "images": {
+        "ref": "img/m-217-ref.png",
+        "rc": "img/m-217-rc.png",
+        "diff": "img/m-217-diff.png",
+        "width": 258,
+        "height": 151
+      }
+    },
+    {
+      "id": "m-218",
+      "name": "Text Box #1",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.2,
+        "extra": 0,
+        "missingCluster": 2,
+        "extraCluster": 0,
+        "ink": 1
+      },
+      "images": {
+        "ref": "img/m-218-ref.png",
+        "rc": "img/m-218-rc.png",
+        "diff": "img/m-218-diff.png",
+        "width": 258,
+        "height": 174
+      }
+    },
+    {
+      "id": "m-219",
+      "name": "Text Box #2",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "32.3% of what Chrome draws is missing (limit 8.0%)",
+        "35.4% of what redcolumn draws is not in Chrome (limit 8.0%)",
+        "a part is missing: 52 px in one spot (limit 30)",
+        "something extra is drawn: 52 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 32.3,
+        "extra": 35.4,
+        "missingCluster": 52,
+        "extraCluster": 52,
+        "ink": -10
+      },
+      "images": {
+        "ref": "img/m-219-ref.png",
+        "rc": "img/m-219-rc.png",
+        "diff": "img/m-219-diff.png",
+        "width": 258,
+        "height": 307
+      }
+    },
+    {
+      "id": "m-220",
+      "name": "Text Box #3",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.5
+      },
+      "images": {
+        "ref": "img/m-220-ref.png",
+        "rc": "img/m-220-rc.png",
+        "diff": "img/m-220-diff.png",
+        "width": 258,
+        "height": 151
+      }
+    },
+    {
+      "id": "m-221",
+      "name": "Rectangle #4",
+      "category": "Shapes",
+      "subtype": "Square",
+      "intent": "",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-221-ref.png",
+        "rc": "img/m-221-rc.png",
+        "diff": "img/m-221-diff.png",
+        "width": 281,
+        "height": 169
+      }
+    },
+    {
+      "id": "m-222",
+      "name": "Released #5",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -7
+      },
+      "images": {
+        "ref": "img/m-222-ref.png",
+        "rc": "img/m-222-rc.png",
+        "diff": "img/m-222-diff.png",
+        "width": 258,
+        "height": 81
+      }
+    },
+    {
+      "id": "m-223",
+      "name": "Image #6",
+      "category": "Images & Attachments",
+      "subtype": "Square",
+      "intent": "SquareImage",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 0.3
+      },
+      "images": {
+        "ref": "img/m-223-ref.png",
+        "rc": "img/m-223-rc.png",
+        "diff": "img/m-223-diff.png",
+        "width": 269,
+        "height": 269
+      }
+    },
+    {
+      "id": "m-224",
+      "name": "File Attachment #7",
+      "category": "Images & Attachments",
+      "subtype": "FileAttachment",
+      "intent": "",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.1
+      },
+      "images": {
+        "ref": "img/m-224-ref.png",
+        "rc": "img/m-224-rc.png",
+        "diff": "img/m-224-diff.png",
+        "width": 64,
+        "height": 56
+      }
+    },
+    {
+      "id": "m-225",
+      "name": "Redact #9",
+      "category": "Shapes",
+      "subtype": "Redact",
+      "intent": "",
+      "page": 17,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": false,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.2
+      },
+      "images": {
+        "ref": "img/m-225-ref.png",
+        "rc": "img/m-225-rc.png",
+        "diff": "img/m-225-diff.png",
+        "width": 243,
+        "height": 211
+      }
+    },
+    {
+      "id": "m-226",
+      "name": "hatch Diagonal Up #0",
+      "category": "Hatches",
+      "subtype": "Square",
+      "intent": "",
+      "page": 18,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared."
+      ],
+      "metrics": {
+        "missing": 53.2,
+        "extra": 65.9,
+        "missingCluster": 46,
+        "extraCluster": 60,
+        "ink": 1.4
+      },
+      "images": {
+        "ref": "img/m-226-ref.png",
+        "rc": "img/m-226-rc.png",
+        "diff": "img/m-226-diff.png",
+        "width": 231,
+        "height": 199
+      }
+    },
+    {
+      "id": "m-227",
+      "name": "Cloud #1",
+      "category": "Clouds & Callouts",
+      "subtype": "Polygon",
+      "intent": "PolygonCloud",
+      "page": 18,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -4.4
+      },
+      "images": {
+        "ref": "img/m-227-ref.png",
+        "rc": "img/m-227-rc.png",
+        "diff": "img/m-227-diff.png",
+        "width": 294,
+        "height": 337
+      }
+    },
+    {
+      "id": "m-228",
+      "name": "Polylength Measurement #2",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 18,
+      "rotate": 0,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,822.61 mm",
+        "actual": "1,822.61 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.6,
+        "extra": 0.9,
+        "missingCluster": 17,
+        "extraCluster": 11,
+        "ink": -11.1
+      },
+      "images": {
+        "ref": "img/m-228-ref.png",
+        "rc": "img/m-228-rc.png",
+        "diff": "img/m-228-diff.png",
+        "width": 284,
+        "height": 249
+      }
+    },
+    {
+      "id": "m-229",
+      "name": "Text Box #3",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 18,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.6,
+        "extra": 0.3,
+        "missingCluster": 16,
+        "extraCluster": 6,
+        "ink": -7.5
+      },
+      "images": {
+        "ref": "img/m-229-ref.png",
+        "rc": "img/m-229-rc.png",
+        "diff": "img/m-229-diff.png",
+        "width": 265,
+        "height": 98
+      }
+    },
+    {
+      "id": "m-230",
+      "name": "Call-out #4",
+      "category": "Clouds & Callouts",
+      "subtype": "FreeText",
+      "intent": "FreeTextCallout",
+      "page": 18,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 4.1,
+        "extra": 1.4,
+        "missingCluster": 14,
+        "extraCluster": 5,
+        "ink": -10.9
+      },
+      "images": {
+        "ref": "img/m-230-ref.png",
+        "rc": "img/m-230-rc.png",
+        "diff": "img/m-230-diff.png",
+        "width": 258,
+        "height": 140
+      }
+    },
+    {
+      "id": "m-231",
+      "name": "Length Measurement #5",
+      "category": "Measurements",
+      "subtype": "Line",
+      "intent": "LineDimension",
+      "page": 18,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "624.66 mm",
+        "actual": "624.66 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.8,
+        "extra": 1.3,
+        "missingCluster": 14,
+        "extraCluster": 10,
+        "ink": -10.2
+      },
+      "images": {
+        "ref": "img/m-231-ref.png",
+        "rc": "img/m-231-rc.png",
+        "diff": "img/m-231-diff.png",
+        "width": 225,
+        "height": 137
+      }
+    },
+    {
+      "id": "m-232",
+      "name": "Area Measurement #6",
+      "category": "Measurements",
+      "subtype": "Polygon",
+      "intent": "PolygonDimension",
+      "page": 18,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "0.27 sq m",
+        "actual": "0.27 sq m",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 7,
+        "extraCluster": 0,
+        "ink": -0.5
+      },
+      "images": {
+        "ref": "img/m-232-ref.png",
+        "rc": "img/m-232-rc.png",
+        "diff": "img/m-232-diff.png",
+        "width": 229,
+        "height": 356
+      }
+    },
+    {
+      "id": "m-233",
+      "name": "Image #7",
+      "category": "Images & Attachments",
+      "subtype": "Square",
+      "intent": "SquareImage",
+      "page": 18,
+      "rotate": 0,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -0.7
+      },
+      "images": {
+        "ref": "img/m-233-ref.png",
+        "rc": "img/m-233-rc.png",
+        "diff": "img/m-233-diff.png",
+        "width": 288,
+        "height": 288
+      }
+    },
+    {
+      "id": "m-234",
+      "name": "Highlight #8",
+      "category": "Text Markups",
+      "subtype": "Highlight",
+      "intent": "",
+      "page": 18,
+      "rotate": 0,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu rounds the ends of a highlighter stroke; redcolumn cuts them square."
+      ],
+      "metrics": {
+        "missing": 0.4,
+        "extra": 0,
+        "missingCluster": 8,
+        "extraCluster": 0,
+        "ink": -4.5
+      },
+      "images": {
+        "ref": "img/m-234-ref.png",
+        "rc": "img/m-234-rc.png",
+        "diff": "img/m-234-diff.png",
+        "width": 187,
+        "height": 103
+      }
+    },
+    {
+      "id": "m-235",
+      "name": "Polylength Measurement #0",
+      "category": "Measurements",
+      "subtype": "PolyLine",
+      "intent": "PolyLineDimension",
+      "page": 19,
+      "rotate": 90,
+      "rotated": true,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": {
+        "expected": "1,670.11 mm",
+        "actual": "1,670.11 mm",
+        "pass": true
+      },
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 1.5,
+        "extra": 0.8,
+        "missingCluster": 6,
+        "extraCluster": 11,
+        "ink": -5.3
+      },
+      "images": {
+        "ref": "img/m-235-ref.png",
+        "rc": "img/m-235-rc.png",
+        "diff": "img/m-235-diff.png",
+        "width": 217,
+        "height": 274
+      }
+    },
+    {
+      "id": "m-236",
+      "name": "Image #1",
+      "category": "Images & Attachments",
+      "subtype": "Square",
+      "intent": "SquareImage",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -1.5
+      },
+      "images": {
+        "ref": "img/m-236-ref.png",
+        "rc": "img/m-236-rc.png",
+        "diff": "img/m-236-diff.png",
+        "width": 236,
+        "height": 193
+      }
+    },
+    {
+      "id": "m-237",
+      "name": "Legend #2",
+      "category": "Stamps & Legends",
+      "subtype": "Stamp",
+      "intent": "StampSnapshot",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "88.6% of what Chrome draws is missing (limit 8.0%)",
+        "61.9% of what redcolumn draws is not in Chrome (limit 8.0%)",
+        "a part is missing: 256 px in one spot (limit 30)",
+        "something extra is drawn: 249 px in one spot (limit 30)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 88.6,
+        "extra": 61.9,
+        "missingCluster": 256,
+        "extraCluster": 249,
+        "ink": -20.6
+      },
+      "images": {
+        "ref": "img/m-237-ref.png",
+        "rc": "img/m-237-rc.png",
+        "diff": "img/m-237-diff.png",
+        "width": 482,
+        "height": 230
+      }
+    },
+    {
+      "id": "m-238",
+      "name": "Flag #3",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": -2.6
+      },
+      "images": {
+        "ref": "img/m-238-ref.png",
+        "rc": "img/m-238-rc.png",
+        "diff": "img/m-238-diff.png",
+        "width": 352,
+        "height": 82
+      }
+    },
+    {
+      "id": "m-239",
+      "name": "Typewritten Text #4",
+      "category": "Text & Notes",
+      "subtype": "FreeText",
+      "intent": "FreeTextTypeWriter",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "fail",
+      "imported": true,
+      "visualPass": false,
+      "valueCheck": null,
+      "problems": [
+        "13.2% of what Chrome draws is missing (limit 8.0%)"
+      ],
+      "accepted": [],
+      "metrics": {
+        "missing": 13.2,
+        "extra": 0,
+        "missingCluster": 22,
+        "extraCluster": 0,
+        "ink": -24.4
+      },
+      "images": {
+        "ref": "img/m-239-ref.png",
+        "rc": "img/m-239-rc.png",
+        "diff": "img/m-239-diff.png",
+        "width": 227,
+        "height": 119
+      }
+    },
+    {
+      "id": "m-240",
+      "name": "Ellipse #5",
+      "category": "Shapes",
+      "subtype": "Circle",
+      "intent": "",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 1.4
+      },
+      "images": {
+        "ref": "img/m-240-ref.png",
+        "rc": "img/m-240-rc.png",
+        "diff": "img/m-240-diff.png",
+        "width": 318,
+        "height": 97
+      }
+    },
+    {
+      "id": "m-241",
+      "name": "Count Measurement #6",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 10.2
+      },
+      "images": {
+        "ref": "img/m-241-ref.png",
+        "rc": "img/m-241-rc.png",
+        "diff": "img/m-241-diff.png",
+        "width": 73,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-242",
+      "name": "Count Measurement #7",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 9.5
+      },
+      "images": {
+        "ref": "img/m-242-ref.png",
+        "rc": "img/m-242-rc.png",
+        "diff": "img/m-242-diff.png",
+        "width": 73,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-243",
+      "name": "Count Measurement #8",
+      "category": "Counts",
+      "subtype": "Polygon",
+      "intent": "PolygonCount",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0,
+        "extra": 0,
+        "missingCluster": 0,
+        "extraCluster": 0,
+        "ink": 10.1
+      },
+      "images": {
+        "ref": "img/m-243-ref.png",
+        "rc": "img/m-243-rc.png",
+        "diff": "img/m-243-diff.png",
+        "width": 73,
+        "height": 69
+      }
+    },
+    {
+      "id": "m-244",
+      "name": "Highlight #9",
+      "category": "Text Markups",
+      "subtype": "Highlight",
+      "intent": "",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "accepted",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [
+        "Revu rounds the ends of a highlighter stroke; redcolumn cuts them square."
+      ],
+      "metrics": {
+        "missing": 0.6,
+        "extra": 0,
+        "missingCluster": 25,
+        "extraCluster": 0,
+        "ink": -3.7
+      },
+      "images": {
+        "ref": "img/m-244-ref.png",
+        "rc": "img/m-244-rc.png",
+        "diff": "img/m-244-diff.png",
+        "width": 236,
+        "height": 103
+      }
+    },
+    {
+      "id": "m-245",
+      "name": "Underline #10",
+      "category": "Text Markups",
+      "subtype": "Underline",
+      "intent": "",
+      "page": 19,
+      "rotate": 90,
+      "rotated": false,
+      "status": "pass",
+      "imported": true,
+      "visualPass": true,
+      "valueCheck": null,
+      "problems": [],
+      "accepted": [],
+      "metrics": {
+        "missing": 0.7,
+        "extra": 0,
+        "missingCluster": 25,
+        "extraCluster": 1,
+        "ink": -2.7
+      },
+      "images": {
+        "ref": "img/m-245-ref.png",
+        "rc": "img/m-245-rc.png",
+        "diff": "img/m-245-diff.png",
+        "width": 224,
+        "height": 78
+      }
+    }
+  ]
+}

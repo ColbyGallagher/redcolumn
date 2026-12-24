@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inPreferredLengthUnit, setPreferredLengthUnit, type Scale } from './scale.ts';
+import { formatArea, formatVolume, inPreferredLengthUnit, setPreferredAreaUnit, setPreferredLengthUnit, setPreferredVolumeUnit, type Scale } from './scale.ts';
 
 const POINT_M = 0.0254 / 72;
 const scaleIn = (unit: Scale['unit'], precision: number): Scale => ({ metersPerPoint: POINT_M * 100, unit, feetInches: false, precision, label: '1:100' });
@@ -62,5 +62,35 @@ test('a decimal precision converted to a smaller unit never exceeds the largest 
     assert.equal(inPreferredLengthUnit(scaleIn('mm', 4)).precision, 4);
   } finally {
     setPreferredLengthUnit(null);
+  }
+});
+
+test('a scale with ownUnits keeps its document units and area/volume precision', () => {
+  try {
+    setPreferredLengthUnit('m');
+    setPreferredAreaUnit('cm');
+    setPreferredVolumeUnit('cm');
+    const docScale: Scale = {
+      ...scaleIn('mm', 2),
+      areaUnit: 'm',
+      volumeUnit: 'm',
+      areaPrecision: 2,
+      volumePrecision: 2,
+      ownUnits: true,
+    };
+    const shown = inPreferredLengthUnit(docScale);
+    assert.equal(shown.unit, 'mm');
+    assert.equal(shown.precision, 2);
+    assert.equal(formatArea(0.2345, shown), '0.23 m²');
+    assert.equal(formatVolume(1.2345, shown), '1.23 m³');
+    // Even without ownUnits, explicit areaPrecision/volumePrecision prevents length precision blow-up from affecting areas.
+    const converted = inPreferredLengthUnit({ ...docScale, ownUnits: undefined });
+    assert.equal(converted.unit, 'm');
+    assert.equal(converted.precision, 4);
+    assert.equal(formatArea(0.2345, { ...converted, areaUnit: 'm' }), '2,345.00 cm²');
+  } finally {
+    setPreferredLengthUnit(null);
+    setPreferredAreaUnit(null);
+    setPreferredVolumeUnit(null);
   }
 });

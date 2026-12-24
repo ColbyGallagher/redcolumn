@@ -266,10 +266,26 @@ export function cssColor(s: string): string | null {
 
 /** Text colour from a /DA string (`r g b rg`, `g g`, `c m y k k`). */
 export function daTextColor(da: string): string | null {
-  const rgb = /([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg/.exec(da);
-  if (rgb) return colorHex([Number(rgb[1]), Number(rgb[2]), Number(rgb[3])]);
-  const g = /([\d.]+)\s+g(?:\s|$)/.exec(da);
-  if (g) return colorHex([Number(g[1])]);
+  const tokens = da.trim().split(/\s+/);
+  const parseNum = (t: string | undefined) => {
+    if (!t || !/^\d*(?:\.\d+)?$/.test(t) || t === '.') return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  };
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === 'rg' && i >= 3) {
+      const r = parseNum(tokens[i - 3]);
+      const g = parseNum(tokens[i - 2]);
+      const b = parseNum(tokens[i - 1]);
+      if (r !== null && g !== null && b !== null) return colorHex([r, g, b]);
+    }
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === 'g' && i >= 1) {
+      const g = parseNum(tokens[i - 1]);
+      if (g !== null) return colorHex([g]);
+    }
+  }
   return null;
 }
 
@@ -352,7 +368,8 @@ export function scaleFromMeasure(measure: PdfDictValue | null): Scale | null {
   // in millimetres).
   const distance = arr(measure.D).map(dict);
   const shownIn = unitOf(str(distance[0]?.U));
-  const [first, second] = shownIn && shownIn !== xUnit ? distance : x;
+  const useDistance = !!shownIn && (shownIn !== xUnit || distance.length > x.length || nameOf(distance[0]?.F) === 'F');
+  const [first, second] = useDistance ? distance : x;
   const unit = shownIn ?? xUnit;
   const fractions = unit === 'in' && first !== f0 && nameOf(first?.F) === 'F';
   const feetInches = fractions || (unit === 'ft' && unitOf(str(second?.U)) === 'in');
@@ -361,10 +378,14 @@ export function scaleFromMeasure(measure: PdfDictValue | null): Scale | null {
   const r = (str(measure.R) ?? '').trim();
   // "1 mm = 20 mm" is a plain ratio: show it the usual way.
   const ratio = /^1\s*([a-z]+)\s*=\s*([\d.]+)\s*\1$/i.exec(r);
-  const areaName = str(dict(arr(measure.A)[0])?.U)?.trim() ?? '';
-  const volumeName = str(dict(arr(measure.V)[0])?.U)?.trim() ?? '';
+  const areaFmt = dict(arr(measure.A)[0]);
+  const volFmt = dict(arr(measure.V)[0]);
+  const areaName = str(areaFmt?.U)?.trim() ?? '';
+  const volumeName = str(volFmt?.U)?.trim() ?? '';
   const areaUnit = powerUnitOf(areaName);
   const volumeUnit = powerUnitOf(volumeName);
+  const areaD = num(areaFmt?.D);
+  const volD = num(volFmt?.D);
   const angleD = num(dict(arr(measure.T)[0])?.D);
   // /Y is the scale up the page when it is not /X's (absent: Y follows X).
   const fy = dict(arr(measure.Y)[0]);
@@ -381,7 +402,10 @@ export function scaleFromMeasure(measure: PdfDictValue | null): Scale | null {
     // Bluebeam's own wording for the units ("sq m", "cu m"), kept with the unit it names.
     ...(areaUnit && areaName ? { areaLabel: { unit: areaUnit, label: areaName } } : {}),
     ...(volumeUnit && volumeName ? { volumeLabel: { unit: volumeUnit, label: volumeName } } : {}),
+    ...(areaD && areaD > 0 ? { areaPrecision: Math.max(0, Math.min(6, Math.round(Math.log10(areaD)))) } : {}),
+    ...(volD && volD > 0 ? { volumePrecision: Math.max(0, Math.min(6, Math.round(Math.log10(volD)))) } : {}),
     ...(angleD ? { anglePrecision: Math.max(0, Math.min(4, Math.round(Math.log10(angleD)))) } : {}),
+    ownUnits: true,
     feetInches,
     precision,
     label: ratio ? `1:${Number(ratio[2])}` : r || 'Calibrated',

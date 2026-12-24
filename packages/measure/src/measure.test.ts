@@ -123,6 +123,15 @@ test('snap finds long segments far from their endpoints', () => {
   assert.deepEqual(s?.point, [2500, 2500]);
 });
 
+test('cubic Bezier curves measure exact arc length rather than a circular bulge approximation', () => {
+  // An S-curve from (0, 0) to (100, 0) with control points (25, 60) and (75, -60):
+  // its midpoint is (50, 0), so a single circular bulge would be 0 (length 100), whereas the true cubic is ~126.88.
+  const pts: [number, number][] = [[0, 0], [100, 0]];
+  const curves: [[number, number], [number, number]][] = [[[25, 60], [75, -60]]];
+  const len = measureValue('polylength', pts, 1, { curves });
+  assert.ok(len > 126 && len < 128, `expected ~126.88, got ${len}`);
+});
+
 test('snap to curves can be turned off without losing straight lines', () => {
   // A straight line at y=0 and a curve piece at y=50.
   const idx = new SnapIndex(new Float32Array([0, 0, 100, 0, 0, 50, 100, 50]), 16, new Uint8Array([0, 1]));

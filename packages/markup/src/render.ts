@@ -365,7 +365,8 @@ export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureL
     const angle = sideAngle(a, b, m.style.labelAlong);
     // A curved segment shows its arc length, on the middle of the arc (whose tangent there runs parallel to the chord).
     const bulge = m.bulges?.[i] ?? 0;
-    const text = measureLabel('polylength', [a, b], scale, { ...measureProps(m), bulges: [bulge] });
+    const curve = m.curves?.[i];
+    const text = measureLabel('polylength', [a, b], scale, { ...measureProps(m), bulges: [bulge], ...(curve ? { curves: [curve] } : { curves: undefined }) });
     const mid: [number, number] = bulge ? bulgeMidpoint(a, b, bulge) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const shift = shifts?.[i];
     const at: [number, number] = shift ? [mid[0] + shift[0], mid[1] + shift[1]] : mid;
@@ -777,7 +778,8 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
     if (part.hatch && part.clip) {
       ctx.save();
       if (fillOnly) ctx.globalCompositeOperation = blend;
-      paintHatch(ctx, part.clip, part.evenOdd, part.hatch, style.opacity * (style.fillOpacity ?? 1), zoom);
+      // Hatch lines draw at stroke opacity (PDF /CA), while fillOpacity (/ca) only fades the background fill.
+      paintHatch(ctx, part.clip, part.evenOdd, part.hatch, strokeAlpha, zoom);
       ctx.restore();
       continue;
     }

@@ -28,7 +28,7 @@ export const ACCEPTED: Accepted[] = [
     markup: /^hatch /,
     realFileOnly: true,
     reason: "Revu starts hatch tiles at the page's PDF origin and redcolumn at its top left corner, so on most page sizes the lines are shifted. Only the amount of ink is compared.",
-    limits: { share: 1, cluster: Infinity },
+    limits: { share: 1, cluster: Infinity, ink: 0.12 },
   },
 ];
 
