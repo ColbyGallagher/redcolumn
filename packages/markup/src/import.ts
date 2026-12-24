@@ -586,7 +586,10 @@ export function importAnnotations(
           return [p[0] - origin[0], p[1] - origin[1]];
         });
         const fillOpacity = num(r.FillOpacity);
-        if (hatch) Object.assign(style, hatch, fillOpacity !== null && fillOpacity < 1 ? { fillOpacity } : {});
+        if (hatch) {
+          const splitOpacity = fillOpacity !== null && a.opacity < 1 ? { opacity: 1, strokeOpacity: a.opacity } : {};
+          Object.assign(style, hatch, splitOpacity, fillOpacity !== null && fillOpacity < 1 ? { fillOpacity } : {});
+        }
       }
       if (r && toPage) Object.assign(style, bluebeamLabelLook({ type: f.type, points: f.points, style, extra: f.extra }, r, toPage));
       // Any other blend than the type's own default is the markup's choice.
@@ -1008,7 +1011,9 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
     ...(textStyle.textColor && textStyle.textColor !== color ? { textColor: textStyle.textColor } : {}),
   };
   const measured = !!dict(r.Measure);
-  const fill = interior ? { fill: interior, ...(fillOpacity !== null && fillOpacity < 1 ? { fillOpacity } : {}) } : { fill: null };
+  // In Bluebeam, /CA is line opacity and /FillOpacity is an independent fill opacity (not multiplied by /CA).
+  const splitOpacity = interior && fillOpacity !== null && a.opacity < 1 ? { opacity: 1, strokeOpacity: a.opacity } : {};
+  const fill = interior ? { fill: interior, ...splitOpacity, ...(fillOpacity !== null && fillOpacity < 1 ? { fillOpacity } : {}) } : { fill: null };
   /**
    * Bluebeam /Curves: per curved vertex, its index and two Bézier handles (the one before it, the
    * one after). Segment i runs from vertex i (its after handle) to vertex i + 1 (its before handle);
@@ -1316,17 +1321,20 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
         // Bluebeam shows each count item's marker without a label.
         return [{ type: 'count', points: [centre], filled: true, measure: true, style: { ...base, fill: interior ?? color, arcRadius: r0 || undefined, countShape: shape, showLabel: false, ...labelStyle }, ...(markerRotation ? { extra: { markerRotation } } : {}) }];
       }
-      if (intent === 'PolygonRadius' && verts.length >= 2) {
-        // Bluebeam: [a point on the circle, the centre, the arc's other end].
-        return [{ type: 'radius', points: [verts[1]!, verts[0]!, ...(verts[2] ? [verts[2]] : [])], filled: false, measure: true, style: { ...base, ...labelStyle } }];
-      }
-      if (verts.length < 3) return [];
-      const cloudy = a.cloudy || !!dict(r.BE) || intent === 'PolygonCloud';
-      // Bluebeam keeps a turned polygon or cloud's vertices as they were before the turn: /Rotation
-      // (clockwise degrees) turns them about the middle of /Rect. Only seen on shapes, not measurements.
-      const turn = !measured && rect.length === 4 ? (num(r.Rotation) ?? 0) % 360 : 0;
+      // Bluebeam keeps a turned polygon, cloud, or measurement's vertices as they were before the turn:
+      // /Rotation (clockwise degrees) turns them about the middle of /Rect.
+      const turn = rect.length === 4 ? (num(r.Rotation) ?? 0) % 360 : 0;
       const middle = turn ? toPage((rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2) : null;
-      const outline = middle ? verts.map((p) => rotatePoint(p, middle, turn)) : verts;
+      const spin = (pts: Point[]) => (middle ? pts.map((p) => rotatePoint(p, middle, turn)) : pts);
+      const spinCurves = (cs: (CubicCurve | null)[] | undefined) =>
+        cs && middle ? cs.map((c): CubicCurve | null => (c ? [rotatePoint(c[0], middle, turn), rotatePoint(c[1], middle, turn)] : null)) : cs;
+      const outline = spin(verts);
+      if (intent === 'PolygonRadius' && outline.length >= 2) {
+        // Bluebeam: [a point on the circle, the centre, the arc's other end].
+        return [{ type: 'radius', points: [outline[1]!, outline[0]!, ...(outline[2] ? [outline[2]] : [])], filled: false, measure: true, style: { ...base, ...labelStyle } }];
+      }
+      if (outline.length < 3) return [];
+      const cloudy = a.cloudy || !!dict(r.BE) || intent === 'PolygonCloud';
       const b = bounds(outline);
       const boxed = outline.length === 4 && outline.every(([x, y]) => (Math.abs(x - b[0]![0]) < 0.5 || Math.abs(x - b[1]![0]) < 0.5) && (Math.abs(y - b[0]![1]) < 0.5 || Math.abs(y - b[1]![1]) < 0.5));
       // A rectangular cloud is our box cloud; any other outline is a polygon cloud.
@@ -1347,34 +1355,38 @@ function fromRaw(a: ImportableAnnotation, r: PdfDictValue, toPage: (x: number, y
       }
       const curves = nums(r.Curves);
       const cutouts = arr(r.Cutouts).map((h, i) => ({ points: pagePoints(nums(h), toPage), curves: nums(arr(r.CutoutsCurves)[i]) })).filter((h) => h.points.length > 2);
-      const holes = cutouts.map((h) => h.points);
+      const holes = cutouts.map((h) => spin(h.points));
       const holeBulges = cutouts.map((h) => bulges(h.curves, h.points, true) ?? null);
-      const holeCurves = cutouts.map((h) => cubicCurves(h.curves, h.points, true) ?? null);
-      const polyCurves = cubicCurves(curves, verts, true);
-      const turnedCurves = polyCurves && middle ? polyCurves.map((c): CubicCurve | null => (c ? [rotatePoint(c[0], middle, turn), rotatePoint(c[1], middle, turn)] : null)) : polyCurves;
+      const holeCurves = cutouts.map((h) => spinCurves(cubicCurves(h.curves, h.points, true)) ?? null);
+      const polyBulges = bulges(curves, verts, true);
+      const turnedCurves = spinCurves(cubicCurves(curves, verts, true));
       const geometry: Partial<Markup> = {
         ...(holes.length ? { holes } : {}),
         ...(holeBulges.some(Boolean) ? { holeBulges } : {}),
         ...(holeCurves.some(Boolean) ? { holeCurves } : {}),
-        ...(bulges(curves, verts, true) ? { bulges: bulges(curves, verts, true)! } : {}),
-        ...(polyCurves ? { curves: polyCurves } : {}),
+        ...(polyBulges ? { bulges: polyBulges } : {}),
+        ...(turnedCurves ? { curves: turnedCurves } : {}),
       };
       const areaLike = intent === 'PolygonDimension' || (measured && /SketchToScale$/.test(intent));
-      if (intent === 'PolygonVolume') return [{ type: 'volume', points: verts, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
-      if (areaLike) return [{ type: 'area', points: verts, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
-      return [{ type: 'polygon', points: outline, filled: true, style: { ...base, ...fill }, ...(geometry.bulges || turnedCurves ? { extra: { ...(geometry.bulges ? { bulges: geometry.bulges } : {}), ...(turnedCurves ? { curves: turnedCurves } : {}) } } : {}) }];
+      if (intent === 'PolygonVolume') return [{ type: 'volume', points: outline, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
+      if (areaLike) return [{ type: 'area', points: outline, filled: true, measure: true, style: { ...base, ...fill, ...labelStyle }, extra: geometry }];
+      return [{ type: 'polygon', points: outline, filled: true, style: { ...base, ...fill }, ...(polyBulges || turnedCurves ? { extra: { ...(polyBulges ? { bulges: polyBulges } : {}), ...(turnedCurves ? { curves: turnedCurves } : {}) } } : {}) }];
     }
     case 'PolyLine': {
       if (verts.length < 2) return [];
-      if (intent === 'PolyLineAngle' && verts.length >= 3) return [{ type: 'angle', points: verts.slice(0, 3), filled: false, measure: true, style: { ...base, ...labelStyle } }];
+      const turn = rect.length === 4 ? (num(r.Rotation) ?? 0) % 360 : 0;
+      const middle = turn ? toPage((rect[0]! + rect[2]!) / 2, (rect[1]! + rect[3]!) / 2) : null;
+      const outline = middle ? verts.map((p) => rotatePoint(p, middle, turn)) : verts;
+      if (intent === 'PolyLineAngle' && outline.length >= 3) return [{ type: 'angle', points: outline.slice(0, 3), filled: false, measure: true, style: { ...base, ...labelStyle } }];
       const rawCurves = nums(r.Curves);
       const b = bulges(rawCurves, verts, false);
-      const c = cubicCurves(rawCurves, verts, false);
+      const rawCubic = cubicCurves(rawCurves, verts, false);
+      const c = rawCubic && middle ? rawCubic.map((seg): CubicCurve | null => (seg ? [rotatePoint(seg[0], middle, turn), rotatePoint(seg[1], middle, turn)] : null)) : rawCubic;
       const curveExtra = b || c ? { extra: { ...(b ? { bulges: b } : {}), ...(c ? { curves: c } : {}) } } : {};
       if (intent === 'PolyLineDimension' || (measured && /SketchToScale$/.test(intent))) {
-        return [{ type: 'polylength', points: verts, filled: false, measure: true, style: { ...base, ...caps, ...labelStyle }, ...curveExtra }];
+        return [{ type: 'polylength', points: outline, filled: false, measure: true, style: { ...base, ...caps, ...labelStyle }, ...curveExtra }];
       }
-      return [{ type: 'polyline', points: verts, filled: false, style: { ...base, ...fill, ...caps }, ...curveExtra }];
+      return [{ type: 'polyline', points: outline, filled: false, style: { ...base, ...fill, ...caps }, ...curveExtra }];
     }
     case 'Stamp': {
       // A Bluebeam legend: a live legend listing the kinds of markup its keys name.

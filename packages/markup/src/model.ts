@@ -872,8 +872,17 @@ export function segmentCount(m: Pick<Markup, 'type' | 'points'>): number {
 }
 
 /** What a markup's measurement depends on besides its points. */
-export function measureProps(m: Pick<Markup, 'holes' | 'depth' | 'slope' | 'bulges' | 'holeBulges' | 'manual'>): MeasureProps {
-  return { holes: m.holes, depth: m.depth, slope: m.slope, ...(m.manual ? { manual: m.manual } : {}), ...(m.bulges?.some(Boolean) ? { bulges: m.bulges } : {}), ...(m.holeBulges ? { holeBulges: m.holeBulges } : {}) };
+export function measureProps(m: Pick<Markup, 'holes' | 'depth' | 'slope' | 'bulges' | 'holeBulges' | 'curves' | 'holeCurves' | 'manual'>): MeasureProps {
+  return {
+    holes: m.holes,
+    depth: m.depth,
+    slope: m.slope,
+    ...(m.manual ? { manual: m.manual } : {}),
+    ...(m.bulges?.some(Boolean) ? { bulges: m.bulges } : {}),
+    ...(m.holeBulges ? { holeBulges: m.holeBulges } : {}),
+    ...(m.curves?.some(Boolean) ? { curves: m.curves } : {}),
+    ...(m.holeCurves?.some((h) => h?.some(Boolean)) ? { holeCurves: m.holeCurves } : {}),
+  };
 }
 
 /** Bounds including stroke width and decorations (arrowheads, cloud bulges). */

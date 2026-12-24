@@ -4,6 +4,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRa
 import { decodePdfStream } from './inflateBounded.ts';
 import { exportWithAnnotations } from './export.ts';
 import { markupShape } from './geometry.ts';
+import { drawMarkup } from './render.ts';
 import { HATCH_PATTERNS, hatchDraw, resolveHatch } from './hatches.ts';
 import type { Markup } from './model.ts';
 
@@ -100,6 +101,39 @@ test('legacy hatch ids still produce a pattern', () => {
   const hatch = markupShape(rect('diagonalCross')).find((p) => p.hatch);
   assert.equal(hatch?.hatch?.id, 'diagonalCross');
   assert.ok((hatchDraw('diagonalCross', 100)?.lines.length ?? 0) >= 2);
+});
+
+test('hatch lines draw at stroke opacity rather than fillOpacity', () => {
+  const alphas: { op: string; alpha: number }[] = [];
+  const ctx = {
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    miterLimit: 10,
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    bezierCurveTo() {},
+    closePath() {},
+    clip() {},
+    rect() {},
+    translate() {},
+    setLineDash() {},
+    createPattern() { return null; },
+    fill() { alphas.push({ op: 'fill', alpha: this.globalAlpha }); },
+    stroke() { alphas.push({ op: 'stroke', alpha: this.globalAlpha }); },
+  };
+  drawMarkup(ctx as unknown as CanvasRenderingContext2D, rect('grid', { fillOpacity: 0.4, opacity: 1 }), 1);
+  // Background fill uses fillOpacity (0.4), while hatch lines draw opaque (1).
+  assert.ok(alphas.some((a) => a.op === 'fill' && Math.abs(a.alpha - 0.4) < 1e-6));
+  const hatchStrokes = alphas.filter((a) => a.op === 'stroke');
+  assert.ok(hatchStrokes.length > 1 && hatchStrokes.every((a) => a.alpha === 1));
 });
 
 test('a brick rectangle exports an uncolored tiling pattern and round-trips its style', async () => {

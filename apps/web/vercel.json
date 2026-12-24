@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     { "source": "/home", "destination": "/home/index.html" },
-    { "source": "/downloads", "destination": "/downloads/index.html" }
+    { "source": "/downloads", "destination": "/downloads/index.html" },
+    { "source": "/markup-compatibility", "destination": "/markup-compatibility/index.html" }
   ],
   "headers": [
     {

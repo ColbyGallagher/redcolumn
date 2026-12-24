@@ -152,7 +152,16 @@ function landingPage(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         const [path, query = ''] = (req.url ?? '').split('?');
-        const page = path === '/home' || path === '/home/' ? '/home/index.html' : path === '/downloads' || path === '/downloads/' ? '/downloads/index.html' : path === '/help' || path === '/help/' ? '/help/index.html' : null;
+        const page =
+          path === '/home' || path === '/home/'
+            ? '/home/index.html'
+            : path === '/downloads' || path === '/downloads/'
+              ? '/downloads/index.html'
+              : path === '/markup-compatibility' || path === '/markup-compatibility/'
+                ? '/markup-compatibility/index.html'
+                : path === '/help' || path === '/help/'
+                  ? '/help/index.html'
+                  : null;
         if (page) req.url = `${page}${query ? `?${query}` : ''}`;
         next();
       });
@@ -196,12 +205,12 @@ export default defineConfig({
         // are cached then (below), or ahead of time from Preferences › Offline. The help's
         // screenshots and tool animations are cached as they are first viewed.
         // The 3D viewer (several MB) loads when a model is first opened and is cached then (below).
-        globIgnores: ['ocr/**', 'model3d/**', 'screenshots/**', 'help/img/**', 'help/gif/**'],
+        globIgnores: ['ocr/**', 'model3d/**', 'screenshots/**', 'help/img/**', 'help/gif/**', 'markup-compatibility/img/**'],
         maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
         // msal-redirect.html receives Microsoft sign-in results in its query string, which the
         // precache would not match; let it load from the network rather than fall back to the app.
         // The help, the landing page (/home), and server API/config endpoints are not client pages.
-        navigateFallbackDenylist: [/msal-redirect\.html/, /share-target/, /\/help\//, /\/home(\/|$)/, /\/downloads(\/|$)/, /^\/(api|auth|ws)(\/|$)/, /^\/(config\.json|healthz|readyz)$/],
+        navigateFallbackDenylist: [/msal-redirect\.html/, /share-target/, /\/help\//, /\/home(\/|$)/, /\/downloads(\/|$)/, /\/markup-compatibility(\/|$)/, /^\/(api|auth|ws)(\/|$)/, /^\/(config\.json|healthz|readyz)$/],
         runtimeCaching: [
           {
             // The cache name is shared with src/offline/ocrCache.ts, which fills it ahead of time.

@@ -31,8 +31,14 @@ export interface Scale {
   areaLabel?: { unit: LengthUnit; label: string };
   /** Wording for volumes in a unit (e.g. "cu m"), used while volumes are in that unit. */
   volumeLabel?: { unit: LengthUnit; label: string };
+  /** Decimal places for areas (falls back to `precision` when unset). */
+  areaPrecision?: number;
+  /** Decimal places for volumes (falls back to `precision` when unset). */
+  volumePrecision?: number;
   /** Decimal places for angles (one when unset). */
   anglePrecision?: number;
+  /** Scale came from the PDF's own /Measure: keep its units instead of overriding with Preferences › Units. */
+  ownUnits?: boolean;
   /**
    * Real-world length of one PDF point measured vertically, when the page is scaled differently
    * in Y than in X. Unset means Y uses `metersPerPoint`.
@@ -264,6 +270,7 @@ const shownScales = new WeakMap<Scale, { unit: LengthUnit; scale: Scale }>();
  * The same object comes back for the same scale and preference.
  */
 export function inPreferredLengthUnit(scale: Scale): Scale {
+  if (scale.ownUnits) return scale;
   const unit = preferredLengthUnit;
   if (!unit || scale.unit === unit || METRIC_UNITS.has(unit) !== METRIC_UNITS.has(scale.unit)) return scale;
   const hit = shownScales.get(scale);
@@ -306,10 +313,10 @@ export function withScalesInPreferredLengthUnit<T extends { scale: Scale }>(list
 
 /** The unit a scale shows areas in: the preferred one within its unit system, else its own. */
 export const areaUnitOf = (scale: Scale): LengthUnit =>
-  preferredAreaUnit && METRIC_UNITS.has(preferredAreaUnit) === METRIC_UNITS.has(scale.unit) ? preferredAreaUnit : (scale.areaUnit ?? scale.unit);
+  !scale.ownUnits && preferredAreaUnit && METRIC_UNITS.has(preferredAreaUnit) === METRIC_UNITS.has(scale.unit) ? preferredAreaUnit : (scale.areaUnit ?? scale.unit);
 /** The unit a scale shows volumes in: the preferred one within its unit system, else its own. */
 export const volumeUnitOf = (scale: Scale): LengthUnit =>
-  preferredVolumeUnit && METRIC_UNITS.has(preferredVolumeUnit) === METRIC_UNITS.has(scale.unit) ? preferredVolumeUnit : (scale.volumeUnit ?? scale.areaUnit ?? scale.unit);
+  !scale.ownUnits && preferredVolumeUnit && METRIC_UNITS.has(preferredVolumeUnit) === METRIC_UNITS.has(scale.unit) ? preferredVolumeUnit : (scale.volumeUnit ?? scale.areaUnit ?? scale.unit);
 
 /** How a scale names its area unit. */
 export const areaLabelOf = (scale: Scale): string => {
@@ -326,7 +333,8 @@ export function formatVolume(cubicMeters: number, scale: Scale): string {
   const unit = volumeUnitOf(scale);
   const per = METERS_PER_UNIT[unit];
   const value = cubicMeters / (per * per * per);
-  return `${trimNumber(value, scale.feetInches ? 2 : scale.precision)} ${volumeLabelOf(scale)}`;
+  const precision = scale.volumePrecision ?? (scale.feetInches ? 2 : scale.precision);
+  return `${trimNumber(value, precision)} ${volumeLabelOf(scale)}`;
 }
 
 export function formatArea(squareMeters: number, scale: Scale): string {
@@ -334,7 +342,7 @@ export function formatArea(squareMeters: number, scale: Scale): string {
   const per = METERS_PER_UNIT[unit];
   const value = squareMeters / (per * per);
   // Areas are reported in decimal units even when lengths use feet-inches.
-  const precision = scale.feetInches ? 2 : scale.precision;
+  const precision = scale.areaPrecision ?? (scale.feetInches ? 2 : scale.precision);
   return `${trimNumber(value, precision)} ${areaLabelOf(scale)}`;
 }
 

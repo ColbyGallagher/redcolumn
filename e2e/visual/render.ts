@@ -91,8 +91,17 @@ export async function chromeShots(bytes: Uint8Array, pages: PageInfo[], px: numb
   }
 }
 
-/** The same pages in redcolumn, and the points of every markup it imported (page coordinates, y down). */
-export async function redcolumnShots(url: string, file: string, pages: PageInfo[], px: number): Promise<{ shots: PageShot[]; markups: { pageIndex: number; points: [number, number][] }[] }> {
+export interface ImportedMarkupInfo {
+  pageIndex: number;
+  type: string;
+  points: [number, number][];
+  nm?: string;
+  scale?: unknown;
+  markup: unknown;
+}
+
+/** The same pages in redcolumn, and every markup it imported (page coordinates, y down) with its active scale. */
+export async function redcolumnShots(url: string, file: string, pages: PageInfo[], px: number): Promise<{ shots: PageShot[]; markups: ImportedMarkupInfo[] }> {
   const browser = await chromium.launch();
   try {
     const side = Math.max(...pages.map((p) => Math.max(p.width, p.height)));
@@ -123,7 +132,20 @@ export async function redcolumnShots(url: string, file: string, pages: PageInfo[
       if (scale[0] < px * 0.8) throw new Error(`redcolumn shows page ${i + 1} at ${scale[0].toFixed(2)} px/pt, too small to compare`);
       shots.push({ image: decode(await settled(page, clip)), origin: [from![0] - clip.x, from![1] - clip.y], scale });
     }
-    const markups = await page.evaluate(() => (window.__nb.tools.store.all() as unknown as { pageIndex: number; points: [number, number][] }[]).map((m) => ({ pageIndex: m.pageIndex, points: m.points })));
+    const markups = await page.evaluate(() => {
+      const store = window.__nb.tools.store as { all: () => unknown[]; scaleOf?: (m: unknown) => unknown };
+      return store.all().map((raw) => {
+        const m = raw as { pageIndex: number; type: string; points: [number, number][]; pdfAnnot?: { nm?: string; id?: string } };
+        return {
+          pageIndex: m.pageIndex,
+          type: m.type,
+          points: m.points,
+          nm: m.pdfAnnot?.nm ?? m.pdfAnnot?.id,
+          scale: store.scaleOf ? store.scaleOf(m) : undefined,
+          markup: m,
+        };
+      });
+    });
     return { shots, markups };
   } finally {
     await browser.close();
