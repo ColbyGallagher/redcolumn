@@ -266,10 +266,26 @@ export function cssColor(s: string): string | null {
 
 /** Text colour from a /DA string (`r g b rg`, `g g`, `c m y k k`). */
 export function daTextColor(da: string): string | null {
-  const rgb = /([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg/.exec(da);
-  if (rgb) return colorHex([Number(rgb[1]), Number(rgb[2]), Number(rgb[3])]);
-  const g = /([\d.]+)\s+g(?:\s|$)/.exec(da);
-  if (g) return colorHex([Number(g[1])]);
+  const tokens = da.trim().split(/\s+/);
+  const parseNum = (t: string | undefined) => {
+    if (!t || !/^\d*(?:\.\d+)?$/.test(t) || t === '.') return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  };
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === 'rg' && i >= 3) {
+      const r = parseNum(tokens[i - 3]);
+      const g = parseNum(tokens[i - 2]);
+      const b = parseNum(tokens[i - 1]);
+      if (r !== null && g !== null && b !== null) return colorHex([r, g, b]);
+    }
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] === 'g' && i >= 1) {
+      const g = parseNum(tokens[i - 1]);
+      if (g !== null) return colorHex([g]);
+    }
+  }
   return null;
 }
 
