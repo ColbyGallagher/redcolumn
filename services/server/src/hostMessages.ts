@@ -14,7 +14,14 @@ export type ToServer =
   | { type: 'status' }
   | { type: 'stop' };
 
-export type FailureCode = 'port_in_use' | 'database' | 'newer_database' | 'config' | 'unknown';
+export type FailureCode =
+  | 'port_in_use'
+  | 'database'
+  /** It did not ask for SCRAM-SHA-256, or did not prove that it knows the password. */
+  | 'database_sign_in_refused'
+  | 'newer_database'
+  | 'config'
+  | 'unknown';
 
 export type FromServer =
   | { type: 'ready'; port: number }

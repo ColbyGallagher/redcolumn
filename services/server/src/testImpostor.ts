@@ -27,23 +27,29 @@ const ENCRYPTION_REQUESTS = [80877103, 80877104];
 /** A port that passes to the database at `databaseUrl` until told to become something else. */
 export async function databaseProxy(databaseUrl: string) {
   const real = new URL(databaseUrl);
-  let mode: Impostor | 'real' | 'gone' = 'real';
+  /** `frozen`: connections stay open and take every byte, and nothing is ever answered or closed. */
+  let mode: Impostor | 'real' | 'gone' | 'frozen' = 'real';
   /** What an impostor was sent after the opening message. */
   const received: Buffer[] = [];
   const sockets = new Set<Socket>();
-  let next: { mode: Impostor; sent: (chunk: Buffer) => boolean } | null = null;
-  const server = createServer((socket) => {
+  let next: { mode: Impostor | 'frozen'; sent: (chunk: Buffer) => boolean } | null = null;
+  // Half open, so that a frozen database does not answer a client's goodbye by ending too.
+  const server = createServer({ allowHalfOpen: true }, (socket) => {
     sockets.add(socket);
     socket.on('error', () => {});
+    socket.on('end', () => void (mode !== 'frozen' && socket.end()));
+    // Reading, so that nothing sent backs up.
+    if (mode === 'frozen') return void socket.resume();
     if (mode === 'gone') return void socket.destroy();
     if (mode === 'real') {
       const upstream = connect(Number(real.port), real.hostname);
       upstream.on('error', () => socket.destroy());
       socket.on('close', () => upstream.destroy());
-      upstream.on('close', () => socket.destroy());
-      socket.pipe(upstream).pipe(socket);
+      upstream.on('close', () => void (mode !== 'frozen' && socket.destroy()));
+      upstream.on('data', (chunk: Buffer) => void (mode !== 'frozen' && socket.write(chunk)));
       socket.on('data', (chunk: Buffer) => {
         if (next?.sent(chunk)) mode = next.mode;
+        if (mode !== 'frozen') upstream.write(chunk);
       });
       return;
     }
@@ -91,13 +97,13 @@ export async function databaseProxy(databaseUrl: string) {
     url: url.toString(),
     received,
     /** Once a client has sent `marker`, every later connection is met by `impostor`. */
-    becomeAfter(marker: string, impostor: Impostor) {
+    becomeAfter(marker: string, impostor: Impostor | 'frozen') {
       next = { mode: impostor, sent: (chunk) => chunk.includes(marker) };
     },
-    become(to: Impostor | 'real' | 'gone') {
+    become(to: Impostor | 'real' | 'gone' | 'frozen') {
       next = null;
       mode = to;
-      for (const socket of sockets) socket.destroy();
+      if (to !== 'frozen') for (const socket of sockets) socket.destroy();
     },
     close() {
       for (const socket of sockets) socket.destroy();

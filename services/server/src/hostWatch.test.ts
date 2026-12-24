@@ -69,6 +69,16 @@ describe('the watch over the database', () => {
         setTimeout(reject, 100, new Error('timeout expired'));
         setImmediate(busy, 400);
       });
-    assert.equal(await lost([late, late, late, overdue, overdue, overdue]), false);
+    assert.equal(await lost([late, late, late, overdue, overdue]), false);
+  });
+
+  it('counts them after all once six have failed in a row', async () => {
+    const late = async () => {
+      await sleep(5);
+      busy(400);
+      throw new Error('timeout expired');
+    };
+    assert.equal(await lost([late, late, late, late, late, late]), true);
+    assert.equal(await lost([late, late, late, 'ok', late, late, late]), false);
   });
 });

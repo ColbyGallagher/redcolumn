@@ -8,8 +8,10 @@ import { writeSync } from 'node:fs';
 import type { Server as HttpsServer } from 'node:https';
 import type { Socket } from 'node:net';
 import { createSecureContext } from 'node:tls';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { ConfigError, loadConfig } from './config.ts';
+import { connectionLimit, throttled } from './connectionLimit.ts';
 import { createPool } from './db.ts';
 import { parseToServer, type FailureCode, type FromServer, type HostTls, type ToServer } from './hostMessages.ts';
 import { watchDatabase } from './hostWatch.ts';
@@ -24,6 +26,11 @@ const GRACE_MS = 2000;
 /** The process ends this long after it was told to stop, whatever is still going on. */
 const STOP_DEADLINE_MS = 10_000;
 /**
+ * How long closing gets before the last message is sent without it: a database that has stopped
+ * answering, its connections still open, never takes their goodbyes.
+ */
+const CLOSE_LIMIT_MS = STOP_DEADLINE_MS - 2000;
+/**
  * The same, once nobody is there to wait. Both are timers in this process, so neither runs while the
  * event loop is busy (reading a large PDF). On Windows the process ends with its parent anyway, when it
  * was not started detached. On macOS and Linux it ends this long after the loop is next free.
@@ -36,10 +43,13 @@ const ABANDONED_DEADLINE_MS = 4000;
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
 /** Each app holds up to six HTTP connections and a few WebSockets, so this is room for sixty and more. */
 const MAX_CONNECTIONS = 1024;
+/** From one address, so that one machine cannot hold them all. Not limited behind a proxy. */
+const MAX_PER_ADDRESS = 128;
 
 const MESSAGES: Record<FailureCode, string> = {
   port_in_use: 'The port is already in use.',
   database: 'The database cannot be reached.',
+  database_sign_in_refused: 'The database did not sign in as expected, so it was not sent anything.',
   newer_database: 'The database was made by a newer version of redcolumn.',
   config: 'The settings are not valid.',
   unknown: 'The server stopped because of an unexpected error.',
@@ -65,7 +75,7 @@ process.on('uncaughtException', (err) => fail('unknown', err));
 process.on('unhandledRejection', (err) => fail('unknown', err));
 
 const aborted = new AbortController();
-const SignInClient = scramClient(() => fail('database'));
+const SignInClient = scramClient((reason) => fail('database_sign_in_refused', reason));
 let started: Promise<void> | null = null;
 let server: Awaited<ReturnType<typeof startServer>> | null = null;
 let tls: HostTls | null = null;
@@ -76,6 +86,9 @@ let deadline: NodeJS.Timeout | undefined;
 let unwatch: (() => void) | undefined;
 /** Every connection, TLS handshake or not. Node's closeAllConnections knows only those past it. */
 const sockets = new Set<Socket>();
+/** Whether a new connection may stay. */
+let admit: (socket: Socket) => boolean = () => true;
+const limitReached = throttled(60_000, () => logger.warn('Closed a new connection: too many are open'));
 
 /** Resolves once the message is on its way, or cannot be sent. */
 function send(message: FromServer): Promise<void> {
@@ -117,10 +130,14 @@ function end(code: number, last: FromServer): Promise<void> {
   ending ??= (async () => {
     aborted.abort();
     setDeadline(process.connected ? STOP_DEADLINE_MS : ABANDONED_DEADLINE_MS);
-    // A start under way opens no port and closes what it has opened. One still waiting on the
-    // database when the deadline comes is ended by it.
-    await started;
-    await closeServer().catch((err: unknown) => logger.error({ err }, 'Failed to stop cleanly'));
+    // A start under way opens no port and closes what it has opened.
+    const closed = (async () => {
+      await started;
+      await closeServer();
+    })().catch((err: unknown) => logger.error({ err }, 'Failed to stop cleanly'));
+    const limit = new AbortController();
+    await Promise.race([closed, sleep(CLOSE_LIMIT_MS, undefined, { signal: limit.signal }).catch(() => {})]);
+    limit.abort();
     await send(last);
     await exit(code);
   })();
@@ -132,6 +149,10 @@ function errorCode(err: unknown): string {
 }
 
 function track(socket: Socket): void {
+  if (!admit(socket)) {
+    socket.destroy();
+    return;
+  }
   sockets.add(socket);
   socket.once('close', () => sockets.delete(socket));
 }
@@ -206,8 +227,17 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
     if (!usable(used)) throw new ConfigError('The key and certificate cannot be used');
     const config = loadConfig(env);
     databaseUrl = config.databaseUrl;
+    // Behind a proxy every connection comes from its address.
+    if (!config.trustProxy) {
+      admit = connectionLimit({ perAddress: MAX_PER_ADDRESS, total: MAX_CONNECTIONS, onRefused: limitReached });
+    }
     await connectOnce(databaseUrl);
     if (aborted.signal.aborted) return;
+    // From here on, so that a database that stops answering during the start is noticed too.
+    unwatch = watchDatabase(
+      () => connectOnce(databaseUrl),
+      (err) => fail('database', err, 'The connection to the database was lost.'),
+    );
     if (!config.autoMigrate) {
       const pool = createPool(databaseUrl, SignInClient);
       const found = await checkMigrations(pool).finally(() => pool.end());
@@ -229,12 +259,10 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
       maxConnections: MAX_CONNECTIONS,
       onConnection: track,
     });
+    // Node closes what is over the limit itself, without a word.
+    server.app.server.on('drop', limitReached);
     if (aborted.signal.aborted) return;
     if (tls !== used) setContext(tls);
-    unwatch = watchDatabase(
-      () => connectOnce(databaseUrl),
-      (err) => fail('database', err, 'The connection to the database was lost.'),
-    );
     await send({ type: 'ready', port: (server.app.server.address() as { port: number }).port });
   } catch (err) {
     if (aborted.signal.aborted) return;
@@ -242,11 +270,19 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
   }
 }
 
+/** What Postgres and pg say when a connection that was made goes away. */
+function isLostConnection(err: unknown): boolean {
+  if (/^(57P0[123]|08\w{3}|ECONNRESET|EPIPE|ETIMEDOUT)$/.test(errorCode(err))) return true;
+  return err instanceof Error && /Connection terminated|not queryable/.test(err.message);
+}
+
 async function failureCode(err: unknown, databaseUrl: string): Promise<FailureCode> {
   if (err instanceof MigrationRefusal) return err.code === 'database_newer' ? 'newer_database' : 'unknown';
   if (err instanceof ConfigError) return 'config';
-  if (errorCode(err) === SIGN_IN_REFUSED) return 'database';
+  if (errorCode(err) === SIGN_IN_REFUSED) return 'database_sign_in_refused';
   if (errorCode(err) === 'EADDRINUSE' || (err as { syscall?: string }).syscall === 'listen') return 'port_in_use';
+  // Lost during the start: it may well be back by now.
+  if (isLostConnection(err)) return 'database';
   if (databaseUrl && !(await connectOnce(databaseUrl).then(() => true, () => false))) return 'database';
   return 'unknown';
 }

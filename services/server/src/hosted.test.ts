@@ -319,6 +319,36 @@ net.Server.prototype.listen = function (...args) {
       await hosted.ended();
     });
 
+    /** Raw connections that start no TLS, and whether the server has closed each. */
+    async function connections(port: number, count: number) {
+      const made = Array.from({ length: count }, () => {
+        const socket = connect(port, '127.0.0.1');
+        const state = { socket, closed: false };
+        socket.on('error', () => {});
+        socket.on('close', () => (state.closed = true));
+        socket.resume();
+        return state;
+      });
+      await Promise.all(made.map(({ socket }) => once(socket, 'connect', within()).catch(() => {})));
+      await sleep(500);
+      return made;
+    }
+
+    it('lets this machine hold more than one address may elsewhere, and says once when all are taken', async () => {
+      const { hosted, port } = await startReady();
+      const held = await connections(port, 1024);
+      try {
+        assert.equal(held.filter((c) => c.closed).length, 0);
+        const more = await connections(port, 3);
+        assert.equal(more.filter((c) => c.closed).length, 3);
+        assert.equal(hosted.output().split('too many are open').length - 1, 1);
+      } finally {
+        for (const { socket } of held) socket.destroy();
+        hosted.send({ type: 'stop' });
+        await hosted.ended();
+      }
+    });
+
     it('cuts no WebSocket that stays longer than a request may', async () => {
       const server = await startServer(settings(main), {
         tls,
@@ -643,6 +673,98 @@ process.once('message', ({ args, start }) => {
     });
   });
 
+  describe('a database that stops answering, its connections still open', () => {
+    async function frozen(run: (database: Awaited<ReturnType<typeof databaseProxy>>) => Promise<void>) {
+      const database = await databaseProxy(main);
+      try {
+        await run(database);
+      } finally {
+        database.close();
+      }
+    }
+
+    it('is reported lost by a running server, which then ends', () =>
+      frozen(async (database) => {
+        const { hosted } = await startReady(database.url);
+        database.become('frozen');
+        const failed = await hosted.next('failed', 60_000);
+        assert.equal(failed.code, 'database');
+        assert.equal(await hosted.ended(), 1);
+      }));
+
+    it('does not keep a stop from being answered', () =>
+      frozen(async (database) => {
+        const { hosted } = await startReady(database.url);
+        database.become('frozen');
+        hosted.send({ type: 'stop' });
+        await hosted.next('stopped', 12_000);
+        assert.equal(await hosted.ended(), 0);
+      }));
+
+    it('is noticed during the start', () =>
+      frozen(async (database) => {
+        // Once the start has made its first connection and more.
+        database.becomeAfter('app_grant_reader', 'frozen');
+        const hosted = launch();
+        hosted.send({ type: 'start', env: settings(database.url), tls });
+        assert.equal((await hosted.next('failed', 60_000)).code, 'database');
+        assert.equal(await hosted.ended(), 1);
+        assert.ok(!hosted.output().includes('Server listening'), hosted.output());
+      }));
+  });
+
+  describe('a short loss of the database', () => {
+    /** Ends every backend of the database that `where` matches, as a restart ends them all. */
+    const terminate = (url: string, where: string) =>
+      query(
+        url,
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+         WHERE datname = current_database() AND pid <> pg_backend_pid() AND ${where}`,
+      );
+
+    it('fails the request under way, and the server carries on', async () => {
+      const { hosted, base } = await startReady();
+      const holder = createPool(main);
+      const client = await holder.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('LOCK TABLE users IN ACCESS EXCLUSIVE MODE');
+        const answer = signIn(base, tls.cert, ADA.email, ADA.password).then(() => 'signed in', () => 'failed');
+        for (const deadline = Date.now() + 10_000; (await terminate(main, `wait_event_type = 'Lock'`)).length === 0; await sleep(20)) {
+          assert.ok(Date.now() < deadline, 'the sign-in never waited');
+        }
+        assert.equal(await answer, 'failed');
+        await client.query('ROLLBACK');
+        await sleep(200);
+        assert.ok(await signIn(base, tls.cert, ADA.email, ADA.password));
+        assert.ok(!hosted.messages.some((m) => m.type === 'failed'), JSON.stringify(hosted.messages));
+      } finally {
+        client.release(true);
+        await holder.end();
+        hosted.send({ type: 'stop' });
+        await hosted.ended();
+      }
+    });
+
+    it('during the start is reported as the database', async () => {
+      const url = await newDatabase();
+      const holder = createPool(url);
+      const client = await holder.connect();
+      try {
+        await client.query('SELECT pg_advisory_lock($1::bigint)', [MIGRATION_LOCK]);
+        const hosted = launch();
+        hosted.send({ type: 'start', env: settings(url, { AUTO_MIGRATE: 'true' }), tls });
+        await waiting(url, 'advisory', 1);
+        await terminate(url, `wait_event = 'advisory'`);
+        assert.equal((await hosted.next('failed')).code, 'database');
+        assert.equal(await hosted.ended(), 1);
+      } finally {
+        client.release(true);
+        await holder.end();
+      }
+    });
+  });
+
   describe('a start that fails', () => {
     async function refused(env: Record<string, string>, pair = tls) {
       const hosted = launch();
@@ -730,7 +852,7 @@ process.once('message', ({ args, start }) => {
           database.become(asked);
           const hosted = launch();
           hosted.send({ type: 'start', env: settings(database.url), tls });
-          assert.equal((await hosted.next('failed')).code, 'database');
+          assert.equal((await hosted.next('failed')).code, 'database_sign_in_refused');
           assert.equal(await hosted.ended(), 1);
           database.assertNothingGiven(asked);
         } finally {
@@ -749,8 +871,9 @@ process.once('message', ({ args, start }) => {
           await httpsFetch(`${base}/readyz`, tls.cert).catch(() => {});
           // Not after several checks have failed, which takes fifteen seconds.
           const failed = await hosted.next('failed', 2000);
-          assert.equal(failed.message, 'The database cannot be reached.');
-          assert.equal(failed.code, 'database');
+          assert.equal(failed.code, 'database_sign_in_refused');
+          // Why, in the log.
+          assert.match(hosted.output(), asked === 'forged' ? /"errorMessage":"SASL/ : /other than SCRAM-SHA-256/);
           assert.equal(await hosted.ended(), 1);
           database.assertNothingGiven(asked);
         } finally {
@@ -769,7 +892,7 @@ process.once('message', ({ args, start }) => {
           database.becomeAfter(marker, 'clear');
           const hosted = launch();
           hosted.send({ type: 'start', env: settings(database.url), tls });
-          assert.equal((await hosted.next('failed')).code, 'database');
+          assert.equal((await hosted.next('failed')).code, 'database_sign_in_refused');
           assert.equal(await hosted.ended(), 1);
           assert.ok(!hosted.output().includes('Server listening'), hosted.output());
           assert.equal(hosted.output().includes('Could not take the recovery lock'), marker !== 'SELECT 1');
