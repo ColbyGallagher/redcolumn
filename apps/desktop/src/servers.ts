@@ -344,7 +344,17 @@ export class DesktopServers {
     return !!this.hosted.find((h) => h.hostId === hostId)?.addresses.some((a) => isServerAllowedByPolicy(originOf(a), this.policy));
   }
 
-  /** What is kept for the server reached at `origin` is kept under. Any address of a hosted server names it. */
+  /**
+   * The key of the server a page names, or null. An ordinary server is named by its origin, and a
+   * hosted one only by `host:<hostId>`: an address it was at may be another computer's by now.
+   */
+  private keyNamed(name: string): string | null {
+    if (hostIdIn(name)) return name;
+    const origin = normalizeServerOrigin(name);
+    return this.keyFor(origin) === origin ? origin : null;
+  }
+
+  /** What is kept for the server now listed at `origin` is kept under. */
   private keyFor(origin: string): string {
     if (this.isOrdinary(origin)) return origin;
     const server = this.hosted.find((h) => h.addresses.some((a) => originOf(a) === origin));
@@ -526,15 +536,14 @@ export class DesktopServers {
     return { result: 'added', origin, state: this.list() };
   }
 
-  async remove(rawOrigin: string): Promise<DesktopServersState> {
-    const origin = normalizeServerOrigin(rawOrigin);
-    if (this.policy.presetServers.includes(origin)) {
+  async remove(name: string): Promise<DesktopServersState> {
+    const key = this.keyNamed(name);
+    if (key === null) throw new Error('A hosted server is named by its key.');
+    if (this.policy.presetServers.includes(key)) {
       throw new Error('This server is configured by your organisation and cannot be removed.');
     }
-    // Before the lists change, which is what says whose address this is.
-    const key = this.keyFor(origin);
-    await this.signOut(origin).catch(() => undefined);
-    this.userServers = this.userServers.filter((item) => item !== origin);
+    await this.signOut(key).catch(() => undefined);
+    this.userServers = this.userServers.filter((item) => item !== key);
     this.hosted = this.hosted.filter((h) => hostKey(h.hostId) !== key);
     this.syncPins();
     if (this.selected === key) {
@@ -544,18 +553,17 @@ export class DesktopServers {
     return this.list();
   }
 
-  async select(rawOrigin: string | null): Promise<DesktopServersState> {
-    if (rawOrigin === null || rawOrigin === '') {
+  async select(name: string | null): Promise<DesktopServersState> {
+    if (name === null || name === '') {
       this.selected = null;
       await this.saveConfig();
       return this.list();
     }
-    const origin = normalizeServerOrigin(rawOrigin);
-    if (!isServerAllowedByPolicy(origin, this.policy)) {
+    const key = this.keyNamed(name);
+    if (key && !hostIdIn(key) && !isServerAllowedByPolicy(key, this.policy)) {
       throw new Error('This server is not allowed by your organisation.');
     }
-    const key = this.keyFor(origin);
-    if (!this.originFor(key)) {
+    if (!key || !this.originFor(key)) {
       throw new Error('Add this server before connecting to it.');
     }
     this.selected = key;
@@ -564,17 +572,16 @@ export class DesktopServers {
   }
 
   /**
-   * Runs system-browser PKCE sign-in against `rawOrigin`, exchanges the single-use code,
+   * Runs system-browser PKCE sign-in against the server `name` (see keyNamed), exchanges the single-use code,
    * stores the refresh token encrypted via `safeStorage`, and caches the 15-minute access token in memory.
    */
-  async signIn(rawOrigin: string): Promise<{ origin: string; user: DesktopServerUser }> {
-    const asked = normalizeServerOrigin(rawOrigin);
-    if (!isServerAllowedByPolicy(asked, this.policy)) {
+  async signIn(name: string): Promise<{ origin: string; user: DesktopServerUser }> {
+    const key = this.keyNamed(name);
+    if (key && !hostIdIn(key) && !isServerAllowedByPolicy(key, this.policy)) {
       throw new Error('This server is not allowed by your organisation.');
     }
-    const key = this.keyFor(asked);
-    const origin = this.originFor(key);
-    if (!origin) {
+    const origin = key && this.originFor(key);
+    if (!key || !origin) {
       throw new Error('Add this server before signing in.');
     }
 
@@ -594,8 +601,12 @@ export class DesktopServers {
       await this.openExternal(authUrl.href);
 
       const code = await loop.code;
-      const tokenUrl = new URL('/api/auth/desktop/token', origin).href;
-      const res = await this.fetchFor(origin)(tokenUrl, {
+      // Looked up again: a hosted server may have moved while the browser was open, and another
+      // computer may have its old address.
+      const current = this.originFor(key);
+      if (!current) throw new Error('Add this server before signing in.');
+      const tokenUrl = new URL('/api/auth/desktop/token', current).href;
+      const res = await this.fetchFor(current)(tokenUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -628,7 +639,7 @@ export class DesktopServers {
       this.accessTokens.set(key, { accessToken, expiresAt, user });
       await this.saveTokens();
 
-      return { origin, user };
+      return { origin: current, user };
     } finally {
       loop.close();
       if (this.activeFlow === flow) this.activeFlow = null;
@@ -636,18 +647,17 @@ export class DesktopServers {
   }
 
   /**
-   * Returns a valid short-lived Bearer access token for `rawOrigin`, transparently refreshing
+   * Returns a valid short-lived Bearer access token for the server `name`, transparently refreshing
    * via the stored refresh token when expired or when `forceRefresh` is true.
    * Returns `null` when signed out or when the refresh token is no longer valid.
    */
   async getAccessToken(
-    rawOrigin: string,
+    name: string,
     options: { forceRefresh?: boolean } = {},
   ): Promise<DesktopAccessTokenResult | null> {
-    const origin = normalizeServerOrigin(rawOrigin);
-    if (!isServerAllowedByPolicy(origin, this.policy)) return null;
-    // A page may still hold an address a hosted server has left: it is the same server.
-    const key = this.keyFor(origin);
+    const key = this.keyNamed(name);
+    // Not null, which the page takes to mean signed out.
+    if (key === null) throw new Error('A hosted server is named by its key.');
     if (!this.originFor(key)) return null;
 
     if (!options.forceRefresh) {
@@ -713,12 +723,13 @@ export class DesktopServers {
     }
 
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body) return null;
+    // Cut off or not what was asked for, as from a connection that was lost partway.
+    if (!body) return noAnswer();
     const accessToken = typeof body.access_token === 'string' ? body.access_token : '';
     const nextRefresh = typeof body.refresh_token === 'string' ? body.refresh_token : '';
     const expiresIn = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in : 900;
     const user = isServerUser(body.user) ? body.user : stored.user;
-    if (!accessToken || !nextRefresh) return null;
+    if (!accessToken || !nextRefresh) return noAnswer();
 
     // Guard against a concurrent signOut() or fresh signIn() while the refresh was in flight.
     if (this.refreshTokens.get(key)?.refreshToken !== stored.refreshToken) {
@@ -733,19 +744,20 @@ export class DesktopServers {
     return { accessToken, expiresAt, user };
   }
 
-  async signOut(rawOrigin: string): Promise<void> {
-    const asked = normalizeServerOrigin(rawOrigin);
-    const key = this.keyFor(asked);
-    const origin = this.originFor(key) ?? asked;
+  async signOut(name: string): Promise<void> {
+    const key = this.keyNamed(name);
+    if (key === null) throw new Error('A hosted server is named by its key.');
+    // A hosted server that is not in use has no address anything may be sent to.
+    const origin = this.originFor(key) ?? (hostIdIn(key) ? null : key);
     const stored = this.refreshTokens.get(key);
     const cached = this.accessTokens.get(key);
     // Chosen now: remove() forgets a hosted server while this waits.
-    const send = this.fetchFor(origin);
+    const send = origin ? this.fetchFor(origin) : null;
     this.refreshTokens.delete(key);
     this.accessTokens.delete(key);
     await this.saveTokens().catch(() => undefined);
 
-    if (!stored && !cached) return;
+    if (!origin || !send || (!stored && !cached)) return;
     const logoutUrl = new URL('/api/auth/desktop/logout', origin).href;
     const headers: Record<string, string> = {
       'content-type': 'application/json',
@@ -769,11 +781,11 @@ export class DesktopServers {
    * For a request that got no answer: asks a hosted server's addresses which of them has its key
    * now, and moves to one. Only the TLS handshake is made, so nothing is sent to an address before
    * its key has matched. Every caller at once shares one search, and another is not started just
-   * after it. Returns where the server is now, or null when `rawOrigin` is not a hosted one.
+   * after it. Returns where the server is now, or null when `name` is not a hosted one in use.
    */
-  async locate(rawOrigin: string): Promise<{ origin: string } | null> {
-    const key = this.keyFor(normalizeServerOrigin(rawOrigin));
-    if (!hostIdIn(key) || !this.originFor(key)) return null;
+  async locate(name: string): Promise<{ origin: string } | null> {
+    const key = this.keyNamed(name);
+    if (!key || !hostIdIn(key) || !this.originFor(key)) return null;
     let search = this.locating.get(key);
     const since = this.now() - (this.locatedAt.get(key) ?? -Infinity);
     // A clock set back since then must not stop it being tried.
