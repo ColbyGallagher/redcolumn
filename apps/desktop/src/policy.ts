@@ -358,12 +358,17 @@ export function parsePowerShellRegistry(stdout: string): RegistryPolicy | null {
 
 export type Run = (file: string, args: string[]) => Promise<{ code: number; stdout: string }>;
 
-const run: Run = (file, args) =>
+export const run: Run = (file, args) =>
   new Promise((resolve) => {
-    execFile(file, args, { windowsHide: true, timeout: 10_000, maxBuffer: 1024 * 1024, encoding: 'utf8' }, (err, stdout) => {
-      const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : -1) : 0;
-      resolve({ code, stdout: stdout ?? '' });
-    });
+    try {
+      execFile(file, args, { windowsHide: true, timeout: 10_000, maxBuffer: 1024 * 1024, encoding: 'utf8' }, (err, stdout) => {
+        const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : -1) : 0;
+        resolve({ code, stdout: stdout ?? '' });
+      });
+    } catch {
+      // execFile throws, rather than calling back, when Windows refuses to start the program ("spawn UNKNOWN").
+      resolve({ code: -1, stdout: '' });
+    }
   });
 
 /** System tools by their fixed paths, not PATH, so a folder earlier on PATH cannot stand in for them. */
