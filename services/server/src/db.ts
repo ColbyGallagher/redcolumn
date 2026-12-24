@@ -34,8 +34,8 @@ export function isLostConnection(err: unknown): boolean {
   return (typeof code === 'string' && LOST_CODES.test(code)) || /Connection terminated|not queryable/.test(err.message);
 }
 
-export function createPool(databaseUrl: string): pg.Pool {
-  const pool = new pg.Pool({ connectionString: databaseUrl });
+export function createPool(databaseUrl: string, Client: typeof pg.Client = pg.Client): pg.Pool {
+  const pool = new pg.Pool({ connectionString: databaseUrl, Client });
   // Idle pooled clients emit 'error' when Postgres terminates a backend (e.g. server restart
   // or DROP DATABASE ... WITH (FORCE) in tests); pg.Pool discards and replaces them.
   pool.on('error', () => {});
@@ -49,8 +49,8 @@ export function createPool(databaseUrl: string): pg.Pool {
   return pool;
 }
 
-export function createDb(databaseUrl: string): DbHandle {
-  const pool = createPool(databaseUrl);
+export function createDb(databaseUrl: string, Client?: typeof pg.Client): DbHandle {
+  const pool = createPool(databaseUrl, Client);
   const db = new Kysely<Database>({
     dialect: new PostgresDialect({ pool }),
   });
