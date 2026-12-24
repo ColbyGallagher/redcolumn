@@ -56,7 +56,7 @@ describe('the watch over the database', () => {
     assert.equal(await lost([timedOut, timedOut, timedOut]), true);
   });
 
-  it('does not count a failure while the event loop was held up', async () => {
+  it('does not count a failure while the event loop was held up, if asked again it succeeds', async () => {
     // The loop is held just before the check gives up, as when its time limit fires late.
     const late = async () => {
       await sleep(5);
@@ -69,16 +69,31 @@ describe('the watch over the database', () => {
         setTimeout(reject, 100, new Error('timeout expired'));
         setImmediate(busy, 400);
       });
-    assert.equal(await lost([late, late, late, overdue, overdue]), false);
+    assert.equal(await lost([late, 'ok', late, 'ok', late, 'ok', overdue, 'ok', overdue, 'ok']), false);
   });
 
-  it('counts them after all once six have failed in a row', async () => {
+  it('does not take a healthy database for lost, however busy the server is at each check', async () => {
+    let justFailed = false;
+    // Only a check asked at once after the failed one gets through: by the next turn it is busy again.
+    const answer = async () => {
+      if (justFailed) return;
+      await sleep(5);
+      busy(400);
+      justFailed = true;
+      setImmediate(() => (justFailed = false));
+      throw new Error('timeout expired');
+    };
+    assert.equal(await lost(Array<typeof answer>(16).fill(answer)), false);
+  });
+
+  it('counts a failure while the loop was held up when asked again it fails too', async () => {
     const late = async () => {
       await sleep(5);
       busy(400);
       throw new Error('timeout expired');
     };
+    // Three turns of two checks each: a frozen database behind a busy server is still noticed.
     assert.equal(await lost([late, late, late, late, late, late]), true);
-    assert.equal(await lost([late, late, late, 'ok', late, late, late]), false);
+    assert.equal(await lost([late, late, late, late, late, 'ok', late, late, late, late]), false);
   });
 });

@@ -43,8 +43,12 @@ const ABANDONED_DEADLINE_MS = 4000;
 const REQUEST_TIMEOUT_MS = 10 * 60_000;
 /** Each app holds up to six HTTP connections and a few WebSockets, so this is room for sixty and more. */
 const MAX_CONNECTIONS = 1024;
-/** From one address, so that one machine cannot hold them all. Not limited behind a proxy. */
-const MAX_PER_ADDRESS = 128;
+/**
+ * From one address (connectionLimit.ts), enough for several people behind one router. It keeps one
+ * machine from holding them all by itself, though not one that has several addresses. Not limited
+ * behind a proxy.
+ */
+const MAX_PER_ADDRESS = 256;
 
 const MESSAGES: Record<FailureCode, string> = {
   port_in_use: 'The port is already in use.',
@@ -88,7 +92,9 @@ let unwatch: (() => void) | undefined;
 const sockets = new Set<Socket>();
 /** Whether a new connection may stay. */
 let admit: (socket: Socket) => boolean = () => true;
-const limitReached = throttled(60_000, () => logger.warn('Closed a new connection: too many are open'));
+const limitReached = throttled(60_000, (address: string | undefined) =>
+  logger.warn({ address }, 'Closed a new connection: too many are open'),
+);
 
 /** Resolves once the message is on its way, or cannot be sent. */
 function send(message: FromServer): Promise<void> {
@@ -180,6 +186,8 @@ function fail(code: FailureCode, err?: unknown, reason = MESSAGES[code]): void {
     },
     reason,
   );
+  // At once, so that no port opens while the end is still on its way.
+  aborted.abort();
   // Later, so that `started` is set even when this is called while it is being made.
   setImmediate(() => void end(1, { type: 'failed', code, message: reason }));
 }
@@ -260,7 +268,7 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
       onConnection: track,
     });
     // Node closes what is over the limit itself, without a word.
-    server.app.server.on('drop', limitReached);
+    server.app.server.on('drop', (dropped?: { remoteAddress?: string }) => limitReached(dropped?.remoteAddress));
     if (aborted.signal.aborted) return;
     if (tls !== used) setContext(tls);
     await send({ type: 'ready', port: (server.app.server.address() as { port: number }).port });

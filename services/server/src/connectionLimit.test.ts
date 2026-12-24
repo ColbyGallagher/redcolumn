@@ -8,8 +8,8 @@ const from = (remoteAddress: string) => Object.assign(new EventEmitter(), { remo
 
 describe('the limit on connections', () => {
   function limit() {
-    let refused = 0;
-    const admit = connectionLimit({ perAddress: 2, total: 7, onRefused: () => refused++ });
+    const refused: string[] = [];
+    const admit = connectionLimit({ perAddress: 2, total: 7, onRefused: (address) => void refused.push(address) });
     const open = (address: string) => {
       const socket = from(address);
       return { socket, kept: admit(socket) };
@@ -21,7 +21,7 @@ describe('the limit on connections', () => {
     const { open, refused } = limit();
     const [first, second, third] = [open('192.0.2.7'), open('192.0.2.7'), open('192.0.2.7')];
     assert.deepEqual([first.kept, second.kept, third.kept], [true, true, false]);
-    assert.equal(refused(), 1);
+    assert.deepEqual(refused(), ['192.0.2.7']);
     assert.ok(open('192.0.2.8').kept);
     first.socket.emit('close');
     assert.ok(open('192.0.2.7').kept);
@@ -40,6 +40,29 @@ describe('the limit on connections', () => {
     assert.ok(!open('::ffff:127.0.0.1').kept, 'the total still holds');
   });
 
+  it('counts the addresses of one IPv6 /64 together, global or private', () => {
+    for (const prefix of ['2001:db8:1:2', 'fd00:db8:1:2']) {
+      const { open } = limit();
+      assert.ok(open(`${prefix}::1`).kept);
+      assert.ok(open(`${prefix}:ffff:ffff:ffff:ffff`).kept);
+      assert.ok(!open(`${prefix}:abcd::9`).kept, prefix);
+    }
+    const { open } = limit();
+    open('2001:db8::1');
+    open('2001:0db8:0:0:1::');
+    assert.ok(!open('2001:db8::2').kept, 'written in another way');
+    assert.ok(open('2001:db8:0:1::1').kept, 'the next /64');
+  });
+
+  it('counts an IPv4 address mapped into IPv6 as that address, and link-local ones one by one', () => {
+    const { open } = limit();
+    assert.ok(open('::ffff:192.0.2.9').kept);
+    assert.ok(open('192.0.2.9').kept);
+    assert.ok(!open('::ffff:192.0.2.9').kept);
+    assert.ok(open('::ffff:192.0.2.10').kept, 'not one /64 with the other mapped ones');
+    for (const address of ['fe80::1%eth0', 'fe80::2%eth0']) assert.ok(open(address).kept, address);
+  });
+
   it('gives this machine no limit per address', () => {
     const { open } = limit();
     for (let i = 0; i < 7; i++) assert.ok(open('127.0.0.1').kept, String(i));
@@ -48,15 +71,15 @@ describe('the limit on connections', () => {
 
   it('runs what it is given at most once a minute', () => {
     let at = 0;
-    let runs = 0;
-    const log = throttled(60_000, () => runs++, () => at);
-    log();
-    log();
+    const runs: string[] = [];
+    const log = throttled(60_000, (address: string) => void runs.push(address), () => at);
+    log('a');
+    log('b');
     at = 59_999;
-    log();
-    assert.equal(runs, 1);
+    log('c');
+    assert.deepEqual(runs, ['a']);
     at = 60_000;
-    log();
-    assert.equal(runs, 2);
+    log('d');
+    assert.deepEqual(runs, ['a', 'd']);
   });
 });

@@ -342,6 +342,7 @@ net.Server.prototype.listen = function (...args) {
         const more = await connections(port, 3);
         assert.equal(more.filter((c) => c.closed).length, 3);
         assert.equal(hosted.output().split('too many are open').length - 1, 1);
+        assert.match(hosted.output(), /"address":"127\.0\.0\.1"[^\n]*too many are open/);
       } finally {
         for (const { socket } of held) socket.destroy();
         hosted.send({ type: 'stop' });
