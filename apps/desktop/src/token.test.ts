@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createPublicKey, verify, X509Certificate } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ecdsaToDer, TokenService } from './token.ts';
+import { makeTempDir } from './safe.ts';
 
 /**
  * Against a real PKCS#11 driver: SoftHSM2, a software token, holding an RSA and an EC key with
@@ -16,7 +16,7 @@ import { ecdsaToDer, TokenService } from './token.ts';
 const SOFTHSM = [process.env.SOFTHSM2_LIB ?? '', '/usr/lib/softhsm/libsofthsm2.so', '/usr/lib/x86_64-linux-gnu/softhsm/libsofthsm2.so', '/opt/homebrew/lib/softhsm/libsofthsm2.so', '/usr/local/lib/softhsm/libsofthsm2.so'].find((p) => existsSync(p));
 // A private SoftHSM configuration and token folder: the system one is not readable by an ordinary
 // user (CI runs as one), and the tests must not touch it.
-const dir = mkdtempSync(path.join(os.tmpdir(), 'rc-token-'));
+const dir = makeTempDir('rc-token-');
 mkdirSync(path.join(dir, 'tokens'));
 writeFileSync(path.join(dir, 'softhsm2.conf'), `directories.tokendir = ${path.join(dir, 'tokens')}\nobjectstore.backend = file\n`);
 process.env.SOFTHSM2_CONF = path.join(dir, 'softhsm2.conf');

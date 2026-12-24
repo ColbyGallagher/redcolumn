@@ -5,7 +5,7 @@ import { layoutParagraphs } from './textLists';
 import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
 import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
-import { boundsOf, contentBox, curveHandles, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
+import { boundsOf, contentBox, curveHandles, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, pointsInOwnFrame, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
 import { COUNT_SYMBOL_REF, countSymbolImageBox } from './countSymbol';
 import { TYPE_INFO } from './types';
 import { legendLayout, legendRows, legendSymbol } from './legend';
@@ -1088,7 +1088,18 @@ export function drawSelection(ctx: CanvasRenderingContext2D, m: Markup, zoom: nu
   ctx.lineWidth = px;
   ctx.strokeStyle = '#3b82f6';
   ctx.setLineDash(m.locked ? [] : [4 * px, 3 * px]);
-  ctx.strokeRect(b.x, b.y, b.w, b.h);
+  const pointsTurn = TURNED_BY_POINTS.has(m.type) ? (m.pointsTurn ?? 0) : 0;
+  if (pointsTurn) {
+    // A turned three-point arc's box turns with it, about its own middle; its point handles stay on its points.
+    const [cx, cy] = rotationCentre(m);
+    const own = markupBounds({ ...m, points: pointsInOwnFrame(m), pointsTurn: undefined, rotation: 0 });
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((pointsTurn * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
+    ctx.strokeRect(own.x, own.y, own.w, own.h);
+    ctx.restore();
+  } else ctx.strokeRect(b.x, b.y, b.w, b.h);
   ctx.setLineDash([]);
   if (m.locked) {
     ctx.restore();
@@ -1206,15 +1217,20 @@ export function drawSelection(ctx: CanvasRenderingContext2D, m: Markup, zoom: nu
 export function rotateHandle(m: Markup, zoom: number): { at: [number, number]; stem: [number, number] } | null {
   const byPoints = TURNED_BY_POINTS.has(m.type);
   if (m.locked || !(ROTATABLE.has(m.type) || byPoints)) return null;
-  // A callout's knob sits above its text box, which is what turns (its leaders reach elsewhere).
-  const b = m.type === 'callout' && m.points.length >= 4 ? contentBox(m) : markupBounds({ ...m, rotation: 0 });
+  // A callout's knob sits above its text box, which is what turns (its leaders reach elsewhere). A turned
+  // three-point arc's knob sits above it in its own frame, turned with it (`pointsTurn`).
+  const b =
+    m.type === 'callout' && m.points.length >= 4
+      ? contentBox(m)
+      : markupBounds(byPoints ? { ...m, points: pointsInOwnFrame(m), pointsTurn: undefined, rotation: 0 } : { ...m, rotation: 0 });
   const c = rotationCentre(m);
+  const turn = byPoints ? (m.pointsTurn ?? 0) : (m.rotation ?? 0);
   // A three-point arc's middle need not be its drawn box's: its knob sits straight above the middle it
   // turns about, so grabbing it does not turn it.
   const x = byPoints ? c[0] : b.x + b.w / 2;
   const top: [number, number] = [x, b.y];
   const at: [number, number] = [x, b.y - 18 / zoom];
-  return { stem: rotatePoint(top, c, m.rotation ?? 0), at: rotatePoint(at, c, m.rotation ?? 0) };
+  return { stem: rotatePoint(top, c, turn), at: rotatePoint(at, c, turn) };
 }
 
 /**

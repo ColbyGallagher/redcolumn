@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
@@ -9,6 +8,7 @@ import {
   normalizeServerOrigin,
   type TokenCipher,
 } from './servers.ts';
+import { makeTempDir } from './safe.ts';
 
 function fakeCipher(available = true): TokenCipher {
   return {
@@ -38,7 +38,7 @@ test('isServerAllowedByPolicy enforces allowedServers list', () => {
 });
 
 test('DesktopServers persists servers, enforces managed policy, and encrypts refresh tokens via safeStorage', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rc-servers-'));
+  const dir = makeTempDir('rc-servers-');
   try {
     let nowMs = 1_700_000_000_000;
     const openedUrls: string[] = [];
@@ -156,7 +156,7 @@ test('DesktopServers persists servers, enforces managed policy, and encrypts ref
 });
 
 test('signOut during an in-flight refresh does not restore rotated tokens', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rc-servers-race-'));
+  const dir = makeTempDir('rc-servers-race-');
   try {
     let releaseRefresh!: () => void;
     let resolveRefreshStarted!: () => void;

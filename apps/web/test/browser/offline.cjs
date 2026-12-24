@@ -4,6 +4,7 @@
 //   pnpm --filter @nb/web build && pnpm --filter @nb/web preview &
 //   PDF=some.pdf NODE_PATH=$(npm root -g) node apps/web/test/browser/offline.cjs
 const { chromium } = require('playwright');
+const { escapeRegExp } = require('../../../../scripts/lib/safe-node.mjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
@@ -64,7 +65,7 @@ const CHROME = process.env.CHROME || '/opt/pw-browsers/chromium-1194/chrome-linu
     const titles = await page.locator('.menubar .menu-title').allInnerTexts();
     assert.ok(titles.length >= 8, `${titles.length} menus`);
     for (const t of titles) {
-      await page.locator('.menubar .menu-title', { hasText: new RegExp(`^${t}$`) }).click();
+      await page.locator('.menubar .menu-title', { hasText: new RegExp(`^${escapeRegExp(t)}$`) }).click();
       await page.waitForSelector('.menu-drop');
       await page.keyboard.press('Escape');
     }

@@ -9,6 +9,7 @@ import { readPdfExtras } from './pdfExtras.ts';
 import { MarkupStore } from './store.ts';
 import { rotatePoint, rotationCentre, type Markup } from './model.ts';
 import { assertValidPdf } from '../test/qpdf.ts';
+import type { Scale } from '@nb/measure';
 
 const text = (s: string) => PDFHexString.fromText(s);
 
@@ -251,6 +252,23 @@ test('scales keep Bluebeam\'s unit wording and angle precision', () => {
   assert.equal(s.areaUnit, 'm');
   assert.deepEqual(s.areaLabel, { unit: 'm', label: 'sq m' });
   assert.equal(s.anglePrecision, 2);
+});
+
+test('a page scale saved with no measurements on the page keeps its area and volume units on reopening', async () => {
+  // Lengths in mm, areas and volumes in m (Preferences › Units): 1 mm on paper is 100 mm real.
+  const scale: Scale = { metersPerPoint: (0.0254 / 72) * 100, unit: 'mm', areaUnit: 'm', volumeUnit: 'm', feetInches: false, precision: 0, label: '1:100' };
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 400]);
+  const bytes = await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, [], { pageScales: { 0: scale } });
+  await assertValidPdf(bytes);
+  const extras = await readPdfExtras(bytes);
+  assert.ok(extras);
+  const back = importAnnotations(0, [], () => null, extras).scale!;
+  assert.equal(back.unit, 'mm');
+  // Nothing on the page to say otherwise, so the scale's own m² and m³ stand (not mm², mm³).
+  assert.equal(back.areaUnit, 'm');
+  // volumeUnit is left unset on import; volumes follow areaUnit, so this is 'm' too.
+  assert.equal(back.volumeUnit ?? back.areaUnit, 'm');
 });
 
 /**

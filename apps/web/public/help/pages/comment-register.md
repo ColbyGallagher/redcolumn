@@ -42,7 +42,9 @@ Pictures make a workbook large to email. With more than 200 rows they are left o
 
 ## Use the client's own file
 
-Many clients require their own register file. In the Windows desktop app, with Excel installed, the export can fill in a copy of that file instead of making a workbook that looks like it. The copy keeps the file's title block, logos, merged headings and styles.
+Many clients require their own register file. In the Windows desktop app, the export can fill in a copy of that file instead of making a workbook that looks like it. The copy keeps the file's title block, logos, merged headings and styles.
+
+With Excel installed, Excel writes the copy. Without it, redcolumn writes the copy itself and then asks again where to save it: give it a new name, so the client’s blank file is kept. That copy has no links on the item numbers, and a date in a cell your client's file does not format as a date is written as text (year-month-day). Without Excel, rows cannot be added to a sheet with an Excel table on it, or with notes, form controls or an array formula in the way: add the blank rows in Excel first.
 
 1. Choose {{File > Export > Register Templates…}} and open the client's template.
 2. Beside **Client's file**, click **Choose…** and pick the client's blank register (.xlsx).

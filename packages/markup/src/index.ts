@@ -33,6 +33,7 @@ export { applyBookmarkTemplate, DEFAULT_BOOKMARK_TEMPLATE, parseBookmarkTemplate
 export { categoriesToXml, parseCategoriesXml, type RevuCategory, type RevuCategorySet } from './setCategories';
 export { parseBpx, type BpxColumn, type BpxCustomColumn, type BpxProfile } from './bpx';
 export * from './columns';
+export { markEditedLinks, remapLinkColumns, sameFieldValue, sanitizeFieldLinks, withoutLinksTo } from './fieldLinks';
 export * from './assemblies';
 export * from './portals';
 export * from './aiReview';
@@ -101,6 +102,7 @@ export {
 export { markupAnchor, scaleOfMarkup, viewportAt, viewportRectFromCorners, type Viewport } from './viewports';
 export { importGeoRegions, isGeoViewport, projectionOfWkt } from './geo';
 export { arrowHead, drawPhotoMarks, fitPhotoSize, MAX_MARK_SIZE, MAX_PEN_POINTS, MAX_PHOTO_DATA, MAX_PHOTO_ID, MAX_PHOTO_MARKS, MAX_PHOTO_SIDE, MAX_PHOTO_TEXT, MAX_PHOTOS, MAX_TOTAL_PHOTO_DATA, movePhoto, photoCount, photoName, sanitizePhoto, sanitizePhotoMark, sanitizePhotos, withoutPhoto, withPhotoMarks, withPhotos, type MarkCanvas } from './photos';
+export { attachReplies, existingMarkupFor, markupNamed, type LooseReply } from './replyAttach';
 export { isSpace, spaceName, spaceOf, spacePath, spacesContaining, spaceTree } from './spaces';
 export { legendRows, legendSymbol, type LegendRow } from './legend';
 export {
@@ -153,3 +155,5 @@ export type { Dropped } from './diagnostics';
 export { markupSnapPoints } from './snapPoints';
 export * from './cad';
 export { itemsFrom, removeCountItems, splitCount, type CountSplit } from './countSplit';
+// Bounded decompression; loading it also caps pdf-lib's stream decoders (see inflateBounded.ts).
+export { InflateBudget, InflateLimitError, inflateBounded, MAX_INFLATED_BYTES, PDF_DECODE_LIMIT } from './inflateBounded';
