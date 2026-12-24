@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
-import { writeAtomic } from './atomic';
+import { saveError, writeAtomic } from './atomic';
 
 /**
  * Sync to Excel on this computer (Windows only). The page sends the Markups table and the .xlsx it
@@ -867,31 +867,37 @@ export async function readSource(filePath: string): Promise<Uint8Array> {
 export interface FillDeps {
   copy: (from: string, to: string) => Promise<void>;
   remove: (filePath: string) => Promise<void>;
+  /** Moves `from` over `to` in one step. */
+  replace: (from: string, to: string) => Promise<void>;
   run: (script: string, input: string) => Promise<string>;
 }
 
 const fillDeps: FillDeps = {
   copy: async (from, to) => writeAtomic(to, await readSource(from)),
   remove: (p) => fs.rm(p, { force: true }),
+  replace: (from, to) => fs.rename(from, to),
   run: (s, i) => runPowerShell(s, i, 180_000),
 };
 
 /**
  * Makes `dest` a copy of the client's file with the register's rows in it. The client's file is
- * never written, and a copy Excel could not fill is not left behind.
+ * never written. Excel fills a copy beside `dest`, which replaces it only once filled: a file that
+ * was already there stays as it was when anything fails.
  */
 export async function fillWorkbook(source: string, dest: string, fill: FillRequest, deps: FillDeps = fillDeps): Promise<void> {
   // Windows paths, wherever this runs (the tests run on other systems too).
   const name = path.win32.basename(dest);
   if (path.win32.resolve(source).toLowerCase() === path.win32.resolve(dest).toLowerCase()) throw new Error('Save the register under another name: the client’s blank file is kept as it is.');
+  // Short, for Excel's limit on the length of a path.
+  const temp = dest.replace(/[^\\/]*$/, `rc-${randomBytes(4).toString('hex')}.xlsx`);
   try {
-    await deps.copy(source, dest);
+    await deps.copy(source, temp);
   } catch (err) {
     throw new Error(`${name} could not be saved${err instanceof Error ? `: ${err.message}` : '.'}`);
   }
   const cols = fill.hidden.table.reduce((n, row) => Math.max(n, row.length), 0);
   const input = JSON.stringify({
-    path: dest,
+    path: temp,
     sheet: fill.sheet,
     headerRow: fill.headerRow,
     firstRow: fill.firstRow,
@@ -910,11 +916,19 @@ export async function fillWorkbook(source: string, dest: string, fill: FillReque
   try {
     answer = await deps.run(FILL_SCRIPT, input);
   } catch (err) {
-    await deps.remove(dest).catch(() => undefined);
+    await deps.remove(temp).catch(() => undefined);
     throw err;
   }
-  if (answer === 'ok') return;
-  await deps.remove(dest).catch(() => undefined);
+  if (answer === 'ok') {
+    try {
+      await deps.replace(temp, dest);
+    } catch (err) {
+      await deps.remove(temp).catch(() => undefined);
+      throw saveError(err, name);
+    }
+    return;
+  }
+  await deps.remove(temp).catch(() => undefined);
   const from = path.win32.basename(source);
   if (answer === 'no-excel') throw new Error('Filling in the client’s file needs Excel, and Excel was not found on this computer. Export a new workbook instead.');
   if (answer === 'protected') throw new Error(`${from} is protected, so rows cannot be written into it. Unprotect the sheet and the workbook in Excel, save it, and export again.`);
