@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import { after, before, beforeEach, describe, it } from 'node:test';
@@ -6,10 +7,13 @@ import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser, type UserProfile } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
+import { exchangeDesktopAuthCode, issueDesktopAuthCode, lockDesktopUser } from './desktopAuth.ts';
 import { createInvite } from './invites.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
+import { InMemoryNotificationSink } from './notifications.ts';
 import { createProject } from './projects.ts';
+import { InMemoryEmailTransport } from './smtpMailer.ts';
 import { base32Decode, deriveTotpKeys, totpCode, TOTP_STEP_SECONDS } from './totp.ts';
 import { beginTotpEnrollment, confirmTotpEnrollment } from './totpStore.ts';
 import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
@@ -80,7 +84,10 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
     );
   });
 
-  const boot = (env: Record<string, string> = {}) => {
+  const boot = (
+    env: Record<string, string> = {},
+    sinks: { notifications?: InMemoryNotificationSink; emailTransport?: InMemoryEmailTransport } = {},
+  ) => {
     const config = loadConfig({
       DATABASE_URL: DATABASE_URL!,
       HOST: '127.0.0.1',
@@ -102,7 +109,7 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
         },
       }),
     );
-    const server = buildServer({ config, db: dbHandle.db, pool: dbHandle.pool, logger });
+    const server = buildServer({ config, db: dbHandle.db, pool: dbHandle.pool, logger, ...sinks });
     servers.push(server);
     const app = server.app;
     return {
@@ -299,7 +306,6 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
         { email: ada.email, password: 12345678 },
         { email: 'a'.repeat(321), password: PASSWORD },
         { email: 'ada\u0000@northbridge.example', password: PASSWORD },
-        { email: ada.email, password: 'p'.repeat(1025) },
         { email: ada.email, password: PASSWORD, device_name: 7 },
         { email: ada.email, password: PASSWORD, device_name: 'd'.repeat(256) },
         { email: ada.email, password: PASSWORD, device_name: 'lap\ntop' },
@@ -313,6 +319,14 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
       const row = await dbHandle.pool.query('SELECT failed_login_attempts FROM users WHERE id = $1', [ada.id]);
       assert.equal(row.rows[0].failed_login_attempts, 0);
       assert.equal(await count('sessions'), 0);
+    });
+
+    it('signs in with a password longer than a new one may be here', async () => {
+      const env = boot();
+      const password = 'p'.repeat(1025);
+      await createLocalUser(dbHandle.db, { email: 'ada@northbridge.example', name: 'Ada Tester', password });
+      assert.equal((await signIn(env, 'ada@northbridge.example', password)).statusCode, 200);
+      assert.equal((await signIn(env, 'ada@northbridge.example', `${password}p`)).statusCode, 401);
     });
 
     it('keeps the first 128 characters of a long device name, and needs none', async () => {
@@ -360,7 +374,8 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
       const replay = await env.post(PATHS[1], { challenge_token: await challengeFor(env, ada.email), code });
       assert.equal(replay.statusCode, 401);
       assert.deepEqual(replay.json(), { error: 'invalid_code' });
-      assert.equal(await count('desktop_refresh_tokens'), 1);
+      const devices = await dbHandle.pool.query('SELECT device_name FROM desktop_refresh_tokens');
+      assert.deepEqual(devices.rows, [{ device_name: 'site-laptop' }]);
     });
 
     it('takes a recovery code once', async () => {
@@ -437,11 +452,22 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
         tokens.user.id,
       ]);
       assert.equal(member.rows[0].state, 'active');
+      const devices = await dbHandle.pool.query('SELECT device_name FROM desktop_refresh_tokens');
+      assert.deepEqual(devices.rows, [{ device_name: 'nia-laptop' }]);
       // One session, the desktop one: nothing is left signed in that nobody holds.
       const sessions = await dbHandle.pool.query('SELECT refresh_family_id FROM sessions');
       assert.equal(sessions.rowCount, 1);
       assert.notEqual(sessions.rows[0].refresh_family_id, null);
       assert.equal((await signIn(env, 'nia@northbridge.example', NEW_PASSWORD)).statusCode, 200);
+    });
+
+    it('tells the people already on that side, in the app and by email', async () => {
+      const sinks = { notifications: new InMemoryNotificationSink(), emailTransport: new InMemoryEmailTransport() };
+      const env = boot({}, sinks);
+      const invite = await makeInvite();
+      assert.equal((await accept(env, invite.token)).statusCode, 200);
+      assert.deepEqual(sinks.notifications.all().map((n) => n.recipientUserId), [invite.owner.id]);
+      assert.deepEqual(sinks.emailTransport.all().map((m) => m.to), [invite.owner.email]);
     });
 
     it('leaves the invite unused and no account if the tokens cannot be written, so it can be tried again', async () => {
@@ -540,12 +566,72 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
         { password: 'p'.repeat(1025) },
         { name: 'n'.repeat(201) },
         { name: 'Nia\u0000' },
+        { name: 'Nia\ud800' },
         { device_name: 'd'.repeat(256) },
       ];
       for (const extra of bad) {
         assert.equal((await accept(env, invite.token, extra)).statusCode, 400, JSON.stringify(extra).slice(0, 80));
       }
       assert.equal((await inviteRow(invite.id)).accepted_at, null);
+    });
+  });
+
+  describe('an account being disabled at the same moment', () => {
+    /**
+     * Runs `signIn` while an uncommitted change disables the account, checks that it waits for that
+     * change, runs `whileWaiting`, then commits and returns the answer.
+     */
+    async function duringDisable<T>(userId: string, signIn: () => Promise<T>, whileWaiting?: () => Promise<void>) {
+      const admin = await dbHandle.pool.connect();
+      let pending: Promise<T> | undefined;
+      try {
+        await admin.query('BEGIN');
+        await admin.query('UPDATE users SET disabled_at = now() WHERE id = $1', [userId]);
+        const { pid } = (await admin.query('SELECT pg_backend_pid() AS pid')).rows[0];
+        pending = signIn();
+        pending.catch(() => {}); // reported by the await below
+        const deadline = Date.now() + 5_000;
+        const waiting = async () =>
+          (await dbHandle.pool.query('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))', [pid]))
+            .rowCount !== 0;
+        while (!(await waiting())) {
+          assert.ok(Date.now() < deadline, 'the sign-in did not wait for the change to the account');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        await whileWaiting?.();
+        await admin.query('COMMIT');
+        return await pending;
+      } finally {
+        await admin.query('ROLLBACK');
+        admin.release();
+        await pending?.catch(() => {});
+      }
+    }
+
+    it('is waited for before tokens are issued', async () => {
+      const ada = await makeUser();
+      const user = await duringDisable(ada.id, () =>
+        dbHandle.db.transaction().execute((trx) => lockDesktopUser(trx, ada.id)),
+      );
+      assert.notEqual(user!.disabled_at, null);
+    });
+
+    it('is waited for by the browser flow too, before it spends the code', async () => {
+      const ada = await makeUser();
+      const redirectUri = 'http://127.0.0.1:54321';
+      const codeVerifier = 'v'.repeat(64);
+      const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url');
+      const { code } = await issueDesktopAuthCode(dbHandle.db, { userId: ada.id, redirectUri, codeChallenge });
+      const result = await duringDisable(
+        ada.id,
+        () => exchangeDesktopAuthCode(dbHandle.db, { code, codeVerifier, redirectUri }),
+        async () => {
+          // Fails if the waiting exchange already holds the code's row.
+          await dbHandle.pool.query('SELECT 1 FROM desktop_auth_codes FOR UPDATE NOWAIT');
+        },
+      );
+      assert.deepEqual(result, { ok: false, error: 'invalid_grant' });
+      assert.equal(await count('sessions'), 0);
     });
   });
 

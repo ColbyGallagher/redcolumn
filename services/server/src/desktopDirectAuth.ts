@@ -18,7 +18,8 @@ import { verifyMfaChallenge } from './totpStore.ts';
 /** Far more than any of these requests needs. */
 const BODY_LIMIT = 16 * 1024;
 const MAX_EMAIL = 320;
-const MAX_PASSWORD = 1024;
+/** For a new password. One that already exists may be longer: nothing else that sets one has a limit. */
+const MAX_NEW_PASSWORD = 1024;
 const MAX_NAME = 200;
 /** A host name; only the first 128 characters are kept. */
 const MAX_DEVICE_NAME = 255;
@@ -27,15 +28,15 @@ const MAX_CODE = 64;
 
 /**
  * A string field of a request body, no longer than `max`. Missing reads as ''. Returns null for
- * anything else, including a control character (the database refuses NUL) where `anyCharacter` is
- * not set.
+ * anything else, including a control character or half a surrogate pair (the database refuses NUL and
+ * the latter) where `anyCharacter` is not set.
  */
 function field(body: unknown, name: string, max: number, options: { anyCharacter?: boolean } = {}): string | null {
   const value = body && typeof body === 'object' ? (body as Record<string, unknown>)[name] : undefined;
   if (value === undefined) return '';
   if (typeof value !== 'string' || value.length > max) return null;
   // eslint-disable-next-line no-control-regex
-  if (!options.anyCharacter && /[\x00-\x1f\x7f]/.test(value)) return null;
+  if (!options.anyCharacter && /[\x00-\x1f\x7f]|\p{Surrogate}/u.test(value)) return null;
   return value;
 }
 
@@ -75,7 +76,7 @@ export function registerDesktopDirectRoutes(app: FastifyInstance, options: Deskt
 
   app.post('/api/auth/desktop/password', route, async (request, reply) => {
     const email = field(request.body, 'email', MAX_EMAIL);
-    const password = field(request.body, 'password', MAX_PASSWORD, { anyCharacter: true });
+    const password = field(request.body, 'password', BODY_LIMIT, { anyCharacter: true });
     const deviceName = field(request.body, 'device_name', MAX_DEVICE_NAME);
     if (!email || !password || deviceName === null) return badRequest(reply);
 
@@ -116,7 +117,7 @@ export function registerDesktopDirectRoutes(app: FastifyInstance, options: Deskt
     const inviteToken = field(request.body, 'invite_token', MAX_TOKEN);
     const name = field(request.body, 'name', MAX_NAME);
     const email = field(request.body, 'email', MAX_EMAIL);
-    const password = field(request.body, 'password', MAX_PASSWORD, { anyCharacter: true });
+    const password = field(request.body, 'password', MAX_NEW_PASSWORD, { anyCharacter: true });
     const deviceName = field(request.body, 'device_name', MAX_DEVICE_NAME);
     if (!inviteToken || name === null || !email || !password || deviceName === null) return badRequest(reply);
 
