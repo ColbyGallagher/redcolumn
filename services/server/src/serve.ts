@@ -2,11 +2,11 @@
 // index.ts's re-exports, which include the admin command line (cli.ts): bundled into one file,
 // that would run instead of the server.
 import { buildServer, type BuildServerOptions } from './app.ts';
-import { loadConfig } from './config.ts';
+import { ConfigError, loadConfig } from './config.ts';
 import { createDb } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
-import { setPdfiumWasmPath } from './pdfJob.ts';
+import { loadPdfiumWasm, setPdfiumWasmPath } from './pdfJob.ts';
 import { acquireRecoveryLock, recoverInterruptedWork } from './recovery.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 
@@ -15,14 +15,22 @@ export async function startServer(
   overrides: Pick<BuildServerOptions, 'blobStore' | 'pdfReading'> = {},
 ): Promise<{ stop: () => Promise<void>; address: string }> {
   const config = loadConfig(env);
-  // For a server that is not laid out as the source is. Unset, each is found where the source has it.
-  if (env.PDFIUM_WASM_PATH?.trim()) setPdfiumWasmPath(env.PDFIUM_WASM_PATH.trim());
-  const migrationsDir = env.MIGRATIONS_DIR?.trim() || undefined;
+  // For a server with no `@nb/pdf-core` to find PDFium in. A file that cannot be used would fail every
+  // upload for good, so it stops the server here.
+  const wasmPath = env.PDFIUM_WASM_PATH?.trim();
+  if (wasmPath) {
+    setPdfiumWasmPath(wasmPath);
+    try {
+      if (!WebAssembly.validate(await loadPdfiumWasm())) throw new Error('it is not a WebAssembly file');
+    } catch (err) {
+      throw new ConfigError(`Cannot load PDFium from ${wasmPath}: ${(err as Error).message}`);
+    }
+  }
   const logger = createLogger(config.logLevel);
   const { db, pool, close } = createDb(config.databaseUrl);
 
   if (config.autoMigrate) {
-    const result = await runMigrations(pool, migrationsDir);
+    const result = await runMigrations(pool);
     if (result.appliedNow.length > 0) {
       logger.info({ applied: result.appliedNow }, 'Applied database migrations');
     }

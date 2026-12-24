@@ -167,7 +167,6 @@ let wasmPathOverride: string | null = null;
 
 /** Names the PDFium wasm file, for a server that has no `@nb/pdf-core` dependency tree to find it in. */
 export function setPdfiumWasmPath(path: string): void {
-  if (path === wasmPathOverride) return;
   wasmPathOverride = path;
   wasmBinaryPromise = null;
 }

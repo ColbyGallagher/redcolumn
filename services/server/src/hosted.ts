@@ -3,18 +3,18 @@
 // SIGINT or SIGTERM stops it.
 //
 // It must not import index.ts or cli.ts, which run the admin command line once bundled.
-import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.ts';
 
-// The bundle carries PDFium beside dist/. A source checkout has nothing there and finds its own.
-const bundledWasm = fileURLToPath(new URL('../pdfium.wasm', import.meta.url));
+// The bundle carries PDFium beside dist/, and names it even when the file is missing, so that the
+// server does not start. Run from source (hosted.ts), it finds its own.
+const env = { ...process.env };
+if (import.meta.url.endsWith('.mjs') && !env.PDFIUM_WASM_PATH?.trim()) {
+  env.PDFIUM_WASM_PATH = fileURLToPath(new URL('../pdfium.wasm', import.meta.url));
+}
 
 // The parent process's messages and TLS belong here, in place of the environment and the signals.
-const { stop } = await startServer({
-  ...(existsSync(bundledWasm) ? { PDFIUM_WASM_PATH: bundledWasm } : {}),
-  ...process.env,
-});
+const { stop } = await startServer(env);
 const shutdown = async () => {
   await stop();
   process.exit(0);
