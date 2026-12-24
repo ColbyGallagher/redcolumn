@@ -63,9 +63,13 @@ describe('building the bundle', () => {
     }
   });
 
-  it('sees each import of a module that is neither relative nor part of Node', async () => {
+  async function parser(): Promise<(code: string) => unknown> {
     const vite = pathToFileURL(fileURLToPath(new URL('../../../apps/web/node_modules/vite/dist/node/index.js', import.meta.url))).href;
-    const { parseAst } = (await import(vite)) as { parseAst: (code: string) => unknown };
+    return ((await import(vite)) as { parseAst: (code: string) => unknown }).parseAst;
+  }
+
+  it('sees each import of a module that is neither relative nor part of Node', async () => {
+    const parseAst = await parser();
     const code = [
       "import a from 'alpha';",
       "export * from 'beta';",
@@ -76,6 +80,42 @@ describe('building the bundle', () => {
       "const text = 'require(\"not-code\")'; // require('a-comment')",
     ].join('\n');
     assert.deepEqual(bareImports(code, parseAst).sort(), ['alpha', 'beta', 'delta', 'epsilon', 'gamma']);
+  });
+
+  it('sees a module that is loaded or resolved in a roundabout way', async () => {
+    const parseAst = await parser();
+    const cases = {
+      "require.resolve('alpha');": 'alpha',
+      "__require.resolve('alpha');": 'alpha',
+      "createRequire(import.meta.url).resolve('alpha');": 'alpha',
+      "var load = createRequire(import.meta.url); load('alpha');": 'alpha',
+      "var load = createRequire(import.meta.url); load.resolve('alpha');": 'alpha',
+      "let load; load = createRequire(import.meta.url); load('alpha');": 'alpha',
+      "const load = require; load('alpha');": 'alpha',
+      "import { createRequire as make } from 'node:module'; const load = make(import.meta.url); load('alpha');": 'alpha',
+      "const { createRequire: make } = __require('module'); make(import.meta.url)('alpha');": 'alpha',
+      "const make = process.getBuiltinModule('module').createRequire; make(import.meta.url)('alpha');": 'alpha',
+      "process.getBuiltinModule('module').createRequire(import.meta.url)('alpha');": 'alpha',
+      "process.getBuiltinModule('module')['createRequire'](import.meta.url)('alpha');": 'alpha',
+      "process.getBuiltinModule('module')._load('alpha');": 'alpha',
+      "process.mainModule.require('alpha');": 'alpha',
+      "import.meta.resolve('alpha');": 'alpha',
+      'await import(name);': 'import(name)',
+      'require(name);': 'require(name)',
+      'require.resolve(`al${pha}`);': 'require.resolve(`al${pha}`)',
+      "var load = createRequire(import.meta.url); load('al' + 'pha');": "load('al' + 'pha')",
+      'import.meta.resolve(name);': 'import.meta.resolve(name)',
+    };
+    for (const [code, expected] of Object.entries(cases)) assert.deepEqual(bareImports(code, parseAst), [expected], code);
+
+    const fine = [
+      "require.resolve('node:fs'); import.meta.resolve('./near.mjs'); path.resolve(name); Promise.resolve(name);",
+      // Comparing with a loading function does not make another name one.
+      'var same = other === require; other(name);',
+      'other !== require; other(name);',
+      'createRequire(filePath === "node:repl" ? process.cwd() + sep : filePath).resolve(origin);',
+    ];
+    for (const code of fine) assert.deepEqual(bareImports(code, parseAst), [], code);
   });
 
   it('says which platforms it knows when asked for another', async () => {
@@ -286,6 +326,34 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
     for (const path of [join(root, 'absent.wasm'), empty]) {
       await assert.rejects(startRefused(host, { PDFIUM_WASM_PATH: path }), /Cannot load PDFium from/, path);
     }
+  });
+
+  /** A WebAssembly module that exports each name as a function doing nothing. */
+  function wasmExporting(names: string[]): Uint8Array {
+    const size = (n: number): number[] => (n < 128 ? [n] : [(n & 127) | 128, ...size(n >>> 7)]);
+    const list = (items: number[][]) => [...size(items.length), ...items.flat()];
+    const section = (id: number, body: number[]) => [id, ...size(body.length), ...body];
+    return new Uint8Array([
+      ...[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0],
+      ...section(1, list([[0x60, 0, 0]])),
+      ...section(3, list([[0]])),
+      ...section(7, list(names.map((name) => [...list([...Buffer.from(name)].map((byte) => [byte])), 0, 0]))),
+      ...section(10, list([[2, 0, 0x0b]])),
+    ]);
+  }
+
+  it('does not start with WebAssembly that is not the PDFium it needs', async () => {
+    const called = [
+      ...['PDFiumExt_Init', 'FPDF_LoadCustomDocument', 'FPDF_GetLastError', 'FPDF_GetPageCount'],
+      ...['FPDF_GetPageSizeByIndexF', 'FPDF_LoadPage', 'FPDFPage_GetRotation', 'FPDF_ClosePage'],
+      ...['FPDF_CloseDocument', 'malloc', 'free'],
+    ];
+    const other = join(root, 'other.wasm');
+    writeFileSync(other, wasmExporting(called.slice(1)));
+    await assert.rejects(startRefused(host, { PDFIUM_WASM_PATH: other }), /not the PDFium this server needs: it does not export PDFiumExt_Init\b/);
+    // Everything called is there, and none of it is PDFium.
+    writeFileSync(other, wasmExporting(called));
+    await assert.rejects(startRefused(host, { PDFIUM_WASM_PATH: other }), /not the PDFium this server needs: it cannot read a PDF/);
   });
 
   it('does not start without the PDFium it ships with', async () => {

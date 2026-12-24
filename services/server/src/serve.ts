@@ -1,6 +1,7 @@
 // Starting and stopping the server. It is apart from index.ts so an entry can use it without
 // index.ts's re-exports, which include the admin command line (cli.ts): bundled into one file,
 // that would run instead of the server.
+import { checkPdfium } from '@nb/pdf-core/inspect';
 import { buildServer, type BuildServerOptions } from './app.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { createDb } from './db.ts';
@@ -21,7 +22,7 @@ export async function startServer(
   if (wasmPath) {
     setPdfiumWasmPath(wasmPath);
     try {
-      if (!WebAssembly.validate(await loadPdfiumWasm())) throw new Error('it is not a WebAssembly file');
+      await checkPdfium(await loadPdfiumWasm());
     } catch (err) {
       throw new ConfigError(`Cannot load PDFium from ${wasmPath}: ${(err as Error).message}`);
     }
