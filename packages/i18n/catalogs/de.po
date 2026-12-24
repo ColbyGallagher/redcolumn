@@ -2014,6 +2014,10 @@ msgstr "Einblenden"
 msgid "Show All in Group"
 msgstr "Alle in der Gruppe einblenden"
 
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show each side's length on the side"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Show Session Folder"
 msgstr "Sitzungsordner anzeigen"
@@ -2038,6 +2042,14 @@ msgstr "In Sitzung anzeigen"
 msgid "Show the panel names"
 msgstr "Bereichsnamen anzeigen"
 
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total area (turn off to show only the side lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total length (turn off to show only the segment lengths)"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Showing layers failed: {value}"
 msgstr "Einblenden der Ebenen fehlgeschlagen: {value}"
@@ -2049,6 +2061,10 @@ msgstr "Wird entlang der Maßlinie angezeigt."
 #: apps/web/src/App.tsx
 msgid "Shown on the connector, e.g. Yes or No."
 msgstr "Wird auf dem Verbinder angezeigt, z. B. Ja oder Nein."
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Side lengths"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Signatures"
@@ -2369,6 +2385,10 @@ msgstr "Zeitstempel und Sperrprüfungen erfordern die Desktop-App"
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx
 msgid "Tool Library"
 msgstr "Werkzeugbibliothek"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Total area"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Unflag"

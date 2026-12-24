@@ -2014,6 +2014,10 @@ msgstr "Mostrar"
 msgid "Show All in Group"
 msgstr "Mostrar tudo no grupo"
 
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show each side's length on the side"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Show Session Folder"
 msgstr "Mostrar pasta da sessão"
@@ -2038,6 +2042,14 @@ msgstr "Mostrar na sessão"
 msgid "Show the panel names"
 msgstr "Mostrar os nomes dos painéis"
 
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total area (turn off to show only the side lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total length (turn off to show only the segment lengths)"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Showing layers failed: {value}"
 msgstr "Falha ao mostrar camadas: {value}"
@@ -2049,6 +2061,10 @@ msgstr "Mostrado ao longo da linha de cota."
 #: apps/web/src/App.tsx
 msgid "Shown on the connector, e.g. Yes or No."
 msgstr "Mostrado no conector, por exemplo Sim ou Não."
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Side lengths"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Signatures"
@@ -2369,6 +2385,10 @@ msgstr "Os carimbos de data/hora e as verificações de revogação requerem a a
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx
 msgid "Tool Library"
 msgstr "Biblioteca de ferramentas"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Total area"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Unflag"

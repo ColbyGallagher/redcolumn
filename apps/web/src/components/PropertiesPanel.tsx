@@ -1016,6 +1016,21 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
                   <input type="checkbox" checked={style.showSegmentLabels ?? true} disabled={style.showLabel === false} onChange={(e) => set('showSegmentLabels', e.target.checked ? undefined : false)} />
                 </Row>
               )}
+              {segments && (
+                <Row label={msg('Total length')}>
+                  <input type="checkbox" checked={style.showTotalLabel ?? true} disabled={style.showLabel === false} onChange={(e) => set('showTotalLabel', e.target.checked ? undefined : false)} />
+                </Row>
+              )}
+              {type === 'area' && (
+                <>
+                  <Row label={msg('Side lengths')}>
+                    <input type="checkbox" checked={style.showSegmentLabels === true} disabled={style.showLabel === false} onChange={(e) => set('showSegmentLabels', e.target.checked ? true : undefined)} />
+                  </Row>
+                  <Row label={msg('Total area')}>
+                    <input type="checkbox" checked={style.showTotalLabel ?? true} disabled={style.showLabel === false} onChange={(e) => set('showTotalLabel', e.target.checked ? undefined : false)} />
+                  </Row>
+                </>
+              )}
               <Row label={msg('Background')}>
                 <ColorMenu wide label={msg('Label background')} short={msg('Background')} icon={STYLE_ICONS.fill} value={style.labelBackground === undefined ? '#ffffff' : style.labelBackground} noneLabel={msg('No background')} onChange={(c) => set('labelBackground', c)} onPreview={previewColor('labelBackground')} />
               </Row>

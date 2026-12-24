@@ -2014,6 +2014,10 @@ msgstr "Afficher"
 msgid "Show All in Group"
 msgstr "Tout afficher dans le groupe"
 
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show each side's length on the side"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Show Session Folder"
 msgstr "Afficher le dossier de la session"
@@ -2038,6 +2042,14 @@ msgstr "Afficher dans la session"
 msgid "Show the panel names"
 msgstr "Afficher les noms des panneaux"
 
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total area (turn off to show only the side lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total length (turn off to show only the segment lengths)"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Showing layers failed: {value}"
 msgstr "L’affichage des calques a échoué : {value}"
@@ -2049,6 +2061,10 @@ msgstr "Affiché le long de la ligne de cote."
 #: apps/web/src/App.tsx
 msgid "Shown on the connector, e.g. Yes or No."
 msgstr "Affiché sur le connecteur, par exemple Oui ou Non."
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Side lengths"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Signatures"
@@ -2369,6 +2385,10 @@ msgstr "Les horodatages et les vérifications de révocation nécessitent l’ap
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx
 msgid "Tool Library"
 msgstr "Bibliothèque d’outils"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Total area"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Unflag"
