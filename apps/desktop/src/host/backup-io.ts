@@ -10,7 +10,7 @@ import { BackupError, type BackupErrorCode } from './backup-error';
 import { CHUNK_BYTES, HEADER_BYTES, opener, SALT_BYTES, sealer, TAG_BYTES, type BackupKeys, type FileType } from './backup-format';
 
 /** The file operations used, so that tests can make them fail. */
-export type BackupIo = Pick<typeof fs, 'open' | 'rename' | 'mkdir' | 'readdir' | 'lstat' | 'unlink' | 'rmdir' | 'statfs'>;
+export type BackupIo = Pick<typeof fs, 'open' | 'rename' | 'mkdir' | 'readdir' | 'lstat' | 'unlink' | 'rmdir' | 'statfs' | 'stat' | 'realpath'>;
 export const defaultIo: BackupIo = fs;
 
 export const TEMPORARY = /^\.rcbk-tmp-[0-9a-f]{32}$/;

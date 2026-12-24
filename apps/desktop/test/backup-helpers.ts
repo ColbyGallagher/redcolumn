@@ -87,6 +87,8 @@ export function faultyIo(fault: (op: string, path: string, data?: Buffer) => voi
     unlink: wrap('unlink', defaultIo.unlink),
     rmdir: wrap('rmdir', defaultIo.rmdir),
     statfs: wrap('statfs', defaultIo.statfs as (path: string) => Promise<unknown>) as BackupIo['statfs'],
+    stat: wrap('stat', defaultIo.stat as (path: string, options?: object) => Promise<unknown>) as BackupIo['stat'],
+    realpath: wrap('realpath', defaultIo.realpath as (path: string) => Promise<string>) as unknown as BackupIo['realpath'],
     open: (async (path: string, flags: string, mode?: number) => {
       fault(flags === 'wx' ? 'create' : 'open', path);
       const handle = await defaultIo.open(path, flags, mode);

@@ -1,6 +1,6 @@
 /**
- * Why a backup could not be made or read. The code is all an error says: no path, key, name or
- * underlying error is kept, so it is safe to log and to show.
+ * Why a backup could not be made or read. The code, and where the fault was, is all an error says: no
+ * path, key, name or underlying error is kept, so it is safe to log and to show.
  */
 export type BackupErrorCode =
   | 'folder_unreachable' // the drive or share is not there
@@ -21,13 +21,17 @@ export type BackupErrorCode =
   | 'newer_version'
   | 'source_invalid' // what was to be backed up does not match its own list
   | 'destination_not_empty'
+  | 'destination_in_backup' // restoring there would write into the repository
   | 'too_large';
 
 export class BackupError extends Error {
   readonly code: BackupErrorCode;
-  constructor(code: BackupErrorCode) {
+  /** Whether it is the backup folder, or the folder being restored to. */
+  readonly at: 'backup' | 'destination';
+  constructor(code: BackupErrorCode, at: 'backup' | 'destination' = 'backup') {
     super(code);
     this.name = 'BackupError';
     this.code = code;
+    this.at = at;
   }
 }
