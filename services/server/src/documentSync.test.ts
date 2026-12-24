@@ -1364,6 +1364,8 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     // The issues are Cara's, who made them. They count as raised by Ben, whose markups they are.
     const issues = await storedIssues();
     assert.deepEqual(issues.map((i) => i.owner_user_id), [cara.user.id, cara.user.id]);
+    // Each client hears of them in its own time.
+    await waitFor(() => [a, b, c].every((client) => [ticked, set].every((m) => !!client.doc.issueFor(m.id))), 'all three to have both issues');
     for (const client of [a, b, c]) {
       for (const markup of [ticked, set]) {
         const issue = client.doc.issueFor(markup.id)!;
