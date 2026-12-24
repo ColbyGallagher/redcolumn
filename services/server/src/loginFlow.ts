@@ -37,7 +37,8 @@ export type PasswordStep =
   /** The account needs a second factor and this server cannot check one. */
   | { kind: 'mfa_unavailable' }
   | { kind: 'mfa_required'; user: UserProfile; challengeToken: string; challengeExpiresAt: Date }
-  | { kind: 'signed_in'; user: UserProfile };
+  /** The caller creates the session through `withSignInAccount` with this `passwordHash`. */
+  | { kind: 'signed_in'; user: UserProfile; passwordHash: string };
 
 export async function beginPasswordSignIn(
   db: Kysely<Database>,
@@ -53,7 +54,8 @@ export async function beginPasswordSignIn(
     // Failing closed: without the key the second factor cannot be checked, and skipping it would
     // let a password alone in.
     if (!keys) return { kind: 'mfa_unavailable' };
-    const challenge = await createMfaChallenge(db, checked.user.id);
+    const challenge = await createMfaChallenge(db, checked.user.id, checked.passwordHash);
+    if (!challenge) return { kind: 'invalid', locked: false };
     return {
       kind: 'mfa_required',
       user: checked.user,
@@ -63,5 +65,5 @@ export async function beginPasswordSignIn(
   }
 
   await clearFailedLogins(db, checked.user.id);
-  return { kind: 'signed_in', user: checked.user };
+  return { kind: 'signed_in', user: checked.user, passwordHash: checked.passwordHash };
 }

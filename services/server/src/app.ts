@@ -15,6 +15,7 @@ import {
   formatSessionCookie,
   lookupSession,
   revokeSession,
+  withSignInAccount,
 } from './auth.ts';
 import {
   DESKTOP_APP_ORIGIN,
@@ -53,6 +54,7 @@ import { createSmtpTransport, type EmailTransport } from './smtpMailer.ts';
 import { registerStaticWebApp } from './static.ts';
 import { SyncHub, type SyncHubOptions } from './syncHub.ts';
 import { deriveTotpKeys } from './totp.ts';
+import { isTotpEnabled } from './totpStore.ts';
 import { registerUploadRoutes } from './uploadRoutes.ts';
 import { attachWebSocketServer, type WsHandle } from './ws.ts';
 
@@ -363,10 +365,17 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         }
         const user = step.user;
 
-        const session = await createSession(db, user.id, config.sessionTtlMs, {
-          userAgent: request.headers['user-agent'],
-          ipAddress: request.ip,
-        });
+        const session = await withSignInAccount(db, user.id, step.passwordHash, async (trx) =>
+          // Looked at again with the account locked: a password alone is enough only without one.
+          (await isTotpEnabled(trx, user.id))
+            ? null
+            : createSession(trx, user.id, config.sessionTtlMs, {
+                userAgent: request.headers['user-agent'],
+                ipAddress: request.ip,
+              }),
+        );
+        // The password was changed, two-factor turned on, or the account disabled, while this ran.
+        if (!session) return reply.code(401).send({ error: 'invalid_credentials' });
         reply.header(
           'Set-Cookie',
           formatSessionCookie(config.sessionCookieName, session.token, {

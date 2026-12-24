@@ -15,6 +15,7 @@ import { authenticateLocalUser, createLocalUser } from './auth.ts';
 import { ConfigError, loadConfig, type OidcConfig, type ServerConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
+import { createPausableDb } from './testSupport.ts';
 import {
   deriveOidcStateKey,
   generatePkcePair,
@@ -581,7 +582,10 @@ describe('OIDC Postgres integration', { skip: !DATABASE_URL }, () => {
     await dbHandle.pool.query('TRUNCATE identities, identity_providers, sessions, users RESTART IDENTITY CASCADE');
   });
 
-  async function startApp(extraEnv: NodeJS.ProcessEnv = {}): Promise<{ server: ServerInstance; baseUrl: string }> {
+  async function startApp(
+    extraEnv: NodeJS.ProcessEnv = {},
+    db = dbHandle.db,
+  ): Promise<{ server: ServerInstance; baseUrl: string }> {
     const config: ServerConfig = loadConfig({
       DATABASE_URL: DATABASE_URL!,
       HOST: '127.0.0.1',
@@ -592,7 +596,7 @@ describe('OIDC Postgres integration', { skip: !DATABASE_URL }, () => {
       LOGIN_RATE_LIMIT_MAX: '100',
       ...extraEnv,
     });
-    const server = buildServer({ config, db: dbHandle.db, pool: dbHandle.pool });
+    const server = buildServer({ config, db, pool: dbHandle.pool });
     const baseUrl = await server.app.listen({ host: config.host, port: config.port });
     return { server, baseUrl };
   }
@@ -793,6 +797,53 @@ describe('OIDC Postgres integration', { skip: !DATABASE_URL }, () => {
     assert.equal(cookiePairFrom(extractSetCookies(callbackRes), 'rc_session'), null);
     assert.equal(await rowsFor('sessions', userId), 0);
   }
+
+  it('creates no session for an account disabled while its sign-in is in progress', async () => {
+    const paused = createPausableDb(DATABASE_URL!);
+    const { server, baseUrl } = await startApp(
+      { OIDC_ISSUER: idpOrigin, OIDC_CLIENT_ID: 'rc-test-client', OIDC_CLIENT_SECRET: 'top-secret-never-store' },
+      paused.db,
+    );
+    try {
+      const user = await createLocalUser(dbHandle.db, {
+        email: 'ada@northbridge.example',
+        name: 'Ada Local',
+        password: 'local-password-123',
+      });
+      // Held once the identity is resolved, before the session is created.
+      const pause = paused.pause(/^insert into "identities"/);
+      const flow = runOidcFlow(baseUrl, { sub: 'sub-ada', email: user.email, email_verified: true });
+      await pause.reached;
+      await dbHandle.pool.query('UPDATE users SET disabled_at = now() WHERE id = $1', [user.id]);
+      pause.release();
+      await assertRefused((await flow).callbackRes, 'account_disabled', user.id);
+    } finally {
+      await server.app.close();
+      await paused.close();
+    }
+  });
+
+  it('creates no session when two-factor is turned on while its sign-in is in progress', async () => {
+    const paused = createPausableDb(DATABASE_URL!);
+    const { server, baseUrl } = await startApp(SSO_ENV(), paused.db);
+    try {
+      const user = await createLocalUser(dbHandle.db, {
+        email: 'ada@northbridge.example',
+        name: 'Ada Local',
+        password: 'local-password-123',
+      });
+      // Held once the identity is resolved, before the session is created.
+      const pause = paused.pause(/^insert into "identities"/);
+      const flow = runOidcFlow(baseUrl, { sub: 'sub-ada', email: user.email, email_verified: true });
+      await pause.reached;
+      await turnOnTotp(user.id);
+      pause.release();
+      await assertRefused((await flow).callbackRes, 'totp_required', user.id);
+    } finally {
+      await server.app.close();
+      await paused.close();
+    }
+  });
 
   it('never auto-links an administrator, even with a verified email', async () => {
     const { server, baseUrl } = await startApp(SSO_ENV());

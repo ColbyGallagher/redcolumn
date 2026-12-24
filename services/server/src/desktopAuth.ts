@@ -9,13 +9,15 @@ import {
   generateSessionToken,
   hashSessionToken,
   lookupSession,
+  withSignInAccount,
+  type SessionInfo,
   type UserProfile,
 } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { authRateLimit, beginPasswordSignIn, lockoutPolicyOf } from './loginFlow.ts';
 import type { TotpKeys } from './totp.ts';
-import { verifyMfaChallenge } from './totpStore.ts';
+import { isTotpEnabled, verifyMfaChallenge } from './totpStore.ts';
 
 export const DESKTOP_APP_ORIGIN = 'app://redcolumn';
 
@@ -135,27 +137,44 @@ export async function issueDesktopAuthCode(
   return { code, expiresAt };
 }
 
+/**
+ * Ends a device: its refresh tokens and access sessions, including those of a refresh that was
+ * running when this was called. Returns the ids of the sessions that ended. Runs its own
+ * transaction, so it stands even when the request that asked for it is refused.
+ */
 export async function revokeRefreshFamily(
   db: Kysely<Database>,
   familyId: string,
   now: Date,
 ): Promise<string[]> {
-  await db
-    .updateTable('desktop_refresh_tokens')
-    .set({ revoked_at: now })
-    .where('family_id', '=', familyId)
-    .where('revoked_at', 'is', null)
-    .execute();
+  return db.transaction().execute(async (trx) => {
+    // Waits for a refresh that holds the account, and makes a later one wait: each statement
+    // below then sees everything that was issued (lock order in auth.ts). NO KEY, so that a row
+    // that only refers to the account is not waited for.
+    await trx
+      .selectFrom('users')
+      .select('id')
+      .where('id', 'in', trx.selectFrom('desktop_refresh_tokens').select('user_id').where('family_id', '=', familyId))
+      .forNoKeyUpdate()
+      .execute();
 
-  const revokedSessions = await db
-    .updateTable('sessions')
-    .set({ revoked_at: now })
-    .where('refresh_family_id', '=', familyId)
-    .where('revoked_at', 'is', null)
-    .returning('id')
-    .execute();
+    await trx
+      .updateTable('desktop_refresh_tokens')
+      .set({ revoked_at: now })
+      .where('family_id', '=', familyId)
+      .where('revoked_at', 'is', null)
+      .execute();
 
-  return revokedSessions.map((row) => row.id);
+    const revokedSessions = await trx
+      .updateTable('sessions')
+      .set({ revoked_at: now })
+      .where('refresh_family_id', '=', familyId)
+      .where('revoked_at', 'is', null)
+      .returning('id')
+      .execute();
+
+    return revokedSessions.map((row) => row.id);
+  });
 }
 
 export async function exchangeDesktopAuthCode(
@@ -200,7 +219,7 @@ export async function exchangeDesktopAuthCode(
       return { ok: false, error: 'invalid_grant' };
     }
 
-    // Lock the user row FOR SHARE so a concurrent revoke-all (FOR UPDATE) cannot race with
+    // Lock the user row FOR SHARE so a concurrent revoke-all (FOR NO KEY UPDATE) cannot race with
     // exchanging this code for a fresh refresh token + session.
     const userRow = await trx
       .selectFrom('users')
@@ -283,40 +302,14 @@ export async function rotateDesktopRefreshToken(
 
   const now = new Date();
   const tokenHash = hashSessionToken(input.refreshToken);
-  const row = await db
+  // Only to know whose account to lock; a token never changes hands.
+  const owner = await db
     .selectFrom('desktop_refresh_tokens')
-    .innerJoin('users', 'users.id', 'desktop_refresh_tokens.user_id')
-    .select([
-      'desktop_refresh_tokens.id as id',
-      'desktop_refresh_tokens.family_id as family_id',
-      'desktop_refresh_tokens.device_name as device_name',
-      'desktop_refresh_tokens.expires_at as expires_at',
-      'desktop_refresh_tokens.rotated_at as rotated_at',
-      'desktop_refresh_tokens.revoked_at as revoked_at',
-      'users.id as user_id',
-      'users.email as email',
-      'users.name as name',
-      'users.role as role',
-      'users.is_admin as is_admin',
-      'users.disabled_at as disabled_at',
-    ])
-    .where('desktop_refresh_tokens.token_hash', '=', tokenHash)
+    .select('user_id')
+    .where('token_hash', '=', tokenHash)
     .executeTakeFirst();
 
-  if (!row) {
-    return { ok: false, error: 'invalid_grant' };
-  }
-
-  // Reuse or replay of an already-rotated or revoked refresh token revokes the entire family.
-  if (row.rotated_at !== null || row.revoked_at !== null) {
-    const revokedIds = await revokeRefreshFamily(db, row.family_id, now);
-    if (revokedIds.length > 0) input.onSessionsRevoked?.(revokedIds);
-    return { ok: false, error: 'token_reused' };
-  }
-
-  if (row.expires_at.getTime() <= now.getTime() || row.disabled_at !== null) {
-    const revokedIds = await revokeRefreshFamily(db, row.family_id, now);
-    if (revokedIds.length > 0) input.onSessionsRevoked?.(revokedIds);
+  if (!owner) {
     return { ok: false, error: 'invalid_grant' };
   }
 
@@ -326,18 +319,36 @@ export async function rotateDesktopRefreshToken(
   const newRefreshHash = hashSessionToken(newRefreshToken);
   const newRefreshExpiresAt = new Date(now.getTime() + refreshTtlMs);
 
-  const rotated = await db.transaction().execute(async (trx) => {
-    // Serialize with concurrent revoke-all (which acquires FOR UPDATE on users).
-    const userCheck = await trx
+  const outcome = await db.transaction().execute(async (trx) => {
+    // Held while the token is read and the new one issued, so that ending the device or the
+    // account's sessions (FOR NO KEY UPDATE, or a change to the users row) happens wholly before or
+    // after. FOR SHARE: two devices of one account do not wait for each other.
+    const account = await trx
       .selectFrom('users')
-      .select('disabled_at')
-      .where('id', '=', row.user_id)
+      .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at'])
+      .where('id', '=', owner.user_id)
       .forShare()
       .executeTakeFirst();
-    if (!userCheck || userCheck.disabled_at !== null) {
-      return null;
+    const row = await trx
+      .selectFrom('desktop_refresh_tokens')
+      .select(['id', 'family_id', 'device_name', 'expires_at', 'rotated_at', 'revoked_at'])
+      .where('token_hash', '=', tokenHash)
+      .executeTakeFirst();
+
+    if (!account || !row) {
+      return { refused: 'invalid_grant' as const };
     }
 
+    // Reuse or replay of an already-rotated or revoked refresh token revokes the entire family.
+    if (row.rotated_at !== null || row.revoked_at !== null) {
+      return { refused: 'token_reused' as const, endFamilyId: row.family_id };
+    }
+
+    if (row.expires_at.getTime() <= now.getTime() || account.disabled_at !== null) {
+      return { refused: 'invalid_grant' as const, endFamilyId: row.family_id };
+    }
+
+    // Matches nothing if another use of this token got there first.
     const claimed = await trx
       .updateTable('desktop_refresh_tokens')
       .set({ rotated_at: now, last_used_at: now })
@@ -348,7 +359,7 @@ export async function rotateDesktopRefreshToken(
       .executeTakeFirst();
 
     if (!claimed) {
-      return null;
+      return { refused: 'token_reused' as const, endFamilyId: row.family_id };
     }
 
     await trx
@@ -356,7 +367,7 @@ export async function rotateDesktopRefreshToken(
       .values({
         id: randomUUID(),
         family_id: row.family_id,
-        user_id: row.user_id,
+        user_id: account.id,
         token_hash: newRefreshHash,
         device_name: row.device_name,
         expires_at: newRefreshExpiresAt,
@@ -366,30 +377,35 @@ export async function rotateDesktopRefreshToken(
       })
       .execute();
 
-    return createSession(trx, row.user_id, accessTtlMs, { refreshFamilyId: row.family_id });
+    const session = await createSession(trx, account.id, accessTtlMs, { refreshFamilyId: row.family_id });
+    return { session, account, familyId: row.family_id };
   });
 
-  if (!rotated) {
-    const revokedIds = await revokeRefreshFamily(db, row.family_id, now);
-    if (revokedIds.length > 0) input.onSessionsRevoked?.(revokedIds);
-    return { ok: false, error: 'token_reused' };
+  if (outcome.refused !== undefined) {
+    // After the transaction above: FOR SHARE cannot safely be raised to FOR NO KEY UPDATE.
+    if (outcome.endFamilyId) {
+      const revokedIds = await revokeRefreshFamily(db, outcome.endFamilyId, now);
+      if (revokedIds.length > 0) input.onSessionsRevoked?.(revokedIds);
+    }
+    return { ok: false, error: outcome.refused };
   }
 
+  const { session, account, familyId } = outcome;
   return {
     ok: true,
     tokens: {
-      accessToken: rotated.token,
-      expiresAt: rotated.expiresAt,
+      accessToken: session.token,
+      expiresAt: session.expiresAt,
       expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
       refreshToken: newRefreshToken,
-      sessionId: rotated.sessionId,
-      familyId: row.family_id,
+      sessionId: session.sessionId,
+      familyId,
       user: {
-        id: row.user_id,
-        email: row.email,
-        name: row.name,
-        role: row.role,
-        isAdmin: row.is_admin,
+        id: account.id,
+        email: account.email,
+        name: account.name,
+        role: account.role,
+        isAdmin: account.is_admin,
       },
     },
   };
@@ -417,17 +433,24 @@ export async function revokeDesktopSession(
   }
 
   if (input.accessToken) {
+    const accessHash = hashSessionToken(input.accessToken);
+    // Found whether or not the session is already revoked, so that repeating a sign-out that
+    // failed part way still ends the device.
     const sessionRow = await db
+      .selectFrom('sessions')
+      .select('refresh_family_id')
+      .where('token_hash', '=', accessHash)
+      .executeTakeFirst();
+    if (sessionRow?.refresh_family_id) familyIds.add(sessionRow.refresh_family_id);
+
+    const revoked = await db
       .updateTable('sessions')
       .set({ revoked_at: now })
-      .where('token_hash', '=', hashSessionToken(input.accessToken))
+      .where('token_hash', '=', accessHash)
       .where('revoked_at', 'is', null)
-      .returning(['id', 'refresh_family_id'])
+      .returning('id')
       .executeTakeFirst();
-    if (sessionRow) {
-      revokedIds.add(sessionRow.id);
-      if (sessionRow.refresh_family_id) familyIds.add(sessionRow.refresh_family_id);
-    }
+    if (revoked) revokedIds.add(revoked.id);
   }
 
   for (const familyId of familyIds) {
@@ -596,6 +619,26 @@ export function registerDesktopAuthRoutes(
     for (const id of sessionIds) closeSession(id);
   };
 
+  /** A code for someone already signed in, or null if that sign-in ended while the request ran. */
+  const codeForSession = (session: SessionInfo, params: AuthorizeParams) =>
+    withSignInAccount(db, session.user.id, null, async (trx) => {
+      // A reset or "sign out everywhere" may have committed since the session was looked up.
+      const live = await trx
+        .selectFrom('sessions')
+        .select('id')
+        .where('id', '=', session.sessionId)
+        // Only a web session authorizes a new device, never another device's session.
+        .where('refresh_family_id', 'is', null)
+        .where('revoked_at', 'is', null)
+        .executeTakeFirst();
+      if (!live) return null;
+      return issueDesktopAuthCode(trx, {
+        userId: session.user.id,
+        redirectUri: params.redirectUri,
+        codeChallenge: params.codeChallenge,
+      });
+    });
+
   app.get<{ Querystring: Record<string, unknown> }>(
     '/auth/desktop/authorize',
     async (request, reply) => {
@@ -607,14 +650,10 @@ export function registerDesktopAuthRoutes(
 
       const cookieToken = extractCookieToken(request.headers, config.sessionCookieName);
       const session = cookieToken ? await lookupSession(db, cookieToken) : null;
-      if (session) {
-        const { code } = await issueDesktopAuthCode(db, {
-          userId: session.user.id,
-          redirectUri: params.redirectUri,
-          codeChallenge: params.codeChallenge,
-        });
+      const issued = session ? await codeForSession(session, params) : null;
+      if (issued) {
         reply.header('Cache-Control', 'no-store');
-        return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code, state: params.state }));
+        return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code: issued.code, state: params.state }));
       }
 
       setAuthPageHeaders(reply, new URL(params.redirectUri).origin);
@@ -635,9 +674,17 @@ export function registerDesktopAuthRoutes(
 
       const cookieToken = extractCookieToken(request.headers, config.sessionCookieName);
       const existing = cookieToken ? await lookupSession(db, cookieToken) : null;
-      let user: UserProfile | null = existing?.user ?? null;
+      let code = existing ? (await codeForSession(existing, params))?.code : undefined;
 
-      if (!user) {
+      if (!code) {
+        // Who signed in, the password that rests on, and what to answer if it has changed since.
+        let signIn: {
+          userId: string;
+          passwordHash: string;
+          /** No second factor was checked, so the account must still have none. */
+          passwordOnly: boolean;
+          refusal: { email?: string; error: string };
+        };
         const redirectOrigin = new URL(params.redirectUri).origin;
         const challengeToken = typeof body.challenge_token === 'string' ? body.challenge_token : '';
         if (challengeToken) {
@@ -659,16 +706,12 @@ export function registerDesktopAuthRoutes(
               }),
             );
           }
-          const row = await db
-            .selectFrom('users')
-            .select(['id', 'email', 'name', 'role', 'is_admin'])
-            .where('id', '=', checked.userId)
-            .executeTakeFirst();
-          if (!row) {
-            setAuthPageHeaders(reply, redirectOrigin);
-            return reply.code(401).send(renderDesktopSignInPage({ ...params, error: 'Invalid email or password.' }));
-          }
-          user = { id: row.id, email: row.email, name: row.name, role: row.role, isAdmin: row.is_admin };
+          signIn = {
+            userId: checked.userId,
+            passwordHash: checked.passwordHash,
+            passwordOnly: false,
+            refusal: { error: 'Your sign-in expired. Enter your email address and password again.' },
+          };
         } else {
           const email = typeof body.email === 'string' ? body.email : '';
           const password = typeof body.password === 'string' ? body.password : '';
@@ -704,27 +747,43 @@ export function registerDesktopAuthRoutes(
               }),
             );
           }
-          user = step.user;
+          signIn = {
+            userId: step.user.id,
+            passwordHash: step.passwordHash,
+            passwordOnly: true,
+            refusal: { email, error: 'Invalid email or password.' },
+          };
         }
 
-        const webSession = await createSession(db, user.id, config.sessionTtlMs, {
-          userAgent: request.headers['user-agent'],
-          ipAddress: request.ip,
+        const { userId, passwordHash, passwordOnly, refusal } = signIn;
+        const signedIn = await withSignInAccount(db, userId, passwordHash, async (trx) => {
+          if (passwordOnly && (await isTotpEnabled(trx, userId))) return null;
+          return {
+            webSession: await createSession(trx, userId, config.sessionTtlMs, {
+              userAgent: request.headers['user-agent'],
+              ipAddress: request.ip,
+            }),
+            issued: await issueDesktopAuthCode(trx, {
+              userId,
+              redirectUri: params.redirectUri,
+              codeChallenge: params.codeChallenge,
+            }),
+          };
         });
+        if (!signedIn) {
+          setAuthPageHeaders(reply, redirectOrigin);
+          return reply.code(401).send(renderDesktopSignInPage({ ...params, ...refusal }));
+        }
         reply.header(
           'Set-Cookie',
-          formatSessionCookie(config.sessionCookieName, webSession.token, {
+          formatSessionCookie(config.sessionCookieName, signedIn.webSession.token, {
             secure: config.cookieSecure,
             maxAgeSeconds: Math.floor(config.sessionTtlMs / 1000),
           }),
         );
+        code = signedIn.issued.code;
       }
 
-      const { code } = await issueDesktopAuthCode(db, {
-        userId: user.id,
-        redirectUri: params.redirectUri,
-        codeChallenge: params.codeChallenge,
-      });
       reply.header('Cache-Control', 'no-store');
       return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code, state: params.state }));
     },
