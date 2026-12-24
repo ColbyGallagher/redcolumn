@@ -409,7 +409,7 @@ msgstr "Sentido horário"
 msgid "Clockwise 90°"
 msgstr "Sentido horário 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fechar"
 
@@ -633,7 +633,7 @@ msgstr "Cortar"
 msgid "Cut Pages"
 msgstr "Cortar páginas"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Issues.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Issues.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Delete"
 msgstr "Eliminar"
 
@@ -929,7 +929,7 @@ msgstr "Sinalizador"
 msgid "Flags"
 msgstr "Sinalizadores"
 
-#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/ProcessDialog.tsx
 msgid "Flatten"
 msgstr "Nivelar"
 
@@ -1093,6 +1093,10 @@ msgstr "Camadas"
 msgid "Legend"
 msgstr "Legenda"
 
+#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx
+msgid "Line {line}: {message}"
+msgstr ""
+
 #: apps/web/src/App.tsx
 msgid "Lining up {labelOf}"
 msgstr "A alinhar {labelOf}"
@@ -1146,7 +1150,7 @@ msgstr "{count, plural, one {Marcada # correspondência} other {Marcadas # corre
 msgid "Markup"
 msgstr "Marcação"
 
-#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ExportDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/ExportDialog.tsx
 msgid "Markup Summary"
 msgstr "Resumo das marcações"
 
@@ -1623,6 +1627,10 @@ msgid "Read {name} with {name2}: {read} of {count} sheet numbers from its title 
 msgstr "{name} lido com {name2}: {read} de {count} números de folha a partir da sua legenda."
 
 #: apps/web/src/App.tsx
+msgid "Read-only here (a shared document someone else controls)."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Reading sheets failed: {value}"
 msgstr "Falha ao ler as folhas: {value}"
 
@@ -1654,7 +1662,7 @@ msgstr "Ocultação"
 msgid "Redaction failed: {value}"
 msgstr "Falha na ocultação: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/review/derivedDrafts.ts
+#: apps/web/src/App.tsx apps/web/src/batch/commands.ts apps/web/src/components/ProcessDialog.tsx apps/web/src/review/derivedDrafts.ts
 msgid "Reduce File Size"
 msgstr "Reduzir tamanho do ficheiro"
 
@@ -1919,6 +1927,10 @@ msgid "Saved the template “{name}”{value}. Pick it from Takeoff › Template
 msgstr "Guardado o modelo “{name}”{value}. Escolha-o em Medições › Modelos para medir mais como este."
 
 #: apps/web/src/App.tsx
+msgid "Saved with its markups"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Saved {base} (PDF-A).pdf as PDF/A-2b.{done}"
 msgstr "Guardado {base} (PDF-A).pdf como PDF/A-2b.{done}"
 
@@ -2001,6 +2013,22 @@ msgstr "Devolvido: {sentBack}."
 #: apps/web/src/App.tsx
 msgid "Sent {count} Project {count2, plural, one {change} other {changes}} made offline."
 msgstr "{count} {count2, plural, one {alteração do projeto feita} other {alterações do projeto feitas}} sem ligação enviadas."
+
+#: apps/web/src/App.tsx
+msgid "Sequence {name} cancelled before it started."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Sequence {name} cancelled; steps already done keep their changes."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Sequence {name} failed: {value}"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Sequence · {name}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Session changes could not be saved on this device. Keep redcolumn open and retry sync before closing or restarting."
@@ -2688,6 +2716,14 @@ msgid "{count, plural, one {# file is} other {# files are}} not a picture that c
 msgstr ""
 
 #: apps/web/src/App.tsx
+msgid "{count, plural, one {# markup} other {# markups}} changed"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{count, plural, one {# markup} other {# markups}} changed, {skipped} locked left alone"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "{count, plural, one {# photo was} other {# photos were}} not added: a markup holds at most {max} photos, and only so much picture data."
 msgstr ""
 
@@ -2987,19 +3023,19 @@ msgstr "Verdadeiro em relação à planta: 1 quando plano"
 msgid "Volume (an area with a depth)"
 msgstr "Volume (uma área com profundidade)"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/batch/commands.ts
 msgid "Apply Stamp"
 msgstr "Aplicar carimbo"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/batch/commands.ts
 msgid "Auto-Link Sheets"
 msgstr "Ligar folhas automaticamente"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/ProcessDialog.tsx
+#: apps/web/src/batch/commands.ts apps/web/src/components/ProcessDialog.tsx
 msgid "Colour Processing"
 msgstr "Processamento de cor"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
+#: apps/web/src/batch/commands.ts apps/web/src/components/PageToolsDialog.tsx
 msgid "Crop Pages"
 msgstr "Recortar páginas"
 
@@ -3007,19 +3043,19 @@ msgstr "Recortar páginas"
 msgid "Download Copies"
 msgstr ""
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx
+#: apps/web/src/batch/commands.ts apps/web/src/components/HeaderFooterDialog.tsx
 msgid "Headers & Footers"
 msgstr "Cabeçalhos e rodapés"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/batch/commands.ts apps/web/src/components/OcrDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "OCR"
 msgstr ""
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/batch/commands.ts
 msgid "Page Labels (AutoMark)"
 msgstr "Etiquetas de página (AutoMark)"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/PageToolsDialog.tsx
+#: apps/web/src/batch/commands.ts apps/web/src/components/PageToolsDialog.tsx
 msgid "Page Setup"
 msgstr "Configurar página"
 
@@ -3027,11 +3063,11 @@ msgstr "Configurar página"
 msgid "Print"
 msgstr "Imprimir"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/batch/commands.ts
 msgid "Remove Headers & Footers"
 msgstr "Remover cabeçalhos e rodapés"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/batch/commands.ts
 msgid "Repair"
 msgstr "Reparar"
 
@@ -3039,15 +3075,15 @@ msgstr "Reparar"
 msgid "Run Script"
 msgstr ""
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/batch/commands.ts
 msgid "Sign & Seal"
 msgstr "Assinar e selar"
 
-#: apps/web/src/batch/commands.ts apps/web/src/components/BatchDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/batch/commands.ts apps/web/src/components/Ribbon.tsx
 msgid "Split"
 msgstr "Dividir"
 
-#: apps/web/src/batch/commands.ts apps/web/src/commands/appCommands.ts apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/batch/commands.ts apps/web/src/commands/appCommands.ts
 msgid "Unflatten"
 msgstr "Anular nivelamento"
 
@@ -3909,6 +3945,10 @@ msgid "Send Log Files"
 msgstr "Enviar ficheiros de registo"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Sequences…"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Set Up Drawing Standard…"
 msgstr "Configurar norma de desenho…"
 
@@ -4379,7 +4419,7 @@ msgstr "Ajusta a imagem selecionada. Anular repõe-na."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Aplica-se às {count} imagens selecionadas; é mostrada a primeira."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -4767,7 +4807,7 @@ msgstr "Como escrever uma fórmula"
 msgid "Imported {count, plural, one {# assembly} other {# assemblies}}{also} from {name} (ones with the same name were replaced). Save to apply the assemblies."
 msgstr "{count, plural, one {Importada # composição} other {Importadas # composições}}{also} de {name} (as que tinham o mesmo nome foram substituídas). Guarde para aplicar as composições."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Import…"
 msgstr "Importar…"
 
@@ -4835,7 +4875,7 @@ msgstr "Fórmula de quantidade"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Leia {code} como: comprimento × altura (a profundidade da medição, se tiver, ou então a variável Wall Height) × 2 faces ÷ a área de uma placa."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Remover"
 
@@ -4843,7 +4883,7 @@ msgstr "Remover"
 msgid "Remove variable {name}"
 msgstr "Remover variável {name}"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Remove {name}"
 msgstr "Remover {name}"
 
@@ -5087,7 +5127,7 @@ msgstr "Permitir o assistente?"
 msgid "Deny"
 msgstr "Recusar"
 
-#: apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/SequencesDialog.tsx
 msgid ", {count} failed"
 msgstr ", {count} com falha"
 
@@ -5102,6 +5142,10 @@ msgstr "200 ppp"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "300 dpi"
 msgstr "300 ppp"
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Add step"
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Adds headers and footers (page numbers, Bates numbers, file name, date) to every page of each file."
@@ -5163,7 +5207,7 @@ msgstr "Certificar: permitir também marcações"
 msgid "Certify: no changes allowed"
 msgstr "Certificar: não permitir alterações"
 
-#: apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/SequencesDialog.tsx
 msgid "Change…"
 msgstr "Alterar…"
 
@@ -5175,7 +5219,7 @@ msgstr "Escolha os ficheiros de um conjunto ou grupo"
 msgid "Choose what goes in the headers and footers."
 msgstr "Escolha o que vai nos cabeçalhos e rodapés."
 
-#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SearchPanel.tsx
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/components/SequencesDialog.tsx
 msgid "Choose…"
 msgstr "Escolher…"
 
@@ -5203,9 +5247,13 @@ msgstr "Documento e marcações"
 msgid "Document only"
 msgstr "Apenas o documento"
 
-#: apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/SequencesDialog.tsx
 msgid "Done: {count} succeeded{value}."
 msgstr "Concluído: {count} com sucesso{value}."
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Downloads each file with its markups: one PDF, or one ZIP file for several."
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Drops unused objects and packs each file more tightly."
@@ -5214,6 +5262,10 @@ msgstr "Elimina objetos não utilizados e comprime melhor cada ficheiro."
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Enter the PIN on the card reader for each file when it asks."
 msgstr "Introduza o PIN no leitor de cartões para cada ficheiro quando for pedido."
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Example: {name}"
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Files ({count})"
@@ -5311,9 +5363,25 @@ msgstr "Redimensiona todas as páginas de cada ficheiro para um só tamanho de p
 msgid "Resolution"
 msgstr "Resolução"
 
-#: apps/web/src/components/BatchDialog.tsx
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/SequencesDialog.tsx
 msgid "Run on {count, plural, one {# file} other {# files}}"
 msgstr "Executar em {count, plural, one {# ficheiro} other {# ficheiros}}"
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Runs a markup script (Tools › Scripts) on the markups of each file. One Undo in a file takes it back."
+msgstr ""
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Save step"
+msgstr ""
+
+#: apps/web/src/components/BatchDialog.tsx apps/web/src/components/ScriptsDialog.tsx
+msgid "Script"
+msgstr ""
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Script text"
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Seal"
@@ -5322,6 +5390,10 @@ msgstr "Selo"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Sent to the card for each file’s signature while the batch runs; never stored"
 msgstr "Enviado para o cartão para a assinatura de cada ficheiro enquanto o lote decorre; nunca é guardado"
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Sequence step · {operation}"
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Set up…"
@@ -5342,6 +5414,14 @@ msgstr "Assina cada ficheiro com uma identidade digital (certificando-o, se pedi
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Splits each file into parts, downloaded together as one ZIP file."
 msgstr "Divide cada ficheiro em partes, transferidas em conjunto num só ficheiro ZIP."
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Start from a saved script or an example"
+msgstr ""
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "The password is asked for each time the sequence runs; it is not saved with it."
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "Top left"
@@ -7181,7 +7261,7 @@ msgstr "Inspecione as páginas sobrepostas (desloque para ampliar, arraste para 
 msgid "Loading snap…"
 msgstr "A carregar o ajuste…"
 
-#: apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SemanticComparePanel.tsx
+#: apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SequencesDialog.tsx
 msgid "New"
 msgstr "Novo"
 
@@ -7553,7 +7633,7 @@ msgstr ""
 msgid "Customize Toolbars"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Concluído"
 
@@ -7733,7 +7813,7 @@ msgstr "Aspeto"
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Perguntar à autoridade de certificação se este certificado foi revogado (OCSP, ou então a respetiva lista de revogação)"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Back"
 msgstr "Voltar"
 
@@ -10449,7 +10529,7 @@ msgstr "Editar…"
 msgid "Exported {title}.blx.{value}"
 msgstr "Exportado {title}.blx.{value}"
 
-#: apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Export…"
 msgstr "Exportar…"
 
@@ -16781,6 +16861,10 @@ msgid "Auto-Create Fields"
 msgstr "Criar campos automaticamente"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Automate"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Back View"
 msgstr "Vista posterior"
 
@@ -17424,7 +17508,7 @@ msgstr "Bloqueadas, deixadas como estão: {count}"
 msgid "New script"
 msgstr "Novo script"
 
-#: apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx
+#: apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx
 msgid "None yet."
 msgstr "Ainda nenhum."
 
@@ -17437,20 +17521,20 @@ msgid "Preview the script to see what it would change. Nothing changes until you
 msgstr "Pré-visualize o script para ver o que alteraria. Nada muda até o aplicar."
 
 #: apps/web/src/components/ScriptsDialog.tsx
+msgid "Run on Files…"
+msgstr ""
+
+#: apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx
 msgid "Save to Profile"
 msgstr "Guardar no perfil"
 
-#: apps/web/src/components/ScriptsDialog.tsx
+#: apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx
 msgid "Saved in this profile"
 msgstr "Guardado neste perfil"
 
 #: apps/web/src/components/ScriptsDialog.tsx
 msgid "Saved scripts"
 msgstr "Scripts guardados"
-
-#: apps/web/src/components/ScriptsDialog.tsx
-msgid "Script"
-msgstr ""
 
 #: apps/web/src/components/ScriptsDialog.tsx
 msgid "Script name"
@@ -17867,6 +17951,98 @@ msgstr "{source} não conseguiu avaliar isto: {failure}"
 #: apps/web/src/components/SemanticComparePanel.tsx
 msgid "{source} judged these by meaning. That is an opinion, not a fact: check what matters against the documents."
 msgstr "{source} avaliou-os pelo significado. É uma opinião, não um facto: verifique o que importa nos documentos."
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "; left out {dropped, plural, one {# step} other {# steps}} that could not be read"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "A Sign & Seal step uses a Digital ID that is no longer on this device: change the step."
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Add a step"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Bulk Sequences"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Cancelled. Steps already done on a file keep their changes (with a revision before each, if kept)."
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Change {name}"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Export All…"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+msgid "Failed"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Import sequences"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Imported {count, plural, one {# sequence} other {# sequences}}{value}."
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Move {name} down"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Move {name} up"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "New sequence"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "No steps yet: add the first below."
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "PIN for {name}"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Password for {name}"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Saved sequences"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Sequence name"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Sequences"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Steps"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx apps/web/src/review/releaseWorkflow.ts
+msgid "Stopped"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Working… {count} of {count2} files finished"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "{input}Keep each file as it was as a revision before each step (Document › Revisions)"
+msgstr ""
 
 #: apps/web/src/components/SessionsPanel.tsx
 msgid "(you)"
@@ -27794,10 +27970,6 @@ msgid "Checking release eligibility…"
 msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx
-msgid "Failed"
-msgstr ""
-
-#: apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "No outgoing release routes are configured for your side."
 msgstr ""
 
@@ -28767,10 +28939,6 @@ msgstr ""
 
 #: apps/web/src/review/releaseWorkflow.ts
 msgid "Requires checking approval before release"
-msgstr ""
-
-#: apps/web/src/review/releaseWorkflow.ts
-msgid "Stopped"
 msgstr ""
 
 #: apps/web/src/review/releaseWorkflow.ts
