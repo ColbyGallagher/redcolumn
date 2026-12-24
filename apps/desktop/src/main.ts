@@ -37,6 +37,7 @@ import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, office
 import { pdfArguments, staplerArguments } from './pdf-args';
 import { installPdfService, pdfServiceApp } from './pdf-service';
 import { createUpdater } from './updater';
+import { quickActionsApp, refreshQuickActions } from './finder-actions';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
 
@@ -52,6 +53,8 @@ const noteArgv = (argv: readonly string[]) => {
     const office = officeArguments(argv);
     if (office.length) void openOfficeFiles(office);
   }
+  // A Finder Quick Action while every window is closed (macOS keeps the app running) needs one.
+  if (appStarted && !quitting && !focusedLaunches() && staplerArguments(argv)) createWindow();
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
   else waitingArgv.push([...argv]);
@@ -620,10 +623,15 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     const timing = checkHotFolderTiming(value);
     if (timing) hot?.configure(timing);
   });
+  // Finder Quick Actions (Combine, Convert, Open in redcolumn) for the installed Mac app, written in
+  // the interface language once the page has sent its translations (it does so at every start).
+  const finderApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : quickActionsApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    if (setStrings(strings)) writePdfService();
+    if (!setStrings(strings)) return;
+    writePdfService();
+    if (finderApp) void refreshQuickActions(app.getPath('home'), finderApp, t).catch((err) => console.warn('Finder Quick Actions:', err));
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {

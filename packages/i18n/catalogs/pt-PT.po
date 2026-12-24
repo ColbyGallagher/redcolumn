@@ -23402,6 +23402,14 @@ msgstr "Escolher onde fica o livro do Excel"
 msgid "Choose where the Project folder goes"
 msgstr "Escolher onde fica a pasta do projeto"
 
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Combine Files in redcolumn"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Convert Files in redcolumn"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "DWG and DXF drawings"
 msgstr "Desenhos DWG e DXF"
@@ -23441,6 +23449,10 @@ msgstr "Abrir uma pasta de Sessão em direto"
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Open a Project folder"
 msgstr "Abrir uma pasta de projeto"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Open in redcolumn"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "PDF and pictures"
