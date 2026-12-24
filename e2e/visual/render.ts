@@ -1,5 +1,5 @@
 // Pictures of every page of a PDF: as Chrome's PDF viewer shows it, and as redcolumn does.
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, expect, type Page } from '@playwright/test';
@@ -87,6 +87,8 @@ export async function chromeShots(bytes: Uint8Array, pages: PageInfo[], px: numb
       await page.waitForTimeout(2500);
       const image = decode(await settled(page, undefined, !!compat));
       await page.close();
+      // Each of these holds the whole document, so they must not pile up over a long one.
+      if (compat) rmSync(file, { force: true });
       // A measured place needs no white page to find, so the page may be any colour.
       if (compat) {
         const { origin, scale } = compat.places[i]!;

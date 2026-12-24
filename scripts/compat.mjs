@@ -50,14 +50,23 @@ else delete env.REDCOLUMN_COMPAT_PDF;
 // times out, crashes or is stopped with Ctrl+C cannot clean up after itself.
 const work = makeTempDir('rc-compat-');
 // With a handler, Ctrl+C stops the step that is running and leaves this script to remove the folder.
-process.on('SIGINT', () => {});
+let stopped = false;
+process.on('SIGINT', () => {
+  stopped = true;
+});
 const matrixFile = join(out, 'matrix.html');
 let failed;
 try {
   failed = show('pnpm', ['--filter', '@nb/markup', 'compat'], { env: { ...env, TEMP: work, TMP: work, TMPDIR: work } }) !== 0;
-  if (pdf) failed = show('pnpm', ['--filter', '@nb/e2e', 'exec', 'playwright', 'test', '--config', 'visual/compat.config.ts'], { env: { ...env, REDCOLUMN_COMPAT_WORK: work } }) !== 0 || failed;
+  // A step holds the event loop, so a Ctrl+C sent during it is only delivered once the loop turns.
+  await new Promise((done) => setTimeout(done, 100));
+  if (pdf && !stopped) failed = show('pnpm', ['--filter', '@nb/e2e', 'exec', 'playwright', 'test', '--config', 'visual/compat.config.ts'], { env: { ...env, REDCOLUMN_COMPAT_WORK: work } }) !== 0 || failed;
 } finally {
   removeTempDir(work);
+}
+if (stopped) {
+  console.log('Stopped.');
+  process.exit(130);
 }
 if (!pdf) {
   const { reportHtml } = await import('../e2e/visual/compatPages.ts');
