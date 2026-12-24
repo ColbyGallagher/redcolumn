@@ -151,8 +151,10 @@ import {
   type FlowShapeKind,
   type Side,
 } from '@nb/markup';
-import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
+import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
+import { pageGray, scanFillPrefs, scanScale } from './pageGray';
+import type { PdfDocument } from '@nb/pdf-core';
 import { hasReplyFacet } from '../review/facets';
 import { gridSpacingPoints, settings } from '../settings/settings';
 import type { PagePoint, TileViewer, ViewerOverlay } from '../viewer/TileViewer';
@@ -162,6 +164,7 @@ import { toolFieldsPatch, type ToolFields } from './selectionFormat';
 import { hasFacet } from '../review/facets';
 import { markupName, cadToolName, otherToolName } from '../i18n/names';
 import { cadClick, cadPickTarget, cadPreview, cadPrompt, isCadTool, type CadChanges, type CadContext, type CadPick, type CadTool } from './cadTools';
+import { pickAsForOrigin, type PickOrigin } from './pickLineOrigin';
 
 /** A CAD Modify tool in use: its page, the points picked so far, and where the pointer is. */
 type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: Point | null; shift: boolean };
@@ -542,6 +545,13 @@ interface SketchAnchor {
 }
 
 /** Markups Smart Fill can make from a region. */
+/** Smart Fill's curve flags for the page's line work plus markup walls (`wallNumbers` coordinates, 4 per segment): one flag per segment, the walls' not curves. */
+export function curveFlagsWith(curves: Uint8Array, wallNumbers: number): Uint8Array {
+  const out = new Uint8Array(curves.length + wallNumbers / 4);
+  out.set(curves);
+  return out;
+}
+
 export const FILL_TYPES = ['area', 'perimeter', 'volume', 'polygon', 'space', 'polylength'] as const;
 export type FillType = (typeof FILL_TYPES)[number];
 
@@ -735,6 +745,8 @@ export class MarkupTools implements ViewerOverlay {
   private viewListeners = new Set<() => void>();
   /** Markup layers drawn faintly (the Layers Dial in Fade mode). */
   private fadedLayers: ReadonlySet<string> = new Set();
+  /** The user picked "Create as" themselves, so the tab Pick Line starts from no longer changes it. */
+  private pickAsChosen = false;
   private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), defaults: loadToolDefaults(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** Pick Line hover candidate and active Tab-cycle index. */
   private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
@@ -754,6 +766,12 @@ export class MarkupTools implements ViewerOverlay {
   private cadPending = false;
   /** The markups the pointer is over that the tool's next click would pick (highlighted so it is clear what a click takes). */
   private pickIds: string[] = [];
+  /**
+   * Linking to markup values on the drawing: while set, clicking a markup hands it to `onPick`
+   * (which adds it to, or takes it from, a field's link) instead of selecting it, and the markups
+   * `picked` returns stay highlighted. Clicks off markups pan as usual.
+   */
+  private linkPick: { picked: () => ReadonlySet<string>; onPick: (id: string) => void } | null = null;
   private hoveredLink: string | null = null;
   /** The markup Shift+Space picked: while it stays selected, the pointer takes it over those above it. */
   private cycled: string | null = null;
@@ -765,6 +783,9 @@ export class MarkupTools implements ViewerOverlay {
   private highlights: { pageIndex: number; rects: PageRect[] }[] = [];
   private activeHighlight = -1;
   private snapSource: ((pageIndex: number) => Promise<SnapIndex>) | null = null;
+  /** The document Smart Fill draws scanned pages from, and the last page it drew. */
+  private scanDoc: Pick<PdfDocument, 'pages' | 'renderTile'> | null = null;
+  private scanCache: { pageIndex: number; k: number; image: Promise<GrayImage> } | null = null;
   private textSource: ((pageIndex: number) => Promise<readonly WordBox[]>) | null = null;
   private pageWords = new Map<number, readonly WordBox[] | 'loading'>();
   private snapIndexes = new Map<number, SnapIndex | 'loading'>();
@@ -800,21 +821,33 @@ export class MarkupTools implements ViewerOverlay {
     private viewer: TileViewer,
     private options: MarkupToolsOptions,
   ) {
-    onImageLoad(() => this.viewer.invalidate());
+    this.disposers.push(onImageLoad(() => this.viewer.invalidate()));
     setVectorPainter(vectorPictures.paint);
     // Grid and snapping preferences change what is drawn; Show Spaces changes which markups show.
-    settings.subscribe(() => {
+    this.disposers.push(settings.subscribe(() => {
       this.refreshSketch();
       for (const l of this.viewListeners) l();
-    });
-    window.addEventListener('keydown', this.onModifierKey);
-    window.addEventListener('keyup', this.onModifierKey);
+    }));
+    // Keys go to the window the page is shown in, which may be a second window for the document.
+    // A MarkupTools lives in one window, like its viewer: it is recreated, not rebound, when a pane moves.
+    this.keyWindow = this.viewer.hostWindow ?? window;
+    trackModifiers(this.keyWindow);
+    this.keyWindow.addEventListener('keydown', this.onModifierKey);
+    this.keyWindow.addEventListener('keyup', this.onModifierKey);
   }
 
-  /** Drops the modifier-key listener. */
+  private keyWindow: Window;
+
+  /** What to undo when the tools go: without it a closed window's canvas and document stay alive. */
+  private disposers: (() => void)[] = [];
+
+  /** Drops the modifier-key listener and the subscriptions. */
   dispose() {
-    window.removeEventListener('keydown', this.onModifierKey);
-    window.removeEventListener('keyup', this.onModifierKey);
+    for (const drop of this.disposers.splice(0)) drop();
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.keyWindow.removeEventListener('keydown', this.onModifierKey);
+    this.keyWindow.removeEventListener('keyup', this.onModifierKey);
   }
 
   /**
@@ -1013,6 +1046,13 @@ export class MarkupTools implements ViewerOverlay {
     this.snapIndexes.clear();
     this.pictureIndexes.clear();
     this.snapHit = null;
+    this.scanCache = null;
+  }
+
+  /** The document Smart Fill reads pixels from on scanned pages (no line work to follow). */
+  setScanSource(doc: Pick<PdfDocument, 'pages' | 'renderTile'> | null) {
+    this.scanDoc = doc;
+    this.scanCache = null;
   }
 
   /** Where page text comes from, for the text markup tools; resets cached words (new document). */
@@ -2698,7 +2738,16 @@ export class MarkupTools implements ViewerOverlay {
 
   /** Sets the markup/measurement type Pick Line creates on click. */
   setPickAs(pickAs: PickLineType) {
+    this.pickAsChosen = true;
     this.setState({ pickAs });
+    this.viewer.invalidate();
+  }
+
+  /** Pick Line was started from the Markup tab or a measuring tab: its default "Create as" follows, unless the user chose one. */
+  setPickOrigin(origin: PickOrigin) {
+    if (this.pickAsChosen) return;
+    const pickAs = pickAsForOrigin(origin, this.state.pickAs);
+    if (pickAs !== this.state.pickAs) this.setState({ pickAs });
     this.viewer.invalidate();
   }
 
@@ -2834,7 +2883,28 @@ export class MarkupTools implements ViewerOverlay {
     // Vector Snapshots' line work bounds areas too.
     for (const pic of this.pictureIndexesFor(pageIndex)) walls.push(...pic.segments);
     const segments = walls.length ? Float32Array.from([...index.segments, ...walls]) : index.segments;
-    const polygon = dynamicFill(segments, at, { width: size.width, height: size.height })?.map(([x, y]): Point => [x, y]);
+    // One flag per segment: the markups' walls (4 numbers each) are not curves.
+    const curves = index.curves && walls.length ? curveFlagsWith(index.curves, walls.length) : index.curves;
+    // The gap tolerance: screen pixels, or a real length on a scaled page.
+    const gap = gapToPoints(settings.get().fillGap, this.viewer.zoomFor(pageIndex), store.isScaledAt(pageIndex, at) ? store.scaleAt(pageIndex, at) : null);
+    if (gap === null) return { error: msg('Smart Fill cannot read the gap size: type a number of screen pixels, or a length with a unit on a page with a scale.') };
+    let polygon: Point[] | null = dynamicFill(segments, at, { width: size.width, height: size.height, ...(gap !== undefined ? { gap } : {}), ...(curves ? { curves } : {}) })?.map(([x, y]): Point => [x, y]) ?? null;
+    // No line work around the point: read the page's pixels (a scanned drawing).
+    if (!polygon && this.scanDoc && this.scanDoc.pages[pageIndex]) {
+      const prefs = settings.get();
+      const k = scanScale(size.width, size.height, prefs.fillScanDpi, prefs.fillScanMaxSide);
+      if (this.scanCache?.pageIndex !== pageIndex || this.scanCache.k !== k) this.scanCache = { pageIndex, k, image: pageGray(this.scanDoc, pageIndex, k) };
+      let image: GrayImage;
+      try {
+        image = await this.scanCache.image;
+      } catch {
+        this.scanCache = null;
+        return { error: msg('Could not read the drawing on this page.') };
+      }
+      // Marks smaller than the speck size (text, specks, stipple) are not walls.
+      const found = scanFill(image, [at[0] * k, at[1] * k], { gap: (gap ?? 1) * k, ...scanFillPrefs(prefs, k), segments: walls.map((v) => v * k) });
+      polygon = found?.map(([x, y]): Point => [x / k, y / k]) ?? null;
+    }
     if (!polygon) return { error: msg('No enclosed area there: click inside a closed outline, or draw a line to close the gap.') };
     const type = this.state.fillAs;
     const m = this.newMarkup(type, pageIndex, type === 'polylength' ? [...polygon, polygon[0]!] : polygon);
@@ -3781,6 +3851,17 @@ export class MarkupTools implements ViewerOverlay {
     // Pressing anywhere else lets go of selected text (a drag over words picks new text).
     if (e.button === 0) this.clearTextSelection();
 
+    // Picking markups for a field's link: a markup clicked joins or leaves the link.
+    if (this.linkPick && e.button === 0) {
+      const hit = this.hitAt(toPoint(pt));
+      if (hit) {
+        this.linkPick.onPick(hit.id);
+        this.viewer.invalidate();
+        return true;
+      }
+      return false;
+    }
+
     // Adding a leader to a callout or text box: left-click places the arrow tip, right-click cancels.
     if (this.gesture?.kind === 'calloutLeader') {
       const g = this.gesture;
@@ -4114,7 +4195,7 @@ export class MarkupTools implements ViewerOverlay {
       }
       const knob = m ? rotateHandle(m, zoom) : null;
       if (m && knob && Math.hypot(knob.at[0] - p[0], knob.at[1] - p[1]) <= tol * 1.5 && !this.store.readOnly) {
-        this.setGesture({ kind: 'rotate', id: m.id, angle: m.rotation ?? 0 });
+        this.setGesture({ kind: 'rotate', id: m.id, angle: (TURNED_BY_POINTS.has(m.type) ? m.pointsTurn : m.rotation) ?? 0 });
         return true;
       }
       const ch = m && !this.frozen(m) ? curveHandles(m).find((c) => Math.hypot(c.at[0] - p[0], c.at[1] - p[1]) <= tol * 1.2) : undefined;
@@ -4921,6 +5002,7 @@ export class MarkupTools implements ViewerOverlay {
       return 'crosshair';
     }
     this.updatePickTargets(pageIndex, toPoint(pt));
+    if (this.linkPick) return this.pickIds.length ? 'copy' : 'grab';
     // A selected markup hanging over onto this page can be grabbed here.
     if (tool === 'select' && !this.gesture && this.overhangTarget(pt, pageIndex)) return 'move';
     if (tool === 'stitchMove') return this.viewer.isStitched ? 'move' : 'not-allowed';
@@ -5106,7 +5188,7 @@ export class MarkupTools implements ViewerOverlay {
         ctx.strokeStyle = `rgba(234, 88, 12, ${Math.min(1, left / 600)})`;
         ctx.lineWidth = 3 * px;
         ctx.strokeRect(f.rect.x, f.rect.y, f.rect.w, f.rect.h);
-        requestAnimationFrame(() => this.viewer.invalidate());
+        this.viewer.invalidate();
       } else {
         this.flashing = null;
       }
@@ -5797,6 +5879,10 @@ export class MarkupTools implements ViewerOverlay {
   private pickTargetsAt(pageIndex: number, p: Point): Markup[] {
     const { tool, painterSource } = this.state;
     if (!this.store || this.gesture) return [];
+    if (this.linkPick) {
+      const hit = this.hitAt(p);
+      return hit ? [hit] : [];
+    }
     if (tool !== 'offset' && tool !== 'painter' && tool !== 'scaleLength' && !isCadTool(tool)) return [];
     if (isCadTool(tool)) return this.cad ? cadPickTarget(tool, this.cad.picks, p, this.cadContext(pageIndex, lastModifiers.shiftKey)) : [];
     const ctx = this.cadContext(pageIndex, false);
@@ -5811,6 +5897,22 @@ export class MarkupTools implements ViewerOverlay {
     return [];
   }
 
+  /**
+   * Starts picking markups on the drawing for a field's link (Linking to markup values), or ends
+   * it with null. Clicking a markup calls `onPick` with its id; `picked` are shown highlighted.
+   */
+  setLinkPick(session: { picked: () => ReadonlySet<string>; onPick: (id: string) => void } | null) {
+    this.linkPick = session;
+    this.pickIds = [];
+    if (session) this.setGesture(null);
+    this.viewer.invalidate();
+  }
+
+  /** Whether markups are being picked for a field's link. */
+  get linkPicking(): boolean {
+    return !!this.linkPick;
+  }
+
   /** Follows the pointer: highlights what the next click would pick, redrawing only when that changes. */
   private updatePickTargets(pageIndex: number, p: Point) {
     const ids = this.pickTargetsAt(pageIndex, p).map((m) => m.id);
@@ -5821,7 +5923,8 @@ export class MarkupTools implements ViewerOverlay {
 
   /** The highlight on the markups the next click would pick. */
   private drawPickTargets(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number) {
-    for (const id of this.pickIds) {
+    const ids = this.linkPick ? new Set([...this.linkPick.picked(), ...this.pickIds]) : this.pickIds;
+    for (const id of ids) {
       const m = this.store?.get(id);
       if (m && m.pageIndex === pageIndex) drawPickHighlight(ctx, m, zoom);
     }
@@ -6243,7 +6346,7 @@ export class MarkupTools implements ViewerOverlay {
     if (g?.kind === 'bend' && g.id === m.id) return { ...m, ...withRingBulge(m, g.segment, g.bulge, g.hole) };
     if (g?.kind === 'curveHandle' && g.id === m.id) return { ...m, ...withCurveHandle(m, g.segment, g.end, g.point, g.hole) };
     if (g?.kind === 'segment' && g.id === m.id) return this.withBends(m, moveSegment(g.route, g.mid, g.to, g.start));
-    if (g?.kind === 'rotate' && g.id === m.id) return { ...m, ...turnedTo(m, g.angle) };
+    if (g?.kind === 'rotate' && g.id === m.id) return { ...m, ...(TURNED_BY_POINTS.has(m.type) ? turnedPoints(m, g.angle) : turnedTo(m, g.angle)) };
     if (g?.kind === 'groupXform' && g.ids.includes(m.id)) return { ...m, ...transformMarkup(m, g.t) };
     if (g?.kind === 'scaleRef' && g.ids.includes(m.id)) {
       const factor = scaleFactor(g);
@@ -6296,13 +6399,20 @@ function withCalloutLeader(m: Markup, tip: Point, landing: number): Partial<Mark
  * originating event, so track modifiers globally (Shift, Alt and Ctrl pressed while hovering count too).
  */
 const lastModifiers: Modifiers = { shiftKey: false, altKey: false, ctrlKey: false };
-for (const type of ['pointermove', 'keydown', 'keyup'] as const) {
-  window.addEventListener(type, (e) => {
-    lastModifiers.shiftKey = e.shiftKey;
-    lastModifiers.altKey = e.altKey;
-    lastModifiers.ctrlKey = e.ctrlKey || e.metaKey;
-  });
+const modifierWindows = new WeakSet<Window>();
+/** Records modifiers from a window's pointer and key events: the app's, and any second window a page is shown in. */
+function trackModifiers(win: Window) {
+  if (modifierWindows.has(win)) return;
+  modifierWindows.add(win);
+  for (const type of ['pointermove', 'keydown', 'keyup'] as const) {
+    win.addEventListener(type, (e) => {
+      lastModifiers.shiftKey = e.shiftKey;
+      lastModifiers.altKey = e.altKey;
+      lastModifiers.ctrlKey = e.ctrlKey || e.metaKey;
+    });
+  }
 }
+trackModifiers(window);
 
 /** A small speech bubble with the number of replies, at a markup's top-right corner. */
 function drawReplyIndicator(ctx: CanvasRenderingContext2D, m: Markup, zoom: number) {
@@ -6663,6 +6773,9 @@ function handlePatch(m: Markup, index: number, point: Point, defaultLanding = CA
     });
     return { points, curves };
   }
+  // A three-point arc edited by hand starts over: the rotate grip's turn (`pointsTurn`) described the old points'
+  // box, not these, so it is forgotten and the grip returns above the arc as on a freshly drawn one.
+  if (TURNED_BY_POINTS.has(m.type)) return { points, pointsTurn: undefined };
   return { points };
 }
 

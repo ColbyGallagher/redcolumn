@@ -1167,7 +1167,8 @@ select[size] {
   overflow: auto;
 }
 
-.panel h2 {
+.panel h2,
+.dock-panel h2 {
   margin: 0;
   padding: 8px 10px;
   font-size: 11px;
@@ -1178,7 +1179,8 @@ select[size] {
   border-bottom: 1px solid var(--border);
 }
 
-.panel .empty {
+.panel .empty,
+.dock-panel .empty {
   padding: 10px;
   color: var(--muted);
 }
@@ -1437,6 +1439,31 @@ select[size] {
   padding: 0 2px;
 }
 
+.text-editor-bar .color-menu.swatch {
+  display: inline-flex;
+  align-items: center;
+}
+
+.text-editor-bar .color-field.glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 20px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.text-editor-bar .color-field.glyph:hover,
+.text-editor-bar .color-field.glyph.open {
+  outline: 0;
+  background: var(--border);
+}
+
 .text-editor-bar .swatch-button span {
   display: block;
   width: 12px;
@@ -1465,13 +1492,15 @@ select[size] {
   font-size: 11px;
 }
 
-.panel h2 {
+.panel h2,
+.dock-panel h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.panel h2 .btn {
+.panel h2 .btn,
+.dock-panel h2 .btn {
   text-transform: none;
   letter-spacing: 0;
 }
@@ -3177,6 +3206,26 @@ select[size] {
 
 .bottom-dock .dock-tablist {
   display: flex;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* A panel docked at the bottom fills the dock, as it fills a side panel. */
+.dock-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.dock-panel > * {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.dock-panel.rc-chrome > * {
+  overflow: hidden;
+  background: var(--surface-raised);
 }
 
 .bottom-dock .tabs .dock-width-toggle {
@@ -3349,7 +3398,8 @@ select[size] {
 
 /* While a panel is dragged: the rail or side panel it would dock at the end of. */
 .rail.drop-target,
-.panel.side.drop-target {
+.panel.side.drop-target,
+.bottom-dock.drop-target {
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
 }
@@ -3786,6 +3836,50 @@ select[size] {
   cursor: pointer;
 }
 
+.color-grid.saved {
+  grid-template-columns: repeat(5, 22px);
+}
+
+.color-swatch.empty {
+  display: block;
+  border-style: dashed;
+  background: transparent;
+  cursor: default;
+}
+
+.color-swatch.empty:hover {
+  outline: none;
+}
+
+.color-swatch.drop {
+  outline: 2px solid var(--accent);
+}
+
+/* A colour in a dialog or panel: a swatch that opens the colour menu. */
+.color-menu.swatch {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.color-field {
+  width: 28px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.color-field:hover:not(:disabled),
+.color-field.open {
+  outline: 2px solid var(--accent);
+}
+
+.color-field:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .color-swatch:hover {
   outline: 2px solid var(--accent);
 }
@@ -3816,12 +3910,35 @@ select[size] {
   background: var(--surface-active);
 }
 
+/* The colour wheel: red, green and blue blending round. It marks the custom colour picker. */
+.colour-wheel,
+.color-more input[type='color'] {
+  background: conic-gradient(#ff3b30, #ffcc00, #34c759, #00c7be, #0a84ff, #bf5af2, #ff3b30);
+}
+
+.colour-wheel {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
 .color-more input[type='color'] {
   width: 22px;
   height: 22px;
   padding: 0;
   border: 1px solid var(--border);
-  background: none;
+  border-radius: 50%;
+  appearance: none;
+}
+
+.color-more input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-more input[type='color']::-webkit-color-swatch {
+  border: 0;
+  background: transparent;
 }
 
 .color-hex {
@@ -5435,6 +5552,99 @@ select[size] {
   background: #fff;
 }
 
+/* The Quick Access Toolbar, beside the menus. */
+.qat {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  gap: 1px;
+  margin-inline: 4px;
+}
+
+.qat-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.qat-btn.text {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qat-btn:hover:not(:disabled),
+.qat-btn.active {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.qat-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.qat-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.qat-more {
+  min-width: 16px;
+  padding: 0 2px;
+  font-size: 10px;
+}
+
+@media (max-width: 720px) {
+  .qat {
+    display: none;
+  }
+}
+
+.customize-toolbars {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.customize-toolbars fieldset {
+  margin: 10px 0 0;
+}
+
+.ct-commands {
+  display: grid;
+  gap: 6px;
+}
+
+.ct-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.ct-list {
+  flex: 1;
+  min-width: 0;
+}
+
+.ct-buttons {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
 /* Markups list: search, Hide All, type icons and status history */
 .markups .markups-search {
   flex: none;
@@ -5516,7 +5726,8 @@ select[size] {
   padding: 0 6px 0 10px;
 }
 
-.panel .rc-title {
+.panel .rc-title,
+.dock-panel .rc-title {
   flex: 1;
   min-width: 0;
   margin: 0;

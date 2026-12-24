@@ -1,6 +1,10 @@
 import { msg } from '@nb/i18n';
+import { ColorMenu } from './ColorMenu';
+import { useCommitOnRequest } from './openEditors';
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTextStyle, contentBox, continueList, cssFont, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, shiftList, shiftSpans, styleRuns, textBlockShift, textLineHeight, textMeasurer, textPadding, textColor, toggleList, toggleSpanFlag, type ListKind, type Markup, type MarkupDocument, type Point, type SpanFlag, type StyledMeasure, type TextEdit, type TextSpan } from '@nb/markup';
+import { addRecentColor } from '../workspace/customColors';
+import { updateWorkspace } from '../workspace/profiles';
 import { readDom, readSelection, renderRuns, setSelection, type RichState } from './richEditorDom';
 import { settings, useSettings } from '../settings/settings';
 import type { TileViewer } from '../viewer/TileViewer';
@@ -59,8 +63,8 @@ const FORMAT_BUTTONS: { flag: SpanFlag; label: string; title: string }[] = [
   { flag: 'strikethrough', get label() { return msg('S'); }, get title() { return msg('Strikethrough (Ctrl+Shift+X)'); } },
 ];
 
-/** Colours offered for selected words; the last (undefined) goes back to the markup's own colour. */
-const SWATCHES = ['#000000', '#d92d20', '#e8710a', '#0b8043', '#1a73e8', '#9334e6'];
+/** The colour always offered on the bar for selected words; the colour menu has the rest. */
+const SWATCHES = ['#000000'];
 
 const LIST_BUTTONS: { kind: ListKind; label: string; title: string }[] = [
   { kind: 'bullet', get label() { return msg('•'); }, get title() { return msg('Bulleted list (Ctrl+Shift+8)'); } },
@@ -194,10 +198,29 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     apply({ ...s, spans: applySpanStyle(s.spans, 0, s.text.length, { [flag]: undefined }, s.text.length) });
   };
 
-  /** A colour for the selected words (or the whole markup when nothing in particular is selected); undefined goes back to the markup's own. */
-  const colorize = (color: string | undefined) => {
+  /**
+   * The selection when the colour menu was opened. The menu is outside the editor, so using it takes focus
+   * away: that must not end the edit, and the colour goes to the words that were selected.
+   */
+  const picking = useRef<RichState | null>(null);
+  const menuOpened = (open: boolean) => {
+    if (open) {
+      picking.current = current();
+      return;
+    }
+    const from = picking.current;
+    picking.current = null;
+    if (from && ref.current) {
+      ref.current.focus();
+      setSelection(ref.current, from.start, from.end);
+    }
+  };
+
+  const colorize = (color: string | undefined, from?: RichState) => {
     if (!ref.current) return;
-    const s = current();
+    // The colour joins the recent colours shared with every colour menu (the menu does that itself for its own picks).
+    if (color && !from && color !== '#000000') updateWorkspace((w) => ({ ...w, recentColors: addRecentColor(w.recentColors ?? [], color) }));
+    const s = from ?? current();
     const partial = s.start !== s.end && !(s.start === 0 && s.end === s.text.length);
     if (partial) {
       apply({ ...s, spans: applySpanStyle(s.spans, s.start, s.end, { color }, s.text.length) });
@@ -238,12 +261,13 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     };
     el.addEventListener('beforeinput', onBefore);
     const onSelect = () => {
-      if (document.activeElement === el) updatePressed();
+      if (el.ownerDocument.activeElement === el) updatePressed();
     };
-    document.addEventListener('selectionchange', onSelect);
+    const doc = el.ownerDocument;
+    doc.addEventListener('selectionchange', onSelect);
     return () => {
       el.removeEventListener('beforeinput', onBefore);
-      document.removeEventListener('selectionchange', onSelect);
+      doc.removeEventListener('selectionchange', onSelect);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -266,7 +290,11 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     padTop = Math.max(0, padTop + textBlockShift({ ...markup, style, text: typed.text, spans: typed.spans }, m.plain, m.styled) * scale);
   }
 
+  const done = useRef(false);
   const finish = () => {
+    // Once: a commit asked for can be followed by the blur.
+    if (done.current) return;
+    done.current = true;
     const now = ref.current ? readDom(ref.current, base()) : { text: markup.text ?? '', spans: markup.spans ?? [] };
     const text = now.text;
     const spans = now.spans;
@@ -279,6 +307,7 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     if (markup.type !== 'flowShape' && text.trim() === '') store.remove([markup.id]);
     onDone();
   };
+  useCommitOnRequest(finish);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -365,6 +394,17 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
             <span style={{ background: c }} />
           </button>
         ))}
+        <ColorMenu
+          swatch
+          glyph={<span className="colour-wheel" />}
+          label={msg('Text colour')}
+          title={msg('More text colours: the palette, recent and saved colours, any colour')}
+          short=""
+          icon={null}
+          value={null}
+          onOpenChange={menuOpened}
+          onChange={(c) => c && colorize(c, picking.current ?? undefined)}
+        />
         <button type="button" title={msg('Text colour: as the markup')} aria-label={msg('Automatic text colour')} onClick={() => colorize(undefined)}>
           A
         </button>
@@ -404,7 +444,10 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
           color: textColor(style),
           background: editorBackground({ ...markup, style }),
         }}
-        onBlur={finish}
+        onBlur={() => {
+          if (picking.current) return;
+          finish();
+        }}
         onKeyDown={onKeyDown}
         onInput={onInput}
         onPaste={onPaste}

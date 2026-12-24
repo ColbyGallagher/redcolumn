@@ -6,9 +6,10 @@ import type { AdvancedFilter, ColumnLayout, SortState } from '../columns/listCol
 import type { Tool } from '../markup/MarkupTools';
 import type { TaughtMark } from '../sheets/marks';
 import type { DrawingStandard } from '../sheets/standards';
-import { cleanCustomColors } from './customColors';
+import { cleanCustomColors, cleanRecentColors, cleanSavedColors, savedSlots } from './customColors';
 import { legacyFields, migrateDock, parseDock, type DockLayout } from './dockLayout';
 import { LEFT_TABS } from './panels';
+import type { RibbonLayout } from './toolbarLayout';
 
 /**
  * Profiles: a named arrangement of the workspace (which tools the toolbar shows, which
@@ -41,6 +42,8 @@ export interface ToolChestItem {
    * new markups in its look. Set from the tool's right-click menu; unset follows Preferences.
    */
   mode?: 'copy' | 'style';
+  /** In the Quick Tools set: the slot (index into QUICK_KEYS) it runs from. Unset takes the first free slot. */
+  quickSlot?: number;
   /** The page scale (metres per point) it was saved at, for tool sets that scale to the page. */
   metersPerPoint?: number;
   /** Drawn with the Cloud+ tool (a cloud, then a callout): `type` is its cloud. */
@@ -148,6 +151,10 @@ export interface WorkspaceState {
   registerTemplates?: RegisterTemplate[];
   /** Colors saved from the color pickers' "More colors…" (#rrggbb, newest first). */
   customColors?: string[];
+  /** The colours picked last in the colour menus, most recent first (one row of the saved-colours grid). */
+  recentColors?: string[];
+  /** The saved colours grid: its slots in order, empty ones null. */
+  savedColors?: (string | null)[];
   /** Custom Count tool symbols saved by the user (vector markups or pictures). */
   countSymbols?: CountSymbol[];
   /** The Markup Summary's choices (columns, sort, output) at its last export, as a .bcf without title or filters. */
@@ -158,6 +165,12 @@ export interface WorkspaceState {
    * and `markupsDocked` (what profiles held before it) in step. Unset in profiles from before it.
    */
   dock?: DockLayout;
+  /** The Quick Access Toolbar's commands by id; unset gives the default (workspace/toolbarLayout.ts). */
+  quickAccess?: string[];
+  /** The Quick Access Toolbar is hidden. */
+  hideQuickAccess?: boolean;
+  /** The ribbon's arrangement: groups hidden or reordered, and commands added to a tab. Unset takes the groups Preferences hid. */
+  ribbon?: RibbonLayout;
 }
 
 export type ToolbarStyle = 'simplified' | 'ribbon';
@@ -172,6 +185,10 @@ const RECENT_ID = 'recent';
 export const RECENT_TOOLS_ID = RECENT_ID;
 const RECENT_LIMIT = 12;
 
+/** The pinned Quick Tools set: its first tools run from the keys in QUICK_KEYS. */
+export const QUICK_TOOLS_ID = 'quick';
+export { QUICK_KEYS } from './quickSlots';
+
 /** The toolbar a new profile starts with; the rest are added from the toolbar's right-click menu. */
 export const DEFAULT_TOOLBAR_TOOLS: Tool[] = ['line', 'polyline', 'rect', 'ellipse', 'cloud', 'cloudPlus', 'pen', 'highlighter', 'text', 'callout', 'stamp'];
 
@@ -181,6 +198,7 @@ export const RIGHT_BY_DEFAULT: readonly string[] = ['model3dProps', 'model3dDisp
 export function defaultWorkspace(): WorkspaceState {
   return {
     toolChests: [
+      { id: QUICK_TOOLS_ID, name: 'Quick Tools', collapsed: false, view: 'icon', items: [] },
       { id: RECENT_ID, name: 'Recent Tools', collapsed: false, view: 'icon', items: [] },
       { id: crypto.randomUUID(), name: 'My Tools', collapsed: false, view: 'icon', items: [] },
     ],
@@ -226,7 +244,15 @@ function upgrade(state: Partial<WorkspaceState>): WorkspaceState {
     next.rightPanels = [...(state.rightPanels ?? []).filter((id) => !newRight.includes(id)), ...newRight];
     next.placedPanels = [...placed, ...newRight];
   }
+  // Profiles saved before Quick Tools get the set, first in the Tool Library.
+  if (!next.toolChests.some((t) => t.id === QUICK_TOOLS_ID)) {
+    next.toolChests = [{ id: QUICK_TOOLS_ID, name: 'Quick Tools', collapsed: false, view: 'icon', items: [] }, ...next.toolChests];
+  }
   if ('customColors' in state) next.customColors = cleanCustomColors(state.customColors);
+  if ('recentColors' in state) next.recentColors = cleanRecentColors(state.recentColors);
+  if ('savedColors' in state) next.savedColors = cleanSavedColors(state.savedColors);
+  // The old Custom row becomes the first saved colours.
+  else if (next.customColors?.length) next.savedColors = savedSlots(next.customColors);
   return next;
 }
 

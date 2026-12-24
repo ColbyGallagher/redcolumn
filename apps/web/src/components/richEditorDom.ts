@@ -114,7 +114,8 @@ export function readDom(root: HTMLElement, base: BaseTextStyle): { text: string;
 
 /** How many characters of text come before a point in the editor. */
 export function offsetAt(root: HTMLElement, node: Node, offset: number, base: BaseTextStyle): number {
-  const range = document.createRange();
+  // The editor can be in a second window, whose selection and ranges are its own document's.
+  const range = root.ownerDocument.createRange();
   range.setStart(root, 0);
   try {
     range.setEnd(node, offset);
@@ -128,7 +129,7 @@ export function offsetAt(root: HTMLElement, node: Node, offset: number, base: Ba
 
 /** The selection as offsets into the text, or null when it is not in the editor. */
 export function readSelection(root: HTMLElement, base: BaseTextStyle): { start: number; end: number } | null {
-  const sel = document.getSelection();
+  const sel = root.ownerDocument.getSelection();
   if (!sel || sel.rangeCount === 0 || !root.contains(sel.anchorNode) || !root.contains(sel.focusNode)) return null;
   const a = offsetAt(root, sel.anchorNode!, sel.anchorOffset, base);
   const b = offsetAt(root, sel.focusNode!, sel.focusOffset, base);
@@ -164,9 +165,9 @@ export function setSelection(root: HTMLElement, start: number, end: number) {
     };
     return find(root) ?? last;
   };
-  const sel = document.getSelection();
+  const sel = root.ownerDocument.getSelection();
   if (!sel) return;
-  const range = document.createRange();
+  const range = root.ownerDocument.createRange();
   const [sn, so] = locate(start);
   const [en, eo] = start === end ? [sn, so] : locate(end);
   range.setStart(sn, so);

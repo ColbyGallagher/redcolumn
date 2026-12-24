@@ -40,6 +40,7 @@ Settings marked with a small circle (○) are saved, imported and exported with 
 - **Signature** — **Password Time-out** (minutes a Digital ID stays unlocked after you type its password; 0 asks every time), **Back Up…** and **Restore…** for your Digital IDs and the certificates you trust, the digest **Algorithm** new signatures use, their **Format** (**PAdES**, the European standard that Acrobat and eIDAS validators check, or the older **PKCS #7** for old readers), and **Restrict changes that invalidate digital signatures** (changes that would rewrite a signed document are refused).
 - **Eraser** — its size, and **Erase Whole Markups**. See [Eraser](#tool-eraser).
 - **Tool Library** — how clicking a saved tool works. See [Use the Tool Library](#tool-library).
+- **Smart Fill** — how [Smart Fill](#smart-fill) reads scanned pages: **Speck Size**, **Scan Resolution**, **Largest Scan**, **Ink Contrast** and **Ink Darkness**.
 
 ## Sets
 

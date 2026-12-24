@@ -260,6 +260,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     this.doc.on('afterTransaction', (tr: Y.Transaction) => {
       // Edits made here, and undoing or redoing them (not loading, detection or other people's edits).
       if (tr.changed.size && (tr.origin === LOCAL || tr.origin === PORTAL || tr.origin === AI || tr.origin === this.undoManager)) this.edits++;
+      if (tr.changed.has(this.map as Y.AbstractType<any>)) this.lastEditOwn = tr.origin === LOCAL || tr.origin === PORTAL;
       // Portals: what this edit means for the other copies, worked out against the markups before it.
       const portalChanges = tr.origin === LOCAL && !this.fileStepping && this.portalSnapshot.length ? this.changedMarkups(tr) : null;
       if (tr.changed.size) this.refresh(tr.changed);
@@ -1382,14 +1383,19 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     }
   }
 
-  /** Sets one custom column's value on several markups as one undo step (empty clears it). */
+  /**
+   * Sets one custom column's value on several markups as one undo step (empty clears it). A markup
+   * whose field is linked to other markups is skipped, as the list and Properties do not let its
+   * value be typed over: the app would put the total back at the next sync. Unlink it first (the
+   * link is `fieldLinks[columnId]`; the app's own link updates go through `update`).
+   */
   setField(ids: Iterable<string>, columnId: string, value: string) {
     if (this.locked) return;
     this.undoManager.stopCapturing();
     this.doc.transact(() => {
       for (const id of ids) {
         const m = this.map.get(id);
-        if (!m || !this.mayEdit(m)) continue;
+        if (!m || !this.mayEdit(m) || m.fieldLinks?.[columnId]) continue;
         const fields = { ...m.fields };
         if (value === '') delete fields[columnId];
         else fields[columnId] = value;
@@ -1458,6 +1464,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     if (!plan.remove.length) return;
     this.doc.transact(() => {
       for (const id of plan.remove) this.map.delete(id);
+      // Fields that were linked to the removed markups.
+      for (const m of plan.put) this.map.set(m.id, m);
     }, LOCAL);
   }
 
@@ -1468,6 +1476,28 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   batch(fn: () => void) {
     if (this.locked) return;
     this.doc.transact(fn, LOCAL);
+  }
+
+  /** Whether the latest change to the markups was this person's own edit (not an undo, or someone else's). */
+  private lastEditOwn = false;
+
+  /**
+   * Runs edits that follow the change just made to the markups (custom column fields linked to
+   * other markups' values). After this person's own edit they join its undo step, so Undo takes
+   * both back together. After an undo or anyone else's change they are not undoable, as `follow`.
+   */
+  followLatest(fn: () => void) {
+    if (this.locked) return;
+    if (!this.lastEditOwn || this.undoManager.undoStack.length === 0) {
+      this.doc.transact(fn, DETECTION);
+      return;
+    }
+    // A change captured now joins the last undo step; afterwards capturing goes on as it was (a
+    // drag still in progress keeps adding to its step, a step the app ended stays ended).
+    const before = this.undoManager.lastChange;
+    this.undoManager.lastChange = Date.now();
+    this.doc.transact(fn, LOCAL);
+    this.undoManager.lastChange = before;
   }
 
   /**
@@ -1632,6 +1662,8 @@ function turnedWithPage(moved: Markup, was: Markup, quarterTurns: number): Marku
   if (!quarterTurns) return moved;
   const turned = (degrees = 0) => (degrees + quarterTurns * 90) % 360 || undefined;
   if (was.type === 'count') return { ...moved, markerRotation: turned(was.markerRotation) };
+  // A turned three-point arc's rotate grip turns with it.
+  if (was.type === 'arc' && was.pointsTurn) return { ...moved, pointsTurn: turned(was.pointsTurn) };
   if (was.type !== 'image' || moved.points.length !== 2) return moved;
   // The box keeps its own width and height about its new middle; its rotation carries the turn.
   const [a, b] = was.points as [Point, Point];

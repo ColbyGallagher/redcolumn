@@ -33,6 +33,7 @@ export { applyBookmarkTemplate, DEFAULT_BOOKMARK_TEMPLATE, parseBookmarkTemplate
 export { categoriesToXml, parseCategoriesXml, type RevuCategory, type RevuCategorySet } from './setCategories';
 export { parseBpx, type BpxColumn, type BpxCustomColumn, type BpxProfile } from './bpx';
 export * from './columns';
+export { markEditedLinks, remapLinkColumns, sameFieldValue, sanitizeFieldLinks, withoutLinksTo } from './fieldLinks';
 export * from './assemblies';
 export * from './portals';
 export * from './aiReview';

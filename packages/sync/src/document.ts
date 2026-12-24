@@ -1032,6 +1032,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         }
       }
 
+      // Fields that were linked to the removed markups lose those links in the same edit.
+      for (const next of plan.put) {
+        const prev = this.projectedMap.get(next.id);
+        if (prev) this.emitDiffIntoDraft(draft, prev, next, null);
+      }
+
       if (!draft.label) {
         draft.label = this.changeLabel({ kind: 'delete', count: plan.remove.length });
       }

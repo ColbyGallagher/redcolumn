@@ -61,10 +61,11 @@ for review: you are responsible for every line in it.
 ## What happens next
 
 - CI runs on every PR (`.github/workflows/ci.yml`): client-data guard, unsafe-pattern check, typecheck, unit tests,
-  build, bundle guard, dependency audit, desktop security scan, Windows, Mac and Linux packaging,
-  and the web end-to-end suite. Fork PRs run with read-only permissions and no secrets.
-- The Vercel preview shows **Authorization required to deploy** on PRs from forks until the
-  maintainer allows it. That is expected and is not a CI failure.
+  build, bundle guard, dependency audit, desktop security scan and the web end-to-end suite (once
+  the PR is no longer a draft). Fork PRs run with read-only permissions and no secrets. The Windows,
+  Mac and Linux installers are built once a day from `master` (`.github/workflows/packaging.yml`).
+- Vercel builds a preview only for branches named `preview/...`. On a fork's PR it may show
+  **Authorization required to deploy** until the maintainer allows it, which is not a CI failure.
 - The maintainer reviews and merges. There may be a round or two of changes.
 
 ## Security

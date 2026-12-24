@@ -1,9 +1,9 @@
 name: CI
 
 # Runs on every push and pull request: type checks, every package's tests (including the markup
-# tool tests), a production build, a dependency audit, a security scan of the desktop app, a
-# packaging build of the Windows, Mac and Linux installers, and the web end-to-end suite.
-# A red run means the push would break something.
+# tool tests), a production build, a dependency audit, a security scan of the desktop app, and the
+# web end-to-end suite (not on draft pull requests). The installers are built once a day, in
+# packaging.yml. A red run means the push would break something.
 #
 # Pull requests from forks run here on `pull_request`, with the read-only token below and no
 # secrets. Never switch to `pull_request_target` or `workflow_run` (for AI review bots or anything
@@ -12,12 +12,16 @@ on:
   push:
     branches: [master]
     tags: ['v*']
+  # ready_for_review: a draft skips the end-to-end suite, so marking it ready has to run CI again.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push replaces a pull request's run. Runs on master finish: with branches no longer
+  # required to be up to date, they are where two changes that break together show up.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Read-only: nothing here writes to the repository.
 permissions:
@@ -178,66 +182,13 @@ jobs:
           REQUIRE_POSTGRES_TESTS: '1'
         run: pnpm --filter @nb/server test
 
-  # The Mac and Linux installers are otherwise only built when a release tag is pushed, so a break
-  # in either would show up at release time. These build them on every push and pull request (free
-  # on a public repo) and run the tests on a second OS.
-  package-mac:
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Test
-        run: pnpm test
-
-      - name: Package DMGs
-        run: pnpm --filter @nb/desktop package:mac
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-
-  # The Windows installer, as release.yml builds it (unsigned, x64), plus the unit tests on Windows.
-  # Not a required check until it has a record of passing.
-  package-windows:
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Test
-        run: pnpm test
-
-      - name: Package installer
-        run: pnpm --filter @nb/desktop package
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-
   # The web end-to-end suite (e2e/README.md): Chromium against the dev server, in four shards.
-  # No secrets; the report is uploaded when a shard fails. Not a required check yet. Tests that are
+  # No secrets; the report is uploaded when a shard fails. Not a required check yet. Skipped while a
+  # pull request is a draft. Tests that are
   # known to fail are listed, with the reason, in e2e/quarantine.md. The desktop project still runs
   # only locally (pnpm e2e:desktop).
   e2e-web:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -272,28 +223,6 @@ jobs:
             e2e/playwright-report/
             e2e/test-results/
           retention-days: 14
-
-  package-linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Package AppImage
-        run: pnpm --filter @nb/desktop package:linux
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
   desktop-scan:
     runs-on: ubuntu-latest

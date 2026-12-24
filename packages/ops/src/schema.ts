@@ -45,6 +45,7 @@ const GEOMETRY_VALUES = {
   curves: Curves,
   rotation: Finite,
   markerRotation: Finite,
+  pointsTurn: Finite,
   depth: Finite,
   connect: v.record(KeySchema, JsonSchema),
 } satisfies Record<GeometryKey, v.GenericSchema>;

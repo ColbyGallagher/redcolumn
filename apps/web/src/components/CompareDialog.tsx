@@ -1,4 +1,5 @@
 import { msg, msgParts } from '@nb/i18n';
+import { ColorField } from './ColorMenu';
 import { keyed } from '../i18n/keyed';
 import { useEffect, useRef, useState } from 'react';
 import type { StoredFile } from '../storage/fileStore';
@@ -415,7 +416,7 @@ export function CompareDialog({ mode, files, openIds, currentId, currentPage, pr
         {overlay ? (
           <>
             <label className="row">
-              {keyed(msgParts('Old revision in{input}New revision in{input2}', { input: <input type="color" value={colors.old} aria-label={msg('Old revision colour')} onChange={(e) => setColors((c) => ({ ...c, old: e.target.value }))} />, input2: <input type="color" value={colors.new} aria-label={msg('New revision colour')} onChange={(e) => setColors((c) => ({ ...c, new: e.target.value }))} /> }))}
+              {keyed(msgParts('Old revision in{input}New revision in{input2}', { input: <ColorField value={colors.old} aria-label={msg('Old revision colour')} onChange={(picked) => setColors((c) => ({ ...c, old: picked }))} />, input2: <ColorField value={colors.new} aria-label={msg('New revision colour')} onChange={(picked) => setColors((c) => ({ ...c, new: picked }))} /> }))}
             </label>
             <label className="check">
               {keyed(msgParts('{input}Align pages automatically', { input: <input type="checkbox" checked={options.align} onChange={(e) => set({ align: e.target.checked })} /> }))}
@@ -512,7 +513,7 @@ export function CompareDialog({ mode, files, openIds, currentId, currentPage, pr
                   <option value="cloud">{msg('Clouds')}</option>
                   <option value="rect">{msg('Rectangles')}</option>
                 </select>
-                <input type="color" value={markup.color} aria-label={msg('Colour')} onChange={(e) => setMarkup((m) => ({ ...m, color: e.target.value }))} />
+                <ColorField value={markup.color} aria-label={msg('Colour')} onChange={(picked) => setMarkup((m) => ({ ...m, color: picked }))} />
               </label>
               <label className="check">
                 {keyed(msgParts('{input}Mark the old revision too', { input: <input type="checkbox" checked={markup.markOld} onChange={(e) => setMarkup((m) => ({ ...m, markOld: e.target.checked }))} /> }))}
