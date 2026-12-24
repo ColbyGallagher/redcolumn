@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { hash as argon2Hash, verify as argon2Verify, type Options as Argon2Options } from '@node-rs/argon2';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import type { Database } from './db.ts';
 import {
   clearFailedLogins,
@@ -256,7 +256,11 @@ export interface SessionClientInfo {
 }
 
 export type CredentialCheck =
-  | { ok: true; user: UserProfile }
+  /**
+   * `passwordHash` is the hash the password matched, for `withSignInAccount`. It is kept beside
+   * `user`, never inside it: `user` is sent to the client.
+   */
+  | { ok: true; user: UserProfile; passwordHash: string }
   /** `locked` is for the server log only: callers answer it exactly as a wrong password. */
   | { ok: false; locked: boolean };
 
@@ -293,6 +297,7 @@ export async function checkLoginCredentials(
   await refundLoginAttempt(db, attempt.reservation);
   return {
     ok: true,
+    passwordHash: attempt.user.password_hash,
     user: {
       id: attempt.user.id,
       email: attempt.user.email,
@@ -326,6 +331,51 @@ export async function verifyAccountPassword(
 }
 
 export { clearFailedLogins };
+
+// A sign-in takes a while: the password is checked, then something is created on the strength of
+// it. The account is checked again in the transaction that creates the session. So whatever a
+// sign-in creates, it creates in a transaction that first locks the account and looks again.
+//
+// Lock order: the users row before sessions, desktop_refresh_tokens, desktop_auth_codes and
+// totp_challenges, whose own order does not matter once it is held. A reset updates the users row
+// before revoking, in one transaction, so it and the FOR SHARE below wait for each other: the reset
+// revokes what was written first, or the sign-in sees the new hash. In the same way, ending a
+// desktop device or all sessions takes the row FOR NO KEY UPDATE, and a desktop refresh FOR SHARE.
+// A transaction holding FOR SHARE must not go on to update the users row or lock it FOR NO KEY
+// UPDATE, or two sign-ins of one account would deadlock.
+
+/**
+ * Locks the account FOR SHARE and returns it, or null if nothing may be created for it: it is gone
+ * or disabled, or its password hash is no longer `passwordHash`, the one that was checked. Pass
+ * null for a sign-in that does not rest on a password (single sign-on, an existing session, which
+ * the caller checks itself). A change that rehashes a password during sign-in has to hand the new
+ * hash on to here.
+ */
+export async function lockSignInAccount(trx: Transaction<Database>, userId: string, passwordHash: string | null) {
+  const row = await trx
+    .selectFrom('users')
+    .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at', 'password_hash'])
+    .where('id', '=', userId)
+    .forShare()
+    .executeTakeFirst();
+  if (!row || row.disabled_at !== null) return null;
+  const { password_hash: currentHash, ...account } = row;
+  if (passwordHash !== null && currentHash !== passwordHash) return null;
+  return account;
+}
+
+/** Runs `create` with the account locked as above, or returns null without running it. */
+export async function withSignInAccount<T>(
+  db: Kysely<Database>,
+  userId: string,
+  passwordHash: string | null,
+  create: (trx: Transaction<Database>, account: NonNullable<Awaited<ReturnType<typeof lockSignInAccount>>>) => Promise<T>,
+): Promise<T | null> {
+  return db.transaction().execute(async (trx) => {
+    const account = await lockSignInAccount(trx, userId, passwordHash);
+    return account ? create(trx, account) : null;
+  });
+}
 
 export async function createSession(
   db: Kysely<Database>,

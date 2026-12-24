@@ -1,10 +1,11 @@
 // Fixtures shared by the server's tests. Everything here is fictional.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { Kysely } from 'kysely';
+import { Kysely, PostgresDialect, type PostgresPool } from 'kysely';
+import type pg from 'pg';
 import type { WebSocket } from 'ws';
 import type { UserProfile } from './auth.ts';
-import type { Database, ProjectRole } from './db.ts';
+import { createPool, type Database, type ProjectRole } from './db.ts';
 import { createProject } from './projects.ts';
 
 export interface DocumentFixture {
@@ -138,4 +139,94 @@ export class FrameInbox {
     );
     return frame.message as Record<string, unknown>;
   }
+}
+
+/** A query held just after it ran, with its transaction (if any) still open. */
+export interface QueryPause {
+  /**
+   * Resolves with the Postgres backend that ran the query, once the query has run. Rejects if no
+   * query has matched after `PAUSE_TIMEOUT_MS`.
+   */
+  reached: Promise<number>;
+  release(): void;
+}
+
+const PAUSE_TIMEOUT_MS = 15_000;
+
+export interface PausableDb {
+  db: Kysely<Database>;
+  /** Holds the next query whose SQL matches. Each call holds one query. */
+  pause(pattern: RegExp): QueryPause;
+  /** Lets go of everything held or armed, so a failed test leaves no transaction open. */
+  releaseAll(): void;
+  close(): Promise<void>;
+}
+
+/** A database handle that puts two requests in a set order, without depending on timing. */
+export function createPausableDb(databaseUrl: string): PausableDb {
+  const pool = createPool(databaseUrl);
+  const armed: { pattern: RegExp; hit: (pid: number) => Promise<void> }[] = [];
+  const releases: (() => void)[] = [];
+  const timers: NodeJS.Timeout[] = [];
+  const wrapped = {
+    connect: async () => {
+      const client = await pool.connect();
+      return {
+        query: async (sql: string, parameters: unknown[]) => {
+          const result = await client.query(sql, parameters);
+          const at = armed.findIndex((entry) => entry.pattern.test(sql));
+          if (at >= 0) await armed.splice(at, 1)[0]!.hit((client as unknown as { processID: number }).processID);
+          return result;
+        },
+        release: () => client.release(),
+      };
+    },
+    end: () => pool.end(),
+  };
+  const db = new Kysely<Database>({ dialect: new PostgresDialect({ pool: wrapped as unknown as PostgresPool }) });
+  return {
+    db,
+    pause(pattern) {
+      let reach!: (pid: number) => void;
+      let release!: () => void;
+      const reached = new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`No query matched ${pattern}`)), PAUSE_TIMEOUT_MS);
+        timers.push(timer);
+        reach = (pid) => {
+          clearTimeout(timer);
+          resolve(pid);
+        };
+      });
+      // A pause that nothing waits on must not become an unhandled rejection.
+      reached.catch(() => {});
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      armed.push({ pattern, hit: (pid) => (reach(pid), gate) });
+      releases.push(release);
+      return { reached, release };
+    },
+    releaseAll() {
+      armed.length = 0;
+      for (const timer of timers.splice(0)) clearTimeout(timer);
+      for (const release of releases.splice(0)) release();
+    },
+    close: () => db.destroy(),
+  };
+}
+
+/**
+ * Waits until `work` has either finished or is waiting on a lock the backend `holder` holds, so a
+ * test can tell which without sleeping for long enough and hoping.
+ */
+export async function blockedOrDone(pool: pg.Pool, holder: number, work: Promise<unknown>): Promise<'blocked' | 'done'> {
+  let done = false;
+  const settle = () => (done = true);
+  work.then(settle, settle);
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    if (done) return 'done';
+    const waiting = await pool.query('SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))', [holder]);
+    if (waiting.rowCount) return 'blocked';
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('Neither finished nor waiting on the paused transaction');
 }
