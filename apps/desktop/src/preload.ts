@@ -137,6 +137,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
     select: (origin: string | null) => call('servers:select', origin),
     signIn: (origin: string) => call('servers:sign-in', origin),
     signOut: (origin: string) => call('servers:sign-out', origin),
+    locate: (origin: string) => call('servers:locate', origin),
     accessToken: (origin: string, forceRefresh?: boolean) => call('servers:access-token', origin, forceRefresh === true),
     reload: () => call('servers:reload'),
   },

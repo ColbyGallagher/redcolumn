@@ -518,6 +518,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('servers:select', (origin) => servers.select(origin === null || origin === undefined ? null : str(origin)));
   handle('servers:sign-in', (origin) => servers.signIn(str(origin)));
   handle('servers:sign-out', (origin) => servers.signOut(str(origin)));
+  handle('servers:locate', (origin) => servers.locate(str(origin)));
   handle('servers:access-token', (origin, forceRefresh) => servers.getAccessToken(str(origin), { forceRefresh: forceRefresh === true }));
   ipcMain.handle('servers:reload', (event) => {
     if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');

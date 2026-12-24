@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { PinStore, type HostAddress } from './pins';
+import { normalizePolicyServerOrigin } from './policy';
 import type { probeAnswering, ProbeResult } from './probe';
 import { makeTempDir } from './safe';
 import { DesktopServers, parseHostedServers, type DesktopServersOptions, type TokenCipher } from './servers';
@@ -25,7 +26,7 @@ async function profile(t: TestContext, config?: unknown, tokens?: Record<string,
   const configFile = path.join(dir, 'servers.json');
   if (config !== undefined) await fs.writeFile(configFile, typeof config === 'string' ? config : JSON.stringify(config));
   if (tokens) {
-    const entries = Object.fromEntries(Object.entries(tokens).map(([origin, refreshToken]) => [origin, { refreshToken, user }]));
+    const entries = Object.fromEntries(Object.entries(tokens).map(([key, refreshToken]) => [key, { refreshToken, user }]));
     await fs.writeFile(path.join(dir, 'server-tokens.bin'), `enc:${JSON.stringify(entries)}`);
   }
   return { dir, configFile, stored: async () => JSON.parse(await fs.readFile(configFile, 'utf8')) as { hosted?: unknown[] } };
@@ -134,7 +135,7 @@ test('load() pins the stored hosts, and only their requests use the hosted fetch
       selectedOrigin: 'https://office-pc:47321',
       hosted: [hostedEntry(A, 'office-pc:47321', '192.168.20.5:47321')],
     },
-    { 'https://office-pc:47321': 'hosted-refresh', 'https://review.example.com': 'ordinary-refresh' },
+    { [`host:${A}`]: 'hosted-refresh', 'https://review.example.com': 'ordinary-refresh' },
   );
   const node = recorder();
   const chromium = recorder();
@@ -158,10 +159,11 @@ test('load() pins the stored hosts, and only their requests use the hosted fetch
 });
 
 test('without a hosted fetch nothing is sent to a hosted server', async (t) => {
-  const p = await profile(t, { servers: [], hosted: [hostedEntry(A, 'office-pc:47321')] }, { 'https://office-pc:47321': 'hosted-refresh' });
+  const p = await profile(t, { servers: [], hosted: [hostedEntry(A, 'office-pc:47321')] }, { [`host:${A}`]: 'hosted-refresh' });
   const node = recorder();
   const { servers } = await open(p.dir, { fetchImpl: node.fetch });
-  assert.equal(await servers.getAccessToken('https://office-pc:47321'), null);
+  // Not null, which would say the person is signed out.
+  await assert.rejects(servers.getAccessToken('https://office-pc:47321'), /cannot be reached/);
   await servers.signOut('https://office-pc:47321');
   assert.deepEqual(node.calls, []);
 });
@@ -287,7 +289,7 @@ test('a stored ordinary server or preset leaves a hosted entry with its name unp
 
 test('when a server moves, the selection moves with it and is saved', async (t) => {
   const hosted = [hostedEntry(A, 'office-pc:47321')];
-  const p = await profile(t, { servers: ['https://review.example.com'], selectedOrigin: null, hosted }, { 'https://office-pc:47321': 'own-refresh' });
+  const p = await profile(t, { servers: ['https://review.example.com'], selectedOrigin: null, hosted }, { [`host:${A}`]: 'own-refresh' });
   const keys: Record<string, string> = { 'office-pc:47321': A };
   const { servers } = await open(p.dir, { probe: network(keys).probe });
   const addresses = ['office-pc:47321', '192.168.20.5:47321'];
@@ -296,8 +298,8 @@ test('when a server moves, the selection moves with it and is saved', async (t) 
   delete keys['office-pc:47321'];
   keys['192.168.20.5:47321'] = A;
   await servers.addHostedServer({ hostId: A, addresses });
-  // The sign-in stays with the old address, which may be another computer's by now.
-  assert.doesNotMatch(await fs.readFile(path.join(p.dir, 'server-tokens.bin'), 'utf8'), /office-pc/);
+  // The sign-in is the server's, so it goes with it.
+  assert.equal(servers.list().servers.find((s) => s.hostId === A)!.signedIn, true);
   assert.equal(servers.list().selectedOrigin, 'https://192.168.20.5:47321');
   assert.equal((await open(p.dir)).servers.list().selectedOrigin, 'https://192.168.20.5:47321');
 
@@ -308,27 +310,22 @@ test('when a server moves, the selection moves with it and is saved', async (t) 
 });
 
 test('a failed save puts back only that server, with its address and selection', async (t) => {
-  let failures = 0;
-  const flaky: TokenCipher = {
-    ...cipher,
-    encryptString: (plain) => {
-      if (failures-- > 0) throw new Error('disk full');
-      return cipher.encryptString(plain);
-    },
-  };
+  /** Makes the next save of a file fail. */
+  const failOnce = () =>
+    t.mock.method(fs, 'rename', async () => Promise.reject(new Error('disk full')), { times: 1 });
   const p = await profile(t);
   const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A, 'b-pc:47321': B, 'c-pc:47321': 'C'.repeat(43) });
-  const { servers, pinned } = await open(p.dir, { cipher: flaky, probe: net.probe });
+  const { servers, pinned } = await open(p.dir, { probe: net.probe });
   await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] });
   await servers.select('https://office-pc:47321');
 
-  failures = 1;
+  failOnce();
   await assert.rejects(servers.addHostedServer({ hostId: A, addresses: ['192.168.20.5:47321'] }), /disk full/);
   assert.deepEqual([pinned('office-pc'), pinned('192.168.20.5')], [[A], []]);
   assert.equal(servers.list().selectedOrigin, 'https://office-pc:47321');
 
   // One of two servers added at once fails to save; the other stays.
-  failures = 1;
+  failOnce();
   const names = ['b-pc', 'c-pc'];
   const results = await Promise.allSettled(
     [B, 'C'.repeat(43)].map((hostId, i) => servers.addHostedServer({ hostId, addresses: [`${names[i]}:47321`] })),
@@ -340,7 +337,7 @@ test('a failed save puts back only that server, with its address and selection',
 });
 
 test('a server added again keeps its address in use and its own sign-in', async (t) => {
-  const p = await profile(t, { servers: [], hosted: [hostedEntry(A, 'office-pc:47321')] }, { 'https://office-pc:47321': 'own-refresh' });
+  const p = await profile(t, { servers: [], hosted: [hostedEntry(A, 'office-pc:47321')] }, { [`host:${A}`]: 'own-refresh' });
   const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A });
   const { servers } = await open(p.dir, { probe: net.probe });
   const added = await servers.addHostedServer({ hostId: A, addresses: ['192.168.20.5:47321', 'office-pc:47321'] });
@@ -366,12 +363,142 @@ test('a new hosted server never gets a sign-in stored for its address, and remov
   const { servers, pinned } = await open(p.dir, { probe: net.probe, hostedFetch: chromium.fetch });
   await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321', '192.168.20.5:47321'] });
   assert.equal(await servers.getAccessToken('https://office-pc:47321'), null);
-  assert.equal(await fs.readFile(path.join(p.dir, 'server-tokens.bin'), 'utf8'), 'enc:{}');
+  // What an address had stored is not this server's, and is not sent to it.
   assert.deepEqual(chromium.calls, []);
+  assert.equal(servers.list().servers[0]!.signedIn, false);
 
   await servers.select('https://office-pc:47321');
   await servers.remove('https://office-pc:47321');
   assert.deepEqual([origins(servers), servers.allowedOrigins(), pinned('office-pc'), pinned('192.168.20.5')], [[], [], [], []]);
   assert.equal(servers.list().selectedOrigin, null);
   assert.equal((await p.stored()).hosted, undefined);
+});
+
+const TWO = ['office-pc:47321', '192.168.20.5:47321'];
+const moveTo = (keys: Record<string, string>, address: string) => {
+  for (const known of Object.keys(keys)) delete keys[known];
+  keys[address] = A;
+};
+const ordinary = 'https://review.example.com';
+
+async function moving(t: TestContext, options: Partial<DesktopServersOptions> = {}) {
+  const p = await profile(
+    t,
+    { servers: [ordinary], selectedOrigin: 'https://office-pc:47321', hosted: [hostedEntry(A, ...TWO)] },
+    { [`host:${A}`]: 'hosted-refresh', [ordinary]: 'ordinary-refresh' },
+  );
+  const keys: Record<string, string> = { 'office-pc:47321': A };
+  const net = network(keys);
+  const chromium = recorder();
+  const clock = { now: 1_000_000 };
+  const opened = await open(p.dir, { probe: net.probe, hostedFetch: chromium.fetch, now: () => clock.now, ...options });
+  return { ...opened, p, keys, net, chromium, clock };
+}
+
+test('a hosted server is found at another address, with its sign-in and selection', async (t) => {
+  const { servers, p, keys, chromium } = await moving(t);
+  moveTo(keys, '192.168.20.5:47321');
+
+  assert.deepEqual(await servers.locate('https://office-pc:47321'), { origin: 'https://192.168.20.5:47321' });
+  const listed = servers.list();
+  assert.equal(listed.selectedOrigin, 'https://192.168.20.5:47321');
+  assert.deepEqual(listed.servers.map((s) => [s.origin, s.hostId, s.signedIn]), [
+    [ordinary, null, true],
+    ['https://192.168.20.5:47321', A, true],
+  ]);
+  // A window that still has the old address gets the same sign-in, sent to the new one only.
+  assert.equal((await servers.getAccessToken('https://office-pc:47321'))?.accessToken, 'access');
+  assert.deepEqual(chromium.calls.map((c) => c.url), ['https://192.168.20.5:47321/api/auth/desktop/refresh']);
+  assert.match(String(chromium.calls[0]!.init?.body), /hosted-refresh/);
+
+  // servers.json holds origins as before, and the next start has the new one.
+  assert.equal((await p.stored() as { selectedOrigin?: string }).selectedOrigin, 'https://192.168.20.5:47321');
+  const tokens = JSON.parse((await fs.readFile(path.join(p.dir, 'server-tokens.bin'), 'utf8')).slice(4)) as object;
+  assert.deepEqual(Object.keys(tokens).sort(), [`host:${A}`, ordinary]);
+  // An older version reads each name as an origin: it leaves this one out and keeps the others.
+  assert.equal(normalizePolicyServerOrigin(`host:${A}`), null);
+  const again = (await open(p.dir)).servers.list();
+  assert.equal(again.selectedOrigin, 'https://192.168.20.5:47321');
+  assert.equal(again.servers[1]!.signedIn, true);
+});
+
+test('a wrong key or no answer moves nothing and sends nothing', async (t) => {
+  const { servers, keys, chromium, clock } = await moving(t);
+  for (const answering of [{ '192.168.20.5:47321': B }, {}] as Record<string, string>[]) {
+    for (const known of Object.keys(keys)) delete keys[known];
+    Object.assign(keys, answering);
+    clock.now += 60_000;
+    assert.deepEqual(await servers.locate('https://office-pc:47321'), { origin: 'https://office-pc:47321' });
+    assert.equal(servers.list().selectedOrigin, 'https://office-pc:47321');
+  }
+  assert.deepEqual(chromium.calls, []);
+});
+
+test('the address in use is kept while it answers, and only hosted servers are searched for', async (t) => {
+  const { servers, keys, net, clock } = await moving(t);
+  moveTo(keys, '192.168.20.5:47321');
+  await servers.locate('https://office-pc:47321');
+  // The first listed answers again, and the one in use still does.
+  keys['office-pc:47321'] = A;
+  clock.now += 60_000;
+  assert.deepEqual(await servers.locate('https://office-pc:47321'), { origin: 'https://192.168.20.5:47321' });
+  net.tried.length = 0;
+  assert.equal(await servers.locate(ordinary), null);
+  assert.equal(await servers.locate('https://elsewhere.example.com'), null);
+  assert.deepEqual(net.tried, []);
+});
+
+test('searches are shared, and not repeated at once', async (t) => {
+  const { servers, net, clock } = await moving(t);
+  await Promise.all([servers.locate('https://office-pc:47321'), servers.locate('https://192.168.20.5:47321')]);
+  assert.equal(net.tried.length, TWO.length);
+  clock.now += 9_000;
+  await servers.locate('https://office-pc:47321');
+  assert.equal(net.tried.length, TWO.length);
+  clock.now += 1_000;
+  await servers.locate('https://office-pc:47321');
+  assert.equal(net.tried.length, 2 * TWO.length);
+  // A clock set back.
+  clock.now -= 3_600_000;
+  await servers.locate('https://office-pc:47321');
+  assert.equal(net.tried.length, 3 * TWO.length);
+});
+
+test('a server removed while it is searched for stays removed', async (t) => {
+  let answer = () => {};
+  const held: typeof probeAnswering = (addresses) =>
+    new Promise((resolve) => (answer = () => resolve({ result: 'match', addresses: [addresses[1]!] })));
+  const { servers, p } = await moving(t, { probe: held });
+  const search = servers.locate('https://office-pc:47321');
+  await servers.remove('https://office-pc:47321');
+  answer();
+  assert.equal(await search, null);
+  assert.equal((await p.stored()).hosted, undefined);
+  assert.equal(servers.list().selectedOrigin, null);
+});
+
+test('two windows holding different addresses share one refresh', async (t) => {
+  const chromium = recorder();
+  const { servers } = await moving(t, { hostedFetch: chromium.fetch });
+  await Promise.all(TWO.map((address) => servers.getAccessToken(`https://${address}`, { forceRefresh: true })));
+  assert.equal(chromium.calls.length, 1);
+});
+
+test('a hosted server that cannot be asked is not a sign-out; an ordinary one is as before', async (t) => {
+  const down: typeof fetch = async () => {
+    throw new TypeError('fetch failed');
+  };
+  const busy: typeof fetch = async () => new Response('', { status: 503 });
+  for (const hostedFetch of [down, busy]) {
+    const { servers } = await moving(t, { hostedFetch, fetchImpl: hostedFetch });
+    await assert.rejects(servers.getAccessToken('https://office-pc:47321'), /cannot be reached/);
+    assert.equal(await servers.getAccessToken(ordinary), null);
+    assert.equal(servers.list().servers.every((s) => s.signedIn), true);
+  }
+});
+
+test('a managed policy keeps a hosted sign-in while one of its addresses is allowed', async (t) => {
+  const allowedServers = ['https://192.168.20.5:47321'];
+  const { servers } = await moving(t, { policy: { presetServers: [], allowedServers } });
+  assert.deepEqual(servers.list().servers.map((s) => [s.hostId, s.signedIn]), [[A, true]]);
 });
