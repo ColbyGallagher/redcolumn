@@ -39,7 +39,7 @@ import type { NotificationSink } from './notifications.ts';
 import type { NotificationDispatchDeps } from './notificationStore.ts';
 import { deriveOidcStateKey } from './oidc.ts';
 import { registerOidcRoutes } from './oidcRoutes.ts';
-import { InProcessJobRunner, registerPdfJobs, type JobRunner } from './pdfJob.ts';
+import { InProcessJobRunner, registerPdfJobs, type JobRunner, type PdfReading } from './pdfJob.ts';
 import { OpPipeline, type OpPipelineHooks } from './pipeline.ts';
 import { registerProcessRoutes } from './processRoutes.ts';
 import { registerProjectRoutes } from './projectRoutes.ts';
@@ -98,6 +98,7 @@ export interface BuildServerOptions {
   feedReader?: SyncHubOptions['feedReader'];
   blobStore?: BlobStore;
   jobRunner?: JobRunner;
+  pdfReading?: PdfReading;
   /** Non-BYPASSRLS Postgres role used for RLS-enforced review reads. */
   readerRole?: string;
   /** Secret used to derive the AEAD key for opaque stream cursors. */
@@ -179,7 +180,8 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     new InProcessJobRunner({
       onError: (err, job) => logger.error({ err, jobId: job.id, jobName: job.name }, 'Background job failed'),
     });
-  registerPdfJobs(jobRunner, { db, blobStore, logger, attempts: new PdfAttemptLog(config.blobDir, logger) });
+  const attempts = new PdfAttemptLog(config.blobDir, logger);
+  registerPdfJobs(jobRunner, { db, blobStore, logger, attempts, reading: options.pdfReading });
   registerReleaseJobs(jobRunner, { db, logger, notifications: notificationDeps, broadcaster });
 
   const app = Fastify({
@@ -564,9 +566,16 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     await registerUploadRoutes(uploads, { config, db, blobStore, jobRunner });
   });
 
+  // Before the server waits for requests and sockets still open, which a stopper may not sit out:
+  // no further PDF is started, and browsers are disconnected.
+  app.addHook('preClose', async () => {
+    // A connection still answering a request would otherwise be kept open long after its answer.
+    app.server.keepAliveTimeout = 1;
+    jobRunner.stop?.();
+    await ws.close();
+  });
   app.addHook('onClose', async () => {
     await jobRunner.close();
-    await ws.close();
   });
 
   return { app, broadcaster, pipeline, ws, blobStore, jobRunner, reviewStore };

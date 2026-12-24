@@ -81,7 +81,7 @@ describe('recovery after an interrupted stop (Postgres 17)', { skip: !DATABASE_U
   });
 
   after(async () => {
-    // Not `app.close()`, which would wait for reads that never finish.
+    // Closed by hand: these stand for processes that died, not ones stopped with `app.close()`.
     for (const server of abandoned) {
       await server.ws.close();
       server.app.server.closeAllConnections();
@@ -390,8 +390,8 @@ describe('recovery after an interrupted stop (Postgres 17)', { skip: !DATABASE_U
   const block = (path: string) => mkdirSync(`${path}.tmp`, { recursive: true });
 
   /**
-   * A start whose reads never answer, on a server that is never closed: stopping one waits for the
-   * PDF it is reading.
+   * A start whose reads never answer, on a server that is never closed, as one whose process died:
+   * a deliberate stop would take the attempt back.
    */
   async function recoverAndStick(): Promise<StoppingBlobStore> {
     const store = new StoppingBlobStore(blobDir);

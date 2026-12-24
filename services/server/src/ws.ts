@@ -480,9 +480,14 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
       for (const client of wss.clients) {
         client.close(1001, 'Server shutting down');
       }
+      // One that does not answer is not waited for.
+      const impatient = setTimeout(() => {
+        for (const client of wss.clients) client.terminate();
+      }, 1_000);
       await new Promise<void>((resolve) => {
         wss.close(() => resolve());
       });
+      clearTimeout(impatient);
       await hub.close();
     },
   };
