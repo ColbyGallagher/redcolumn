@@ -1,0 +1,2 @@
+export function copyMigrations(from: string, to: string): void;
+export function bareImports(code: string, parse: (code: string) => unknown): string[];

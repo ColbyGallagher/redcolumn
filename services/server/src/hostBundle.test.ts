@@ -5,15 +5,16 @@ import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createPool } from './db.ts';
 import { blankPdf } from './testSupport.ts';
+import { bareImports, copyMigrations } from '../../../apps/desktop/scripts/host-files.mjs';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
@@ -29,12 +30,66 @@ const SIZES = [
   { width: 612, height: 792 },
   { width: 842, height: 595 },
 ];
+const MIGRATIONS = new URL('../migrations/', import.meta.url);
+// Every name the server or its libraries could look for outside the bundle.
+const DECOYS = [
+  'bufferutil',
+  'utf-8-validate',
+  'pg-native',
+  'pg-cloudflare',
+  '@node-rs/argon2',
+  '@node-rs/argon2-win32-x64-msvc',
+  '@node-rs/argon2-linux-x64-gnu',
+  '@node-rs/argon2-wasm32-wasi',
+];
 
 /** This process's environment without what would change how the bundle runs or what it connects to. */
 function cleanEnv(): NodeJS.ProcessEnv {
-  const changes = /^(NODE_|PG|DATABASE_URL$|PDFIUM_WASM_PATH$|MIGRATIONS_DIR$|WEB_DIST_DIR$|AUTO_MIGRATE$)/i;
+  const changes = /^(NODE_|NAPI_|PG|DATABASE_URL$|PDFIUM_WASM_PATH$|MIGRATIONS_DIR$|WEB_DIST_DIR$|AUTO_MIGRATE$)/i;
   return Object.fromEntries(Object.entries(process.env).filter(([name]) => !changes.test(name)));
 }
+
+describe('building the bundle', () => {
+  it('writes migrations with LF line endings', () => {
+    const dir = makeTempDir('rc-host-sql-');
+    try {
+      writeFileSync(join(dir, '0001_first.sql'), 'CREATE TABLE a (\r\n  id int\r\n);\r\n');
+      writeFileSync(join(dir, 'notes.txt'), 'not a migration');
+      copyMigrations(dir, join(dir, 'out'));
+      assert.deepEqual(readdirSync(join(dir, 'out')), ['0001_first.sql']);
+      assert.equal(readFileSync(join(dir, 'out', '0001_first.sql'), 'utf8'), 'CREATE TABLE a (\n  id int\n);\n');
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it('sees each import of a module that is neither relative nor part of Node', async () => {
+    const vite = pathToFileURL(fileURLToPath(new URL('../../../apps/web/node_modules/vite/dist/node/index.js', import.meta.url))).href;
+    const { parseAst } = (await import(vite)) as { parseAst: (code: string) => unknown };
+    const code = [
+      "import a from 'alpha';",
+      "export * from 'beta';",
+      "import { readFile } from 'node:fs';",
+      "const b = __require('gamma'), c = __require('fs'), d = require('./near.node');",
+      "const e = createRequire(import.meta.url)('delta');",
+      'await import(`epsilon`);',
+      "const text = 'require(\"not-code\")'; // require('a-comment')",
+    ].join('\n');
+    assert.deepEqual(bareImports(code, parseAst).sort(), ['alpha', 'beta', 'delta', 'epsilon', 'gamma']);
+  });
+
+  it('says which platforms it knows when asked for another', async () => {
+    const dir = makeTempDir('rc-host-arch-');
+    try {
+      await assert.rejects(
+        promisify(execFile)(process.execPath, [BUILD, `--out=${join(dir, 'host')}`, '--arch=ia32']),
+        /cannot be bundled for [a-z0-9]+-ia32\. It can be for win32-x64,/,
+      );
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+});
 
 describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not set' : false }, () => {
   const dbName = `rc_bundle_${randomBytes(4).toString('hex')}`;
@@ -44,11 +99,28 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
   let server: ChildProcess | undefined;
   let base: string;
   let output = '';
+  /** Every decoy that runs adds its name to this file. */
+  let loaded: string;
+  let decoy: string;
+
+  /** Puts a module of each name in a node_modules folder above the bundle. */
+  function plantDecoys() {
+    loaded = join(root, 'loaded.txt');
+    const source = (name: string) => `require('node:fs').appendFileSync(${JSON.stringify(loaded)}, ${JSON.stringify(`${name}\n`)});\n`;
+    for (const name of DECOYS) {
+      const dir = join(root, 'node_modules', name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'index.js'), source(name));
+    }
+    decoy = join(root, 'decoy.cjs');
+    writeFileSync(decoy, source('NAPI_RS_NATIVE_LIBRARY_PATH'));
+  }
 
   before(async () => {
     root = makeTempDir('rc-host-bundle-');
     host = join(root, 'host');
     await promisify(execFile)(process.execPath, [BUILD, `--out=${host}`]);
+    plantDecoys();
 
     const admin = createPool(DATABASE_URL!);
     await admin.query(`CREATE DATABASE ${dbName}`);
@@ -59,7 +131,17 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
 
     server = spawn(process.execPath, [join(host, 'dist', 'hosted.mjs')], {
       cwd: root,
-      env: { ...cleanEnv(), DATABASE_URL: databaseUrl, HOST: '127.0.0.1', PORT: '0', BLOB_DIR: join(root, 'blobs'), COOKIE_SECURE: 'false' },
+      env: {
+        ...cleanEnv(),
+        DATABASE_URL: databaseUrl,
+        HOST: '127.0.0.1',
+        PORT: '0',
+        BLOB_DIR: join(root, 'blobs'),
+        COOKIE_SECURE: 'false',
+        // Blank is not set.
+        PDFIUM_WASM_PATH: '  ',
+        NAPI_RS_NATIVE_LIBRARY_PATH: decoy,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     server.stdout!.on('data', (chunk) => (output += String(chunk)));
@@ -95,7 +177,8 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
 
   /** Runs one admin task through the bundled entry. */
   async function hostAdmin(request: object): Promise<Record<string, unknown>> {
-    const child = spawn(process.execPath, [join(host, 'dist', 'host-admin.mjs')], { cwd: root, env: cleanEnv() });
+    const env = { ...cleanEnv(), NAPI_RS_FORCE_WASI: 'true' };
+    const child = spawn(process.execPath, [join(host, 'dist', 'host-admin.mjs')], { cwd: root, env });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => (stdout += String(chunk)));
@@ -165,5 +248,50 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
       revision.pages.map((page: { width: number; height: number }) => ({ width: page.width, height: page.height })),
       SIZES,
     );
+  });
+
+  it('ships each migration with LF line endings and otherwise as it is', () => {
+    const names = readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql'));
+    assert.deepEqual(readdirSync(join(host, 'migrations')).sort(), names.sort());
+    for (const name of names) {
+      const shipped = readFileSync(join(host, 'migrations', name), 'utf8');
+      assert.ok(!shipped.includes('\r'), name);
+      assert.equal(shipped, readFileSync(new URL(name, MIGRATIONS), 'utf8').replaceAll('\r\n', '\n'), name);
+    }
+  });
+
+  it('loads no module from a node_modules folder above it', async () => {
+    // pg asks for pg-native only when told to, and then there is none.
+    const env = { ...cleanEnv(), NODE_PG_FORCE_NATIVE: '1' };
+    const admin = promisify(execFile)(process.execPath, [join(host, 'dist', 'host-admin.mjs')], { cwd: root, env, timeout: 30_000 });
+    admin.child.stdin!.end('{}');
+    const ended = await admin.then(() => '', (err: Error) => err.message);
+    // The server and the admin tasks above ran with the decoys there too.
+    assert.equal(existsSync(loaded) ? readFileSync(loaded, 'utf8') : '', '');
+    assert.match(ended, /Cannot find module 'pg-native'/);
+  });
+
+  /** Runs a bundled server that is expected to end without listening. */
+  function startRefused(bundle: string, env: NodeJS.ProcessEnv) {
+    return promisify(execFile)(process.execPath, [join(bundle, 'dist', 'hosted.mjs')], {
+      cwd: root,
+      env: { ...cleanEnv(), DATABASE_URL: databaseUrl, HOST: '127.0.0.1', PORT: '0', BLOB_DIR: join(root, 'blobs'), ...env },
+      timeout: 30_000,
+    });
+  }
+
+  it('does not start with a PDFIUM_WASM_PATH it cannot use', async () => {
+    const empty = join(root, 'empty.wasm');
+    writeFileSync(empty, '');
+    for (const path of [join(root, 'absent.wasm'), empty]) {
+      await assert.rejects(startRefused(host, { PDFIUM_WASM_PATH: path }), /Cannot load PDFium from/, path);
+    }
+  });
+
+  it('does not start without the PDFium it ships with', async () => {
+    const copy = join(root, 'without-pdfium');
+    cpSync(host, copy, { recursive: true });
+    rmSync(join(copy, 'pdfium.wasm'));
+    await assert.rejects(startRefused(copy, {}), /Cannot load PDFium from .*pdfium\.wasm/);
   });
 });
