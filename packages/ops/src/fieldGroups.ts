@@ -99,6 +99,7 @@ export const MARKUP_FIELD_GROUPS = {
   takeoffApproval: 'prop',
   ai: 'prop',
   capture: 'prop',
+  photos: 'prop',
   attachment: 'prop',
   popup: 'prop',
 
