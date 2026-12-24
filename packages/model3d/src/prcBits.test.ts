@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { deflateSync, constants } from 'node:zlib';
 import { PrcBitReader, PrcBitWriter } from './prcBits.ts';
 import { inflateZlib } from './inflate.ts';
+import { evalSchema, readSchemas } from './prcSchema.ts';
 
 test('bits go from the high bit of each byte down; unsigned integers a byte at a time behind a 1 bit', () => {
   // 5: 1, 00000101, 0 -> 1000 0010 10(00 0000)
@@ -95,6 +96,28 @@ test('a damaged zlib stream fails its checksum', () => {
   const z = new Uint8Array(deflateSync(new TextEncoder().encode('tessellation '.repeat(50)), { level: 0 }));
   z[20] = z[20]! ^ 1;
   assert.throws(() => inflateZlib(z), /checksum/);
+});
+
+test('an extension schema reads the fields added after this reader\'s version, and skips older ones', () => {
+  // Schema for type 2 (base with graphics), as newer Acrobat versions write it: in a block for version
+  // 15083, if the integer read equals 1, the fields of type 802 (two unsigned integers) follow. A
+  // block for version 8000 (already known) is skipped.
+  const w = new PrcBitWriter();
+  const tokens2 = [19, 39, 1, 20, 15083, 17, 37, 26, 1, 4, 6, 802, 21, 20, 8000, 3, 21, 21];
+  const tokens802 = [19, 20, 15083, 3, 3, 21, 21];
+  w.uint(2).uint(2).uint(tokens2.length);
+  for (const t of tokens2) w.uint(t);
+  w.uint(802).uint(tokens802.length);
+  for (const t of tokens802) w.uint(t);
+  // The data: integer 1, then 7 and 9; then integer 0 (no extra fields); then a marker.
+  w.int(1).uint(7).uint(9).int(0).uint(42);
+  const r = new PrcBitReader(w.finish());
+  const schemas = readSchemas(r);
+  assert.deepEqual([...schemas.keys()], [2, 802]);
+  evalSchema(schemas, 2, r);
+  evalSchema(schemas, 2, r);
+  evalSchema(schemas, 303, r); // no schema for this type: nothing read
+  assert.equal(r.uint(), 42);
 });
 
 const bytesOf = (bits: string) => {
