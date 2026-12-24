@@ -22,9 +22,9 @@ import {
   readCapped,
   verifySha512,
 } from './mac-update.ts';
-import os from 'node:os';
+import { makeTempDir } from './safe.ts';
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rc-macupd-'));
+const tmp = () => makeTempDir('rc-macupd-');
 /** The install script runs under /bin/sh on a Mac or Linux; there is none to run it on Windows. */
 const sh = { skip: process.platform === 'win32' ? 'needs /bin/sh' : false };
 const sha = (bytes: string | Uint8Array) => createHash('sha512').update(bytes).digest('base64');
@@ -136,10 +136,12 @@ test('only a download/ address names the release version when a redirect gets th
 });
 
 test('the update runs with a fixed PATH and keeps only TMPDIR', () => {
+  // unsafe-ok: test data, a hostile PATH that must be replaced; nothing is created there
   assert.deepEqual(installEnv({ PATH: '/tmp/evil:/usr/bin', TMPDIR: '/var/folders/x/T/', HOME: '/Users/a', DYLD_INSERT_LIBRARIES: '/x' }), {
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     TMPDIR: '/var/folders/x/T/',
   });
+  // unsafe-ok: test data, a hostile PATH that must be replaced; nothing is created there
   assert.deepEqual(installEnv({ PATH: '/tmp/evil' }), { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' });
 });
 
