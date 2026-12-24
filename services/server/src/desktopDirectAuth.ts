@@ -5,15 +5,16 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
+import { lockSignInAccount, withSignInAccount } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
-import { desktopTokenResponse, issueDesktopTokens, lockDesktopUser, type DesktopTokenPair } from './desktopAuth.ts';
+import { desktopTokenResponse, issueDesktopTokens, type DesktopTokenPair } from './desktopAuth.ts';
 import { acceptInvite, previewInvite } from './invites.ts';
 import { authRateLimit, beginPasswordSignIn, lockoutPolicyOf } from './loginFlow.ts';
 import type { NotificationSink } from './notifications.ts';
 import type { EmailTransport } from './smtpMailer.ts';
 import type { TotpKeys } from './totp.ts';
-import { verifyMfaChallenge } from './totpStore.ts';
+import { isTotpEnabled, verifyMfaChallenge } from './totpStore.ts';
 
 /** Far more than any of these requests needs. */
 const BODY_LIMIT = 16 * 1024;
@@ -66,12 +67,19 @@ export function registerDesktopDirectRoutes(app: FastifyInstance, options: Deskt
   const { config, db, totpKeys } = options;
   const route = { config: authRateLimit(config), bodyLimit: BODY_LIMIT, onRequest: refusePages };
 
-  /** Tokens for a user whose sign-in just succeeded, or null if the account was disabled since. */
-  const signIn = (userId: string, deviceName: string): Promise<DesktopTokenPair | null> =>
-    db.transaction().execute(async (trx) => {
-      const user = await lockDesktopUser(trx, userId);
-      if (!user || user.disabled_at !== null) return null;
-      return issueDesktopTokens(trx, user, { deviceName });
+  /**
+   * Tokens for a sign-in that was just checked, or null if the account has changed since: disabled,
+   * another password, or, where no second factor was checked (`passwordOnly`), one now turned on.
+   */
+  const signIn = (
+    userId: string,
+    passwordHash: string,
+    passwordOnly: boolean,
+    deviceName: string,
+  ): Promise<DesktopTokenPair | null> =>
+    withSignInAccount(db, userId, passwordHash, async (trx, account) => {
+      if (passwordOnly && (await isTotpEnabled(trx, userId))) return null;
+      return issueDesktopTokens(trx, account, { deviceName });
     });
 
   app.post('/api/auth/desktop/password', route, async (request, reply) => {
@@ -94,7 +102,7 @@ export function registerDesktopDirectRoutes(app: FastifyInstance, options: Deskt
         expires_at: step.challengeExpiresAt.toISOString(),
       });
     }
-    const tokens = await signIn(step.user.id, deviceName);
+    const tokens = await signIn(step.user.id, step.passwordHash, true, deviceName);
     if (!tokens) return reply.code(401).send({ error: 'invalid_credentials' });
     return reply.code(200).send(desktopTokenResponse(tokens));
   });
@@ -108,7 +116,7 @@ export function registerDesktopDirectRoutes(app: FastifyInstance, options: Deskt
 
     const checked = await verifyMfaChallenge(db, totpKeys, lockoutPolicyOf(config), challengeToken, code);
     if (!checked.ok) return reply.code(401).send({ error: checked.reason });
-    const tokens = await signIn(checked.userId, deviceName);
+    const tokens = await signIn(checked.userId, checked.passwordHash, false, deviceName);
     if (!tokens) return reply.code(401).send({ error: 'invalid_challenge' });
     return reply.code(200).send(desktopTokenResponse(tokens));
   });
@@ -137,9 +145,10 @@ export function registerDesktopDirectRoutes(app: FastifyInstance, options: Deskt
       password,
       sessionTtlMs: config.sessionTtlMs,
       signInNewAccount: async (trx, userId) => {
-        const user = await lockDesktopUser(trx, userId);
-        if (!user) throw new Error('The new account is missing');
-        tokens = await issueDesktopTokens(trx, user, { deviceName });
+        // Made by this transaction, so nothing else can have changed it: no password to compare.
+        const account = await lockSignInAccount(trx, userId, null);
+        if (!account) throw new Error('The new account is missing');
+        tokens = await issueDesktopTokens(trx, account, { deviceName });
       },
       notifications: options.notifications,
       emailTransport: options.emailTransport,

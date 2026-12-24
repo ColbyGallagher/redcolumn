@@ -192,7 +192,10 @@ export async function lockDesktopUser(trx: Transaction<Database>, userId: string
     .executeTakeFirst();
 }
 
-/** Writes a new refresh token family and its first access session for a user locked as above. */
+/**
+ * Writes a new refresh token family and its first access session. The account must be locked in this
+ * transaction: as above, or by `withSignInAccount` in auth.ts.
+ */
 export async function issueDesktopTokens(
   trx: Transaction<Database>,
   userRow: NonNullable<Awaited<ReturnType<typeof lockDesktopUser>>>,
