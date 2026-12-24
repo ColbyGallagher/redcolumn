@@ -14,7 +14,7 @@ interface Stream {
 }
 
 interface Connection {
-  emit(event: 'error', err: Error): boolean;
+  emit(event: string, ...args: unknown[]): boolean;
   attachListeners(stream: Stream): void;
   stream: Stream;
 }
@@ -23,6 +23,8 @@ interface ClientInternals {
   _connecting: boolean;
   saslSession: unknown;
   connection: Connection;
+  on(event: 'error', listener: () => void): void;
+  _handleAuthSASL(msg: unknown): void;
   _handleAuthCleartextPassword(msg: unknown): void;
   _handleAuthMD5Password(msg: unknown): void;
   _handleAuthSASLFinal(msg: unknown): void;
@@ -31,14 +33,28 @@ interface ClientInternals {
 
 const Base = pg.Client as unknown as new (config?: string | pg.ClientConfig) => ClientInternals;
 
-export function scramClient(onRefused: () => void = () => {}): typeof pg.Client {
+/** `onRefused` is told once of each client's refusal, with why: the message holds no secret. */
+export function scramClient(onRefused: (reason: Error) => void = () => {}): typeof pg.Client {
   class ScramClient extends Base {
     private proved = false;
     private refused = false;
+    private checking = false;
+    private reason: Error | undefined;
 
     constructor(config?: string | pg.ClientConfig) {
       super(config);
+      // pg-pool takes its listener off a client while it is checked out, and a connection that fails
+      // then would be an uncaughtException. The query under way, or the next one, fails instead.
+      this.on('error', () => {});
       const connection = this.connection;
+      // pg's own refusals of what the database sends, such as a wrong server signature, carry no code.
+      const report = connection.emit;
+      connection.emit = (event, ...args) => {
+        if (event === 'error' && this.checking) {
+          this.reason = Object.assign(args[0] as Error, { code: SIGN_IN_REFUSED });
+        }
+        return report.call(connection, event, ...args);
+      };
       const attach = connection.attachListeners;
       // pg reads what arrives in a 'data' listener and throws there for an authentication code it does
       // not know, which would end the process.
@@ -65,7 +81,23 @@ export function scramClient(onRefused: () => void = () => {}): typeof pg.Client 
       this.connection.stream.destroy();
       if (this.refused) return;
       this.refused = true;
-      onRefused();
+      onRefused(this.reason ?? err);
+    }
+
+    /** Runs one of pg's steps of the sign-in, marking what it refuses. */
+    private check(step: () => void): void {
+      this.checking = true;
+      try {
+        step();
+      } finally {
+        this.checking = false;
+      }
+    }
+
+    override _handleAuthSASL(msg: unknown): void {
+      this.check(() => super._handleAuthSASL(msg));
+      // pg could not start SCRAM: the database offered only mechanisms it does not know.
+      if (this.reason) this.refuse();
     }
 
     override _handleAuthCleartextPassword(): void {
@@ -77,10 +109,11 @@ export function scramClient(onRefused: () => void = () => {}): typeof pg.Client 
     }
 
     override _handleAuthSASLFinal(msg: unknown): void {
-      const started = Boolean(this.saslSession);
-      super._handleAuthSASLFinal(msg);
+      // pg would read a session it never made.
+      if (!this.saslSession) return this.refuse();
+      this.check(() => super._handleAuthSASLFinal(msg));
       // Cleared only once the database's signature has been checked.
-      if (started && this.saslSession === null) this.proved = true;
+      if (this.saslSession === null) this.proved = true;
       else this.refuse();
     }
 

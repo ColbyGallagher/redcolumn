@@ -61,6 +61,9 @@ export async function databaseProxy(databaseUrl: string) {
         return;
       }
       received.push(chunk);
+      // Anything after its sign-in means the client took it for a database: hanging up makes the
+      // test fail instead of wait.
+      if ((asked === 'forged' && messages > 3) || (asked === 'unproved' && messages > 2)) return void socket.destroy();
       // A real client that gave something away waits for an answer: hanging up lets its test fail.
       if (asked === 'clear' || asked === 'md5' || asked === 'trust') socket.destroy();
       // Lets the client in without proving that it knows the password.

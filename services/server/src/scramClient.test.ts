@@ -12,12 +12,17 @@ describe('the SCRAM-only pg client', () => {
       try {
         database.become(asked);
         let refused = 0;
-        const client = new (scramClient(() => refused++))({ connectionString: database.url, connectionTimeoutMillis: 5000, query_timeout: 5000 });
-        client.on('error', () => {});
+        let reason = '';
+        const client = new (scramClient((err) => {
+          refused++;
+          reason = err.message;
+        }))({ connectionString: database.url, connectionTimeoutMillis: 5000, query_timeout: 5000 });
         const attempt = client.connect().then(() => client.query('SELECT 1'));
-        await assert.rejects(attempt, asked === 'early-final' || asked === 'forged' ? Error : { code: SIGN_IN_REFUSED });
+        await assert.rejects(attempt, { code: SIGN_IN_REFUSED });
         // At once, not when the other end goes on to do something else.
         assert.equal(refused, 1);
+        assert.match(reason, asked === 'forged' ? /SASL/ : /other than SCRAM-SHA-256/);
+        assert.ok(!reason.includes('fictional-password'), reason);
         // Anything it was about to send has arrived by now.
         await new Promise((resolve) => setTimeout(resolve, 100));
         database.assertNothingGiven(asked);
@@ -28,6 +33,24 @@ describe('the SCRAM-only pg client', () => {
       }
     });
   }
+
+  // pg-pool takes its own listener off a client while it is checked out, as here.
+  it('loses its connection during a query without ending the process', { skip: !DATABASE_URL && 'DATABASE_URL is not set' }, async () => {
+    const database = await databaseProxy(DATABASE_URL!);
+    try {
+      const client = new (scramClient())({ connectionString: database.url });
+      await client.connect();
+      const query = assert.rejects(client.query('SELECT pg_sleep(5)'));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      database.become('gone');
+      await query;
+      // The socket closes after the query has failed.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      client.end().catch(() => {});
+    } finally {
+      database.close();
+    }
+  });
 
   it('signs in to a database that asks for SCRAM', { skip: !DATABASE_URL && 'DATABASE_URL is not set' }, async () => {
     const client = new (scramClient())({ connectionString: DATABASE_URL });
