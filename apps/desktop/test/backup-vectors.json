@@ -1,0 +1,32 @@
+{
+  "backupKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "recoveryKey": "404142434445464748494a4b4c4d4e4f50515253",
+  "recoveryKeyShown": "810M-4GT4-8N34-EJ29-995M-RKAE-9X85-2MJK-992D",
+  "repoId": "606162636465666768696a6b6c6d6e6f",
+  "wrapSalt": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+  "wrapNonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+  "fileSalt": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+  "repoFile": "{\n  \"version\": 1,\n  \"repoId\": \"606162636465666768696a6b6c6d6e6f\",\n  \"kdf\": \"hkdf-sha256\",\n  \"wrapSalt\": \"808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f\",\n  \"wrappedKey\": \"a0a1a2a3a4a5a6a7a8a9aaab56fc97c669dc8c6a27b471ca04aafbe6f71d663a441eed3e572451187a2b35f9753fafe9ab4c8b2de9e310493901486d\",\n  \"mac\": \"a4df7d9b4879aee3e287f6fa35fff5f1549c02577e6532d4f49c0c435d86295a\",\n  \"sha256\": \"73ae40f5bd5a1de812f1fc07ee2f6ba15fc5e68106cc0d9e15f43b36d6f829a4\"\n}\n",
+  "objects": {
+    "text": {
+      "content": "46696374696f6e616c2064726177696e673a20506c616e20412d3130310a",
+      "name": "0cc28df4d83556efcbc51c54975426af6a328acee24950f3e58b0265a67eb87e",
+      "sealed": "5243424b0101c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf417ecdc8d18581042c053a43c4cc5dfa6ab28bbc7df23e76c88c9544945770cae81876512f5bf35a9af5cee41028"
+    },
+    "empty": {
+      "name": "65560e7aa46fd294ec215c8a8eeaf002d24198a81f94fa34895357bd36c531be",
+      "sealed": "5243424b0101c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf089e83fac2fc0812ab2c2f492860cd0c"
+    },
+    "threeChunks": {
+      "length": 2097155,
+      "name": "31a911618cc334a836c4883f58cd4ab02ec0e6f93ed458cc7ca4227d65ab4d64",
+      "sealedLength": 2097241,
+      "sealedSha256": "afa34231cb6da4cf64f58bd751f4cd874204c1c461c6fec0fa8d155526398866"
+    }
+  },
+  "snapshot": {
+    "name": "20300102T030405Z-0123456789abcdef",
+    "content": "{\"version\":1,\"note\":\"the bytes of a snapshot, not a whole one\"}",
+    "sealed": "5243424b0102c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf7c35d8d9ca99860a2e07640089995afb79ed89d633e73833a9c3dd00c02ef0c57c413400694f1daccf37cd28e0c5a5b69822ec5c6b0e2b072ca2db317d4565931041be03be59683573344272dea8a7"
+  }
+}
