@@ -28,9 +28,9 @@ const missing = async (): Promise<Uint8Array> => {
 };
 
 /** A zip holding only xl/workbook.xml, stored or deflated: all sheetNames reads. */
-function workbookZip(sheets: string[], deflate = false): Uint8Array {
+function workbookZip(sheets: string[], deflate = false, padding = ''): Uint8Array {
   const name = Buffer.from('xl/workbook.xml');
-  const xml = Buffer.from(`<workbook xmlns="x"><sheets>${sheets.map((s, i) => `<sheet name="${s.replace(/&/g, '&amp;')}" sheetId="${i + 1}"/>`).join('')}</sheets></workbook>`);
+  const xml = Buffer.from(`<workbook xmlns="x"><sheets>${sheets.map((s, i) => `<sheet name="${s.replace(/&/g, '&amp;')}" sheetId="${i + 1}"/>`).join('')}</sheets>${padding}</workbook>`);
   const data = deflate ? deflateRawSync(xml) : xml;
   const local = Buffer.alloc(30);
   local.writeUInt32LE(0x04034b50, 0);
@@ -59,6 +59,20 @@ test('sheetNames reads the sheets of an .xlsx', () => {
   assert.deepEqual(sheetNames(workbookZip(['Markups'])), ['Markups']);
   assert.deepEqual(sheetNames(workbookZip(['Markups', 'Totals & notes'], true)), ['Markups', 'Totals & notes']);
   assert.equal(sheetNames(new Uint8Array([1, 2, 3])), null);
+});
+
+test('sheetNames does not read a workbook.xml far larger than any real one, deflated or stored', () => {
+  // 20 MB of spaces deflate to about 20 KB; a real workbook.xml is a few kilobytes.
+  const bomb = workbookZip(['Markups'], true, ' '.repeat(20 * 1024 * 1024));
+  assert.ok(bomb.length < 100_000);
+  assert.equal(sheetNames(bomb), null);
+  assert.equal(sheetNames(workbookZip(['Markups'], false, ' '.repeat(17 * 1024 * 1024))), null);
+});
+
+test('sheetNames stays quick on a workbook.xml full of unclosed sheet tags', () => {
+  const started = Date.now();
+  assert.deepEqual(sheetNames(workbookZip(['Markups'], true, '<sheet '.repeat(60_000))), ['Markups']);
+  assert.ok(Date.now() - started < 2000);
 });
 
 const never = async () => assert.fail('not expected');

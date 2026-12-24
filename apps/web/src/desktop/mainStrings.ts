@@ -29,6 +29,7 @@ export function mainProcessStrings(): Record<string, string> {
     'Choose where the Excel workbook goes': msg('Choose where the Excel workbook goes'),
     'Choose the client’s register file': msg('Choose the client’s register file'),
     'Save the filled-in register': msg('Save the filled-in register'),
+    'Choose the workbook to link': msg('Choose the workbook to link'),
     'Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.': msg('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
     'redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.': msg(
       'redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.',
