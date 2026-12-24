@@ -19,7 +19,7 @@ import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 interface Bridge {
   redcolumn: {
     servers: {
-      signIn(origin: string): Promise<unknown>;
+      signIn(server: string): Promise<unknown>;
       list(): Promise<{ selectedOrigin: string | null; servers: { hostId: string | null; user: { email: string } | null }[] }>;
     };
   };
@@ -199,7 +199,7 @@ test('a hosted server changes address with changes waiting: each is sent once, b
       },
       { port: server.port, email, password: PASSWORD },
     );
-    await page.evaluate((o) => (window as unknown as Bridge).redcolumn.servers.signIn(o), origin(portA));
+    await page.evaluate((o) => (window as unknown as Bridge).redcolumn.servers.signIn(o), `host:${hostIdOf(key)}`);
     await page.reload();
     await page.waitForSelector('.menubar');
 

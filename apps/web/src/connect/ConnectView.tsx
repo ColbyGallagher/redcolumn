@@ -430,7 +430,8 @@ export function ConnectView({
     setFormError(null);
     setSubmitting(true);
     try {
-      const result = await desktopServers.signIn(config.origin);
+      // Named by its key, not `config.origin`: a hosted server may have left that address.
+      const result = await desktopServers.signIn(workspace.storageKey);
       noteSignIn();
       workspace.signedIn(result.user);
     } catch (err) {

@@ -268,7 +268,8 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
               client={workspace.client}
               project={project}
               currentUserId={user.id}
-              serverOrigin={config.origin}
+              // Invitation links name where a hosted server is now.
+              serverOrigin={workspace.remoteServer?.origin ?? config.origin}
               onProjectAccessLost={(message) => {
                 setMembersOpen(false);
                 setAccessError(message ?? null);

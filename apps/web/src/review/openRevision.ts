@@ -2,7 +2,7 @@ import { msg } from '@nb/i18n';
 import type { Markup } from '@nb/markup';
 import { IndexedDbSyncPersistence, SyncDocument, WsSyncTransport, type SyncDocumentOptions, type SyncPersistence } from '@nb/sync';
 import { ServerClientError } from '../connect/client';
-import { createDesktopSocket, desktopSocketUrl } from '../connect/desktopServer';
+import { desktopServerConnection, desktopSocketUrl } from '../connect/desktopServer';
 import { desktop } from '../desktop/host';
 import { holdInMemory, type StoredFile } from '../storage/fileStore';
 import { openLocal, sealLocal } from '../storage/localCrypto';
@@ -81,14 +81,8 @@ function createTransport(userId: string): WsSyncTransport {
     return new WsSyncTransport({
       url: desktopSocketUrl(server.origin),
       userId,
-      // Asked for each time: a hosted server may have moved since the transport was made.
-      createSocket: () =>
-        createDesktopSocket(
-          desktopSocketUrl(server.origin),
-          (force) => desktopServers.accessToken(server.origin, force),
-          undefined,
-          () => void server.relocate?.(),
-        ),
+      // Made each time, at the address a hosted server has then.
+      createSocket: () => desktopServerConnection(server, desktopServers).socket(),
       checkSessionEnded: async () => (await serverWorkspace.fetch('/auth/me', { cache: 'no-store' })).status === 401,
     });
   }

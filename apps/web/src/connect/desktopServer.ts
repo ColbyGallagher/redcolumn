@@ -2,7 +2,7 @@ import { WS_SESSION_ENDED, type WebSocketLike } from '@nb/sync';
 import type { DesktopAccessTokenResult, DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
 import type { AppConfig, ServerModeConfig } from './config.ts';
 import { LOCAL_MODE_CONFIG } from './config.ts';
-import { storageKeyOf, type ServerAddress } from './serverAddress.ts';
+import { serverToken, type ServerAddress } from './serverAddress.ts';
 
 export type DesktopFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -51,9 +51,9 @@ export function createDesktopServerFetch(
   };
 
   const send = async (input: string, init?: RequestInit): Promise<Response> => {
-    const url = resolveUrl(input);
     const current = await getAccessToken(false);
-    const res = await sendWithToken(url, init, current?.accessToken ?? null);
+    // Resolved after: getting the token brings a hosted server's address up to date.
+    const res = await sendWithToken(resolveUrl(input), init, current?.accessToken ?? null);
     if (res.status !== 401) return res;
 
     // Access token may have expired or been rotated; ask the main process to refresh once.
@@ -61,7 +61,7 @@ export function createDesktopServerFetch(
     if (!refreshed?.accessToken || refreshed.accessToken === current?.accessToken) {
       return res;
     }
-    return sendWithToken(url, init, refreshed.accessToken);
+    return sendWithToken(resolveUrl(input), init, refreshed.accessToken);
   };
 
   return async (input: string, init?: RequestInit): Promise<Response> => {
@@ -87,7 +87,8 @@ export type BrowserWebSocketCtor = new (url: string, protocols?: string | string
  * `redcolumn-bearer.<token>`), avoiding tokens in URLs or cookies.
  */
 export function createDesktopSocket(
-  wsUrl: string,
+  /** As a function, read once the token has been got: a hosted server's address may change until then. */
+  wsUrl: string | (() => string),
   getAccessToken: (forceRefresh?: boolean) => Promise<DesktopAccessTokenResult | null>,
   SocketCtor?: BrowserWebSocketCtor,
   /** Told when the server gave no answer, or the connection was lost. */
@@ -127,7 +128,7 @@ export function createDesktopSocket(
         wrapper.onclose?.({ code: WS_SESSION_ENDED });
         return;
       }
-      const sock = new Ctor(wsUrl, [WS_DESKTOP_SUBPROTOCOL, `redcolumn-bearer.${token.accessToken}`]);
+      const sock = new Ctor(typeof wsUrl === 'string' ? wsUrl : wsUrl(), [WS_DESKTOP_SUBPROTOCOL, `redcolumn-bearer.${token.accessToken}`]);
       inner = sock;
       sock.onopen = (ev) => {
         for (const msg of queued.splice(0)) sock.send(msg);
@@ -149,25 +150,53 @@ export function createDesktopSocket(
 }
 
 /**
+ * The requests, socket and sign-out of the server a window is on, all naming it to the main process
+ * by its key (see serverAddress.ts).
+ */
+export function desktopServerConnection(
+  server: ServerAddress,
+  bridge: Pick<DesktopServersBridge, 'accessToken' | 'signOut'>,
+  fetchImpl: DesktopFetchLike = fetch,
+) {
+  const token = (forceRefresh?: boolean) => serverToken(server, bridge, forceRefresh);
+  return {
+    server,
+    fetchImpl: createDesktopServerFetch(server, token, fetchImpl),
+    signOut: () => bridge.signOut(server.storageKey),
+    socket: (SocketCtor?: BrowserWebSocketCtor): WebSocketLike =>
+      createDesktopSocket(() => desktopSocketUrl(server.origin), token, SocketCtor, () => void server.relocate?.()),
+  };
+}
+
+/** How long a hosted server's address is given before the others are tried: a computer that has left one may never refuse. */
+const HOSTED_ANSWER_MS = 4000;
+
+/**
  * Loads `/config.json` from a desktop-configured review server origin.
  * Falls back to a valid `ServerModeConfig` for `origin` when offline so cached server projects
  * remain accessible until the server is reachable again.
  */
 export async function loadDesktopServerConfig(
-  origin: string,
+  server: string | ServerAddress,
   fetchImpl: DesktopFetchLike = fetch,
-  storageKey: string = origin.replace(/\/+$/, ''),
+  answerMs: number = HOSTED_ANSWER_MS,
 ): Promise<ServerModeConfig> {
-  const base = origin.replace(/\/+$/, '');
-  // Left out for an ordinary server, which is kept under its origin.
-  const kept = storageKey === base ? {} : { storageKey };
+  const address: ServerAddress = typeof server === 'string' ? { storageKey: server, origin: server } : server;
+  // Read when used: looking for a hosted server may move it.
+  const base = () => address.origin.replace(/\/+$/, '');
+  const init: RequestInit = { method: 'GET', credentials: 'omit', cache: 'no-store', headers: { accept: 'application/json' } };
+  // A hosted server is asked as for its other requests, so that one which has moved is found. No token: anyone may read this.
+  const hosted = () =>
+    createDesktopServerFetch(
+      address,
+      async () => {
+        await address.refresh?.();
+        return null;
+      },
+      (url, sent) => fetchImpl(url, { ...sent, signal: AbortSignal.timeout(answerMs) }),
+    )('/config.json', init);
   try {
-    const res = await fetchImpl(`${base}/config.json`, {
-      method: 'GET',
-      credentials: 'omit',
-      cache: 'no-store',
-      headers: { accept: 'application/json' },
-    });
+    const res = await (address.relocate ? hosted() : fetchImpl(`${base()}/config.json`, init));
     if (res.ok) {
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (
@@ -180,8 +209,7 @@ export async function loadDesktopServerConfig(
       ) {
         return {
           mode: 'server',
-          origin: base,
-          ...kept,
+          origin: base(),
           version: data.version,
           auth: { local: (data.auth as { local: boolean }).local },
         };
@@ -192,8 +220,7 @@ export async function loadDesktopServerConfig(
   }
   return {
     mode: 'server',
-    origin: base,
-    ...kept,
+    origin: base(),
     version: '',
     auth: { local: true },
   };
@@ -206,8 +233,7 @@ export async function resolveDesktopAppConfig(
 ): Promise<AppConfig> {
   const state = await bridge.list();
   if (!state.selectedOrigin) return LOCAL_MODE_CONFIG;
-  const hostId = state.servers.find((s) => s.origin === state.selectedOrigin)?.hostId;
-  return loadDesktopServerConfig(state.selectedOrigin, fetchImpl, storageKeyOf(state.selectedOrigin, hostId));
+  return loadDesktopServerConfig(state.selectedOrigin, fetchImpl);
 }
 
 export type ServerSelection = Pick<DesktopServersState, 'servers' | 'selectedOrigin'>;

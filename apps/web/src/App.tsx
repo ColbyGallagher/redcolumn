@@ -3,7 +3,7 @@ import { keyed } from './i18n/keyed';
 import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
-import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChanged, type ServerSelection } from './connect/desktopServer';
+import { desktopServerConnection, loadDesktopServerConfig, onDesktopServerChanged, type ServerSelection } from './connect/desktopServer';
 import { serverAddress } from './connect/serverAddress';
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -1140,12 +1140,8 @@ export function App() {
           return;
         }
         const server = serverAddress(origin, servers.find((s) => s.origin === origin)?.hostId, desktopServers);
-        serverWorkspace.configureDesktopServer({
-          server,
-          fetchImpl: createDesktopServerFetch(server, (force) => desktopServers.accessToken(server.origin, force)),
-          signOut: () => desktopServers.signOut(server.origin),
-        });
-        const cfg = await loadDesktopServerConfig(origin, fetch, server.storageKey);
+        serverWorkspace.configureDesktopServer(desktopServerConnection(server, desktopServers));
+        const cfg = await loadDesktopServerConfig(server);
         if (live) setAppConfig(cfg);
         void serverWorkspace.check();
       };
