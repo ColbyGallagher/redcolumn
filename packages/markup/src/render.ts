@@ -373,6 +373,36 @@ export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureL
   });
 }
 
+/** A measurement label line's width, from the label font's standard metrics (as export measures it). */
+export function labelWidthOf(m: Markup): (s: string) => number {
+  const { size } = labelStyle(m);
+  const rough = (s: string) => s.length * size * 0.6;
+  return standardMeasure(m.style.fontFamily, m.style.bold ?? true, !!m.style.italic, size, rough) ?? rough;
+}
+
+/**
+ * True if `p` is on one of the labels a markup draws: a measurement's total and segment lengths
+ * (each label's box, turned with it), or a Dimension's text; within `tolerance`. A label moved off
+ * the line is still part of its markup, so clicking it picks the markup.
+ */
+export function labelHit(m: Markup, p: Point, scale: Scale | undefined, tolerance: number, widthOf: (s: string) => number = labelWidthOf(m)): boolean {
+  const inBox = (at: readonly number[], angle: number, w: number, h: number) => {
+    const [gx, gy] = [p[0] - at[0]!, p[1] - at[1]!];
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    return Math.abs(gx * cos + gy * sin) <= w / 2 + tolerance && Math.abs(-gx * sin + gy * cos) <= h / 2 + tolerance;
+  };
+  const { size } = labelStyle(m);
+  // The labels drawing shows: the total, then each segment's (none while the label is hidden).
+  const whole = measurementLabel(m, scale);
+  if ((whole ? [whole, ...segmentLabels(m, scale)] : []).some((l) => {
+    const { w, h } = labelBox(l.lines, size, widthOf);
+    return inBox(l.at, l.angle, w, h);
+  })) return true;
+  const dim = dimensionText(m);
+  // Its text is set at its own size: the label's widths scaled to it.
+  return !!dim && inBox(dim.at, dim.angle, (widthOf(dim.text) * dim.size) / size, dim.size * 1.2);
+}
+
 /**
  * Where the knob that drags a measurement's label (its total) sits: just under the text. None for a
  * Length or Dimension (their text has its own knobs, see `labelHandles`), a manual quantity (its tag is

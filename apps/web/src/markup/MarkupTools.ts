@@ -99,6 +99,7 @@ import {
   dimensionLine,
   labelHandles,
   labelMoveKnob,
+  labelHit,
   segmentCount,
   segmentLabels,
   markupSnapPoints,
@@ -6279,12 +6280,13 @@ export class MarkupTools implements ViewerOverlay {
     return (selects ? hits.find((m) => m.id === this.cycled) : undefined) ?? hits[0];
   }
 
-  /** Every markup under `p` on the current page, topmost first. */
+  /** Every markup under `p` on the current page, topmost first: on its shape, or on a label it draws (moved off the line or not). */
   private hitsAt(p: Point, pageIndex = this.page): Markup[] {
     const tol = this.hitPx / this.viewer.zoomFor(pageIndex);
+    const store = this.store;
     return this.pageMarkups(pageIndex)
       .reverse()
-      .filter((m) => hitTest(m, p, tol));
+      .filter((m) => hitTest(m, p, tol) || (!!store && labelHit(m, p, store.scaleOf(m), tol / 2)));
   }
 
   /** The partner markup of a Cloud+ pair (a cloud's callout, or a callout's cloud), or null. */
