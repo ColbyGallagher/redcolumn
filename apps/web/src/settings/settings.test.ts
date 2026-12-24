@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_SCALE, formatArea, formatLength, SCALE_PRESETS } from '@nb/measure';
+import { DEFAULT_SCALE, formatArea, formatLength, formatVolume, SCALE_PRESETS } from '@nb/measure';
 
 // settings.ts reads localStorage when it loads: preferences saved before grid spacing followed the units.
 const store = new Map<string, string>([['nb.settings', JSON.stringify({ unitSystem: 'metric', gridSize: 0.25, gridUnit: 'in' })]]);
@@ -96,6 +96,39 @@ test('pages with no scale use the default units', () => {
   assert.equal(DEFAULT_SCALE.areaUnit, 'm');
 });
 
+test("areas follow Preferences › Units › Area whatever unit the page's scale or its measurements use", () => {
+  settings.set({ unitSystem: 'metric', lengthUnit: 'mm', areaUnit: 'm' });
+  const base = { ...preset('1:100'), unit: 'mm' as const, precision: 2 };
+  // 2.5 m² is 2,500,000 mm²: a scale saying mm², or saying nothing beside mm lengths, still shows m².
+  assert.equal(formatArea(2.5, { ...base, areaUnit: 'mm' }), '2.50 m²');
+  assert.equal(formatArea(2.5, base), '2.50 m²');
+  // Bluebeam's own wording for mm² does not name m², so m² is written the usual way.
+  assert.equal(formatArea(2.5, { ...base, areaUnit: 'mm', areaLabel: { unit: 'mm', label: 'sq mm' } }), '2.50 m²');
+  // A change of preference applies at once: 2.5 m² is 25,000 cm².
+  settings.set({ areaUnit: 'cm' });
+  assert.equal(formatArea(2.5, base), '25,000.00 cm²');
+  // A page drawn in the other system keeps its own units (Preferences only offer this system's).
+  const feet = preset('1/8" = 1\'-0"');
+  assert.match(formatArea(1, feet), / sf$/);
+  settings.set({ areaUnit: 'm' });
+});
+
+test("volumes follow Preferences › Units › Volume whatever unit the page's scale or its measurements use", () => {
+  settings.set({ unitSystem: 'metric', lengthUnit: 'mm', areaUnit: 'm', volumeUnit: 'm' });
+  const base = { ...preset('1:100'), unit: 'mm' as const, precision: 2 };
+  // 1.5 m³ is 1,500,000,000 mm³: a scale saying mm³, or saying nothing beside mm lengths, still shows m³.
+  assert.equal(formatVolume(1.5, { ...base, volumeUnit: 'mm' }), '1.50 m³');
+  assert.equal(formatVolume(1.5, { ...base, areaUnit: 'mm' }), '1.50 m³');
+  // Bluebeam's own wording for mm³ does not name m³, so m³ is written the usual way.
+  assert.equal(formatVolume(1.5, { ...base, volumeUnit: 'mm', volumeLabel: { unit: 'mm', label: 'cu mm' } }), '1.50 m³');
+  // A change of preference applies at once: 1.5 m³ is 1,500,000 cm³.
+  settings.set({ volumeUnit: 'cm' });
+  assert.equal(formatVolume(1.5, base), '1,500,000.00 cm³');
+  // A page drawn in the other system keeps its own units (Preferences only offer this system's).
+  assert.match(formatVolume(1, preset('1/8" = 1\'-0"')), / cf$/);
+  settings.set({ volumeUnit: 'm' });
+});
+
 test('zoomToSearchResults defaults to true and parses from exported preferences', () => {
   assert.equal(DEFAULT_SETTINGS.zoomToSearchResults, true);
   assert.deepEqual(settings.parse(JSON.stringify({ settings: { zoomToSearchResults: false } })), { zoomToSearchResults: false });
@@ -109,6 +142,27 @@ test('centreSearchResults defaults to true and parses from exported preferences'
 test('pickboxCursor defaults to false and parses from exported preferences', () => {
   assert.equal(DEFAULT_SETTINGS.pickboxCursor, false);
   assert.deepEqual(settings.parse(JSON.stringify({ settings: { pickboxCursor: true } })), { pickboxCursor: true });
+});
+
+const { TUNING_LIMITS, clampTuning } = await import('./settings.ts');
+
+test('a tuning number is held within its limits, and the default replaces a non-number', () => {
+  const { min, max } = TUNING_LIMITS.connectInLineTolerance;
+  assert.equal(clampTuning('connectInLineTolerance', -3), min);
+  assert.equal(clampTuning('connectInLineTolerance', 1000), max);
+  assert.equal(clampTuning('connectInLineTolerance', 0), 0, 'zero is allowed');
+  assert.equal(clampTuning('connectInLineTolerance', 2.5), 2.5);
+  assert.equal(clampTuning('connectInLineTolerance', 'x'), DEFAULT_SETTINGS.connectInLineTolerance);
+  assert.equal(clampTuning('connectInLineTolerance', Number.NaN), DEFAULT_SETTINGS.connectInLineTolerance);
+});
+
+test('settings.set and settings.parse hold tuning numbers within their limits', () => {
+  settings.set({ connectInLineTolerance: 9999 });
+  assert.equal(settings.get().connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.max);
+  settings.set({ connectInLineTolerance: -1 });
+  assert.equal(settings.get().connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.min);
+  assert.equal(settings.parse(JSON.stringify({ settings: { connectInLineTolerance: 500 } })).connectInLineTolerance, TUNING_LIMITS.connectInLineTolerance.max);
+  settings.set({ connectInLineTolerance: DEFAULT_SETTINGS.connectInLineTolerance });
 });
 
 test('the toolbar keeps its wrapping layout unless One Row is switched on', () => {

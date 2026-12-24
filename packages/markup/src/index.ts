@@ -33,6 +33,7 @@ export { applyBookmarkTemplate, DEFAULT_BOOKMARK_TEMPLATE, parseBookmarkTemplate
 export { categoriesToXml, parseCategoriesXml, type RevuCategory, type RevuCategorySet } from './setCategories';
 export { parseBpx, type BpxColumn, type BpxCustomColumn, type BpxProfile } from './bpx';
 export * from './columns';
+export { markEditedLinks, remapLinkColumns, sameFieldValue, sanitizeFieldLinks, withoutLinksTo } from './fieldLinks';
 export * from './assemblies';
 export * from './portals';
 export * from './aiReview';
@@ -100,6 +101,7 @@ export {
 } from './bookmarks';
 export { markupAnchor, scaleOfMarkup, viewportAt, viewportRectFromCorners, type Viewport } from './viewports';
 export { importGeoRegions, isGeoViewport, projectionOfWkt } from './geo';
+export { attachReplies, existingMarkupFor, markupNamed, type LooseReply } from './replyAttach';
 export { isSpace, spaceName, spaceOf, spacePath, spacesContaining, spaceTree } from './spaces';
 export { legendRows, legendSymbol, type LegendRow } from './legend';
 export {
