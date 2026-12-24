@@ -33,6 +33,8 @@ export interface PdfInspectJobPayload {
   revisionId: string;
   sha256: string;
   sheetSuggestions: SheetSuggestion[];
+  /** Set by startup recovery: a revision left `processing` by a stopped server is claimed too. */
+  resume?: boolean;
 }
 
 export type JobHandler<TPayload = unknown> = (payload: TPayload) => Promise<void>;
@@ -255,10 +257,22 @@ export interface PdfJobDeps {
   db: Kysely<Database>;
   blobStore: BlobStore;
   logger?: Logger;
+  /** Told when a PDF is started and finished, so that one which stops the server can be noticed. */
+  attempts?: { begin(revisionId: string): boolean; end(revisionId: string): void };
 }
 
-function truncateError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
+/** PDFium and the page checks start their messages this way; file and database errors do not. */
+function isAboutPdf(err: unknown): err is Error {
+  return err instanceof Error && err.message.startsWith('PDF');
+}
+
+/**
+ * What is kept in the database, where members can read it. Only a message about the PDF itself is
+ * kept; any other (a file or database error, say) may name a server path and goes to the log alone.
+ */
+function storedError(err: unknown): string {
+  if (!isAboutPdf(err)) return 'The server could not read this file';
+  const raw = err.message;
   return raw.length > MAX_ERROR_MESSAGE_LENGTH ? `${raw.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...` : raw;
 }
 
@@ -278,7 +292,7 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     .updateTable('revisions')
     .set({ processing_status: 'processing', processing_error: null })
     .where('id', '=', payload.revisionId)
-    .where('processing_status', '=', 'pending')
+    .where('processing_status', 'in', payload.resume ? ['pending', 'processing'] : ['pending'])
     .returning('id')
     .executeTakeFirst();
 
@@ -287,6 +301,13 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     return;
   }
 
+  const recorded = deps.attempts?.begin(payload.revisionId) ?? true;
+  if (!recorded && payload.resume) {
+    // The server may have stopped on this PDF before. Uncounted, it could do so at every start.
+    // The revision stays `processing`, so a later start takes it up.
+    logger?.warn({ revisionId: payload.revisionId }, 'Left a PDF unread until an attempt can be recorded');
+    return;
+  }
   try {
     const pages = await readPdfMetadataFromBlob(blobStore, payload.projectId, payload.sha256);
     if (pages.length === 0) {
@@ -400,7 +421,12 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       'PDF page inspection completed',
     );
   } catch (err) {
-    const message = truncateError(err);
+    if (payload.resume && !isAboutPdf(err)) {
+      // `failed` is for good, and the drive may only be away or the permissions wrong.
+      logger?.warn({ err, revisionId: payload.revisionId }, 'Left an unfinished PDF for the next start');
+      return;
+    }
+    const message = storedError(err);
     logger?.warn(
       { err, revisionId: payload.revisionId, documentId: payload.documentId },
       'PDF page inspection failed',
@@ -414,6 +440,9 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       .where('id', '=', payload.revisionId)
       .where('processing_status', 'in', ['pending', 'processing'])
       .execute();
+  } finally {
+    // Reached unless the process stops, which is what the record is kept for.
+    deps.attempts?.end(payload.revisionId);
   }
 }
 
