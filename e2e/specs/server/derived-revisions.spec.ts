@@ -81,7 +81,7 @@ async function projectWithDrawing(browser: Browser, errors: string[]) {
 
   const original = await drawingPdf();
   await page.getByTestId('add-pdf-input').setInputFiles({ name: 'S-601 slab.pdf', mimeType: 'application/pdf', buffer: original });
-  await expect(documents.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
+  await expect(documents.getByRole('button', { name: 'Open', exact: true })).toBeVisible({ timeout: 30_000 });
   return { context, page, project, projectId, documents, original };
 }
 
@@ -133,7 +133,7 @@ test('a project admin rotates a working copy and issues it as a new revision', a
 
   await expect(documents).toContainText('Derived from revision 1 by');
   await expect(documents).toContainText('Turned the sheet to portrait');
-  await expect(documents.getByRole('button', { name: 'Open' })).toHaveCount(2, { timeout: 30_000 });
+  await expect(documents.getByRole('button', { name: 'Open', exact: true })).toHaveCount(2, { timeout: 30_000 });
   await expect(documents.getByText('Sheets not confirmed')).toBeVisible();
   await page.screenshot({ path: info.outputPath('derived-listed.png') });
 
@@ -147,7 +147,7 @@ test('a project admin rotates a working copy and issues it as a new revision', a
   expect(structureOf(derived)).toEqual(KEPT);
 
   // The server's own revision still offers no file changes, to an admin either.
-  await documents.getByRole('button', { name: 'Open' }).first().click();
+  await documents.getByRole('button', { name: 'Open', exact: true }).first().click();
   await expect(page.locator('.sync-status[data-sync-state="synced"]')).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => commandEnabled(page, 'document.rotatePages')).toBe(false);
   await expect(draft).toHaveCount(0);
@@ -186,7 +186,7 @@ test('redaction and flatten go into the issued file, and a draft can be thrown a
   await expect(draft.getByLabel('Revision label')).toHaveValue('2');
   await draft.getByRole('button', { name: 'Issue revision' }).click();
   await expect(issuedNotice(page)).toBeVisible({ timeout: 30_000 });
-  await expect(documents.getByRole('button', { name: 'Open' })).toHaveCount(2, { timeout: 30_000 });
+  await expect(documents.getByRole('button', { name: 'Open', exact: true })).toHaveCount(2, { timeout: 30_000 });
 
   const { revisions, fileOf } = await revisionsOf(page, projectId);
   expect(Buffer.compare(await fileOf(revisions[0]!.id), original)).toBe(0);
@@ -206,7 +206,7 @@ test('redaction and flatten go into the issued file, and a draft can be thrown a
 
   // The redacted words are gone from the new revision, and the rest of the sheet is not.
   await expect(documents).toBeVisible();
-  await documents.getByRole('button', { name: 'Open' }).nth(1).click();
+  await documents.getByRole('button', { name: 'Open', exact: true }).nth(1).click();
   await expect(page.locator('.sync-status[data-sync-state="synced"]')).toBeVisible({ timeout: 30_000 });
   const words = () =>
     page.evaluate(async () => ((await window.__nb.assistant('get_page_text', { page: 1 })) as { words: { text: string }[] }).words.map((w) => w.text).join(' '));

@@ -50,7 +50,7 @@ test('a newer revision is added to a session only when someone adds it', async (
 
   const documents = page.getByRole('region', { name: /^Documents in / });
   await page.getByTestId('add-pdf-input').setInputFiles({ name: 'S-601 slab.pdf', mimeType: 'application/pdf', buffer: await sheetPdf('First issue') });
-  await expect(documents.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
+  await expect(documents.getByRole('button', { name: 'Open', exact: true })).toBeVisible({ timeout: 30_000 });
   const newer = page.getByRole('list', { name: 'Newer revisions' });
   await expect(newer).toHaveCount(0);
 
@@ -79,7 +79,7 @@ test('a newer revision is added to a session only when someone adds it', async (
   const fresh = (await (await freshRead).json()) as RevisionsBody;
   // One document, with both revisions included and none left over.
   expect(fresh.documents.map((d) => [d.included.length, d.newer.length])).toEqual([[2, 0]]);
-  await expect(documents.getByRole('button', { name: 'Open' })).toHaveCount(2);
+  await expect(documents.getByRole('button', { name: 'Open', exact: true })).toHaveCount(2);
   await expect(newer).toHaveCount(0);
 
   expect(errors, errors.join('\n')).toEqual([]);
