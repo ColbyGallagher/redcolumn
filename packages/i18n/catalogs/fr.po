@@ -434,6 +434,10 @@ msgid "Collapse the panel names"
 msgstr "Réduire les noms des panneaux"
 
 #: apps/web/src/App.tsx
+msgid "Collapse the stacked panels"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Combine failed: {value}"
 msgstr "La combinaison a échoué : {value}"
 
@@ -742,7 +746,7 @@ msgid "Drag to a side of the window to dock this panel there"
 msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Drag to a side or the bottom of the window to dock this panel there"
+msgid "Drag to a side of the window, the bottom, or below a panel to dock it there"
 msgstr ""
 
 #: apps/web/src/App.tsx
@@ -808,6 +812,14 @@ msgstr "Tous les participants de la session voient ce marquage, avec votre messa
 #: apps/web/src/App.tsx
 msgid "Exp"
 msgstr "Exp"
+
+#: apps/web/src/App.tsx apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
+msgid "Expand"
+msgstr "Développer"
+
+#: apps/web/src/App.tsx
+msgid "Expand the stacked panels"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Export Markups CSV"
@@ -1179,6 +1191,10 @@ msgid "Modify"
 msgstr "Modifier"
 
 #: apps/web/src/App.tsx
+msgid "Move this panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Move to Left Pane"
 msgstr "Déplacer vers le volet gauche"
 
@@ -1189,6 +1205,10 @@ msgstr "Déplacer vers une nouvelle fenêtre"
 #: apps/web/src/App.tsx
 msgid "Move to Right Pane"
 msgstr "Déplacer vers le volet droit"
+
+#: apps/web/src/App.tsx
+msgid "Move {panel}"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Multiply…"
@@ -1503,6 +1523,14 @@ msgid "Panels"
 msgstr "Panneaux"
 
 #: apps/web/src/App.tsx
+msgid "Panels stacked below the left panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Panels stacked below the right panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Parent"
 msgstr "Parent"
 
@@ -1733,6 +1761,10 @@ msgstr "Redimensionner le panneau latéral"
 #: apps/web/src/App.tsx
 msgid "Resize split"
 msgstr "Redimensionner la séparation"
+
+#: apps/web/src/App.tsx
+msgid "Resize the stacked panels"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Restore failed: {value}"
@@ -2014,10 +2046,6 @@ msgstr "Afficher"
 msgid "Show All in Group"
 msgstr "Tout afficher dans le groupe"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show each side's length on the side"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Show Session Folder"
 msgstr "Afficher le dossier de la session"
@@ -2042,14 +2070,6 @@ msgstr "Afficher dans la session"
 msgid "Show the panel names"
 msgstr "Afficher les noms des panneaux"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show the total area (turn off to show only the side lengths)"
-msgstr ""
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show the total length (turn off to show only the segment lengths)"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Showing layers failed: {value}"
 msgstr "L’affichage des calques a échoué : {value}"
@@ -2061,10 +2081,6 @@ msgstr "Affiché le long de la ligne de cote."
 #: apps/web/src/App.tsx
 msgid "Shown on the connector, e.g. Yes or No."
 msgstr "Affiché sur le connecteur, par exemple Oui ou Non."
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Side lengths"
-msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Signatures"
@@ -2145,6 +2161,14 @@ msgstr "Affichage partagé"
 #: apps/web/src/App.tsx
 msgid "Split into {count} files."
 msgstr "Divisé en {count} fichiers."
+
+#: apps/web/src/App.tsx
+msgid "Stack {panel} Below the Left Panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Stack {panel} Below the Right Panel"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/MenuBar.tsx
 msgid "Stamp"
@@ -2385,10 +2409,6 @@ msgstr "Les horodatages et les vérifications de révocation nécessitent l’ap
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx
 msgid "Tool Library"
 msgstr "Bibliothèque d’outils"
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Total area"
-msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Unflag"
@@ -5447,10 +5467,6 @@ msgstr "Supprimer le lieu (les liens qui y mènent cessent de fonctionner)"
 msgid "Delete the bookmark and those under it"
 msgstr "Supprimer le signet et ceux qui en dépendent"
 
-#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
-msgid "Expand"
-msgstr "Développer"
-
 #: apps/web/src/components/BookmarksPanel.tsx
 msgid "File the pages under a bookmark template, by their sheet numbers"
 msgstr "Classer les pages sous un modèle de signets, d’après leurs numéros de feuille"
@@ -5799,7 +5815,7 @@ msgstr "Le rayon de l’arc reliant les lignes. Vide ou 0 : elles se rejoignent
 msgid "Times bigger (0.5 halves it). Leave empty to scale by reference points."
 msgstr "Fois plus grand (0,5 le réduit de moitié). Laissez vide pour mettre à l’échelle d’après des points de référence."
 
-#: apps/web/src/components/CadBar.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Total length"
 msgstr "Longueur totale"
 
@@ -12547,7 +12563,7 @@ msgstr "Toujours demander le choix du modèle"
 msgid "Always, without asking"
 msgstr "Toujours, sans demander"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolBar.tsx apps/web/src/model3d/Review.tsx
 msgid "Area"
 msgstr "Surface"
 
@@ -15612,6 +15628,10 @@ msgstr "Définir par défaut"
 msgid "Show label"
 msgstr "Afficher l’étiquette"
 
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Side lengths"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Signed by"
 msgstr "Signé par"
@@ -15719,6 +15739,10 @@ msgstr "À"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "To level"
 msgstr "Au niveau"
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Total area"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Turn 90° anticlockwise"
@@ -20710,6 +20734,18 @@ msgstr "Enregistrer dans le coffre à outils"
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Show each segment's length as well as the total (turn off where short segments crowd their labels)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show each side's length on the side"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total area (turn off to show only the side lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total length (turn off to show only the segment lengths)"
 msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx

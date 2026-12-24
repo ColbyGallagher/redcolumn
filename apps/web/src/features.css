@@ -5556,7 +5556,8 @@ tr.hidden-markup td {
 }
 
 .panel.side > .layers,
-.dock-panel > .layers {
+.dock-panel > .layers,
+.dock-stack-body > .layers {
   display: flex;
   flex-direction: column;
   padding: 0;
