@@ -25,6 +25,8 @@ export interface PdfByteSource {
 const ROTATIONS: readonly PageRotation[] = [0, 90, 180, 270];
 
 let modulePromise: Promise<WrappedPdfiumModule> | null = null;
+/** The bytes `modulePromise` was made from. */
+let loadedFrom: ArrayBuffer | null = null;
 
 function isWasmAbort(err: unknown): boolean {
   return /Aborted\(|RuntimeError|memory access out of bounds|unreachable/.test(
@@ -33,6 +35,10 @@ function isWasmAbort(err: unknown): boolean {
 }
 
 function getPdfium(wasmBinary: ArrayBuffer): Promise<WrappedPdfiumModule> {
+  if (wasmBinary !== loadedFrom) {
+    loadedFrom = wasmBinary;
+    modulePromise = null;
+  }
   modulePromise ??= (async () => {
     const m = await init({ wasmBinary });
     m.PDFiumExt_Init();

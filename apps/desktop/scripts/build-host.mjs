@@ -19,7 +19,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } 
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BUNDLE_DIR, bareImports, copyMigrations } from './host-files.mjs';
+import { BUNDLE_DIR, bareImports, checkNativeImports, copyMigrations } from './host-files.mjs';
 
 const HOSTING_TARGETS = new Set(['win32-x64']);
 const ARGON2_PACKAGES = {
@@ -128,6 +128,7 @@ cpSync(fromPdfCore.resolve('@embedpdf/pdfium/pdfium.wasm'), join(out, 'pdfium.wa
 const argon2 = dirname(createRequire(join(server, 'package.json')).resolve('@node-rs/argon2'));
 const native = dirname(createRequire(join(argon2, 'package.json')).resolve(nativeName));
 cpSync(native, join(out, 'node_modules', nativeName), { recursive: true, dereference: true });
+if (target === 'win32-x64') checkNativeImports(out);
 
 const { version } = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
 writeFileSync(join(out, 'package.json'), `${JSON.stringify({ version, type: 'module' })}\n`);
