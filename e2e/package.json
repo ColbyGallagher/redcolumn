@@ -8,6 +8,7 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "fixtures": "node fixtures/make-fixtures.mjs",
+    "test": "node --test --experimental-strip-types visual/*.test.ts",
     "visual:bluebeam": "playwright test --config visual/playwright.config.ts",
     "e2e": "playwright test",
     "e2e:web": "playwright test --project=web",

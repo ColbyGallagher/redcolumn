@@ -20,7 +20,7 @@ Revu 21 keeps them in `%APPDATA%\Bluebeam Software\Revu\21` (older versions: `20
 
 | File in the folder | Becomes |
 |---|---|
-| `*.btx` | Tool sets in the Tool Library |
+| `*.btx` | Tool sets in the Tool Library. Pictures and snapshots in a tool set place what they draw (snapshots stay sharp vector drawings) |
 | `Stamps\*.pdf` | Stamps (text stamps stay editable; picture stamps keep their artwork with live text) |
 | `*.blx` | Line styles |
 | `*.bhx` | Hatch patterns (Revu's standard ones are already built in) |
@@ -43,11 +43,23 @@ redcolumn's shortcuts already follow Revu 21's, so most keys do the same thing. 
 
 These have no equivalent in redcolumn yet, or cannot be read from the settings folder. Nothing is dropped without being reported.
 
-- **Tool set items** that are not markups: images, symbols drawn from PDFs, and some stamps inside a tool set. The import counts them as "not supported yet".
-- **Profiles:** only the Markups list columns. Revu's toolbars, panel layout, and the tool sets a profile loads are not read.
+- **Tool set items** the import does not read yet: symbols, sketches, 3D, sound, hyperlinks, redaction, volume and dynamic fill. The import counts them as "not supported yet".
+- **Profiles:** only the Markups list columns. Revu's toolbars, panel layout, and the tool sets a profile loads are not read (Revu does not document how a profile stores them). Rebuild a toolbar in redcolumn: each profile has its own **Toolbar** (add or remove tools from its right-click menu), its own Quick Access Toolbar, and its own ribbon arrangement ({{Window > Customize Toolbars…}}: hide, reorder and add to ribbon groups); see [Customize the toolbars](#toolbars). Panels are moved by dragging them ([Arrange the panels](#panels)).
 - **Custom columns** listed in a profile's order but not stored in it (Revu writes some that way): they are left out and named in the report.
 - **Keyboard shortcuts** for Revu features redcolumn does not have (3D, scanner, JavaScript console…): the import lists them.
-- **Preferences** (`UserPreferences.xml`): units, colours, autosave and other settings. Set them in {{File > Preferences…}}.
+- **Preferences** (`UserPreferences.xml`): the wizard does not read this file. Most of Revu's everyday preferences have a place in {{File > Preferences…}}; set them there once:
+
+  | Revu preference | In redcolumn |
+  |---|---|
+  | Units (metric or imperial) | **General** › **Units** |
+  | Name (the author on your markups) | **General** › **Options** › **User**, or the **Author** box in the {{Edit}} menu |
+  | Autosave | **General** › **Document** |
+  | Snap to Content, Snap to Markup, Snap to Grid, grid spacing, show grid | **General** › **Grid & Snap** |
+  | Reverse mouse wheel, zoom steps | **General** › **Navigation** |
+  | Page dimmer, dark pages, line weights, rulers | **Interface** › **Display** |
+  | Confirm before deleting, reuse tools, reply indicators | **Tools** › **Markup** |
+
+  Revu's default markup colours live in its tools: import your tool sets, or set a markup's look with **Set as Default**. Studio, printing and integration settings are not brought across.
 - **Digital IDs:** certificates are not in the settings folder. Import your `.pfx` in {{Tools > Digital IDs…}}, or use the card or token they are on.
 - **Studio** sessions, projects and sign-in.
 - **Form templates** and **workflows** from the start page.

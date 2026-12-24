@@ -21,11 +21,37 @@ Give every markup a short comment, and set a status on a few, so replies and sta
 | `revu-attachments.pdf` / `.xfdf` | Two **File Attachment** markups (a small `.txt` and a small `.pdf`) with different icons (*Paperclip*, *Tag*), and a **Sound** markup if Revu offers it. Also attach a file to the whole document (Attachments tab), to check that it is kept. |
 | `revu-forms.pdf` / `.xfdf` | Form fields: a text field (filled in), a multi-line text field, a check box (ticked), two radio buttons in one group, a list box, a combo box with a value chosen, a date field, and a button. For the `.xfdf`, use Forms › Export Form Data › XFDF. |
 
+## Public Revu-made files
+
+These Revu-made PDFs are published under the MIT licence by the pymkup project
+(<https://github.com/psolin/pymkup>, `pymkup/tests/`). They hold Bluebeam Spaces (nested in one of them)
+and measurements, so they check Spaces and measurements against files Revu wrote. They name their
+author, so they are not committed: download them into `reference_data/pymkup/`.
+
+| File | Holds |
+|---|---|
+| `pymkup/markup-space.pdf` | Spaces (`/BSISpaces`) and measurements |
+| `pymkup/markup-deep-spaces.pdf` | Spaces nested in Spaces, and measurements |
+| `pymkup/measure.pdf` | Lengths, areas, perimeters, angles, counts, radius and volume |
+
+No public Revu-made file was found with text markup, file attachments, pop-ups, image stamps or
+form data, nor any Revu-made XFDF.
+
+## Synthetic stand-ins
+
+Until the files above exist, `synthetic.ts` builds stand-ins on every run (in a temporary folder):
+text markup (PDF and XFDF), file attachments (PDF and XFDF), stamps (XFDF) and pop-ups (XFDF), laid
+out as the PDF and XFDF specifications describe them. They are marked `synthetic` in the manifest, so
+a cell they alone cover reads Partial, never Supported.
+
 When the files are in place:
 
 ```bash
 pnpm --filter @nb/markup compat
 ```
+
+`pnpm compat` runs the same checks and writes an HTML report, with a page-by-page comparison for a PDF
+of your own (see "Compatibility check" in `e2e/README.md`). It does not change `docs/compatibility.md`.
 
 Then look at **Items that did not come through** in `docs/compatibility.md`. Fix what fails to round
 trip, or list it under **Known limits** in `test/compat/matrix.ts`, so nothing is dropped silently.

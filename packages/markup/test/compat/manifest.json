@@ -1,5 +1,5 @@
 {
-  "$comment": "Fixtures the compatibility run reads. Only the paths are local: the files themselves stay out of git (Revu's samples). A fixture counts toward Supported only when its source is revu. Add Revu-made files here as they are created. revu-fixtures.md says what each one should hold and how to export it from Revu.",
+  "$comment": "Fixtures the compatibility run reads. Only the paths are local: the files themselves stay out of git (Revu's samples). A fixture counts toward Supported only when its source is revu. Synthetic ones (base synthetic) are built by synthetic.ts on every run. Add Revu-made files here as they are created. revu-fixtures.md says what each one should hold and how to export it from Revu.",
   "fixtures": [
     { "id": "revu-sample-pdf", "format": "pdf", "base": "compat", "path": "bluebeam-sample-do-not-edit.pdf", "source": "revu" },
     { "id": "revu-sample-bax", "format": "bax", "base": "compat", "path": "bluebeam-sample-do-not-edit.bax", "pair": "revu-sample-pdf", "source": "revu" },
@@ -15,6 +15,15 @@
     { "id": "revu-attachments-xfdf", "format": "xfdf", "base": "compat", "path": "revu-attachments.xfdf", "covers": ["Attachments"], "source": "revu" },
     { "id": "revu-forms-pdf", "format": "pdf", "base": "compat", "path": "revu-forms.pdf", "covers": ["Form fields"], "source": "revu" },
     { "id": "revu-forms-xfdf", "format": "xfdf", "base": "compat", "path": "revu-forms.xfdf", "covers": ["Form fields"], "source": "revu" },
+    { "id": "revu-spaces-pdf", "format": "pdf", "base": "compat", "path": "pymkup/markup-space.pdf", "covers": ["Other", "Measurements"], "source": "revu" },
+    { "id": "revu-deep-spaces-pdf", "format": "pdf", "base": "compat", "path": "pymkup/markup-deep-spaces.pdf", "covers": ["Other", "Measurements"], "source": "revu" },
+    { "id": "revu-measure-pdf", "format": "pdf", "base": "compat", "path": "pymkup/measure.pdf", "covers": ["Measurements"], "source": "revu" },
+    { "id": "synthetic-text-markup-pdf", "format": "pdf", "base": "synthetic", "path": "synthetic-text-markup.pdf", "source": "synthetic" },
+    { "id": "synthetic-text-markup-xfdf", "format": "xfdf", "base": "synthetic", "path": "synthetic-text-markup.xfdf", "source": "synthetic" },
+    { "id": "synthetic-attachments-pdf", "format": "pdf", "base": "synthetic", "path": "synthetic-attachments.pdf", "source": "synthetic" },
+    { "id": "synthetic-attachments-xfdf", "format": "xfdf", "base": "synthetic", "path": "synthetic-attachments.xfdf", "source": "synthetic" },
+    { "id": "synthetic-stamps-xfdf", "format": "xfdf", "base": "synthetic", "path": "synthetic-stamps.xfdf", "source": "synthetic" },
+    { "id": "synthetic-popups-xfdf", "format": "xfdf", "base": "synthetic", "path": "synthetic-popups.xfdf", "source": "synthetic" },
     { "id": "revu-settings-btx", "format": "btx", "base": "settings", "ext": ".btx", "source": "revu" },
     { "id": "revu-settings-blx", "format": "blx", "base": "settings", "ext": ".blx", "source": "revu" },
     { "id": "revu-settings-bhx", "format": "bhx", "base": "settings", "ext": ".bhx", "source": "revu" },

@@ -30,7 +30,8 @@ export interface Table {
 export interface FixtureRecord {
   id: string;
   format: string;
-  source: 'revu' | 'synthetic';
+  /** `local`: a PDF of the person's own (REDCOLUMN_COMPAT_PDF). Only `revu` can make a cell Supported. */
+  source: 'revu' | 'synthetic' | 'local';
   file: string;
   status: 'ok' | 'missing' | 'error';
   items: number;
@@ -92,6 +93,36 @@ function failures(t: Table): string[] {
       out.push('');
     }
   return out;
+}
+
+const html = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function tableHtml(t: Table): string {
+  const rows = t.rows.map((row) => {
+    const cells = t.columns.map((c) => {
+      const { status, detail } = statusOf(t.cells[row]?.[c], t.notRun[`${row}|${c}`] ?? t.notRun[c]);
+      return `<td class="s-${status === '—' ? 'none' : status.toLowerCase().replace(' ', '-')}"><b>${status}</b> ${html(detail)}</td>`;
+    });
+    return `<tr><th>${html(row)}</th>${cells.join('')}</tr>`;
+  });
+  return `<table><tr><th>Feature</th>${t.columns.map((c) => `<th>${html(c)}</th>`).join('')}</tr>${rows.join('')}</table>`;
+}
+
+/** The same matrix as an HTML fragment, for the report `pnpm compat` writes. */
+export function renderMatrixHtml(r: Results): string {
+  const fails = [...failures(r.annotations), ...failures(r.exchange)];
+  return [
+    '<h3>Markup in PDFs, BAX, XFDF and FDF</h3>',
+    tableHtml(r.annotations),
+    '<h3>Settings and exchange files</h3>',
+    tableHtml(r.exchange),
+    '<h3>Fixtures</h3>',
+    '<table><tr><th>Id</th><th>Source</th><th>File</th><th>Status</th><th>Items</th></tr>',
+    ...r.fixtures.map((f) => `<tr><td>${html(f.id)}</td><td>${f.source}</td><td>${html(f.file)}</td><td>${f.status}${f.reason ? `: ${html(f.reason)}` : ''}</td><td>${f.items}</td></tr>`),
+    '</table>',
+    r.skipped.length ? `<h3>Not run</h3><ul>${r.skipped.map((s) => `<li>${html(s)}</li>`).join('')}</ul>` : '',
+    fails.length ? `<details><summary>Items that did not come through</summary><pre>${html(fails.join('\n'))}</pre></details>` : '',
+  ].join('\n');
 }
 
 /** The matrix document, as Markdown. Deterministic: the same results always give the same text. */
