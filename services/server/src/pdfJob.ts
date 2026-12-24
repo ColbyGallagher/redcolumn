@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import type { Readable } from 'node:stream';
-import { Worker } from 'node:worker_threads';
+import { Worker, type ResourceLimits } from 'node:worker_threads';
 import type { PdfPageMetadata } from '@nb/pdf-core/inspect';
 import { sql, type Kysely } from 'kysely';
 import type { Logger } from 'pino';
@@ -17,8 +17,10 @@ export const MAX_SHEET_NUMBER_LENGTH = 64;
 export const MAX_SHEET_TITLE_LENGTH = 256;
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 
-/** A read that has run this long when the server is told to stop is taken to be why it was stopped. */
-export const PDF_HUNG_AFTER_MS = 2 * 60_000;
+/** How long one read may take, counted in ticks of `PDF_READ_TICK_MS`, before the PDF is given up on. */
+export const PDF_READ_LIMIT_TICKS = 60;
+/** Time is counted tick by tick, so that a computer that sleeps adds one tick to a read at most. */
+const PDF_READ_TICK_MS = 60_000;
 
 export interface SheetSuggestion {
   pageIndex: number;
@@ -178,38 +180,59 @@ async function readStreamToUint8Array(stream: Readable): Promise<Uint8Array> {
   return Buffer.concat(chunks);
 }
 
-/** The reading thread ended without an answer, as when it runs out of memory. */
+/** The reading thread ended without an answer, for a reason that may not be the PDF's. */
 class PdfReaderDied extends Error {}
 
 export interface PdfReading {
   /** The script of the reading thread. */
   workerUrl?: URL;
-  hungAfterMs?: number;
+  /** Memory limits of the reading thread. */
+  resourceLimits?: ResourceLimits;
+  /** The time limit of a read: `limitTicks` ticks of `tickMs`. */
+  tickMs?: number;
+  limitTicks?: number;
 }
 
-/** Settles as `work` does, or rejects with the reason as soon as `stop` is aborted. */
-function unlessStopped<T>(work: Promise<T>, stop: AbortSignal | undefined): Promise<T> {
-  if (!stop) return work;
+/** Settles as `work` does, or rejects with the reason as soon as `signal` is aborted. */
+function unlessAborted<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
   return new Promise<T>((resolve, reject) => {
-    const stopped = () => reject(stop.reason);
-    if (stop.aborted) stopped();
-    else stop.addEventListener('abort', stopped, { once: true });
-    work.then(resolve, reject).finally(() => stop.removeEventListener('abort', stopped));
+    const aborted = () => reject(signal.reason);
+    if (signal.aborted) aborted();
+    else signal.addEventListener('abort', aborted, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', aborted));
   });
 }
 
-/** Reads the pages on a thread of their own (`pdfWorker.ts`), which is ended if the server stops. */
-async function readOnWorker(data: PdfWorkerData, url: URL, stop: AbortSignal | undefined): Promise<PdfPageMetadata[]> {
-  stop?.throwIfAborted();
+interface ReadOptions extends Pick<PdfReading, 'workerUrl' | 'resourceLimits'> {
+  /** Gives the read up. */
+  signal?: AbortSignal;
+}
+
+/** Reads the pages on a thread of their own (`pdfWorker.ts`), which is ended if the read is given up. */
+async function readOnWorker(data: PdfWorkerData, options: ReadOptions): Promise<PdfPageMetadata[]> {
+  const {
+    workerUrl = new URL(import.meta.url.endsWith('.mjs') ? 'pdfWorker.mjs' : 'pdfWorker.ts', import.meta.url),
+    resourceLimits,
+    signal,
+  } = options;
+  signal?.throwIfAborted();
   // Not this process's own flags: some, such as `--input-type`, stop a thread from starting.
-  const worker = new Worker(url, { workerData: data, execArgv: ['--experimental-strip-types'] });
+  const worker = new Worker(workerUrl, { workerData: data, resourceLimits, execArgv: ['--experimental-strip-types'] });
   try {
     const answer = new Promise<PdfWorkerResult>((resolve, reject) => {
       worker.once('message', resolve);
-      worker.on('error', (cause) => reject(new PdfReaderDied('The PDF reader stopped', { cause })));
+      worker.on('error', (cause) => {
+        // It would run out again at every start, so this one is about the PDF.
+        if ((cause as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY') {
+          reject(new Error('PDF needs too much memory to read', { cause }));
+        } else {
+          reject(new PdfReaderDied('The PDF reader stopped', { cause }));
+        }
+      });
       worker.once('exit', () => reject(new PdfReaderDied('The PDF reader stopped')));
     });
-    const result = await unlessStopped(answer, stop);
+    const result = await unlessAborted(answer, signal);
     if ('error' in result) throw result.error;
     return result.pages;
   } finally {
@@ -225,21 +248,21 @@ export async function readPdfMetadataFromBlob(
   blobStore: BlobStore,
   projectId: string,
   sha256: string,
-  { workerUrl = new URL('./pdfWorker.ts', import.meta.url), stop }: { workerUrl?: URL; stop?: AbortSignal } = {},
+  options: ReadOptions = {},
 ): Promise<PdfPageMetadata[]> {
   const read = async () => {
     const wasmBinary = await loadPdfiumWasm();
     const path = blobStore.resolveLocalPath?.(projectId, sha256) ?? null;
-    if (path) return readOnWorker({ wasmBinary, path }, workerUrl, stop);
+    if (path) return readOnWorker({ wasmBinary, path }, options);
 
     const stream = await blobStore.get(projectId, sha256);
     if (!stream) {
       throw new Error(`Blob ${sha256} not found in project ${projectId}`);
     }
-    return readOnWorker({ wasmBinary, bytes: await readStreamToUint8Array(stream) }, workerUrl, stop);
+    return readOnWorker({ wasmBinary, bytes: await readStreamToUint8Array(stream) }, options);
   };
   // A blob store that is slow to answer must not hold up a stop either.
-  return unlessStopped(read(), stop);
+  return unlessAborted(read(), options.signal);
 }
 
 /**
@@ -309,7 +332,7 @@ export interface PdfJobDeps {
   attempts?: {
     begin(revisionId: string): boolean;
     end(revisionId: string): void;
-    stopped(revisionId: string, hung: boolean): void;
+    stopped(revisionId: string): void;
   };
   reading?: PdfReading;
 }
@@ -365,17 +388,22 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     return;
   }
   // Done as the stop begins, not after it: the process may be killed before anything else runs.
-  const startedAt = performance.now();
-  const onStop = () => {
-    const hung = performance.now() - startedAt >= (deps.reading?.hungAfterMs ?? PDF_HUNG_AFTER_MS);
-    deps.attempts?.stopped(payload.revisionId, hung);
-  };
+  const onStop = () => deps.attempts?.stopped(payload.revisionId);
   stop?.addEventListener('abort', onStop, { once: true });
+  const tooLong = new AbortController();
+  const limit = deps.reading?.limitTicks ?? PDF_READ_LIMIT_TICKS;
+  let ticks = 0;
+  const clock = setInterval(() => {
+    ticks += 1;
+    if (ticks === limit) tooLong.abort(new Error(`PDF took more than ${limit} minutes to read`));
+  }, deps.reading?.tickMs ?? PDF_READ_TICK_MS);
+  clock.unref();
   let unfinished = false;
   try {
     const pages = await readPdfMetadataFromBlob(blobStore, payload.projectId, payload.sha256, {
       workerUrl: deps.reading?.workerUrl,
-      stop,
+      resourceLimits: deps.reading?.resourceLimits,
+      signal: stop ? AbortSignal.any([stop, tooLong.signal]) : tooLong.signal,
     });
     if (pages.length === 0) {
       throw new Error('PDF contains zero pages');
@@ -518,6 +546,7 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       .where('processing_status', 'in', ['pending', 'processing'])
       .execute();
   } finally {
+    clearInterval(clock);
     stop?.removeEventListener('abort', onStop);
     // Reached unless the process stops, which is what the record is kept for.
     if (!unfinished) deps.attempts?.end(payload.revisionId);

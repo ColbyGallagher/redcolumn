@@ -560,6 +560,8 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
   // Before the server waits for requests and sockets still open, which a stopper may not sit out:
   // no further PDF is started, and browsers are disconnected.
   app.addHook('preClose', async () => {
+    // A connection still answering a request would otherwise be kept open long after its answer.
+    app.server.keepAliveTimeout = 1;
     jobRunner.stop?.();
     await ws.close();
   });

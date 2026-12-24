@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { Agent, request } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -18,7 +19,7 @@ import { loadConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { startServer } from './index.ts';
 import { runMigrations } from './migrate.ts';
-import { InProcessJobRunner } from './pdfJob.ts';
+import { InProcessJobRunner, runPdfInspectJob, type PdfReading } from './pdfJob.ts';
 import { RELEASE_BATCH_JOB } from './releaseStore.ts';
 import { blankPdf } from './testSupport.ts';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
@@ -30,7 +31,6 @@ if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
 
 const PDF = blankPdf([{ width: 612, height: 792 }]);
 const SHA = createHash('sha256').update(PDF).digest('hex');
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A blob store whose reads never answer. */
 class Stuck extends LocalDiskBlobStore {
@@ -38,8 +38,23 @@ class Stuck extends LocalDiskBlobStore {
   override resolveLocalPath(): string {
     return null as unknown as string;
   }
-  override get(): Promise<Readable | null> {
+  override get(_projectId: string, _sha256: string): Promise<Readable | null> {
     this.reads += 1;
+    return new Promise(() => {});
+  }
+}
+
+/** A blob store whose first read never answers. */
+class HangsOnce extends Stuck {
+  private readonly hung: () => void;
+  constructor(dir: string, hung: () => void) {
+    super(dir);
+    this.hung = hung;
+  }
+  override get(projectId: string, sha256: string): Promise<Readable | null> {
+    this.reads += 1;
+    if (this.reads > 1) return LocalDiskBlobStore.prototype.get.call(this, projectId, sha256);
+    this.hung();
     return new Promise(() => {});
   }
 }
@@ -87,12 +102,16 @@ describe('InProcessJobRunner when the server stops', () => {
     await runner.enqueue('kept', 'late');
     await runner.enqueue('only-here', 'late batch');
     const closed = runner.close();
+    // Nor is the runner closed to work until the last of it has run.
+    await runner.enqueue('only-here', 'during close');
     await until('the waiting batch', () => ran.length === 2);
     finish();
     await until('the late batch', () => ran.length === 3);
     finish();
+    await until('the batch added during close', () => ran.length === 4);
+    finish();
     await promptly('close', closed);
-    assert.deepEqual(ran, ['first', 'batch', 'late batch']);
+    assert.deepEqual(ran, ['first', 'batch', 'late batch', 'during close']);
     await assert.rejects(runner.enqueue('only-here', 'too late'), /closed/);
   });
 });
@@ -192,9 +211,15 @@ describe('a deliberate stop (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
     }
   };
 
-  async function start(store?: LocalDiskBlobStore, hungAfterMs?: number) {
-    return startServer(env, { blobStore: store, pdfReading: { hungAfterMs } });
+  async function start(store?: LocalDiskBlobStore, reading?: PdfReading) {
+    return startServer(env, { blobStore: store, pdfReading: reading });
   }
+
+  const failedWith = (id: string, message: string) =>
+    until(`the PDF to fail with "${message}"`, async () => {
+      const found = await revision(id);
+      return found.processing_status === 'failed' && found.processing_error === message;
+    });
 
   async function uploadToStuckServer(): Promise<{ ids: string[]; stop: () => Promise<void> }> {
     const store = new Stuck(blobDir);
@@ -242,25 +267,102 @@ describe('a deliberate stop (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
     }
   });
 
-  it('gives up on a PDF that was stopped after hanging three times, however far apart', async () => {
+  it('never fails a healthy PDF, however long it was being read at each of many stops', async (t) => {
+    // By the process's clock, each read has run for minutes when the stop reaches it.
+    let elapsed = 0;
+    const now = performance.now.bind(performance);
+    t.mock.method(performance, 'now', () => now() + elapsed);
     let server: Awaited<ReturnType<typeof start>> | undefined;
     try {
       let id = '';
-      for (let day = 0; day < 3; day++) {
+      for (let stopped = 0; stopped < 5; stopped++) {
         const store = new Stuck(blobDir);
-        // Any read counts as hung.
-        const running = await start(store, 0);
+        const running = await start(store);
         id ||= await upload(running.address, 'S-200');
         await until('the reading to start', () => store.reads === 1);
+        elapsed += 3 * 60_000;
         await promptly('the stop', running.stop());
-        const entry = attempts()[id]!;
-        assert.equal(entry.count, day + 1);
-        // As if the next start were the following day.
-        writeFileSync(attemptsPath(), JSON.stringify({ [id]: { ...entry, at: entry.at - DAY_MS } }));
+        assert.deepEqual(attempts(), {}, 'a deliberate stop is not an attempt');
       }
       server = await start();
-      assert.equal((await revision(id)).processing_status, 'failed');
-      assert.match((await revision(id)).processing_error ?? '', /stopped 3 times/);
+      await ready(id);
+    } finally {
+      await server?.stop();
+      removeTempDir(root);
+    }
+  });
+
+  it('gives up on a read that runs past the time limit, and reads the next PDF', async () => {
+    let server: Awaited<ReturnType<typeof start>> | undefined;
+    try {
+      const reading: PdfReading = { tickMs: 20, limitTicks: 3 };
+      // The first read never answers; the ticks are slowed for the reads after it.
+      server = await start(new HangsOnce(blobDir, () => (reading.tickMs = 60_000)), reading);
+      const id = await upload(server.address, 'S-200');
+      const next = await upload(server.address, 'S-300');
+      await failedWith(id, 'PDF took more than 3 minutes to read');
+      await ready(next);
+      assert.deepEqual(attempts(), {});
+    } finally {
+      await server?.stop();
+      removeTempDir(root);
+    }
+  });
+
+  it('gives a PDF resumed at startup the same time limit', async () => {
+    let server: Awaited<ReturnType<typeof start>> | undefined;
+    try {
+      const { ids, stop } = await uploadToStuckServer();
+      await promptly('the stop', stop());
+      const reading: PdfReading = { tickMs: 20, limitTicks: 3 };
+      server = await start(new HangsOnce(blobDir, () => (reading.tickMs = 60_000)), reading);
+      await failedWith(ids[0]!, 'PDF took more than 3 minutes to read');
+      await ready(ids[1]!);
+      assert.deepEqual(attempts(), {});
+    } finally {
+      await server?.stop();
+      removeTempDir(root);
+    }
+  });
+
+  it('does not start on a PDF when the stop comes while it is being claimed', async () => {
+    try {
+      const { ids, stop } = await uploadToStuckServer();
+      await promptly('the stop', stop());
+      const waiting = await revision(ids[1]!);
+      const recorded: string[] = [];
+      const controller = new AbortController();
+      const job = runPdfInspectJob(
+        {
+          db: dbHandle.db,
+          blobStore: new Stuck(blobDir),
+          attempts: {
+            begin: () => recorded.push('begin') > 0,
+            end: () => recorded.push('end'),
+            stopped: () => recorded.push('stopped'),
+          },
+        },
+        { projectId, documentId: waiting.document_id, revisionId: waiting.id, sha256: SHA, sheetSuggestions: [] },
+        controller.signal,
+      );
+      controller.abort();
+      await promptly('the job', job);
+      assert.deepEqual(recorded, []);
+      assert.equal((await revision(waiting.id)).processing_status, 'processing');
+    } finally {
+      removeTempDir(root);
+    }
+  });
+
+  it('fails a PDF whose reader runs out of memory, without waiting for a restart', async () => {
+    let server: Awaited<ReturnType<typeof start>> | undefined;
+    try {
+      const script = join(root, 'hungry.mjs');
+      writeFileSync(script, 'const kept = []; for (;;) kept.push(new Array(10_000).fill(1.5));');
+      server = await start(undefined, { workerUrl: pathToFileURL(script), resourceLimits: { maxOldGenerationSizeMb: 32 } });
+      const id = await upload(server.address, 'S-200');
+      await failedWith(id, 'PDF needs too much memory to read');
+      assert.deepEqual(attempts(), {});
     } finally {
       await server?.stop();
       removeTempDir(root);
@@ -291,15 +393,95 @@ describe('a deliberate stop (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
   it('ends a reader that is blocking its thread, and stops', async () => {
     try {
       const script = join(root, 'spins.mjs');
-      writeFileSync(script, 'for (;;) {}');
+      const beat = join(root, 'beat');
+      // Blocks its thread, marking that it is alive. It ends by itself in the end, so that a thread
+      // left running fails this test rather than holding the run open.
+      writeFileSync(
+        script,
+        `import { appendFileSync } from 'node:fs';
+         const end = Date.now() + 30_000;
+         for (let next = 0; Date.now() < end; ) {
+           if (Date.now() < next) continue;
+           appendFileSync(${JSON.stringify(beat)}, '.');
+           next = Date.now() + 20;
+         }`,
+      );
       const server = await startServer(env, { pdfReading: { workerUrl: pathToFileURL(script) } });
       const id = await upload(server.address, 'S-200');
-      await until('the attempt', () => attempts()[id] !== undefined);
-      // Long enough for the thread to be spinning.
-      await sleep(500);
+      await until('the thread to be spinning', () => existsSync(beat));
       await promptly('the stop', server.stop());
       assert.deepEqual(attempts(), {});
+      // Ending the thread is not waited for.
+      await sleep(500);
+      const marks = statSync(beat).size;
+      await sleep(500);
+      assert.equal(statSync(beat).size, marks, 'the reading thread is still running after the stop');
     } finally {
+      removeTempDir(root);
+    }
+  });
+
+  it('stops although a browser never answers the closing of its socket', async () => {
+    let socket: Socket | undefined;
+    let stopping: Promise<void> | undefined;
+    try {
+      const server = await start();
+      const { port, host } = new URL(server.address);
+      const session = await signIn(server.address);
+      socket = connect(Number(port), '127.0.0.1');
+      socket.on('error', () => {});
+      const answer = new Promise<string>((done) => socket!.once('data', (chunk) => done(String(chunk))));
+      socket.write(
+        [
+          'GET /ws HTTP/1.1',
+          `Host: ${host}`,
+          `Origin: ${server.address}`,
+          `Cookie: ${session}`,
+          'Connection: Upgrade',
+          'Upgrade: websocket',
+          'Sec-WebSocket-Version: 13',
+          `Sec-WebSocket-Key: ${randomBytes(16).toString('base64')}`,
+          '',
+          '',
+        ].join('\r\n'),
+      );
+      assert.match(await answer, /^HTTP\/1\.1 101 /);
+      stopping = server.stop();
+      await promptly('the stop', stopping);
+    } finally {
+      socket?.destroy();
+      await stopping;
+      removeTempDir(root);
+    }
+  });
+
+  it('answers a slow request on a kept-alive connection, and then does not wait for the connection', async () => {
+    const agent = new Agent({ keepAlive: true });
+    let stopping: Promise<void> | undefined;
+    try {
+      const server = await start();
+      const body = JSON.stringify({ email: 'reviewer@harbour.example', password: 'fictional-password-42' });
+      const slow = request(`${server.address}/auth/login`, {
+        method: 'POST',
+        agent,
+        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), origin: server.address },
+      });
+      const answered = new Promise<{ status?: number; connection?: string }>((done, failed) => {
+        slow.on('error', failed).on('response', (response) => {
+          response.resume();
+          response.on('end', () => done({ status: response.statusCode, connection: response.headers.connection }));
+        });
+      });
+      slow.write(body.slice(0, 1));
+      await sleep(200);
+      stopping = server.stop();
+      await sleep(200);
+      slow.end(body.slice(1));
+      assert.deepEqual(await answered, { status: 200, connection: 'keep-alive' });
+      await promptly('the stop', stopping);
+    } finally {
+      agent.destroy();
+      await stopping;
       removeTempDir(root);
     }
   });

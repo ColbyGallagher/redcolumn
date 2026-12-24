@@ -8,9 +8,9 @@
  * row that cannot be updated) the row is left for the next start and a warning is logged.
  *
  * A deliberate stop (`app.close`) starts no further PDF and does not wait for the one being read:
- * those stay `pending` or `processing` for the next start. The stop takes back the attempt under way,
- * unless the read had run for `PDF_HUNG_AFTER_MS`: that one is kept, and no longer expires, so a PDF
- * that hangs is given up on after `MAX_PDF_ATTEMPTS` such stops.
+ * those stay `pending` or `processing` for the next start, and the stop takes back the attempt under
+ * way. A read that never ends is not left for a stop to judge: each has a time limit, past which the
+ * PDF is marked `failed` (`runPdfInspectJob`).
  *
  * Release batches also use that queue. A deliberate stop runs those waiting before it finishes,
  * since their items are kept nowhere else. They need nothing here: a batch left `queued` or `running` is
@@ -45,13 +45,11 @@ export interface PdfAttempt {
   count: number;
   /** When the last of them began, in milliseconds since 1970. */
   at: number;
-  /** The server was stopped while a read of it hung: the count does not expire. */
-  stuck?: boolean;
 }
 
 /** Either side of now, so that a clock that has moved back does not keep an old count alive. */
-function isRecent({ at, stuck }: PdfAttempt): boolean {
-  return stuck === true || Math.abs(Date.now() - at) <= PDF_ATTEMPT_WINDOW_MS;
+function isRecent({ at }: PdfAttempt): boolean {
+  return Math.abs(Date.now() - at) <= PDF_ATTEMPT_WINDOW_MS;
 }
 
 function supersedes(a: PdfAttempt, b: PdfAttempt): boolean {
@@ -104,18 +102,16 @@ export class PdfAttemptLog {
     const last = attempts.get(revisionId);
     const counted = last && isRecent(last) ? last : undefined;
     this.replaced.set(revisionId, last);
-    const next = { count: (counted?.count ?? 0) + 1, at: Date.now(), ...(counted?.stuck && { stuck: true }) };
+    const next = { count: (counted?.count ?? 0) + 1, at: Date.now() };
     return this.write(attempts.set(revisionId, next));
   }
 
-  /** The server is being stopped on purpose while this PDF is read. */
-  stopped(revisionId: string, hung: boolean): void {
+  /** The server is being stopped on purpose while this PDF is read, which is not an attempt. */
+  stopped(revisionId: string): void {
     const attempts = this.read();
-    const current = attempts.get(revisionId);
-    if (!current) return;
+    if (!attempts.has(revisionId)) return;
     const before = this.replaced.get(revisionId);
-    if (hung) attempts.set(revisionId, { ...current, stuck: true });
-    else if (before) attempts.set(revisionId, before);
+    if (before) attempts.set(revisionId, before);
     else attempts.delete(revisionId);
     this.write(attempts);
   }
