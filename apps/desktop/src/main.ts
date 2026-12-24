@@ -35,6 +35,7 @@ import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { checkHotFolderTiming, HotFolder } from './hot-folder';
 import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, officeFailureText, showOnce, stopOfficeConversions, type OfficeResult } from './office';
 import { pdfArguments, staplerArguments } from './pdf-args';
+import { installPdfService, pdfServiceApp } from './pdf-service';
 import { createUpdater } from './updater';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
@@ -556,6 +557,16 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     quitting = true;
   });
 
+  // Print to redcolumn (the print dialog's PDF menu), for the installed Mac app only.
+  const printApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : pdfServiceApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
+  const writePdfService = () => {
+    if (!printApp) return;
+    const services = path.join(app.getPath('home'), 'Library', 'PDF Services');
+    const printed = path.join(app.getPath('documents'), 'redcolumn', 'Printed');
+    void installPdfService(services, printApp, printed).catch((err) => console.warn('PDF Services:', err));
+  };
+  writePdfService();
+
   // The hot folder (Documents/redcolumn/Hot Folder): watched when the person has made it, as a real
   // folder (not a link). Files saved there (by Microsoft Print to PDF, a plotter driver or a scanner) open here.
   const hotDir = path.join(app.getPath('documents'), 'redcolumn', 'Hot Folder');
@@ -587,7 +598,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    setStrings(strings);
+    if (setStrings(strings)) writePdfService();
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {

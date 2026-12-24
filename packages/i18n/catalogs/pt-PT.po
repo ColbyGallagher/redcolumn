@@ -2014,10 +2014,6 @@ msgstr "Mostrar"
 msgid "Show All in Group"
 msgstr "Mostrar tudo no grupo"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show each side's length on the side"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Show Session Folder"
 msgstr "Mostrar pasta da sessão"
@@ -2042,14 +2038,6 @@ msgstr "Mostrar na sessão"
 msgid "Show the panel names"
 msgstr "Mostrar os nomes dos painéis"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show the total area (turn off to show only the side lengths)"
-msgstr ""
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show the total length (turn off to show only the segment lengths)"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Showing layers failed: {value}"
 msgstr "Falha ao mostrar camadas: {value}"
@@ -2061,10 +2049,6 @@ msgstr "Mostrado ao longo da linha de cota."
 #: apps/web/src/App.tsx
 msgid "Shown on the connector, e.g. Yes or No."
 msgstr "Mostrado no conector, por exemplo Sim ou Não."
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Side lengths"
-msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Signatures"
@@ -2385,10 +2369,6 @@ msgstr "Os carimbos de data/hora e as verificações de revogação requerem a a
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProfilesDialog.tsx
 msgid "Tool Library"
 msgstr "Biblioteca de ferramentas"
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Total area"
-msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Unflag"
@@ -5799,7 +5779,7 @@ msgstr "O raio do arco que une as linhas. Vazio ou 0 une-as num canto vivo."
 msgid "Times bigger (0.5 halves it). Leave empty to scale by reference points."
 msgstr "Vezes maior (0,5 reduz para metade). Deixe vazio para dimensionar por pontos de referência."
 
-#: apps/web/src/components/CadBar.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Total length"
 msgstr "Comprimento total"
 
@@ -12547,7 +12527,7 @@ msgstr "Pedir sempre a seleção do modelo"
 msgid "Always, without asking"
 msgstr "Sempre, sem perguntar"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolBar.tsx apps/web/src/model3d/Review.tsx
 msgid "Area"
 msgstr "Área"
 
@@ -15612,6 +15592,10 @@ msgstr "Definir como predefinição"
 msgid "Show label"
 msgstr "Mostrar etiqueta"
 
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Side lengths"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Signed by"
 msgstr "Assinado por"
@@ -15719,6 +15703,10 @@ msgstr "Para"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "To level"
 msgstr "Para o nível"
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Total area"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Turn 90° anticlockwise"
@@ -20713,6 +20701,18 @@ msgid "Show each segment's length as well as the total (turn off where short seg
 msgstr "Mostrar o comprimento de cada segmento além do total (desative quando segmentos curtos apertam as etiquetas)"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Show each side's length on the side"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total area (turn off to show only the side lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total length (turn off to show only the segment lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Size of the cloud's bubbles (pt)"
 msgstr "Tamanho das bolhas da nuvem (pt)"
 
@@ -23309,6 +23309,11 @@ msgstr "Controlador PKCS#11"
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Pictures"
 msgstr "Imagens"
+
+#. an item in the Mac print dialog's PDF menu; it is a file name, so no / \ or :
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Print to redcolumn"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Save the filled-in register"
