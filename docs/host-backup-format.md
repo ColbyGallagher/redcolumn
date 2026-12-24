@@ -75,8 +75,8 @@ fields. A copy is *intact* when every field has the form above and `sha256` matc
 and ignored.
 
 With the recovery key: for each intact copy, unwrap `B` and check `mac`, and keep those that pass both. If
-their keys differ, use the one that opens the newest snapshot. If none passes and an intact copy refused the
-recovery key, the key is wrong; otherwise the copies are damaged. With `B`: take a copy whose `mac` matches,
+their backup keys or repository ids differ, the copies are of two repositories: stop and say so. If none
+passes and an intact copy refused the recovery key, the key is wrong; otherwise the copies are damaged. With `B`: take a copy whose `mac` matches,
 preferably the one equal to the text the host kept.
 
 A writer replaces a copy that does not match its key with a good one, one file at a time, each complete or

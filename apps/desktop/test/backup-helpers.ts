@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import { defaultIo, type BackupIo } from '../src/host/backup-io';
+import { createRepository } from '../src/host/backup-repo';
 import { makeTempDir, removeTempDir } from '../src/safe';
 
 export const RECOVERY_KEY = Buffer.alloc(20, 3);
@@ -37,6 +38,16 @@ export async function makeSource(dir: string, dump: Buffer | string, blobs: Reco
 }
 
 export const BLOBS = { 'projects/alpha/plan': 'Fictional plan A-101', 'projects/alpha/detail': 'Fictional detail A-501' };
+
+export async function setUp(t: TestContext, io: BackupIo = defaultIo) {
+  const root = tempFolder(t);
+  const source = join(root, 'source');
+  const drive = join(root, 'drive');
+  await mkdir(drive);
+  await makeSource(source, 'dump of day one', BLOBS);
+  const repo = await createRepository({ parent: drive, recoveryKey: RECOVERY_KEY, io });
+  return { root, source, drive, repo };
+}
 
 /** Every file under a folder, as forward-slash relative paths, with the SHA-256 of each. */
 export async function files(dir: string): Promise<Record<string, string>> {

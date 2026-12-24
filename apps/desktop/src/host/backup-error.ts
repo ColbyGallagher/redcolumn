@@ -15,6 +15,8 @@ export type BackupErrorCode =
   | 'wrong_key'
   | 'wrong_recovery_key'
   | 'damaged'
+  | 'repo_damaged' // no copy of repo.json can be used
+  | 'repo_mixed' // the two copies of repo.json are of different repositories
   | 'missing'
   | 'newer_version'
   | 'source_invalid' // what was to be backed up does not match its own list
