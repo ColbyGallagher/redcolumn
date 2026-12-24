@@ -113,7 +113,7 @@ msgstr "Une copie protégée"
 msgid "Actual Size"
 msgstr "Taille réelle"
 
-#: apps/web/src/App.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Add"
 msgstr "Ajouter"
 
@@ -124,6 +124,10 @@ msgstr "Ajouter un commentaire…"
 #: apps/web/src/App.tsx
 msgid "Add Leader"
 msgstr "Ajouter une ligne de repère"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupPhotos.tsx
+msgid "Add Photos…"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Add Text"
@@ -158,6 +162,10 @@ msgid "Added {count, plural, one {# markup} other {# markups}} from Symbol Searc
 msgstr "{count, plural, one {# marquage ajouté} other {# marquages ajoutés}} depuis la recherche de symboles."
 
 #: apps/web/src/App.tsx
+msgid "Added {count, plural, one {# photo} other {# photos}} to the markup."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Added {list} to the Project."
 msgstr "{list} ajouté au projet."
 
@@ -176,6 +184,10 @@ msgstr "Ajout de la validation à long terme"
 #: apps/web/src/App.tsx
 msgid "Adding the field"
 msgstr "Ajout du champ"
+
+#: apps/web/src/App.tsx
+msgid "Adding the photos failed: {value}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Adding the pictures failed: {value}"
@@ -313,7 +325,7 @@ msgstr "{operation} en lot"
 msgid "Calibrate"
 msgstr "Étalonner"
 
-#: apps/web/src/App.tsx apps/web/src/components/MarkupList.tsx
+#: apps/web/src/App.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MenuBar.tsx
 msgid "Capture"
 msgstr "Capturer"
 
@@ -2014,10 +2026,6 @@ msgstr "Afficher"
 msgid "Show All in Group"
 msgstr "Tout afficher dans le groupe"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show each side's length on the side"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Show Session Folder"
 msgstr "Afficher le dossier de la session"
@@ -2042,14 +2050,6 @@ msgstr "Afficher dans la session"
 msgid "Show the panel names"
 msgstr "Afficher les noms des panneaux"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show the total area (turn off to show only the side lengths)"
-msgstr ""
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show the total length (turn off to show only the segment lengths)"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Showing layers failed: {value}"
 msgstr "L’affichage des calques a échoué : {value}"
@@ -2061,10 +2061,6 @@ msgstr "Affiché le long de la ligne de cote."
 #: apps/web/src/App.tsx
 msgid "Shown on the connector, e.g. Yes or No."
 msgstr "Affiché sur le connecteur, par exemple Oui ou Non."
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Side lengths"
-msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Signatures"
@@ -2202,6 +2198,10 @@ msgstr "Passez à {value} pour voir ses feuilles assemblées."
 msgid "Sync View follows the sheet where it is registered to the map: move the sheet to a registered area and the model follows."
 msgstr ""
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MarkupPhotos.tsx
+msgid "Take Photo…"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx
 msgid "Takeoff & Compare"
 msgstr "Métré et comparaison"
@@ -2210,7 +2210,7 @@ msgstr "Métré et comparaison"
 msgid "Template “{name}” armed: each {value} you draw gets its {value2}settings."
 msgstr "Modèle « {name} » activé : chaque {value} que vous tracez reçoit ses paramètres {value2}."
 
-#: apps/web/src/App.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolBar.tsx
 msgid "Text"
 msgstr "Texte"
 
@@ -2386,10 +2386,6 @@ msgstr "Les horodatages et les vérifications de révocation nécessitent l’ap
 msgid "Tool Library"
 msgstr "Bibliothèque d’outils"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Total area"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Unflag"
 msgstr "Retirer le drapeau"
@@ -2450,6 +2446,10 @@ msgstr "Utiliser {name}"
 #: apps/web/src/App.tsx
 msgid "View Capture"
 msgstr "Afficher la capture"
+
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
+msgid "View Photos"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SheetScaleReview.tsx
 msgid "Views"
@@ -2642,6 +2642,14 @@ msgstr "{by} l’a extrait."
 #: apps/web/src/App.tsx
 msgid "{count, plural, one {# annotation} other {# annotations}} in {name} could not be imported: {slice}{value}"
 msgstr "{count, plural, one {# annotation de {name} n’a pas pu être importée} other {# annotations de {name} n’ont pas pu être importées}} : {slice}{value}"
+
+#: apps/web/src/App.tsx
+msgid "{count, plural, one {# file is} other {# files are}} not a picture that could be read."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "{count, plural, one {# photo was} other {# photos were}} not added: a markup holds at most {max} photos, and only so much picture data."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision."
@@ -5799,7 +5807,7 @@ msgstr "Le rayon de l’arc reliant les lignes. Vide ou 0 : elles se rejoignent
 msgid "Times bigger (0.5 halves it). Leave empty to scale by reference points."
 msgstr "Fois plus grand (0,5 le réduit de moitié). Laissez vide pour mettre à l’échelle d’après des points de référence."
 
-#: apps/web/src/components/CadBar.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Total length"
 msgstr "Longueur totale"
 
@@ -6006,6 +6014,14 @@ msgid "{input}Vertical (Y)"
 msgstr "{input}Vertical (Y)"
 
 #: apps/web/src/components/CameraDialog.tsx
+msgid "Add {count, plural, one {# Photo} other {# Photos}}"
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
+msgid "Back to Camera"
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
 msgid "Create PDF ({count, plural, one {# page} other {# pages}})"
 msgstr "Créer le PDF ({count, plural, one {# page} other {# pages}})"
 
@@ -6016,6 +6032,10 @@ msgstr "Créer un PDF à partir de l’appareil photo"
 #: apps/web/src/components/CameraDialog.tsx
 msgid "Delete Page"
 msgstr "Supprimer la page"
+
+#: apps/web/src/components/CameraDialog.tsx apps/web/src/components/PhotoViewer.tsx
+msgid "Delete Photo"
+msgstr ""
 
 #: apps/web/src/components/CameraDialog.tsx
 msgid "Drag the corners onto the corners of the page, then take the next photo or create the PDF."
@@ -6042,12 +6062,28 @@ msgid "Photo"
 msgstr "Photo"
 
 #: apps/web/src/components/CameraDialog.tsx
+msgid "Photo {number}"
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
 msgid "Point the camera at a page and take a photo; add as many pages as you like."
 msgstr "Pointez l’appareil photo vers une page et prenez une photo ; ajoutez autant de pages que vous le souhaitez."
 
 #: apps/web/src/components/CameraDialog.tsx
+msgid "Point the camera at what the markup is about and take as many photos as you like."
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
+msgid "Take Photos"
+msgstr ""
+
+#: apps/web/src/components/CameraDialog.tsx
 msgid "The camera is blocked for this site."
 msgstr "L’appareil photo est bloqué pour ce site."
+
+#: apps/web/src/components/CameraDialog.tsx
+msgid "The photos could not be added: {value}"
+msgstr ""
 
 #: apps/web/src/components/CameraDialog.tsx
 msgid "This browser has no camera access."
@@ -6492,6 +6528,10 @@ msgstr "Le numéro de la page où se trouve le marquage."
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "The page’s label or sheet number."
 msgstr "Le libellé ou le numéro de feuille de la page."
+
+#: apps/web/src/components/ColumnsDialog.tsx
+msgid "The photos attached to the markup (Tools › Capture)."
+msgstr ""
 
 #: apps/web/src/components/ColumnsDialog.tsx
 msgid "This document is read-only; columns can be viewed and exported but not changed."
@@ -7477,7 +7517,7 @@ msgstr ""
 msgid "Customize Toolbars"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -8258,6 +8298,10 @@ msgid "Descending"
 msgstr "Décroissant"
 
 #: apps/web/src/components/ExportDialog.tsx
+msgid "Each markup's photos (Capture), with their marks, under its row"
+msgstr ""
+
+#: apps/web/src/components/ExportDialog.tsx
 msgid "Empty"
 msgstr "Vide"
 
@@ -8404,6 +8448,10 @@ msgstr "{input}Historique complet des statuts"
 #: apps/web/src/components/ExportDialog.tsx
 msgid "{input}ID Columns"
 msgstr "{input}Colonnes d’identifiants"
+
+#: apps/web/src/components/ExportDialog.tsx
+msgid "{input}Include Capture Media (Photos)"
+msgstr ""
 
 #: apps/web/src/components/ExportDialog.tsx
 msgid "{input}Include Measurement Units"
@@ -11122,6 +11170,10 @@ msgid "unknown"
 msgstr "inconnu"
 
 #: apps/web/src/components/MarkupList.tsx
+msgid "{count, plural, one {# photo} other {# photos}}"
+msgstr ""
+
+#: apps/web/src/components/MarkupList.tsx
 msgid "{kind} ×{count}: {measure}"
 msgstr "{kind} ×{count} : {measure}"
 
@@ -11156,6 +11208,18 @@ msgstr "⏷ Filtre •"
 #: apps/web/src/components/MarkupList.tsx
 msgid "⚠ {missingCount} missing required"
 msgstr "⚠ {missingCount} obligatoires manquants"
+
+#: apps/web/src/components/MarkupPhotos.tsx
+msgid "No photos. Add them here, drop pictures on this box, or paste one."
+msgstr ""
+
+#: apps/web/src/components/MarkupPhotos.tsx
+msgid "Open photo {number}"
+msgstr ""
+
+#: apps/web/src/components/MarkupPhotos.tsx apps/web/src/components/PhotoViewer.tsx
+msgid "Photos"
+msgstr ""
 
 #: apps/web/src/components/McpPrefs.tsx
 msgid "Compact tool list (fewer tokens)"
@@ -12381,6 +12445,50 @@ msgstr "{count, plural, one {Définir le libellé de la page} other {Définir le
 msgid "{label} — double-click the label to rename"
 msgstr "{label} — double-cliquez sur le libellé pour le renommer"
 
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Arrow"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Clear Marks"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Colour {value}"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Mark up the photo"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Next ▶"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Pen"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Text on Photo"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "This photo has as many marks as it can hold."
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "Undo Mark"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "{n} of {count}"
+msgstr ""
+
+#: apps/web/src/components/PhotoViewer.tsx
+msgid "◀ Previous"
+msgstr ""
+
 #: apps/web/src/components/PictureColoursDialog.tsx
 msgid "Each colour the picture mostly uses. A new colour replaces it wherever it is used."
 msgstr "Chaque couleur principalement utilisée par l’image. Une nouvelle couleur la remplace partout où elle est utilisée."
@@ -12547,7 +12655,7 @@ msgstr "Toujours demander le choix du modèle"
 msgid "Always, without asking"
 msgstr "Toujours, sans demander"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolBar.tsx apps/web/src/model3d/Review.tsx
 msgid "Area"
 msgstr "Surface"
 
@@ -15612,6 +15720,10 @@ msgstr "Définir par défaut"
 msgid "Show label"
 msgstr "Afficher l’étiquette"
 
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Side lengths"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Signed by"
 msgstr "Signé par"
@@ -15719,6 +15831,10 @@ msgstr "À"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "To level"
 msgstr "Au niveau"
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Total area"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Turn 90° anticlockwise"
@@ -20710,6 +20826,18 @@ msgstr "Enregistrer dans le coffre à outils"
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Show each segment's length as well as the total (turn off where short segments crowd their labels)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show each side's length on the side"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total area (turn off to show only the side lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total length (turn off to show only the segment lengths)"
 msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx

@@ -186,6 +186,7 @@ window.HELP_TOC = [
       { id: 'list-columns', title: 'Columns and custom columns' },
       { id: 'formulas', title: 'Formulas' },
       { id: 'list-status', title: 'Statuses' },
+      { id: 'capture-photos', title: 'Capture: photos on a markup' },
       { id: 'list-group', title: 'Group and total' },
       { id: 'list-export', title: 'Export the list (CSV, summary)' },
       { id: 'list-excel', title: 'Edit the list in Excel and bring it back' },

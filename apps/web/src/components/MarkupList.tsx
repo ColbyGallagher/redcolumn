@@ -65,6 +65,25 @@ interface Props {
   /** Whether every markup is hidden on the page (the list's Hide All button), and its toggle. */
   allHidden?: boolean;
   onToggleAllHidden?: () => void;
+  /** Capture: shows a markup's photos large. */
+  onOpenPhotos?: (id: string, photoId: string) => void;
+}
+
+/** The Photos column: the first photo small, and how many there are; clicking it opens them. */
+function PhotoCell({ markup: m, onOpen }: { markup: Markup; onOpen?: (id: string, photoId: string) => void }) {
+  const first = m.photos![0]!;
+  return (
+    <button
+      type="button"
+      className="photo-cell"
+      title={msg('{count, plural, one {# photo} other {# photos}}', { count: m.photos!.length })}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={() => onOpen?.(m.id, first.id)}
+    >
+      <img className="capture-thumb" src={first.data} alt={first.name} />
+      {m.photos!.length > 1 && <span>{m.photos!.length}</span>}
+    </button>
+  );
 }
 
 /** When a status was set, as Bluebeam words it: "28/01/2026 at 2:30:06 PM". */
@@ -179,7 +198,7 @@ const editList = (fn: (l: MarkupListSettings) => MarkupListSettings) => updateWo
  * saved by name and are kept in the profile.
  */
 export const MarkupList = memo(function MarkupList(props: Props) {
-  const { markups: allMarkups, store, scaleOf, sheets, columnSet, assemblies, readOnly, selected, onSelect, onReply, onRowMenu, onManageColumns, onExport, onSync, syncing, syncError, allHidden, onToggleAllHidden } = props;
+  const { markups: allMarkups, store, scaleOf, sheets, columnSet, assemblies, readOnly, selected, onSelect, onReply, onRowMenu, onManageColumns, onExport, onSync, syncing, syncError, allHidden, onToggleAllHidden, onOpenPhotos } = props;
   const prefs = useSettings();
   const ws = useWorkspace();
   const settings = ws.list;
@@ -1220,7 +1239,12 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                       const edit = editor(m, c, isMissing);
                       return (
                         <td key={c.key} className={`${c.align === 'right' ? 'num' : ''}${isMissing ? ' missing' : ''}${edit ? ' edit' : ''}`} title={cell?.error ?? (edit ? undefined : cell?.text)}>
-                          {edit ?? (cell?.error ? <span className="cell-error">⚠ {cell.error}</span> : c.key === 'color' ? <span className="swatch" style={{ background: cell?.text }} /> : c.key === 'capture' && m.capture ? <img className="capture-thumb" src={m.capture} alt={msg('Capture')} /> : cell?.text)}
+                          {edit ?? (cell?.error ? <span className="cell-error">⚠ {cell.error}</span> : c.key === 'color' ? <span className="swatch" style={{ background: cell?.text }} /> : c.key === 'capture' && m.capture ? <img className="capture-thumb" src={m.capture} alt={msg('Capture')} /> : c.key === 'photos' && m.photos?.length ? <PhotoCell markup={m} onOpen={onOpenPhotos} /> : cell?.text)}
+                          {c.key === 'subject' && m.photos?.length ? (
+                            <span className="photo-badge" title={msg('{count, plural, one {# photo} other {# photos}}', { count: m.photos.length })} aria-label={msg('{count, plural, one {# photo} other {# photos}}', { count: m.photos.length })}>
+                              📷{m.photos.length}
+                            </span>
+                          ) : null}
                         </td>
                       );
                     })}
