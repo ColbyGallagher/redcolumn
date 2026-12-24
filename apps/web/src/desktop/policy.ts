@@ -1,3 +1,4 @@
+import { msg } from '@nb/i18n';
 import { desktop } from './host';
 
 /**
@@ -13,6 +14,7 @@ export interface ManagedPolicy {
   disableCommunityLibrary: boolean;
   disableMicrosoftSignIn: boolean;
   disableExcelSync: boolean;
+  disableHosting: boolean;
   /** Command ids, or `prefix.*` for a group, to remove from menus, the ribbon, shortcuts, the palette and the MCP server. */
   disabledFeatures: string[];
   /** Admin-configured review server origins, pre-populated and non-removable. */
@@ -29,6 +31,7 @@ const NONE: ManagedPolicy = {
   disableCommunityLibrary: false,
   disableMicrosoftSignIn: false,
   disableExcelSync: false,
+  disableHosting: false,
   disabledFeatures: [],
   presetServers: [],
   allowedServers: null,
@@ -53,6 +56,7 @@ function sanitize(raw: unknown): ManagedPolicy {
     disableCommunityLibrary: flag('disableCommunityLibrary'),
     disableMicrosoftSignIn: flag('disableMicrosoftSignIn'),
     disableExcelSync: flag('disableExcelSync'),
+    disableHosting: flag('disableHosting'),
     disabledFeatures: list('disabledFeatures'),
     presetServers: list('presetServers'),
     allowedServers: Array.isArray(p.allowedServers) ? list('allowedServers') : null,
@@ -94,6 +98,7 @@ export function managedSummary(policy: ManagedPolicy = managedPolicy()): string[
   if (policy.disableCommunityLibrary) out.push('The community library');
   if (policy.disableMicrosoftSignIn) out.push('Microsoft sign-in and OneDrive');
   if (policy.disableExcelSync) out.push('Sync to Excel');
+  if (policy.disableHosting) out.push(msg('Hosting on this computer'));
   if (policy.disabledFeatures.length) out.push(`${policy.disabledFeatures.length} command${policy.disabledFeatures.length === 1 ? '' : 's'} or command group${policy.disabledFeatures.length === 1 ? '' : 's'}`);
   if (policy.allowedServers !== null)
     out.push(policy.allowedServers.length ? `Review servers restricted to ${policy.allowedServers.length} allowed origin${policy.allowedServers.length === 1 ? '' : 's'}` : 'Review server connections');

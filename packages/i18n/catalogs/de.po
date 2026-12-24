@@ -23370,6 +23370,10 @@ msgstr ""
 msgid "redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again."
 msgstr ""
 
+#: apps/web/src/desktop/policy.ts
+msgid "Hosting on this computer"
+msgstr ""
+
 #: apps/web/src/documents/digitalIdStore.ts
 msgid "The browser did not allow saving on this device"
 msgstr "Der Browser hat das Speichern auf diesem Gerät nicht erlaubt"

@@ -80,3 +80,11 @@ test('the summary lists what is turned off', () => {
   desktopWith(POLICY);
   assert.deepEqual(managedSummary(), ['Automatic updates', 'The community library', '2 commands or command groups']);
 });
+
+test('Preferences lists hosting as turned off only when policy turns it off', () => {
+  desktopWith({ ...POLICY, disableHosting: true });
+  assert.equal(managedPolicy().disableHosting, true);
+  assert.ok(managedSummary().includes('Hosting on this computer'));
+  desktopWith({ ...POLICY, disableHosting: false });
+  assert.ok(!managedSummary().includes('Hosting on this computer'));
+});
