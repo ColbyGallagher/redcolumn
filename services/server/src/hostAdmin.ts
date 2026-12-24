@@ -73,6 +73,8 @@ export type HostAdminSuccess =
 export type HostAdminErrorCode =
   | 'invalid_request'
   | 'database_auth_failed'
+  /** It did not ask for SCRAM-SHA-256, or did not prove that it knows the password. */
+  | 'database_sign_in_refused'
   | 'database_unavailable'
   | 'database_newer'
   | 'migration_mismatch'
@@ -230,6 +232,8 @@ interface Cause {
 function classify(task: HostAdminTask, err: unknown): HostAdminErrorCode {
   if (err instanceof AdminError || err instanceof MigrationRefusal) return err.code;
   const { code, syscall, stderr } = (err ?? {}) as Cause;
+  // On a later connection than the one that signed in first.
+  if (code === SIGN_IN_REFUSED) return 'database_sign_in_refused';
   if (syscall?.startsWith('spawn')) return 'pg_tools_unavailable';
   // A tool that fills the disk only says so in its output, and exits like after any other error.
   if (code === 'ENOSPC' || (typeof stderr === 'string' && stderr.includes('No space left on device'))) return 'disk_full';
@@ -351,8 +355,8 @@ export async function runHostAdminTask(
   } catch (err) {
     log.error({ task, ...describeCause(err) }, 'cannot connect to the database');
     const { code } = (err ?? {}) as Cause;
-    const refused = code === '28P01' || code === '28000' || code === SIGN_IN_REFUSED;
-    return failure(task, refused ? 'database_auth_failed' : 'database_unavailable');
+    if (code === SIGN_IN_REFUSED) return failure(task, 'database_sign_in_refused');
+    return failure(task, code === '28P01' || code === '28000' ? 'database_auth_failed' : 'database_unavailable');
   }
 
   let databaseChanged = false;

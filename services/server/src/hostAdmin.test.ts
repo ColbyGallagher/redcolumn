@@ -168,9 +168,7 @@ describe('whatever answers on the database port instead', () => {
       try {
         database.become(asked);
         const { result } = await run({ task: 'migrationStatus', databaseUrl: database.url });
-        // These two are pg's own errors, which do not say that it was the sign-in.
-        const own = asked === 'early-final' || asked === 'forged';
-        expectFailure(result, own ? 'database_unavailable' : 'database_auth_failed');
+        expectFailure(result, 'database_sign_in_refused');
         database.assertNothingGiven(asked);
       } finally {
         database.close();
@@ -504,7 +502,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       try {
         database.becomeAfter(GOODBYE, asked);
         const { result } = await run({ task: 'migrationStatus', databaseUrl: database.url }, undefined, [realPassword()]);
-        expectFailure(result, 'internal_error');
+        expectFailure(result, 'database_sign_in_refused');
         database.assertNothingGiven(asked);
       } finally {
         database.close();
