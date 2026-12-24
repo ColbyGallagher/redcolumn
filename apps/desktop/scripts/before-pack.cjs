@@ -19,6 +19,7 @@ const HOST_FILES = [
   'package.json',
   'dist/hosted.mjs',
   'dist/host-admin.mjs',
+  'dist/pdfWorker.mjs',
   'pdfium.wasm',
   'node_modules/@node-rs/argon2-win32-x64-msvc/argon2.win32-x64-msvc.node',
 ];

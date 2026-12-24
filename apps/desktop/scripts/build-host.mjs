@@ -4,6 +4,7 @@
 //   package.json            the app's version, which the server reports
 //   dist/hosted.mjs         the server
 //   dist/host-admin.mjs     admin tasks
+//   dist/pdfWorker.mjs      the thread the server reads PDFs on
 //   migrations/*.sql
 //   pdfium.wasm
 //   node_modules/@node-rs/  argon2's native package for one platform, which cannot be bundled
@@ -86,6 +87,7 @@ const { build, parseAst } = await import(pathToFileURL(join(root, 'apps/web/node
 for (const [entry, fileName] of [
   ['hosted.ts', 'hosted.mjs'],
   ['hostAdmin.ts', 'host-admin.mjs'],
+  ['pdfWorker.ts', 'pdfWorker.mjs'],
 ]) {
   await build({
     configFile: false,
