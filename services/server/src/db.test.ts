@@ -21,6 +21,8 @@ describe('createPool / createDb error listeners', () => {
     const handle = createDb('postgres://user:pass@127.0.0.1:1/test');
     try {
       const closingClient = new EventEmitter() as unknown as pg.PoolClient;
+      // Every client a pool removes is one it connected.
+      handle.pool.emit('connect', closingClient);
       handle.pool.emit('remove', closingClient);
       assert.ok(closingClient.listenerCount('error') > 0);
       assert.doesNotThrow(() => {

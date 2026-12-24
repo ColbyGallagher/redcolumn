@@ -16,6 +16,7 @@ import {
   type BlobStore,
 } from './blobStore.ts';
 import type { ServerConfig } from './config.ts';
+import { isLostConnection } from './db.ts';
 import {
   PDF_INSPECT_JOB,
   parseSheetSuggestions,
@@ -729,6 +730,15 @@ export async function registerUploadRoutes(
 
         const revisionId = randomUUID();
         let documentId = claimed.document_id;
+        const readingJob = (): PdfInspectJobPayload => ({
+          projectId,
+          documentId: documentId!,
+          revisionId,
+          sha256: committed.sha256,
+          sheetSuggestions: Array.isArray(claimed.sheet_suggestions_json)
+            ? (claimed.sheet_suggestions_json as SheetSuggestion[])
+            : [],
+        });
 
         try {
           await db.transaction().execute(async (trx) => {
@@ -799,6 +809,9 @@ export async function registerUploadRoutes(
             if (!finished) throw new UploadNotActiveError();
           });
         } catch (err) {
+          // The COMMIT may have succeeded and only its answer been lost. The job claims only a
+          // revision that exists, so it is safe to queue either way.
+          if (isLostConnection(err)) await jobRunner.enqueue(PDF_INSPECT_JOB, readingJob());
           if (err instanceof UploadNotActiveError) {
             const latest = await db
               .selectFrom('document_uploads')
@@ -846,18 +859,7 @@ export async function registerUploadRoutes(
           throw err;
         }
 
-        const rawSuggestions = Array.isArray(claimed.sheet_suggestions_json)
-          ? (claimed.sheet_suggestions_json as SheetSuggestion[])
-          : [];
-
-        const jobPayload: PdfInspectJobPayload = {
-          projectId,
-          documentId: documentId!,
-          revisionId,
-          sha256: committed.sha256,
-          sheetSuggestions: rawSuggestions,
-        };
-        await jobRunner.enqueue(PDF_INSPECT_JOB, jobPayload);
+        await jobRunner.enqueue(PDF_INSPECT_JOB, readingJob());
 
         return reply.code(201).send({
           uploadId,

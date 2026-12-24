@@ -153,28 +153,105 @@ export class PdfAttemptLog {
 /** Any constant of its own: see also `migrate.ts` and `syncFeed.ts`. */
 const RECOVERY_LOCK_KEY = '724918302411893';
 
+/** How often a server that lost the lock with its connection tries to take it again. */
+const RETAKE_MS = 250;
+
+/** The same once another server is seen to have it, which may be so for as long as that one runs. */
+const TAKEN_RETAKE_MS = 5_000;
+
 /**
  * Takes the lock that says this process is the server using the database, on a connection of its own
  * that holds it until `release` or until the process ends. Null when another server keeps it for
  * `waitMs`, or it cannot be asked for: then nothing may be settled.
+ *
+ * The lock goes with its connection, as when Postgres restarts, and is then taken again as soon as
+ * the database answers. A second server started just as the first loses its connection may get it
+ * in between, and settle work the first is still doing. That gap is accepted: it takes two servers on
+ * one database, which is not supported, and little is lost by it.
  */
 export async function acquireRecoveryLock(
   databaseUrl: string,
   logger?: Logger,
   waitMs = 5_000,
 ): Promise<{ release: () => Promise<void> } | null> {
-  const client = new pg.Client({ connectionString: databaseUrl });
-  // Without a listener a dropped connection would end the process.
-  client.on('error', (err) => logger?.warn({ err }, 'Lost the database connection holding the recovery lock'));
-  const release = () => client.end().catch(() => {});
-  try {
+  let holder: pg.Client | null = null;
+  let retaking: Promise<void> | undefined;
+  let released = false;
+  const stopping = new AbortController();
+
+  const connect = async (): Promise<pg.Client> => {
+    // Without probes a connection that died silently is believed for hours, and the lock with it.
+    const client = new pg.Client({
+      connectionString: databaseUrl,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
+      connectionTimeoutMillis: 5_000,
+    });
+    // Without a listener a dropped connection would end the process.
+    client.on('error', () => {});
     await client.connect();
+    // The database's own probes: after a network cut it would otherwise keep this session, and the
+    // lock with it, for hours, and this server could not take the lock back.
+    await client.query('SET tcp_keepalives_idle = 10; SET tcp_keepalives_interval = 5; SET tcp_keepalives_count = 3');
+    return client;
+  };
+  const tryLock = async (client: pg.Client): Promise<boolean> => {
+    const { rows } = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1::bigint) AS locked', [
+      RECOVERY_LOCK_KEY,
+    ]);
+    return rows[0]?.locked === true;
+  };
+  const end = (client: pg.Client | null) => client?.end().catch(() => {});
+
+  const retake = async (): Promise<void> => {
+    let warned = false;
+    while (!released) {
+      await sleep(warned ? TAKEN_RETAKE_MS : RETAKE_MS, undefined, { signal: stopping.signal }).catch(() => {});
+      if (released) return;
+      let client: pg.Client | null = null;
+      try {
+        client = await connect();
+        if (await tryLock(client)) {
+          // Released meanwhile: ending the connection, below, lets the lock go.
+          if (!released) {
+            hold(client);
+            logger?.info('Holding the recovery lock again');
+            return;
+          }
+        } else {
+          if (!warned) logger?.warn('Another server has taken the recovery lock: two servers are using this database');
+          warned = true;
+        }
+      } catch {
+        // The database is not back yet.
+      }
+      await end(client);
+    }
+  };
+  const hold = (client: pg.Client) => {
+    holder = client;
+    client.once('end', () => {
+      if (released) return;
+      logger?.warn('Lost the database connection holding the recovery lock; taking it again');
+      retaking = retake();
+    });
+  };
+  const release = async () => {
+    released = true;
+    stopping.abort();
+    await retaking;
+    await end(holder);
+  };
+
+  let client: pg.Client | null = null;
+  try {
+    client = await connect();
     const deadline = Date.now() + waitMs;
     for (;;) {
-      const { rows } = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1::bigint) AS locked', [
-        RECOVERY_LOCK_KEY,
-      ]);
-      if (rows[0]?.locked) return { release };
+      if (await tryLock(client)) {
+        hold(client);
+        return { release };
+      }
       if (Date.now() >= deadline) break;
       await sleep(250);
     }
@@ -182,7 +259,7 @@ export async function acquireRecoveryLock(
   } catch (err) {
     logger?.warn({ err }, 'Could not take the recovery lock, so unfinished work is left as it is');
   }
-  await release();
+  await end(client);
   return null;
 }
 

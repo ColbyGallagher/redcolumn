@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import type { Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker, type ResourceLimits } from 'node:worker_threads';
 import type { PdfPageMetadata } from '@nb/pdf-core/inspect';
 import { sql, type Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { BlobStore } from './blobStore.ts';
+import { isLostConnection } from './db.ts';
 import type { PdfWorkerData, PdfWorkerResult } from './pdfWorker.ts';
 import type { Database } from './schema.ts';
 
@@ -16,6 +18,8 @@ export const MAX_SHEET_SUGGESTIONS = 5_000;
 export const MAX_SHEET_NUMBER_LENGTH = 64;
 export const MAX_SHEET_TITLE_LENGTH = 256;
 const MAX_ERROR_MESSAGE_LENGTH = 500;
+/** How long after the database was lost a PDF job is tried again. */
+const DATABASE_RETRY_MS = 1_000;
 
 /** How long one read may take, counted in ticks of `PDF_READ_TICK_MS`, before the PDF is given up on. */
 export const PDF_READ_LIMIT_TICKS = 60;
@@ -352,6 +356,19 @@ function storedError(err: unknown): string {
   return raw.length > MAX_ERROR_MESSAGE_LENGTH ? `${raw.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...` : raw;
 }
 
+/** A job's call to the database that failed because the connection was lost. */
+class DatabaseLost extends Error {}
+
+/** Makes a call to the database, and only to it, so that a file's ECONNRESET is never taken for one. */
+async function onDatabase<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (err) {
+    if (isLostConnection(err)) throw new DatabaseLost('Lost the database while reading a PDF', { cause: err });
+    throw err;
+  }
+}
+
 /**
  * Server-side PDF page-reading job:
  * 1. Marks revision as `processing`.
@@ -365,13 +382,15 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
   const { db, blobStore, logger } = deps;
   if (stop?.aborted) return;
 
-  const updated = await db
-    .updateTable('revisions')
-    .set({ processing_status: 'processing', processing_error: null })
-    .where('id', '=', payload.revisionId)
-    .where('processing_status', 'in', payload.resume ? ['pending', 'processing'] : ['pending'])
-    .returning('id')
-    .executeTakeFirst();
+  const updated = await onDatabase(() =>
+    db
+      .updateTable('revisions')
+      .set({ processing_status: 'processing', processing_error: null })
+      .where('id', '=', payload.revisionId)
+      .where('processing_status', 'in', payload.resume ? ['pending', 'processing'] : ['pending'])
+      .returning('id')
+      .executeTakeFirst(),
+  );
 
   if (!updated) {
     // Already processed or revision was deleted.
@@ -417,7 +436,7 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       }
     }
 
-    await db.transaction().execute(async (trx) => {
+    await onDatabase(() => db.transaction().execute(async (trx) => {
       const sheetIdByNumber = new Map<string, string>();
 
       // One job at a time decides, for each document, whether its revision is the first.
@@ -509,7 +528,7 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
         })
         .where('id', '=', payload.revisionId)
         .execute();
-    });
+    }));
 
     logger?.info(
       { revisionId: payload.revisionId, documentId: payload.documentId, pageCount: pages.length },
@@ -526,6 +545,8 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       logger?.warn({ err, revisionId: payload.revisionId }, 'The PDF reader stopped; left for the next start');
       return;
     }
+    // Neither the PDF's fault nor a stop: `registerPdfJobs` tries again.
+    if (err instanceof DatabaseLost) throw err;
     if (payload.resume && !isAboutPdf(err)) {
       // `failed` is for good, and the drive may only be away or the permissions wrong.
       logger?.warn({ err, revisionId: payload.revisionId }, 'Left an unfinished PDF for the next start');
@@ -536,15 +557,17 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       { err, revisionId: payload.revisionId, documentId: payload.documentId },
       'PDF page inspection failed',
     );
-    await db
-      .updateTable('revisions')
-      .set({
-        processing_status: 'failed',
-        processing_error: message,
-      })
-      .where('id', '=', payload.revisionId)
-      .where('processing_status', 'in', ['pending', 'processing'])
-      .execute();
+    await onDatabase(() =>
+      db
+        .updateTable('revisions')
+        .set({
+          processing_status: 'failed',
+          processing_error: message,
+        })
+        .where('id', '=', payload.revisionId)
+        .where('processing_status', 'in', ['pending', 'processing'])
+        .execute(),
+    );
   } finally {
     clearInterval(clock);
     stop?.removeEventListener('abort', onStop);
@@ -553,8 +576,30 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
   }
 }
 
+/**
+ * Runs the job, and again for as long as the database is lost, until the server stops. A try that
+ * cannot claim the revision reads nothing, so a database that stays away for hours costs one query a
+ * second, and one that committed before its answer was lost leaves nothing to claim.
+ */
+async function runUntilSaved(deps: PdfJobDeps, payload: PdfInspectJobPayload, stop?: AbortSignal): Promise<void> {
+  let job = payload;
+  for (;;) {
+    try {
+      return await runPdfInspectJob(deps, job, stop);
+    } catch (err) {
+      if (!(err instanceof DatabaseLost)) throw err;
+      // Said once for each job, not at every try.
+      if (job === payload) deps.logger?.warn({ err, revisionId: payload.revisionId }, err.message);
+      // The try that failed may have left it `processing`.
+      job = { ...payload, resume: true };
+      await sleep(DATABASE_RETRY_MS, undefined, { signal: stop }).catch(() => {});
+      if (stop?.aborted) return;
+    }
+  }
+}
+
 export function registerPdfJobs(runner: JobRunner, deps: PdfJobDeps): void {
-  runner.register<PdfInspectJobPayload>(PDF_INSPECT_JOB, (payload, stop) => runPdfInspectJob(deps, payload, stop), {
+  runner.register<PdfInspectJobPayload>(PDF_INSPECT_JOB, (payload, stop) => runUntilSaved(deps, payload, stop), {
     resumable: true,
   });
 }
