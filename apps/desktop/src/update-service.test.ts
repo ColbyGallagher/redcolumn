@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { UpdateService, canSelfUpdate, updateChannel, type NativeUpdater, type UpdateState } from './update-service.ts';
+import { UpdateService, canSelfUpdate, canSelfUpdateMac, updateChannel, type NativeUpdater, type UpdateState } from './update-service.ts';
 
 class FakeNative extends EventEmitter {
   installs: [boolean, boolean][] = [];
@@ -54,7 +54,7 @@ class FakeNative extends EventEmitter {
 
 const release = { tag: 'v0.2.0', url: 'https://github.com/ColbyGallagher/redcolumn/releases/tag/v0.2.0' };
 
-function service(opts: { native?: FakeNative | null; latest?: typeof release | null; unsaved?: boolean; now?: () => number }) {
+function service(opts: { native?: FakeNative | null; latest?: typeof release | null; unsaved?: boolean; now?: () => number; releasePageOnError?: boolean }) {
   const states: UpdateState[] = [];
   const native = opts.native === undefined ? null : opts.native;
   const svc = new UpdateService({
@@ -62,6 +62,7 @@ function service(opts: { native?: FakeNative | null; latest?: typeof release | n
     native: native as unknown as NativeUpdater | null,
     fetchLatest: async () => (opts.latest === undefined ? release : opts.latest),
     hasUnsavedChanges: () => opts.unsaved ?? false,
+    releasePageOnError: opts.releasePageOnError,
     stallMs: 1000,
     stopWaitMs: 20,
     now: opts.now,
@@ -259,4 +260,41 @@ test('only the packaged Windows app updates itself, on x64 or on Arm', () => {
 test('Windows on Arm reads its own update file, never the x64 latest.yml', () => {
   assert.equal(updateChannel('arm64'), 'latest-arm64');
   assert.equal(updateChannel('x64'), null);
+});
+
+test('the packaged Mac app updates itself on Apple Silicon and Intel', () => {
+  assert.equal(canSelfUpdateMac({ packaged: true, platform: 'darwin', arch: 'arm64' }), true);
+  assert.equal(canSelfUpdateMac({ packaged: true, platform: 'darwin', arch: 'x64' }), true);
+  assert.equal(canSelfUpdateMac({ packaged: false, platform: 'darwin', arch: 'arm64' }), false);
+  assert.equal(canSelfUpdateMac({ packaged: true, platform: 'win32', arch: 'x64' }), false);
+});
+
+test('with releasePageOnError a failed check offers the release page', async () => {
+  const native = new FakeNative();
+  native.onCheck = () => {
+    native.emit('error', new Error('The app’s folder cannot be written to.'));
+  };
+  const { svc } = service({ native, releasePageOnError: true });
+  assert.deepEqual(await svc.check(), { status: 'available', current: '0.1.8', latest: '0.2.0', url: release.url });
+});
+
+test('with releasePageOnError a check that throws, with no newer release, is the latest', async () => {
+  const native = new FakeNative();
+  native.onCheck = () => {
+    throw new Error('offline');
+  };
+  assert.equal((await service({ native, releasePageOnError: true, latest: { ...release, tag: 'v0.1.8' } }).svc.check()).status, 'latest');
+  assert.equal((await service({ native, releasePageOnError: true, latest: null }).svc.check()).status, 'unavailable');
+});
+
+test('with releasePageOnError a download that fails offers the release page', async () => {
+  const native = new FakeNative();
+  native.onCheck = () => {
+    native.emit('update-available', { version: '0.2.0' });
+  };
+  const { svc, states } = service({ native, releasePageOnError: true });
+  assert.equal((await svc.check()).status, 'downloading');
+  native.emit('error', new Error('The download does not match its checksum.'));
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(states.at(-1), { status: 'available', current: '0.1.8', latest: '0.2.0', url: release.url });
 });
