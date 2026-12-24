@@ -1,17 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import type { Readable } from 'node:stream';
-import {
-  inspectPdfPages,
-  inspectPdfPagesFromBytes,
-  type PdfByteSource,
-  type PdfPageMetadata,
-} from '@nb/pdf-core/inspect';
+import { Worker } from 'node:worker_threads';
+import type { PdfPageMetadata } from '@nb/pdf-core/inspect';
 import { sql, type Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { BlobStore } from './blobStore.ts';
+import type { PdfWorkerData, PdfWorkerResult } from './pdfWorker.ts';
 import type { Database } from './schema.ts';
 
 export const PDF_INSPECT_JOB = 'revision.inspect_pdf';
@@ -20,6 +16,9 @@ export const MAX_SHEET_SUGGESTIONS = 5_000;
 export const MAX_SHEET_NUMBER_LENGTH = 64;
 export const MAX_SHEET_TITLE_LENGTH = 256;
 const MAX_ERROR_MESSAGE_LENGTH = 500;
+
+/** A read that has run this long when the server is told to stop is taken to be why it was stopped. */
+export const PDF_HUNG_AFTER_MS = 2 * 60_000;
 
 export interface SheetSuggestion {
   pageIndex: number;
@@ -37,17 +36,28 @@ export interface PdfInspectJobPayload {
   resume?: boolean;
 }
 
-export type JobHandler<TPayload = unknown> = (payload: TPayload) => Promise<void>;
+/** `stop` is aborted when the server stops, for a resumable job only. */
+export type JobHandler<TPayload = unknown> = (payload: TPayload, stop?: AbortSignal) => Promise<void>;
+
+export interface JobOptions {
+  /**
+   * The database records that the job is wanted and the next start queues it again, so a stop may
+   * drop it. Any other job exists only in the queue, and is run before the runner closes.
+   */
+  resumable?: boolean;
+}
 
 /**
  * Minimal job runner abstraction. The default implementation is an in-process async queue;
  * a persistent queue (such as pg-boss) can implement this same interface without changing callers.
  */
 export interface JobRunner {
-  register<TPayload>(name: string, handler: JobHandler<TPayload>): void;
+  register<TPayload>(name: string, handler: JobHandler<TPayload>, options?: JobOptions): void;
   enqueue<TPayload>(name: string, payload: TPayload): Promise<string>;
   /** Resolves once all currently queued and in-flight jobs have settled. */
   drain(): Promise<void>;
+  /** The server is stopping: resumable jobs are no longer started, and those under way are told. */
+  stop?(): void;
   close(): Promise<void>;
 }
 
@@ -67,7 +77,10 @@ export class InProcessJobRunner implements JobRunner {
   private readonly queue: QueuedJob[] = [];
   private readonly concurrency: number;
   private readonly onError?: (err: unknown, job: { id: string; name: string }) => void;
+  private readonly resumable = new Set<string>();
+  private readonly underWay = new Set<AbortController>();
   private active = 0;
+  private stopping = false;
   private closed = false;
   private drainWaiters: (() => void)[] = [];
 
@@ -76,8 +89,9 @@ export class InProcessJobRunner implements JobRunner {
     this.onError = options.onError;
   }
 
-  register<TPayload>(name: string, handler: JobHandler<TPayload>): void {
+  register<TPayload>(name: string, handler: JobHandler<TPayload>, options: JobOptions = {}): void {
     this.handlers.set(name, handler as JobHandler);
+    if (options.resumable) this.resumable.add(name);
   }
 
   async enqueue<TPayload>(name: string, payload: TPayload): Promise<string> {
@@ -88,9 +102,18 @@ export class InProcessJobRunner implements JobRunner {
       throw new Error(`No handler registered for job "${name}"`);
     }
     const id = randomUUID();
+    // Requests still being answered while the server stops may add work.
+    if (this.stopping && this.resumable.has(name)) return id;
     this.queue.push({ id, name, payload });
     this.pump();
     return id;
+  }
+
+  stop(): void {
+    if (this.stopping) return;
+    this.stopping = true;
+    this.queue.splice(0, this.queue.length, ...this.queue.filter((job) => !this.resumable.has(job.name)));
+    for (const job of this.underWay) job.abort();
   }
 
   async drain(): Promise<void> {
@@ -101,8 +124,9 @@ export class InProcessJobRunner implements JobRunner {
   }
 
   async close(): Promise<void> {
-    this.closed = true;
+    this.stop();
     await this.drain();
+    this.closed = true;
   }
 
   private pump(): void {
@@ -111,12 +135,15 @@ export class InProcessJobRunner implements JobRunner {
       const handler = this.handlers.get(job.name);
       if (!handler) continue;
       this.active += 1;
+      const controller = new AbortController();
+      if (this.resumable.has(job.name)) this.underWay.add(controller);
       void Promise.resolve()
-        .then(() => handler(job.payload))
+        .then(() => handler(job.payload, controller.signal))
         .catch((err) => {
           this.onError?.(err, { id: job.id, name: job.name });
         })
         .finally(() => {
+          this.underWay.delete(controller);
           this.active -= 1;
           this.pump();
           if (this.active === 0 && this.queue.length === 0) {
@@ -151,47 +178,68 @@ async function readStreamToUint8Array(stream: Readable): Promise<Uint8Array> {
   return Buffer.concat(chunks);
 }
 
+/** The reading thread ended without an answer, as when it runs out of memory. */
+class PdfReaderDied extends Error {}
+
+export interface PdfReading {
+  /** The script of the reading thread. */
+  workerUrl?: URL;
+  hungAfterMs?: number;
+}
+
+/** Settles as `work` does, or rejects with the reason as soon as `stop` is aborted. */
+function unlessStopped<T>(work: Promise<T>, stop: AbortSignal | undefined): Promise<T> {
+  if (!stop) return work;
+  return new Promise<T>((resolve, reject) => {
+    const stopped = () => reject(stop.reason);
+    if (stop.aborted) stopped();
+    else stop.addEventListener('abort', stopped, { once: true });
+    work.then(resolve, reject).finally(() => stop.removeEventListener('abort', stopped));
+  });
+}
+
+/** Reads the pages on a thread of their own (`pdfWorker.ts`), which is ended if the server stops. */
+async function readOnWorker(data: PdfWorkerData, url: URL, stop: AbortSignal | undefined): Promise<PdfPageMetadata[]> {
+  stop?.throwIfAborted();
+  // Not this process's own flags: some, such as `--input-type`, stop a thread from starting.
+  const worker = new Worker(url, { workerData: data, execArgv: ['--experimental-strip-types'] });
+  try {
+    const answer = new Promise<PdfWorkerResult>((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.on('error', (cause) => reject(new PdfReaderDied('The PDF reader stopped', { cause })));
+      worker.once('exit', () => reject(new PdfReaderDied('The PDF reader stopped')));
+    });
+    const result = await unlessStopped(answer, stop);
+    if ('error' in result) throw result.error;
+    return result.pages;
+  } finally {
+    void worker.terminate();
+  }
+}
+
 /**
  * Reads authoritative page metadata from a blob stored in `blobStore` using `@nb/pdf-core`.
- * When `blobStore` exposes a local file path, PDFium reads only the blocks it needs directly
- * from disk so multi-hundred-MB drawing sets stay bounded in memory.
+ * When `blobStore` exposes a local file path, only that path goes to the reading thread.
  */
 export async function readPdfMetadataFromBlob(
   blobStore: BlobStore,
   projectId: string,
   sha256: string,
+  { workerUrl = new URL('./pdfWorker.ts', import.meta.url), stop }: { workerUrl?: URL; stop?: AbortSignal } = {},
 ): Promise<PdfPageMetadata[]> {
-  const wasmBinary = await loadPdfiumWasm();
-  const localPath = blobStore.resolveLocalPath?.(projectId, sha256) ?? null;
+  const read = async () => {
+    const wasmBinary = await loadPdfiumWasm();
+    const path = blobStore.resolveLocalPath?.(projectId, sha256) ?? null;
+    if (path) return readOnWorker({ wasmBinary, path }, workerUrl, stop);
 
-  if (localPath) {
-    const fd = openSync(localPath, 'r');
-    try {
-      const byteLength = fstatSync(fd).size;
-      const source: PdfByteSource = {
-        byteLength,
-        readBlock(position, target) {
-          let totalRead = 0;
-          while (totalRead < target.byteLength) {
-            const n = readSync(fd, target, totalRead, target.byteLength - totalRead, position + totalRead);
-            if (n === 0) return false;
-            totalRead += n;
-          }
-          return true;
-        },
-      };
-      return await inspectPdfPages(wasmBinary, source);
-    } finally {
-      closeSync(fd);
+    const stream = await blobStore.get(projectId, sha256);
+    if (!stream) {
+      throw new Error(`Blob ${sha256} not found in project ${projectId}`);
     }
-  }
-
-  const stream = await blobStore.get(projectId, sha256);
-  if (!stream) {
-    throw new Error(`Blob ${sha256} not found in project ${projectId}`);
-  }
-  const bytes = await readStreamToUint8Array(stream);
-  return inspectPdfPagesFromBytes(wasmBinary, bytes);
+    return readOnWorker({ wasmBinary, bytes: await readStreamToUint8Array(stream) }, workerUrl, stop);
+  };
+  // A blob store that is slow to answer must not hold up a stop either.
+  return unlessStopped(read(), stop);
 }
 
 /**
@@ -258,7 +306,12 @@ export interface PdfJobDeps {
   blobStore: BlobStore;
   logger?: Logger;
   /** Told when a PDF is started and finished, so that one which stops the server can be noticed. */
-  attempts?: { begin(revisionId: string): boolean; end(revisionId: string): void };
+  attempts?: {
+    begin(revisionId: string): boolean;
+    end(revisionId: string): void;
+    stopped(revisionId: string, hung: boolean): void;
+  };
+  reading?: PdfReading;
 }
 
 /** PDFium and the page checks start their messages this way; file and database errors do not. */
@@ -285,8 +338,9 @@ function storedError(err: unknown): string {
  *    person to confirm a match (`revision_sheet_matches`).
  * 4. Finalizes revision `page_count` and `processing_status` (`ready` or `failed`).
  */
-export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobPayload): Promise<void> {
+export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobPayload, stop?: AbortSignal): Promise<void> {
   const { db, blobStore, logger } = deps;
+  if (stop?.aborted) return;
 
   const updated = await db
     .updateTable('revisions')
@@ -300,6 +354,8 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     // Already processed or revision was deleted.
     return;
   }
+  // Claimed and not read: the next start takes it up.
+  if (stop?.aborted) return;
 
   const recorded = deps.attempts?.begin(payload.revisionId) ?? true;
   if (!recorded && payload.resume) {
@@ -308,8 +364,19 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
     logger?.warn({ revisionId: payload.revisionId }, 'Left a PDF unread until an attempt can be recorded');
     return;
   }
+  // Done as the stop begins, not after it: the process may be killed before anything else runs.
+  const startedAt = performance.now();
+  const onStop = () => {
+    const hung = performance.now() - startedAt >= (deps.reading?.hungAfterMs ?? PDF_HUNG_AFTER_MS);
+    deps.attempts?.stopped(payload.revisionId, hung);
+  };
+  stop?.addEventListener('abort', onStop, { once: true });
+  let unfinished = false;
   try {
-    const pages = await readPdfMetadataFromBlob(blobStore, payload.projectId, payload.sha256);
+    const pages = await readPdfMetadataFromBlob(blobStore, payload.projectId, payload.sha256, {
+      workerUrl: deps.reading?.workerUrl,
+      stop,
+    });
     if (pages.length === 0) {
       throw new Error('PDF contains zero pages');
     }
@@ -421,6 +488,16 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       'PDF page inspection completed',
     );
   } catch (err) {
+    if (stop?.aborted && err === stop.reason) {
+      unfinished = true;
+      return;
+    }
+    if (err instanceof PdfReaderDied) {
+      // Counted as a stop of the server on this PDF would be, and left for the next start.
+      unfinished = true;
+      logger?.warn({ err, revisionId: payload.revisionId }, 'The PDF reader stopped; left for the next start');
+      return;
+    }
     if (payload.resume && !isAboutPdf(err)) {
       // `failed` is for good, and the drive may only be away or the permissions wrong.
       logger?.warn({ err, revisionId: payload.revisionId }, 'Left an unfinished PDF for the next start');
@@ -441,11 +518,14 @@ export async function runPdfInspectJob(deps: PdfJobDeps, payload: PdfInspectJobP
       .where('processing_status', 'in', ['pending', 'processing'])
       .execute();
   } finally {
+    stop?.removeEventListener('abort', onStop);
     // Reached unless the process stops, which is what the record is kept for.
-    deps.attempts?.end(payload.revisionId);
+    if (!unfinished) deps.attempts?.end(payload.revisionId);
   }
 }
 
 export function registerPdfJobs(runner: JobRunner, deps: PdfJobDeps): void {
-  runner.register<PdfInspectJobPayload>(PDF_INSPECT_JOB, (payload) => runPdfInspectJob(deps, payload));
+  runner.register<PdfInspectJobPayload>(PDF_INSPECT_JOB, (payload, stop) => runPdfInspectJob(deps, payload, stop), {
+    resumable: true,
+  });
 }

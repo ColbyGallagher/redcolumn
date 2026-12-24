@@ -27,7 +27,7 @@ export * from './ws.ts';
 
 export async function startServer(
   env: NodeJS.ProcessEnv = process.env,
-  overrides: Pick<BuildServerOptions, 'blobStore'> = {},
+  overrides: Pick<BuildServerOptions, 'blobStore' | 'pdfReading'> = {},
 ): Promise<{ stop: () => Promise<void>; address: string }> {
   const config = loadConfig(env);
   const logger = createLogger(config.logLevel);
