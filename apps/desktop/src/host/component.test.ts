@@ -504,7 +504,7 @@ function tests(): void {
   };
   const FAILURES = [{ code: 3221225781, killed: false }, { code: 'UNKNOWN' }, { code: null, killed: true }];
   /** Other contents of the same size, which the quick check cannot see. */
-  const damage = async (file: string) => fs.writeFile(file, 'x'.repeat((await fs.stat(file)).size));
+  const damage = async (file: string) => fs.writeFile(file, 'x'.repeat((await fs.readFile(file)).length));
 
   test('a PostgreSQL that cannot run, with the files of the package, is not replaced', async () => {
     const root = await installed();
