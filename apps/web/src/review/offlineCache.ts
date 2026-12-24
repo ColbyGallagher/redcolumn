@@ -189,7 +189,8 @@ function unpack(bytes: Uint8Array): { header: Header; payload: Uint8Array } {
 }
 
 export class OfflineCache {
-  private readonly origin: string;
+  /** The server's storage key (see serverAddress.ts). */
+  private readonly server: string;
   private readonly backend: CacheBackend;
   private readonly sealer: ByteSealer | null;
   private readonly now: () => number;
@@ -197,17 +198,17 @@ export class OfflineCache {
   /** Writes one at a time, so the file index never loses an update. */
   private writes: Promise<unknown> = Promise.resolve();
 
-  constructor(origin: string, backend: CacheBackend, sealer: ByteSealer | null = null, now: () => number = Date.now, limits: KeptLimits = DEFAULT_LIMITS) {
-    this.origin = origin;
+  constructor(server: string, backend: CacheBackend, sealer: ByteSealer | null = null, now: () => number = Date.now, limits: KeptLimits = DEFAULT_LIMITS) {
+    this.server = server;
     this.backend = backend;
     this.sealer = sealer;
     this.now = now;
     this.limits = limits;
   }
 
-  // Keys: `<origin>|<userId>|<what>`, and `<origin>|who` for the person last signed in.
-  private readonly whoKey = () => `${this.origin}|who`;
-  private readonly prefix = (userId: string) => `${this.origin}|${userId}|`;
+  // Keys: `<server>|<userId>|<what>`, and `<server>|who` for the person last signed in.
+  private readonly whoKey = () => `${this.server}|who`;
+  private readonly prefix = (userId: string) => `${this.server}|${userId}|`;
   private readonly keyOf = (userId: string, what: string) => `${this.prefix(userId)}${what}`;
 
   private async write(key: string, userId: string, payload: Uint8Array): Promise<void> {
@@ -246,7 +247,7 @@ export class OfflineCache {
   /** Runs `work` after the writes before it here, and (where the browser has locks) after other windows' writes. */
   private queue<T>(work: () => Promise<T>): Promise<T> {
     const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-    const run = async (): Promise<T> => (locks ? await locks.request(`nb-offline-cache|${this.origin}`, work) : await work());
+    const run = async (): Promise<T> => (locks ? await locks.request(`nb-offline-cache|${this.server}`, work) : await work());
     const next = this.writes.then(run, run);
     this.writes = next.catch(() => undefined);
     return next;
@@ -427,7 +428,7 @@ export class OfflineCache {
       const who = await this.read(this.whoKey(), null).catch(() => null);
       if (who?.userId !== userId) await this.backend.delete(this.whoKey());
       const own = this.prefix(userId);
-      const mine = `${this.origin}|`;
+      const mine = `${this.server}|`;
       for (const key of await this.backend.keys()) {
         if (key.startsWith(mine) && !key.startsWith(own) && key !== this.whoKey()) await this.backend.delete(key);
       }

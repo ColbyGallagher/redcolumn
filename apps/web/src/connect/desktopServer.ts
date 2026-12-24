@@ -1,7 +1,8 @@
 import { WS_SESSION_ENDED, type WebSocketLike } from '@nb/sync';
-import type { DesktopAccessTokenResult, DesktopServersBridge } from '../desktop/host.ts';
+import type { DesktopAccessTokenResult, DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
 import type { AppConfig, ServerModeConfig } from './config.ts';
 import { LOCAL_MODE_CONFIG } from './config.ts';
+import { storageKeyOf, type ServerAddress } from './serverAddress.ts';
 
 export type DesktopFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -19,16 +20,19 @@ export function desktopSocketUrl(origin: string): string {
  * server origin. Rewrites relative paths to `origin`, omits cookies, attaches short-lived
  * Bearer access tokens fetched over IPC, and transparently retries once on `401` after forcing
  * a token refresh.
+ *
+ * Given a hosted server, a request with no answer looks for its new address. A read is then sent
+ * there at once. Anything else fails as unreachable, for its caller to send again.
  */
 export function createDesktopServerFetch(
-  origin: string,
+  server: string | ServerAddress,
   getAccessToken: (forceRefresh?: boolean) => Promise<DesktopAccessTokenResult | null>,
   fetchImpl: DesktopFetchLike = fetch,
 ): (input: string, init?: RequestInit) => Promise<Response> {
-  const base = origin.replace(/\/+$/, '');
+  const address: ServerAddress = typeof server === 'string' ? { storageKey: server, origin: server } : server;
 
   const resolveUrl = (input: string): string => {
-    if (input.startsWith('/')) return `${base}${input}`;
+    if (input.startsWith('/')) return `${address.origin.replace(/\/+$/, '')}${input}`;
     return input;
   };
 
@@ -46,7 +50,7 @@ export function createDesktopServerFetch(
     });
   };
 
-  return async (input: string, init?: RequestInit): Promise<Response> => {
+  const send = async (input: string, init?: RequestInit): Promise<Response> => {
     const url = resolveUrl(input);
     const current = await getAccessToken(false);
     const res = await sendWithToken(url, init, current?.accessToken ?? null);
@@ -58,6 +62,20 @@ export function createDesktopServerFetch(
       return res;
     }
     return sendWithToken(url, init, refreshed.accessToken);
+  };
+
+  return async (input: string, init?: RequestInit): Promise<Response> => {
+    const used = address.origin;
+    try {
+      return await send(input, init);
+    } catch (err) {
+      if (!address.relocate || init?.signal?.aborted) throw err;
+      await address.relocate();
+      const read = ['GET', 'HEAD'].includes(init?.method ?? 'GET');
+      if (read && address.origin !== used) return send(input, init);
+      // Also when the main process could not get a token: that is no answer, not a refusal.
+      throw err instanceof TypeError ? err : new TypeError('The server cannot be reached', { cause: err });
+    }
   };
 }
 
@@ -72,6 +90,8 @@ export function createDesktopSocket(
   wsUrl: string,
   getAccessToken: (forceRefresh?: boolean) => Promise<DesktopAccessTokenResult | null>,
   SocketCtor?: BrowserWebSocketCtor,
+  /** Told when the server gave no answer, or the connection was lost. */
+  unreachable?: () => void,
 ): WebSocketLike {
   const Ctor =
     SocketCtor ??
@@ -114,10 +134,14 @@ export function createDesktopSocket(
         wrapper.onopen?.(ev);
       };
       sock.onmessage = (ev) => wrapper.onmessage?.(ev);
-      sock.onclose = (ev) => wrapper.onclose?.(ev);
+      sock.onclose = (ev) => {
+        if (ev.code === 1006) unreachable?.();
+        wrapper.onclose?.(ev);
+      };
       sock.onerror = (ev) => wrapper.onerror?.(ev);
     })
     .catch(() => {
+      unreachable?.();
       if (!closedBeforeOpen) wrapper.onclose?.({ code: 1006 });
     });
 
@@ -132,8 +156,11 @@ export function createDesktopSocket(
 export async function loadDesktopServerConfig(
   origin: string,
   fetchImpl: DesktopFetchLike = fetch,
+  storageKey: string = origin.replace(/\/+$/, ''),
 ): Promise<ServerModeConfig> {
   const base = origin.replace(/\/+$/, '');
+  // Left out for an ordinary server, which is kept under its origin.
+  const kept = storageKey === base ? {} : { storageKey };
   try {
     const res = await fetchImpl(`${base}/config.json`, {
       method: 'GET',
@@ -154,6 +181,7 @@ export async function loadDesktopServerConfig(
         return {
           mode: 'server',
           origin: base,
+          ...kept,
           version: data.version,
           auth: { local: (data.auth as { local: boolean }).local },
         };
@@ -165,6 +193,7 @@ export async function loadDesktopServerConfig(
   return {
     mode: 'server',
     origin: base,
+    ...kept,
     version: '',
     auth: { local: true },
   };
@@ -177,19 +206,22 @@ export async function resolveDesktopAppConfig(
 ): Promise<AppConfig> {
   const state = await bridge.list();
   if (!state.selectedOrigin) return LOCAL_MODE_CONFIG;
-  return loadDesktopServerConfig(state.selectedOrigin, fetchImpl);
+  const hostId = state.servers.find((s) => s.origin === state.selectedOrigin)?.hostId;
+  return loadDesktopServerConfig(state.selectedOrigin, fetchImpl, storageKeyOf(state.selectedOrigin, hostId));
 }
 
-const serverChangeListeners = new Set<(origin: string | null) => void>();
+export type ServerSelection = Pick<DesktopServersState, 'servers' | 'selectedOrigin'>;
+
+const serverChangeListeners = new Set<(state: ServerSelection) => void>();
 
 /** Notifies the app shell that the active desktop review server changed in Preferences › Servers. */
-export function notifyDesktopServerChanged(origin: string | null): void {
+export function notifyDesktopServerChanged(state: ServerSelection): void {
   for (const listener of [...serverChangeListeners]) {
-    listener(origin);
+    listener(state);
   }
 }
 
-export function onDesktopServerChanged(listener: (origin: string | null) => void): () => void {
+export function onDesktopServerChanged(listener: (state: ServerSelection) => void): () => void {
   serverChangeListeners.add(listener);
   return () => {
     serverChangeListeners.delete(listener);

@@ -11,6 +11,8 @@ export interface AuthProviderInfo {
 export interface ServerModeConfig {
   mode: 'server';
   origin: string;
+  /** Desktop only: what data for this server is kept under, when that is not `origin` (see serverAddress.ts). */
+  storageKey?: string;
   version: string;
   auth: {
     local: boolean;

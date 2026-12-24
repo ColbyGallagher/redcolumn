@@ -57,7 +57,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
   const signOut = async () => {
     if (!user) return;
     const upload =
-      Object.values(workspace.getSnapshot().uploads).some((u) => u.busy) || isIssuingFor({ origin: workspace.origin, userId: user.id });
+      Object.values(workspace.getSnapshot().uploads).some((u) => u.busy) || isIssuingFor({ origin: workspace.storageKey, userId: user.id });
     if (!signOutAllowed({ ...NO_UNSENT_WORK, ...unsentChanges?.(), upload }, user.name, (question) => confirm(question))) return;
     if (!(await settleDraftsBeforeSignOut(workspace))) return;
     setSigningOut(true);

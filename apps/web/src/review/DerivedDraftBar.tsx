@@ -53,7 +53,7 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
   }, [file.id, issuing]);
 
   if (!draft) return null;
-  const theirs = serverWorkspace.userId === draft.userId && serverWorkspace.origin === draft.origin;
+  const theirs = serverWorkspace.userId === draft.userId && serverWorkspace.storageKey === draft.origin;
   const leftOut = leftOutOfIssue(store.all(), store.importedAnnotations(), store.importedSpaces());
   const busy = sent !== null || issuing;
 

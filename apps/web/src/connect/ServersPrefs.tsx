@@ -73,7 +73,7 @@ export function ServersPrefs() {
     try {
       const next = await bridge.select(origin);
       setState(next);
-      notifyDesktopServerChanged(next.selectedOrigin);
+      notifyDesktopServerChanged(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not switch server.'));
     } finally {
@@ -89,7 +89,7 @@ export function ServersPrefs() {
       await bridge.signIn(origin);
       const next = await bridge.select(origin);
       setState(next);
-      notifyDesktopServerChanged(next.selectedOrigin);
+      notifyDesktopServerChanged(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Sign-in failed.'));
     } finally {
@@ -131,7 +131,7 @@ export function ServersPrefs() {
         return copy;
       });
       if (wasSelected) {
-        notifyDesktopServerChanged(next.selectedOrigin);
+        notifyDesktopServerChanged(next);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not remove server.'));

@@ -75,13 +75,20 @@ function socketUrl(location: Pick<Location, 'protocol' | 'host'>): string {
 }
 
 function createTransport(userId: string): WsSyncTransport {
-  const desktopServers = serverWorkspace.isDesktopRemote ? desktop()?.servers : undefined;
-  if (desktopServers) {
-    const origin = serverWorkspace.origin;
+  const server = serverWorkspace.remoteServer;
+  const desktopServers = server ? desktop()?.servers : undefined;
+  if (server && desktopServers) {
     return new WsSyncTransport({
-      url: desktopSocketUrl(origin),
+      url: desktopSocketUrl(server.origin),
       userId,
-      createSocket: (url) => createDesktopSocket(url, (force) => desktopServers.accessToken(origin, force)),
+      // Asked for each time: a hosted server may have moved since the transport was made.
+      createSocket: () =>
+        createDesktopSocket(
+          desktopSocketUrl(server.origin),
+          (force) => desktopServers.accessToken(server.origin, force),
+          undefined,
+          () => void server.relocate?.(),
+        ),
       checkSessionEnded: async () => (await serverWorkspace.fetch('/auth/me', { cache: 'no-store' })).status === 401,
     });
   }
@@ -105,7 +112,7 @@ function stillSignedIn(userId: string): void {
 
 /** What a revision's unsent changes are saved under, for one person. */
 const documentKey = (info: RevisionOpenInfo): string =>
-  `${serverWorkspace.origin}|${info.user.id}|${info.streamId}:${info.revision.id}`;
+  `${serverWorkspace.storageKey}|${info.user.id}|${info.streamId}:${info.revision.id}`;
 
 async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks, copySavedAt: number | null): Promise<ReviewDocument> {
   const owner = info.user.id;

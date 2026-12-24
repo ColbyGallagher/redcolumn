@@ -18,7 +18,7 @@ export const newDraftId = (): string => `${DRAFT_PREFIX}${crypto.randomUUID()}`;
 export const isDerivedDraftId = (fileId: string): boolean => fileId.startsWith(DRAFT_PREFIX);
 
 export interface DerivedDraft {
-  /** The server and person it was made for: only they can issue it. */
+  /** The server (its storage key, see serverAddress.ts) and person it was made for: only they can issue it. */
   origin: string;
   userId: string;
   projectId: string;
