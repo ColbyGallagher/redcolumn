@@ -216,15 +216,7 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
       const cookie = await signIn(base, tls.cert, ADA.email, ADA.password);
       const open = await openSocket(base, cookie);
       const next = testCertificate();
-      const served = () =>
-        new Promise<string>((resolve, reject) => {
-          const socket = tlsConnect({ host: '127.0.0.1', port, rejectUnauthorized: false }, () => {
-            resolve(new X509Certificate(socket.getPeerCertificate().raw).fingerprint256);
-            socket.end();
-          });
-          socket.on('error', reject);
-          socket.setTimeout(10_000, () => socket.destroy(new Error('no handshake')));
-        });
+      const served = () => certificateAt(port, [tls.cert, next.cert]);
       const fingerprint = (pem: string) => new X509Certificate(pem).fingerprint256;
 
       hosted.send({ type: 'tls', ...next });
@@ -248,10 +240,10 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
     });
   });
 
-  /** The fingerprint of the certificate served. */
-  function certificateAt(port: number): Promise<string> {
+  /** The fingerprint of the certificate served, which has to verify against one of `ca`. */
+  function certificateAt(port: number, ca: string[]): Promise<string> {
     return new Promise((resolve, reject) => {
-      const socket = tlsConnect({ host: '127.0.0.1', port, rejectUnauthorized: false }, () => {
+      const socket = tlsConnect({ host: '127.0.0.1', port, ca }, () => {
         resolve(new X509Certificate(socket.getPeerCertificate().raw).fingerprint256);
         socket.end();
       });
@@ -267,7 +259,7 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
       hosted.send({ type: 'start', env: settings(main), tls });
       hosted.send({ type: 'tls', ...next });
       const { port } = await hosted.next('ready');
-      assert.equal(await certificateAt(port), new X509Certificate(next.cert).fingerprint256);
+      assert.equal(await certificateAt(port, [tls.cert, next.cert]), new X509Certificate(next.cert).fingerprint256);
       hosted.send({ type: 'stop' });
       await hosted.ended();
     });
@@ -279,7 +271,7 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
       });
       const next = testCertificate();
       hosted.send({ type: 'tls', ...next });
-      for (const deadline = Date.now() + 5000; (await certificateAt(port)) !== new X509Certificate(next.cert).fingerprint256; ) {
+      for (const deadline = Date.now() + 5000; (await certificateAt(port, [tls.cert, next.cert])) !== new X509Certificate(next.cert).fingerprint256; ) {
         assert.ok(Date.now() < deadline, 'the certificate did not change');
         await sleep(20);
       }
