@@ -4,11 +4,11 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { out } from './lib/cli.mjs';
+import { out as output } from './lib/cli.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 // out() starts pnpm on Windows too, where it is a .cmd script.
-const byLicence = JSON.parse(out('pnpm', ['licenses', 'list', '--prod', '--json'], { cwd: root }));
+const byLicence = JSON.parse(output('pnpm', ['licenses', 'list', '--prod', '--json'], { cwd: root }));
 
 const packages = Object.entries(byLicence)
   .flatMap(([licence, list]) => list.map((p) => ({ ...p, licence })))
