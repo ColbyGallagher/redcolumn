@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
+import { createServer } from 'node:tls';
 import { testCipher } from '../../test/test-cipher';
 import { makeTempDir, removeTempDir } from '../safe';
-import { createHostParts } from './parts';
+import { createHostKey, issueCertificate } from './certificate';
+import { createHostParts, probeReady } from './parts';
 
 test('only a postmaster.pid that is not there means that no process is named', async () => {
   const root = makeTempDir('redcolumn-parts-');
@@ -24,5 +27,36 @@ test('only a postmaster.pid that is not there means that no process is named', a
     await assert.rejects(parts.postmasterPid(), { code: 'files_failed' });
   } finally {
     removeTempDir(root);
+  }
+});
+
+test('the server is ready only if it has the certificate it was given, and says so', async () => {
+  const issued = () => {
+    const key = createHostKey();
+    return { key, cert: issueCertificate({ privateKey: key, names: [], addresses: ['127.0.0.1'], now: new Date() }) };
+  };
+  const [ours, other] = [issued(), issued()];
+  let status = '200 OK';
+  let received = '';
+  const server = createServer(ours, (socket) => {
+    socket.on('error', () => {});
+    socket.on('data', (chunk) => {
+      received += chunk;
+      socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+    });
+  });
+  server.on('tlsClientError', () => {});
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const { signal } = new AbortController();
+  try {
+    await assert.rejects(probeReady(port, other.cert, signal));
+    assert.equal(received, '', 'nothing is sent to a server with another certificate');
+    await probeReady(port, ours.cert, signal);
+    assert.match(received, /^GET \/readyz /);
+    status = '503 Service Unavailable';
+    await assert.rejects(probeReady(port, ours.cert, signal));
+  } finally {
+    server.close();
   }
 });

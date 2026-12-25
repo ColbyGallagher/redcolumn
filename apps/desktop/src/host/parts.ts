@@ -6,7 +6,6 @@ import net from 'node:net';
 import path from 'node:path';
 import { connect } from 'node:tls';
 import { candidateAddresses } from './addresses';
-import { spkiPin } from './certificate';
 import { systemClock } from './clock';
 import { checkPostgres, installPostgres, POSTGRES_PACKAGE, type DownloadFetch, type PostgresComponent } from './component';
 import {
@@ -50,12 +49,14 @@ export interface HostPartsOptions {
 
 const PROBE_LIMIT_MS = 10_000;
 
-/** `GET /readyz` on this computer. Nothing is sent before the key has been checked against the pin. */
-export function probeReady(port: number, hostId: string, signal: AbortSignal, timeoutMs = PROBE_LIMIT_MS): Promise<void> {
+/**
+ * `GET /readyz` on this computer. `certificate` is the one the server was just given, self-signed, and the
+ * only one accepted: nothing is sent to a server without it.
+ */
+export function probeReady(port: number, certificate: string, signal: AbortSignal, timeoutMs = PROBE_LIMIT_MS): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error('cancelled'));
-    // Off only so that a self-signed certificate is accepted long enough to compare its key.
-    const socket = connect({ host: '127.0.0.1', port, minVersion: 'TLSv1.2', rejectUnauthorized: false });
+    const socket = connect({ host: '127.0.0.1', port, minVersion: 'TLSv1.2', ca: certificate });
     let answer = '';
     const finish = (ok: boolean) => {
       clearTimeout(timer);
@@ -68,8 +69,6 @@ export function probeReady(port: number, hostId: string, signal: AbortSignal, ti
     const timer = setTimeout(abort, timeoutMs);
     signal.addEventListener('abort', abort);
     socket.once('secureConnect', () => {
-      const certificate = socket.getPeerX509Certificate();
-      if (!certificate || spkiPin(certificate.raw) !== hostId) return finish(false);
       socket.write(`GET /readyz HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
     });
     socket.on('data', (chunk) => {

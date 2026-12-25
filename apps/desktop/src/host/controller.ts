@@ -61,8 +61,8 @@ export interface HostParts {
   checkPostmaster(pid: number): Promise<ServerCheck>;
   startServer(binDir: string, settings: Record<string, string>, tls: HostTls): Promise<ServerHandle>;
   runAdmin(binDir: string, request: AdminRequest, options: { signal: AbortSignal; timeoutMs: number }): Promise<AdminResult>;
-  /** Signs nothing in: asks `/readyz`, over TLS, after checking the key. Rejects unless it says ready. */
-  probe(port: number, hostId: string, signal: AbortSignal): Promise<void>;
+  /** Signs nothing in: asks `/readyz` of the server that has this certificate. Rejects unless it says ready. */
+  probe(port: number, certificate: string, signal: AbortSignal): Promise<void>;
   /** `candidates` as addresses.ts gives them; `listen` once the firewall allows it (plan 4.8). */
   network(): Promise<{ candidates: string[]; listen: boolean }>;
 }
@@ -570,7 +570,7 @@ export class HostController {
       if (typeof server === 'number') throw new Failure('unknown');
     }
     try {
-      await parts.probe(config.port, config.hostId, signal);
+      await parts.probe(config.port, tls.cert, signal);
     } catch {
       check();
       throw new Failure('server_unreachable');

@@ -146,12 +146,13 @@ describe('the controller with the real programs', { skip, timeout: 900_000 }, ()
     return app;
   }
 
-  function request(port: number, method: string, url: string, body?: object, cookie?: string) {
+  async function request(port: number, method: string, url: string, body?: object, cookie?: string) {
+    // The one the server was given (test/host-app.ts).
+    const ca = await fs.readFile(path.join(root, 'certificate.pem'), 'utf8');
     return new Promise<{ status: number; body: Record<string, unknown>; cookie: string }>((resolve, reject) => {
       const text = body && JSON.stringify(body);
-      // The controller has checked the pin; this only talks to the server it started.
       const sent = https.request(
-        { host: '127.0.0.1', port, method, path: url, rejectUnauthorized: false, headers: { ...(text && { 'content-type': 'application/json' }), ...(cookie && { cookie }) } },
+        { host: '127.0.0.1', port, method, path: url, ca, headers: { ...(text && { 'content-type': 'application/json' }), ...(cookie && { cookie }) } },
         (response) => {
           let data = '';
           response.on('data', (chunk) => (data += chunk));

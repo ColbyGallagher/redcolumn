@@ -1,6 +1,7 @@
 // Stands in for the app in controller.integration.test.ts, so that it can be killed: a controller
 // on the real parts that does what it is told over IPC.
-import { createReadStream } from 'node:fs';
+import { createReadStream, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import { POSTGRES_PACKAGE } from '../src/host/component';
 import { HostController, type SetUpInput } from '../src/host/controller';
@@ -19,6 +20,12 @@ if (process.send) {
     fetch: async () =>
       new Response(Readable.toWeb(createReadStream(RC_PG_ZIP!)) as ReadableStream, { headers: { 'content-length': String(POSTGRES_PACKAGE.size) } }),
   });
+  // For the test, which talks to the server as well: beside the bundle, in the run's own folder.
+  const { startServer } = parts;
+  parts.startServer = (binDir, settings, tls) => {
+    writeFileSync(path.join(path.dirname(RC_HOST_DIR!), 'certificate.pem'), tls.cert);
+    return startServer(binDir, settings, tls);
+  };
   if (!RC_PG_ZIP) {
     parts.install = async () => RC_PG_BIN!;
     // With the package itself the test damages a file instead.
