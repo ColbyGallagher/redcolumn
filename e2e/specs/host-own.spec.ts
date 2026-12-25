@@ -40,7 +40,11 @@ async function launch(profile: string, extra: Record<string, string> = {}) {
     const proc = app.process();
     if (proc.exitCode !== null) return;
     const exited = new Promise<void>((done) => proc.once('exit', () => done()));
-    await app.evaluate(({ app }) => void setImmediate(() => app.quit())).catch(() => {});
+    // A quit while hosting asks first (host-tray.spec.ts has that question's own test).
+    await app.evaluate(({ app, dialog }) => {
+      dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox;
+      setImmediate(() => app.quit());
+    }).catch(() => {});
     await Promise.race([exited, new Promise((done) => setTimeout(done, 60_000))]);
     if (proc.exitCode === null) proc.kill();
   };
