@@ -5,11 +5,12 @@ import { MANAGED_NOTE } from '../desktop/policy';
 import { keyed } from '../i18n/keyed';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
-import { notifyDesktopServerChanged } from './desktopServer';
+import { notifyDesktopServerChanged, signInThroughBrowser } from './desktopServer';
 import { HostEntry } from '../hosting/HostEntry';
 import { requestJoin } from './joinRequest';
 import { ReloadNotice } from './ReloadNotice';
 import { storageKeyOf } from './serverAddress';
+import { removeServer, signOutServer } from './signOutServer';
 import './connect.css';
 
 /**
@@ -76,6 +77,8 @@ export function ServersPrefs() {
   // The main process is told which server is meant by this, not by its address: a hosted one's may
   // be another computer's since the list was read.
   const nameOf = (server: DesktopServerInfo) => storageKeyOf(server.origin, server.hostId);
+  const picked = (server: DesktopServerInfo) => ({ key: nameOf(server), userId: server.user?.id ?? null });
+  const settle = () => settleDraftsBeforeSignOut(serverWorkspace);
 
   const handleSelect = async (server: DesktopServerInfo | null) => {
     if (busy) return;
@@ -100,7 +103,7 @@ export function ServersPrefs() {
     setSignInElsewhere(false);
     try {
       // A hosted server's certificate is one the browser refuses: it is chosen here, and signed in to on the screen for it.
-      if (!server.hostId) await bridge.signIn(nameOf(server));
+      if (!server.hostId) await signInThroughBrowser(bridge, nameOf(server));
       const next = await bridge.select(nameOf(server));
       setState(next);
       notifyDesktopServerChanged(next);
@@ -118,12 +121,7 @@ export function ServersPrefs() {
     setError(null);
     setSignInElsewhere(false);
     try {
-      if (state.selectedOrigin === server.origin) {
-        if (!(await settleDraftsBeforeSignOut(serverWorkspace))) return;
-        await serverWorkspace.signOut();
-      } else {
-        await bridge.signOut(nameOf(server));
-      }
+      if (!(await signOutServer(picked(server), serverWorkspace, bridge, settle))) return;
       setState(await bridge.list());
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not sign out.'));
@@ -139,8 +137,9 @@ export function ServersPrefs() {
     setError(null);
     setSignInElsewhere(false);
     try {
-      const wasSelected = state.selectedOrigin === origin;
-      const next = await bridge.remove(nameOf(server));
+      const removed = await removeServer(picked(server), serverWorkspace, bridge, settle);
+      if (!removed) return;
+      const { state: next, wasHere } = removed;
       setState(next);
       setPendingReloadOrigins((prev) => {
         if (!prev.has(origin)) return prev;
@@ -148,7 +147,7 @@ export function ServersPrefs() {
         copy.delete(origin);
         return copy;
       });
-      if (wasSelected) {
+      if (wasHere) {
         notifyDesktopServerChanged(next);
       }
     } catch (err) {
