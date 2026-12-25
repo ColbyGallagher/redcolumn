@@ -223,10 +223,11 @@ export function ConnectView({
   };
 
   const handleLogout = async () => {
+    const on = workspace.storageKey;
     if (!(await settleDraftsBeforeSignOut(workspace))) return;
     setSubmitting(true);
     try {
-      await workspace.signOut();
+      await workspace.signOut(on);
     } catch (err) {
       // A failure shows on the sign-in screen (`signOutFailed`), or leaves who is signed in as it was.
       console.warn('Could not sign out:', err);

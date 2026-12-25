@@ -52,14 +52,23 @@ export function createDesktopServerFetch(
     });
   };
 
+  // No token to be had is no answer from the server, not a refusal: the main process says which.
+  const token = async (forceRefresh: boolean) => {
+    try {
+      return await getAccessToken(forceRefresh);
+    } catch (err) {
+      throw new TypeError('The server cannot be reached', { cause: err });
+    }
+  };
+
   const send = async (input: string, init?: RequestInit): Promise<Response> => {
-    const current = await getAccessToken(false);
+    const current = await token(false);
     // Resolved after: getting the token brings a hosted server's address up to date.
     const res = await sendWithToken(resolveUrl(input), init, current?.accessToken ?? null);
     if (res.status !== 401) return res;
 
     // Access token may have expired or been rotated; ask the main process to refresh once.
-    const refreshed = await getAccessToken(true);
+    const refreshed = await token(true);
     if (!refreshed?.accessToken || refreshed.accessToken === current?.accessToken) {
       return res;
     }
@@ -75,7 +84,6 @@ export function createDesktopServerFetch(
       await address.relocate();
       const read = ['GET', 'HEAD'].includes(init?.method ?? 'GET');
       if (read && address.origin !== used) return send(input, init);
-      // Also when the main process could not get a token: that is no answer, not a refusal.
       throw err instanceof TypeError ? err : new TypeError('The server cannot be reached', { cause: err });
     }
   };

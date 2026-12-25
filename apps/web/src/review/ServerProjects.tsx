@@ -64,6 +64,8 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
 
   const signOut = async () => {
     if (!user) return;
+    // The server this was chosen for, should the window change while the questions are open.
+    const on = workspace.storageKey;
     const upload =
       Object.values(workspace.getSnapshot().uploads).some((u) => u.busy) || isIssuingFor({ origin: workspace.storageKey, userId: user.id });
     if (!signOutAllowed({ ...NO_UNSENT_WORK, ...unsentChanges?.(), upload }, user.name, (question) => confirm(question))) return;
@@ -72,7 +74,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
     setSignedOutHere(true);
     // A failure shows with the sign-in prompt (`signOutFailed`), or leaves who is signed in as it was.
     void workspace
-      .signOut()
+      .signOut(on)
       .catch((err: unknown) => console.warn('Could not sign out:', err))
       .finally(() => setSigningOut(false));
   };

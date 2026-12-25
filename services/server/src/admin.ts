@@ -358,12 +358,21 @@ export function pgToolPath(
   return join(binDir, platform === 'win32' ? `${tool}.exe` : tool);
 }
 
+/**
+ * The environment a tool is run with. `requireAuth` names the only way it may sign in (libpq 16 or
+ * later; an older one does not know the variable). Without it the tool takes what the database asks.
+ */
+function pgToolRunEnv(databaseUrl: string, requireAuth?: string): NodeJS.ProcessEnv {
+  const env = buildPgToolEnv(databaseUrl);
+  return requireAuth ? { ...env, PGREQUIREAUTH: requireAuth } : env;
+}
+
 export async function defaultExecPgDump(
   databaseUrl: string,
   outFile: string,
-  options?: { snapshotId?: string; binDir?: string },
+  options?: { snapshotId?: string; binDir?: string; requireAuth?: string },
 ): Promise<void> {
-  const env = buildPgToolEnv(databaseUrl);
+  const env = pgToolRunEnv(databaseUrl, options?.requireAuth);
   const args = ['-Fc', '--no-owner', '--no-acl'];
   if (options?.snapshotId) {
     args.push(`--snapshot=${options.snapshotId}`);
@@ -379,9 +388,9 @@ export async function defaultExecPgDump(
 export async function defaultExecPgRestore(
   databaseUrl: string,
   dumpFile: string,
-  options?: { binDir?: string },
+  options?: { binDir?: string; requireAuth?: string },
 ): Promise<void> {
-  const env = buildPgToolEnv(databaseUrl);
+  const env = pgToolRunEnv(databaseUrl, options?.requireAuth);
   if (!env.PGDATABASE) {
     throw new Error('DATABASE_URL must specify a database name for pg_restore');
   }
