@@ -1227,6 +1227,23 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     assert.equal(refusedByRole('pg_restore: error: COPY failed: ERROR:  could not extend file "base/5/16399": Permission denied'), false);
   });
 
+  it('applies only the migrations the backup had, puts the foreign keys back, and refuses a database that is not empty', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    const older = listMigrationFiles().length - 2;
+    await dumped(ACCOUNT, older, async ({ dump, source, target, url }) => {
+      const applied = async (db: typeof source) => (await db.pool.query('SELECT version FROM schema_migrations ORDER BY version')).rows;
+      const keys = async (db: typeof source) =>
+        (await db.pool.query(`SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE contype = 'f' ORDER BY 1, 2`)).rows;
+      await restoreUntrusted(url, dump, { pool: target.pool });
+      assert.equal((await applied(target)).length, older);
+      assert.deepEqual(await applied(target), await applied(source));
+      assert.ok((await keys(source)).length > 0);
+      assert.deepEqual(await keys(target), await keys(source));
+      await assert.rejects(restoreUntrusted(url, dump, { pool: target.pool }), /not empty/);
+      assert.equal((await target.pool.query('SELECT id FROM users')).rows.length, 1);
+    });
+  });
+
   // Last: it leaves the database looking as a newer version would.
   it('reports a database from a newer version and leaves it alone', async () => {
     await handle.pool.query(
