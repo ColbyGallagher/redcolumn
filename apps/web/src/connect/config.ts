@@ -145,7 +145,7 @@ export async function loadAppConfig(fetchImpl: FetchLike = fetch, storage: Pick<
   }
 }
 
-const SAFE_INVITE_TOKEN_RE = /^[A-Za-z0-9_.-]{8,256}$/;
+export const SAFE_INVITE_TOKEN_RE = /^[A-Za-z0-9_.-]{8,256}$/;
 
 /**
  * Extracts an invitation token from `#/invite/<token>`, `#invite/<token>`, `/invite/<token>`,
