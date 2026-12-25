@@ -827,7 +827,12 @@ test('a trial is pinned but stored only when kept, and discarding leaves nothing
     name: 'Studio PC',
     tokens: { accessToken: 'a', refreshToken: 'r', expiresIn: 900, user: { ...user, role: 'user' } },
   });
-  assert.deepEqual(kept, { origin: 'https://office-pc:47321', reload: true });
+  assert.deepEqual(kept, { origin: 'https://office-pc:47321' });
+  // The page loaded before may not connect to it until it is loaded again.
+  assert.equal(servers.mayConnect(kept.origin), false);
+  servers.pagesReloading();
+  servers.allowedOrigins();
+  assert.equal(servers.mayConnect(kept.origin), true);
   const state = servers.list();
   assert.equal(state.selectedOrigin, 'https://office-pc:47321');
   assert.deepEqual(state.servers.map((s) => [s.name, s.signedIn]), [['Studio PC', true]]);

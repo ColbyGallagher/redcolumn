@@ -111,7 +111,7 @@ export interface HostedTrial {
   /** Sends to the server, through the certificate check. */
   send(path: string, init?: RequestInit): Promise<Response>;
   /** Stores the server, selects it, and keeps the sign-in made on it, if one was. */
-  keep(input: { name: string | null; tokens?: DirectTokens & { user: DesktopServerUser } }): Promise<{ origin: string; reload: boolean }>;
+  keep(input: { name: string | null; tokens?: DirectTokens & { user: DesktopServerUser } }): Promise<{ origin: string }>;
   discard(): void;
 }
 
@@ -485,6 +485,28 @@ export class DesktopServers {
     };
   }
 
+  /** Whether every page loaded so far may connect to `origin`: if not, they need a reload first. */
+  mayConnect(origin: string): boolean {
+    return this.served?.has(origin) ?? false;
+  }
+
+  /** Every page is about to be loaded again, so what the old ones could connect to no longer counts. */
+  pagesReloading(): void {
+    this.served = null;
+  }
+
+  /** Ends on the server a sign-in made on a trial that is not being kept. Best effort. */
+  async endTrialSession(trial: HostedTrial, refreshToken: string): Promise<void> {
+    await trial
+      .send('/api/auth/desktop/logout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        signal: AbortSignal.timeout(END_SESSION_MS),
+      })
+      .then(() => undefined, () => undefined);
+  }
+
   /** Origins currently permitted for CSP `connect-src` and renderer requests. */
   allowedOrigins(): string[] {
     // Every address of a hosted server, so that moving to another one needs no reload.
@@ -600,8 +622,7 @@ export class DesktopServers {
           }
           this.selected = key;
           await this.saveConfig();
-          const served = this.served;
-          return { origin, reload: !served || !served.has(origin) };
+          return { origin };
         },
       },
     };

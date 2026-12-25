@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { assistantNodePath, mcpLaunch } from './assistant/argv';
@@ -20,6 +21,8 @@ import { DEV_ORIGIN, isDev } from './dev';
 import { openIntoWindow } from './open-file';
 import { captureOpenFiles, joinLinks, LaunchQueue, type LaunchItem } from './launch';
 import { isJoinLink, redactJoinLinks } from './joinLink';
+import { JoinFlow } from './join';
+import { JoinPages } from './joinPages';
 import { LINK_SCHEME } from './links';
 import { createCertificateVerifier, PinStore } from './pins';
 import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowlist, restoreLastDir, startDir } from './paths';
@@ -59,6 +62,8 @@ const noteArgv = (argv: readonly string[]) => {
 };
 /** True once the first window has been made: from then on a file goes to a window, or to a new one when all were closed. */
 let appStarted = false;
+/** Set once the servers are loaded, before the first window. */
+let joinPages: JoinPages | null = null;
 /**
  * Opens a file this app made or took in (a converted PDF, a hot-folder file). With every window
  * closed (macOS keeps the app running) it opens a new window for it; queued by noteArgv it would
@@ -185,6 +190,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     hostedFetch: (input, init) => net.fetch(String(input), init),
   });
   await servers.load();
+  joinPages = new JoinPages(new JoinFlow(servers, os.hostname()));
   registerAppProtocol(() => servers.allowedOrigins());
   const blocked = blockedRequests(policy);
   if (blocked.length) session.defaultSession.webRequest.onBeforeRequest({ urls: blocked }, (_details, callback) => callback({ cancel: true }));
@@ -531,11 +537,49 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('servers:locate', (server) => servers.locate(str(server)));
   handle('servers:identify', (server) => servers.identify(str(server)));
   handle('servers:access-token', (server, forceRefresh) => servers.getAccessToken(str(server), { forceRefresh: forceRefresh === true }));
-  ipcMain.handle('servers:reload', (event) => {
-    if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
+  const reloadPages = () => {
+    servers.pagesReloading();
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.reload();
     }
+  };
+  ipcMain.handle('servers:reload', (event) => {
+    if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
+    reloadPages();
+  });
+
+  // Joining a shared workspace from an invite link (join.ts). The link's token and the sign-in tokens
+  // stay here; a window is given only what it shows.
+  const joining = (channel: string, fn: (pages: JoinPages, page: Electron.WebContents, ...args: unknown[]) => unknown) => {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
+      return fn(joinPages!, event.sender, ...args);
+    });
+  };
+  joining('join:state', (pages, page) => pages.state(page));
+  joining('join:read', (pages, page, text) => pages.read(page, str(text)));
+  joining('join:connect', (pages, page) => pages.run(page, (join) => join.connect()));
+  joining('join:create', (pages, page, name, email, password) => {
+    const input = { name: str(name), email: str(email), password: str(password) };
+    return pages.run(page, (join) => join.create(input));
+  });
+  joining('join:sign-in', (pages, page, email, password) => {
+    const input = { email: str(email), password: str(password) };
+    return pages.run(page, (join) => join.signIn(input));
+  });
+  joining('join:code', (pages, page, code) => {
+    const input = str(code);
+    return pages.run(page, (join) => join.code(input));
+  });
+  joining('join:restart', (pages, page) => pages.run(page, (join) => join.restart()));
+  joining('join:accept', (pages, page) => pages.run(page, (join) => join.accept()));
+  joining('join:cancel', (pages, page) => pages.run(page, (join) => join.cancel()));
+  // A newly added server is in the pages' content security policy only once they are loaded again.
+  ipcMain.handle('join:reload', (event) => {
+    if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
+    if (anyUnsaved()) return false;
+    reloadPages();
+    return true;
   });
 
   // The endpoint file is shared with the person's running app, so a smoke run keeps its own.
@@ -774,6 +818,7 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   });
   win.on('closed', () => {
     windows.delete(contents);
+    joinPages?.closed(contents);
     if (mainWindow === win) mainWindow = [...windows.values()].find((w) => !w.win.isDestroyed())?.win ?? null;
   });
   if (isDev()) void win.loadURL(DEV_ORIGIN);

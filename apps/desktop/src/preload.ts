@@ -144,6 +144,23 @@ contextBridge.exposeInMainWorld('redcolumn', {
     accessToken: (server: string, forceRefresh?: boolean) => call('servers:access-token', server, forceRefresh === true),
     reload: () => call('servers:reload'),
   },
+  join: {
+    state: () => call('join:state'),
+    read: (text: string) => call('join:read', text),
+    connect: () => call('join:connect'),
+    create: (name: string, email: string, password: string) => call('join:create', name, email, password),
+    signIn: (email: string, password: string) => call('join:sign-in', email, password),
+    code: (code: string) => call('join:code', code),
+    restart: () => call('join:restart'),
+    accept: () => call('join:accept'),
+    cancel: () => call('join:cancel'),
+    reload: () => call('join:reload'),
+    onChange(cb: (view: unknown) => void) {
+      const listener = (_event: unknown, view: unknown) => cb(view);
+      ipcRenderer.on('join:changed', listener);
+      return () => unsubscribe('join:changed', listener as (...args: unknown[]) => void);
+    },
+  },
   assistantInfo: () => call('assistant:get'),
   setAssistantEnabled: (on: boolean) => call('assistant:set', on),
   onAssistantCall(cb: (call: { id: string; method: string; params: unknown }) => void) {
