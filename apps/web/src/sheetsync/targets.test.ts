@@ -84,5 +84,18 @@ test('a sheet replaced without its spec keeps no links, checks or filter by row'
   await patch.replaceSheet('Markups', [['Item'], ['b']]);
   const parts = workbookParts(patch.bytes());
   assert.doesNotMatch((await parts.text('xl/worksheets/sheet1.xml'))!, /hyperlink|dataValidation|autoFilter/);
-  assert.doesNotMatch((await parts.text('xl/worksheets/_rels/sheet1.xml.rels'))!, /example\.com/);
+  assert.doesNotMatch((await parts.text('xl/worksheets/_rels/sheet1.xml.rels'))!, /TargetMode="External"/);
+});
+
+test('a sheet with Excel tables keeps its table filter instead of adding a second sheet autoFilter', async () => {
+  const file = buildWorkbook([{ name: 'Markups', table: [['Item'], ['a']] }]);
+  const patch = await WorkbookPatch.open(file);
+  const raw = (patch as unknown as { changed: Map<string, string> }).changed;
+  const parts0 = workbookParts(file);
+  const sheetXml = (await parts0.text('xl/worksheets/sheet1.xml'))!;
+  raw.set('xl/worksheets/sheet1.xml', sheetXml.replace('</worksheet>', '<tableParts count="1"><tablePart r:id="rId9"/></tableParts></worksheet>'));
+  await patch.replaceSheet('Markups', [['Item'], ['b']], undefined, { name: 'Markups', table: [['Item'], ['b']] });
+  const xml = (await workbookParts(patch.bytes()).text('xl/worksheets/sheet1.xml'))!;
+  assert.doesNotMatch(xml, /<(?:\w+:)?autoFilter\b/);
+  assert.match(xml, /<tableParts\b/);
 });

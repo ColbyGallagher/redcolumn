@@ -893,7 +893,10 @@ export class WorkbookPatch {
       };
       const tail = ['printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
       const rules = sheetRules(spec);
-      insert(prefixed(rules.autoFilter), ['dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr', 'conditionalFormatting', ...tail]);
+      // A sheet formatted as an Excel Table has its own filter; adding a second sheet autoFilter triggers Excel repair.
+      if (!/<(?:\w+:)?tablePart\b/.test(xml)) {
+        insert(prefixed(rules.autoFilter), ['dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr', 'conditionalFormatting', ...tail]);
+      }
       insert(prefixed(rules.dataValidations), tail);
       const links = sheetLinks(spec);
       if (links.length) {
@@ -910,8 +913,7 @@ export class WorkbookPatch {
           return `<${p}hyperlink ref="${columnName(l.col)}${l.row + 1}" r:id="${id}"/>`;
         });
         rels = rels.replace(/<\/Relationships>\s*$/, () => `${added.join('')}</Relationships>`);
-        const ns = xml.includes(`xmlns:r="${NS_REL}"`) ? '' : ` xmlns:r="${NS_REL}"`;
-        insert(`<${p}hyperlinks${ns}>${tags.join('')}</${p}hyperlinks>`, tail);
+        insert(`<${p}hyperlinks xmlns:r="${NS_REL}">${tags.join('')}</${p}hyperlinks>`, tail);
       }
     }
     this.changed.set(part, xml);
