@@ -1244,6 +1244,122 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     });
   });
 
+  /**
+   * A row in every table, made from the catalogue: a new table gets one too, or fails here by name.
+   * Each text is 'x' and each number 1, so that every reference finds its row.
+   */
+  async function fillEveryTable(db: ReturnType<typeof createDb>, blobDir: string) {
+    const file = Buffer.from('Fictional plan A-101');
+    const sha = createHash('sha256').update(file).digest('hex');
+    /** Where a check, or a file on disk, asks for more than a value of the type. */
+    const values: Record<string, unknown> = {
+      'users.role': 'admin',
+      'users.is_admin': true,
+      'assets.project_id': 'x',
+      'assets.size_bytes': file.length,
+      // A stream's number is that of its last event.
+      'streams.seq': 1,
+      'assets.storage_key': `projects/x/${sha}`,
+      'desktop_auth_codes.code_challenge_method': 'S256',
+      // A group belongs to a workspace or a project, and only a session has a review above it.
+      'groups.project_id': null,
+      'scopes.parent_review_id': null,
+    };
+    // A column held to a list takes the first of it.
+    const { rows: lists } = await db.pool.query<{ table: string; definition: string }>(
+      `SELECT conrelid::regclass::text AS table, pg_get_constraintdef(oid) AS definition FROM pg_constraint
+       WHERE contype = 'c' AND connamespace = 'public'::regnamespace`,
+    );
+    for (const { table, definition } of lists) {
+      const list = /^CHECK \(\(([a-z_]+) = ANY \(ARRAY\['([^']*)'/.exec(definition);
+      if (list) values[`${table}.${list[1]}`] ??= list[2];
+    }
+    const byType: Record<string, unknown> = {
+      text: 'x', integer: 1, bigint: 1, smallint: 1, boolean: false, numeric: 1, 'double precision': 1, real: 1,
+      jsonb: '{}', json: '{}', bytea: Buffer.from('x'), ARRAY: '{}', uuid: '00000000-0000-4000-8000-000000000001',
+      'timestamp with time zone': '2026-01-02T03:04:05Z', date: '2026-01-02',
+    };
+    await mkdir(join(blobDir, 'projects', 'x'), { recursive: true });
+    await writeFile(join(blobDir, 'projects', 'x', sha), file);
+    const { rows: tables } = await db.pool.query<{ name: string }>(
+      `SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations' ORDER BY 1`,
+    );
+    const client = await db.pool.connect();
+    try {
+      // No references are looked at while the rows go in: the restore puts every foreign key to them.
+      await client.query('SET session_replication_role = replica');
+      for (const { name } of tables) {
+        const { rows: present } = await client.query(`SELECT 1 FROM "${name}" LIMIT 1`);
+        if (present.length > 0) continue;
+        const { rows: columns } = await client.query<{ name: string; type: string; needed: boolean }>(
+          `SELECT c.column_name AS name, c.data_type AS type,
+             (c.is_nullable = 'NO' AND c.column_default IS NULL) OR EXISTS (
+               SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY(k.conkey)
+               WHERE k.conrelid = format('public.%I', c.table_name)::regclass AND k.contype IN ('p', 'f') AND a.attname = c.column_name
+             ) AS needed
+           FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = $1
+             AND c.is_generated = 'NEVER' AND c.identity_generation IS DISTINCT FROM 'ALWAYS' ORDER BY c.ordinal_position`,
+          [name],
+        );
+        const given = columns.filter((c) => c.needed || `${name}.${c.name}` in values);
+        const row = given.map((c) => {
+          if (`${name}.${c.name}` in values) return values[`${name}.${c.name}`];
+          return c.name.endsWith('sha256') ? sha : byType[c.type];
+        });
+        const into = given.length
+          ? `(${given.map((c) => `"${c.name}"`).join(', ')}) VALUES (${given.map((_, i) => `$${i + 1}`).join(', ')})`
+          : 'DEFAULT VALUES';
+        await client.query(`INSERT INTO "${name}" ${into}`, row).catch((err: Error) => assert.fail(`${name}: ${err.message}`));
+      }
+    } finally {
+      await client.query('SET session_replication_role = origin');
+      client.release();
+    }
+    return tables.map((table) => table.name);
+  }
+
+  it('restores a row of every table, and keeps what it held', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
+    const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${source}`);
+    await admin.pool.query(`CREATE DATABASE ${target}`);
+    const from = createDb(urlFor(source));
+    const to = createDb(urlFor(target));
+    try {
+      await runMigrations(from.pool);
+      const { rows: triggers } = await from.pool.query(
+        `SELECT tgrelid::regclass::text AS table, tgname AS trigger FROM pg_trigger
+         WHERE NOT tgisinternal AND (tgtype & 4) <> 0 AND tgrelid::regclass::text NOT LIKE 'pg_%'`,
+      );
+      assert.deepEqual(
+        triggers,
+        [],
+        'a restore loads rows as a role that may only insert: decide whether an insert trigger must run then, what rights it needs and whether it changes restored rows',
+      );
+      const blobDir = join(root, `${source} blobs`);
+      const tables = await fillEveryTable(from, blobDir);
+      const counts = async (db: typeof from) =>
+        Object.fromEntries(
+          await Promise.all(tables.map(async (name) => [name, (await db.pool.query(`SELECT COUNT(*)::int AS n FROM "${name}"`)).rows[0]!.n as number])),
+        );
+      const fromDir = join(root, source);
+      assert.equal((await call({ task: 'backup', databaseUrl: urlFor(source), blobDir, outDir: fromDir })).result.ok, true);
+      const restored = join(root, `${target} blobs`);
+      const { result } = await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: restored, fromDir });
+      assert.ok(result.ok && result.task === 'restore', JSON.stringify(result));
+      const before = await counts(from);
+      assert.deepEqual(tables.filter((name) => before[name]! < 1), []);
+      // Ways in are ended (the one invitation here is unused); everything else is there.
+      const expected = Object.fromEntries(tables.map((name) => [name, name in ENDED_BY_RESTORE ? 0 : before[name]]));
+      assert.deepEqual(await counts(to), expected);
+    } finally {
+      await from.close();
+      await to.close();
+      for (const name of [source, target]) await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    }
+  });
+
   // Last: it leaves the database looking as a newer version would.
   it('reports a database from a newer version and leaves it alone', async () => {
     await handle.pool.query(
