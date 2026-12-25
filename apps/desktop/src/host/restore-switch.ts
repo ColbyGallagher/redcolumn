@@ -185,7 +185,11 @@ export async function undoSwitch(paths: HostPaths, record: RestoreRecord, option
       await fs.rmdir(paths.instance).catch(() => undefined);
       await (options.rename ?? fs.rename)(aside, paths.instance);
     }
-    await discardRestore(paths, { ...record, phase: 'building' }, options);
+    // Written down before anything is deleted: while the record says `switching`, the next start would
+    // move in whatever is left of the new one. If it cannot be written, nothing is deleted.
+    const building: RestoreRecord = { ...record, phase: 'building' };
+    await writeRecord(paths, building);
+    await discardRestore(paths, building, options).catch(() => undefined);
     return true;
   } catch {
     return false;

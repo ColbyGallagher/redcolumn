@@ -70,6 +70,20 @@ describe('undoing a switch that failed', () => {
       assert.equal(await holds(staging), null);
       assert.equal(await readRecord(paths), null);
     });
+
+    test(`after the ${which} move failed, a delete that fails part way is not switched in by the next start`, async (t) => {
+      const { paths, record, staging } = await ready(t);
+      await assert.rejects(switchWorkspaces(paths, record, { stopStaging, rename }), { code: 'files_failed' });
+      const partWay = async () => {
+        await fs.rm(staging.pgdata, { recursive: true });
+        throw fault();
+      };
+      await undoSwitch(paths, record, { stopStaging: partWay });
+      assert.equal(await holds(paths), 'old');
+      await finishRestore(paths, { stopStaging });
+      assert.equal(await holds(paths), 'old');
+      assert.equal(await holds(staging), null);
+    });
   }
 
   test('ended between moving the old one back and writing that down, the next start finishes the switch', async (t) => {
@@ -88,5 +102,23 @@ describe('undoing a switch that failed', () => {
     await finishRestore(paths, { stopStaging });
     assert.equal(await holds(paths), 'new');
     assert.equal(await holds(aside), 'old');
+  });
+
+  test('deletes nothing when it cannot write that down', async (t) => {
+    const { paths, record, staging } = await ready(t);
+    await assert.rejects(switchWorkspaces(paths, record, { stopStaging, rename: newStaysPut }), { code: 'files_failed' });
+    const file = path.join(paths.root, 'restore.json');
+    const done = await undoSwitch(paths, record, {
+      stopStaging,
+      rename: async (from, to) => {
+        await fs.rename(from, to);
+        // Nothing can be written over a folder.
+        await fs.rm(file);
+        await fs.mkdir(path.join(file, 'in the way'), { recursive: true });
+      },
+    });
+    assert.equal(done, false);
+    assert.equal(await holds(paths), 'old');
+    assert.equal(await holds(staging), 'new');
   });
 });
