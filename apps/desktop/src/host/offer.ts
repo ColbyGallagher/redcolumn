@@ -2,6 +2,7 @@
 // imports, so it runs under node --test. Where it answers `null`, there is no `window.redcolumn.host`
 // and the app does exactly what it did before hosting.
 import path from 'node:path';
+import { isPinnableHost } from '../pins';
 
 /**
  * The build flag. Off until hosting is ready to release (backups first), so an installed app never
@@ -17,6 +18,10 @@ export interface HostFolders {
   localAppData: string;
   /** Development only: PostgreSQL programs to use instead of downloading the package. */
   pgBinDir: string | null;
+  /** Development only: listen on the network, which there is no firewall step for yet (plan 4.8). */
+  listen?: true;
+  /** Development only: the one address to give out, so a test can join without listening on the network. */
+  testAddress?: string;
 }
 
 export interface OfferInput {
@@ -54,6 +59,8 @@ export function hostOffer(input: OfferInput): HostFolders | null {
       nodePath: env.RECOLUMN_HOST_NODE || path.join(appDir, 'assistant', 'node.exe'),
       localAppData: env.RECOLUMN_HOST_DATA,
       pgBinDir: env.RECOLUMN_HOST_PG_BIN || null,
+      ...(env.RECOLUMN_HOST_LISTEN === '1' ? { listen: true as const } : {}),
+      ...(env.RECOLUMN_HOST_ADDRESS && isPinnableHost(env.RECOLUMN_HOST_ADDRESS) ? { testAddress: env.RECOLUMN_HOST_ADDRESS } : {}),
     };
   }
   const present = exists(path.join(folders.hostDir, 'dist', 'hosted.mjs')) && exists(folders.nodePath);

@@ -28009,7 +28009,7 @@ msgid "Shareable single-use invite link"
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "The hosting computer did not say where it can be reached, so there is no link to share. Ask the person hosting to update redcolumn."
+msgid "There is no invite link yet: the hosting computer only accepts connections from itself, so a link would not work on another computer."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx

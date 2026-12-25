@@ -189,6 +189,36 @@ describe('starting and stopping', () => {
     assert.equal(h.world.server.settings.HOST, '0.0.0.0');
   });
 
+  test('tells the server who it is only where other computers can reach it', async () => {
+    const h = host();
+    await h.controller.setUp(INPUT);
+    await h.controller.start();
+    await h.world.clock.advance(60_000);
+    assert.equal(h.world.server.identity, undefined);
+    assert.deepEqual(h.world.server.identities, []);
+    await h.controller.stop();
+
+    h.world.listen = true;
+    await h.controller.start();
+    const expected = { id: h.world.config!.hostId, name: 'Studio PC', addresses: ['studio-pc:47321', '192.168.1.20:47321'] };
+    assert.deepEqual(h.world.server.identity, expected);
+    // Sent again although the certificate still covers everything, so the order kept is the order now.
+    h.world.candidates = ['192.168.1.20', 'studio-pc'];
+    const cert = h.world.server.tls.cert;
+    await h.world.clock.advance(60_000);
+    assert.equal(h.world.server.tls.cert, cert);
+    assert.deepEqual(h.world.server.identities.at(-1), { ...expected, addresses: ['192.168.1.20:47321', 'studio-pc:47321'] });
+  });
+
+  test('gives the addresses a test asks for while it still listens on this computer only', async () => {
+    const h = host();
+    h.world.reachable = true;
+    await h.controller.setUp(INPUT);
+    await h.controller.start();
+    assert.equal(h.world.server.settings.HOST, '127.0.0.1');
+    assert.deepEqual(h.world.server.identity?.addresses, ['studio-pc:47321', '192.168.1.20:47321']);
+  });
+
   test('two starts are one, two stops are one, and start during stop is refused', async () => {
     const { world, controller } = host();
     await controller.setUp(INPUT);

@@ -240,6 +240,30 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
     });
   });
 
+  it('says who it is in /config.json, from the start message on, and keeps it through a bad or other message', async () => {
+    const id = 'h'.repeat(43);
+    const first = { id, name: 'Studio PC', addresses: ['studio-pc:47321'] };
+    const hosted = launch();
+    hosted.send({ type: 'start', env: settings(main), tls, identity: first });
+    const { port } = await hosted.next('ready');
+    const host = async () => JSON.parse((await httpsFetch(`https://127.0.0.1:${port}/config.json`, tls.cert)).text).host;
+    // Asked for from the first request: the start message carried it.
+    assert.deepEqual(await host(), first);
+
+    const moved = { id, name: 'Studio PC', addresses: ['10.0.0.7:47321', 'studio-pc:47321'] };
+    hosted.send({ type: 'identity', ...moved });
+    // Neither of these is an identity, and neither is taken for a certificate.
+    hosted.send({ type: 'identity', id, name: 'Studio PC', addresses: ['example.com:47321'] });
+    hosted.send({ type: 'identity', id: 'short' });
+    hosted.send({ type: 'status' });
+    await hosted.next('status');
+    assert.deepEqual(await host(), moved);
+    assert.equal((await httpsFetch(`https://127.0.0.1:${port}/healthz`, tls.cert)).status, 200);
+    assert.doesNotMatch(hosted.output(), /Kept the old certificate/);
+    hosted.send({ type: 'stop' });
+    await hosted.ended();
+  });
+
   /**
    * The fingerprint of the certificate served, which has to be one of `expected`. Each is tried alone:
    * they share a name, and of two authorities with one name OpenSSL may look at the wrong one only.
