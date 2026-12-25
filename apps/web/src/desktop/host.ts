@@ -114,6 +114,8 @@ export interface DesktopHostState {
   failure?: { code: string; canRetry: boolean };
   /** Why the request this answers was not carried out. */
   refused?: DesktopHostRefusal;
+  /** How signing this app in to its own server went. Absent where that was never tried. */
+  ownHost?: 'connecting' | 'connected' | 'needs_sign_in' | 'failed';
 }
 
 export type DesktopHostRefusal =
@@ -126,6 +128,8 @@ export type DesktopHostRefusal =
   | 'synced_folder'
   | 'network_drive'
   | 'linked_folder'
+  | 'unsupported_path'
+  | 'check_failed'
   | 'not_enough_space'
   | 'unexpected';
 
@@ -133,7 +137,7 @@ export interface DesktopHostCheck {
   freeBytes: number | null;
   requiredBytes: number;
   downloadBytes: number;
-  blocked: 'synced_folder' | 'network_drive' | 'linked_folder' | null;
+  blocked: 'synced_folder' | 'network_drive' | 'linked_folder' | 'unsupported_path' | 'check_failed' | null;
   computerName: string;
 }
 
@@ -142,6 +146,8 @@ export interface DesktopHostSetUpInput {
   name: string;
   email: string;
   password: string;
+  /** The person agreed to Microsoft's terms for the files that come with the database. */
+  termsAccepted: boolean;
 }
 
 export interface DesktopHostBridge {
@@ -155,6 +161,8 @@ export interface DesktopHostBridge {
   stop(): Promise<DesktopHostState>;
   retry(): Promise<DesktopHostState>;
   openLogs(): Promise<void>;
+  /** Signing this app in to its own server, asked for again. */
+  connect(): Promise<DesktopHostState>;
 }
 
 export interface RedcolumnDesktop {

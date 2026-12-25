@@ -23,9 +23,12 @@ export interface HostIpcOptions {
   windows: () => Iterable<WebContents>;
 }
 
-/** Whether hosting is offered. When it is not, nothing is registered or created. */
-export function registerHostIpc(options: HostIpcOptions): boolean {
-  if (options.smoke) return false;
+/**
+ * The bridge to hosting, for the tray, the quit question and updates; `null` where hosting is not
+ * offered, and then nothing is registered or created.
+ */
+export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
+  if (options.smoke) return null;
   const folders = hostOffer({
     platform: process.platform,
     arch: process.arch,
@@ -35,7 +38,7 @@ export function registerHostIpc(options: HostIpcOptions): boolean {
     appDir: path.join(__dirname, '..'),
     exists: existsSync,
   });
-  if (!folders) return false;
+  if (!folders) return null;
 
   const { localAppData, pgBinDir } = folders;
   const paths = hostPaths(localAppData);
@@ -66,6 +69,7 @@ export function registerHostIpc(options: HostIpcOptions): boolean {
       await fs.mkdir(paths.logs, { recursive: true });
       if (await shell.openPath(paths.logs)) throw new Error('not opened');
     },
+    checkPaths: () => parts.checkFolders(),
     computerName: os.hostname(),
     downloadBytes: POSTGRES_PACKAGE.size,
     log,
@@ -85,6 +89,7 @@ export function registerHostIpc(options: HostIpcOptions): boolean {
   handle('host:stop', () => bridge.stop());
   handle('host:retry', () => bridge.retry());
   handle('host:open-logs', () => bridge.openLogs());
+  handle('host:connect', () => bridge.connect());
   bridge.onChange((view) => {
     for (const contents of options.windows()) if (!contents.isDestroyed()) contents.send('host:changed', view);
   });
@@ -95,6 +100,19 @@ export function registerHostIpc(options: HostIpcOptions): boolean {
   // database.
   let stopped = false;
   let stopping = false;
+  // Meanwhile there is no window and this copy still holds the single-instance lock, so opening the
+  // app or a file starts a copy that hands over to this one and ends. What it was asked for is kept,
+  // and the app starts again with it once everything has stopped.
+  let again: string[] | null = null;
+  app.on('second-instance', (_event, argv, workingDirectory) => {
+    if (!stopping) return;
+    const args = argv.slice(1).map((arg) => {
+      const file = path.resolve(workingDirectory, arg);
+      return !arg.startsWith('-') && existsSync(file) ? file : arg;
+    });
+    // A second launch adds what it names to what an earlier one did.
+    again = again ? [...again, ...args.filter((arg) => !again!.includes(arg))] : args;
+  });
   app.on('will-quit', (event) => {
     if (stopped) return;
     event.preventDefault();
@@ -103,8 +121,9 @@ export function registerHostIpc(options: HostIpcOptions): boolean {
     void bridge.shutdown().then((outcome) => {
       if (outcome !== 'stopped') log('quit', outcome);
       stopped = true;
+      if (again) app.relaunch({ args: again });
       app.quit();
     });
   });
-  return true;
+  return bridge;
 }

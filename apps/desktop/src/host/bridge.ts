@@ -5,25 +5,34 @@
 // A password is passed on to setup and is not kept or logged.
 import type { HostController, HostState, SetUpInput } from './controller';
 import { HostControlError } from './controller';
+import { computerNameOk, CONTROL_CHARACTERS, LIMITS } from './limits';
 import type { FolderBlock, FolderCheck } from './windows';
 
 /** Plan 6.2: hosting needs this much free space. */
 export const REQUIRED_FREE_BYTES = 5 * 1024 ** 3;
 /** Quitting waits this long for the server and the database to stop: 15 s for one, 60 s for the other. */
 export const QUIT_LIMIT_MS = 90_000;
+/** Signing this app in to its own server is given up on after this. */
+export const CONNECT_LIMIT_MS = 30_000;
 
-export type HostRefusal = HostControlError['code'] | FolderBlock | 'not_enough_space' | 'unexpected';
+/** Why the data folder cannot be used; `check_failed` when that could not be found out. */
+export type HostBlock = FolderBlock | 'unsupported_path' | 'check_failed';
+export type HostRefusal = HostControlError['code'] | HostBlock | 'not_enough_space' | 'unexpected';
+
+export type ConnectResult = 'connected' | 'needs_sign_in' | 'failed';
 
 export type HostView = Pick<HostState, 'phase' | 'progress' | 'step' | 'people' | 'connections' | 'failure'> & {
   /** Why the request this answers was not carried out. */
   refused?: HostRefusal;
+  /** How signing this app in to its own server went. Absent where that was never tried. */
+  ownHost?: 'connecting' | ConnectResult;
 };
 
 export interface HostCheck {
   freeBytes: number | null;
   requiredBytes: number;
   downloadBytes: number;
-  blocked: FolderBlock | null;
+  blocked: HostBlock | null;
   /** To suggest as the name others see. */
   computerName: string;
 }
@@ -32,32 +41,38 @@ export interface HostCheck {
 export interface OwnHost {
   hostId: string;
   /** `127.0.0.1:<port>`: the server listens nowhere else until the firewall step (plan 4.8). */
-  address: string;
+  addresses: string[];
 }
 
 export interface HostBridgeOptions {
   controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config'>;
   checkFolder: () => Promise<FolderCheck>;
   openLogs: () => Promise<void>;
+  /** Rejects with `unsupported_path` where the database programs cannot use the folders' names. */
+  checkPaths?: () => Promise<void>;
   computerName: string;
   downloadBytes: number;
   /**
-   * The seam for signing this app in to its own server, called once after first setup has the server
-   * running. It is given the account just made and must not keep the password. Nothing is wired to
-   * it yet: it needs `DesktopServers.signInDirect`.
+   * The seam for signing this app in to its own server. After first setup it is given the account
+   * just made and must not keep the password; asked for again, it is given none. It should stop when
+   * `signal` aborts. Nothing is wired to it yet: it needs `DesktopServers.signInDirect`.
    */
-  connectOwnHost?: (host: OwnHost, account: { email: string; password: string }) => Promise<void>;
+  connectOwnHost?: (host: OwnHost, account: { email: string; password: string } | null, signal: AbortSignal) => Promise<ConnectResult>;
+  connectLimitMs?: number;
   log?: (event: string) => void;
 }
 
-const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max && !/[\u0000-\u001f]/.test(v);
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max && !CONTROL_CHARACTERS.test(v.trim());
 
 /** The rules of the controller and of making the account, so that a bad value is refused before anything is made. */
 export function parseSetUpInput(value: unknown): SetUpInput | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { displayName, name, email, password } = value as Record<string, unknown>;
-  if (!isText(displayName, 100) || !isText(name, 200) || !isText(email, 254) || !/^[^\s@]+@[^\s@]+$/.test(email.trim())) return null;
-  if (typeof password !== 'string' || password.length < 8 || password.length > 1000 || /[\u0000]/.test(password)) return null;
+  const { displayName, name, email, password, termsAccepted } = value as Record<string, unknown>;
+  // Microsoft's files may only be handed to someone who has agreed to their terms.
+  if (termsAccepted !== true) return null;
+  if (typeof displayName !== 'string' || !computerNameOk(displayName)) return null;
+  if (!isText(name, LIMITS.name) || !isText(email, LIMITS.email) || !/^[^\s@]+@[^\s@]+$/.test(email.trim())) return null;
+  if (typeof password !== 'string' || password.length < LIMITS.passwordMin || password.length > LIMITS.passwordMax || /[\u0000]/.test(password)) return null;
   return { displayName: displayName.trim(), name: name.trim(), email: email.trim(), password };
 }
 
@@ -78,29 +93,47 @@ export class HostBridge {
   private readonly ready: Promise<unknown>;
   /** Counts the requests to stop, so that a setup that was cancelled does not go on to start. */
   private stops = 0;
+  /** Setup and the first start are one piece of work: between them the controller says `stopped`. */
+  private firstStart = false;
+  private ownHost: HostView['ownHost'];
+  private readonly listeners = new Set<(view: HostView) => void>();
 
   constructor(options: HostBridgeOptions) {
     this.options = options;
+    options.controller.onChange(() => this.changed());
     this.ready = options.controller.initialize().catch(() => undefined);
   }
 
   onChange(listener: (view: HostView) => void): () => void {
-    return this.options.controller.onChange((state) => listener(hostView(state)));
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private changed(): void {
+    const view = this.view(this.options.controller.state());
+    for (const listener of this.listeners) listener(view);
+  }
+
+  private view(state: HostState, refused?: HostRefusal): HostView {
+    const view = hostView(state, refused);
+    if (this.firstStart && view.phase === 'stopped') view.phase = 'starting';
+    if (this.ownHost) view.ownHost = this.ownHost;
+    return view;
   }
 
   async state(): Promise<HostView> {
     await this.ready;
-    return hostView(this.options.controller.state());
+    return this.view(this.options.controller.state());
   }
 
   private async answer(work: () => Promise<HostState>): Promise<HostView> {
     try {
       await this.ready;
-      return hostView(await work());
+      return this.view(await work());
     } catch (err) {
       const refused = err instanceof HostControlError ? err.code : 'unexpected';
       if (refused === 'unexpected') this.options.log?.('request_failed');
-      return hostView(this.options.controller.state(), refused);
+      return this.view(this.options.controller.state(), refused);
     }
   }
 
@@ -108,16 +141,23 @@ export class HostBridge {
     const { computerName, downloadBytes } = this.options;
     const folder = await this.options.checkFolder().catch(() => {
       this.options.log?.('folder_check_failed');
-      return { freeBytes: null, blocked: null };
+      return { freeBytes: null, blocked: 'check_failed' as const };
     });
-    return { ...folder, requiredBytes: REQUIRED_FREE_BYTES, downloadBytes, computerName };
+    let blocked: HostBlock | null = folder.blocked;
+    if (!blocked) {
+      await this.options.checkPaths?.().catch((err: unknown) => {
+        blocked = (err as { code?: unknown } | null)?.code === 'unsupported_path' ? 'unsupported_path' : 'check_failed';
+        this.options.log?.('path_check_failed');
+      });
+    }
+    return { freeBytes: folder.freeBytes, blocked, requiredBytes: REQUIRED_FREE_BYTES, downloadBytes, computerName };
   }
 
   /** First setup, then the first start. */
   async setUp(value: unknown): Promise<HostView> {
     const { controller } = this.options;
     const input = parseSetUpInput(value);
-    if (!input) return hostView(controller.state(), 'invalid_input');
+    if (!input) return this.view(controller.state(), 'invalid_input');
     const stops = this.stops;
     let folder: FolderCheck;
     try {
@@ -125,30 +165,54 @@ export class HostBridge {
       folder = await this.options.checkFolder();
     } catch {
       this.options.log?.('folder_check_failed');
-      return hostView(controller.state(), 'unexpected');
+      return this.view(controller.state(), 'unexpected');
     }
-    if (folder.blocked) return hostView(controller.state(), folder.blocked);
-    if (folder.freeBytes !== null && folder.freeBytes < REQUIRED_FREE_BYTES) return hostView(controller.state(), 'not_enough_space');
-    if (stops !== this.stops) return hostView(controller.state());
+    if (folder.blocked) return this.view(controller.state(), folder.blocked);
+    if (folder.freeBytes !== null && folder.freeBytes < REQUIRED_FREE_BYTES) return this.view(controller.state(), 'not_enough_space');
+    if (stops !== this.stops) return this.view(controller.state());
     return this.answer(async () => {
-      const made = await controller.setUp(input);
-      if (made.phase !== 'stopped' || stops !== this.stops) return controller.state();
-      const started = await controller.start();
-      if (started.phase === 'running') await this.connect(input);
-      return controller.state();
+      this.firstStart = true;
+      try {
+        const made = await controller.setUp(input);
+        if (made.phase !== 'stopped' || stops !== this.stops) return controller.state();
+        const started = await controller.start();
+        // Not waited for: hosting is ready whether or not this app is signed in to it.
+        if (started.phase === 'running') void this.signIn({ email: input.email, password: input.password });
+        return controller.state();
+      } finally {
+        this.firstStart = false;
+      }
     });
   }
 
-  private async connect({ email, password }: SetUpInput): Promise<void> {
-    const { connectOwnHost, controller } = this.options;
-    if (!connectOwnHost) return;
-    try {
+  private async signIn(account: { email: string; password: string } | null): Promise<void> {
+    const { connectOwnHost, controller, connectLimitMs = CONNECT_LIMIT_MS } = this.options;
+    if (!connectOwnHost || this.ownHost === 'connecting') return;
+    this.ownHost = 'connecting';
+    this.changed();
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), connectLimitMs);
+    const late = new Promise<ConnectResult>((resolve) => limit.signal.addEventListener('abort', () => resolve('failed')));
+    const attempt = async (): Promise<ConnectResult> => {
       const config = await controller.config();
-      if (config) await connectOwnHost({ hostId: config.hostId, address: `127.0.0.1:${config.port}` }, { email, password });
+      return config ? connectOwnHost({ hostId: config.hostId, addresses: [`127.0.0.1:${config.port}`] }, account, limit.signal) : 'failed';
+    };
+    try {
+      this.ownHost = await Promise.race([attempt(), late]);
     } catch {
-      // The host runs either way, and the person can sign in from Preferences.
-      this.options.log?.('own_host_sign_in_failed');
+      this.ownHost = 'failed';
     }
+    clearTimeout(timer);
+    // The host runs either way, and the person can sign in from Preferences.
+    if (this.ownHost === 'failed') this.options.log?.('own_host_sign_in_failed');
+    this.changed();
+  }
+
+  /** Signing this app in to its own server, asked for again. */
+  async connect(): Promise<HostView> {
+    await this.ready;
+    if (this.options.controller.state().phase === 'running') void this.signIn(null);
+    return this.view(this.options.controller.state());
   }
 
   start(): Promise<HostView> {
@@ -158,6 +222,7 @@ export class HostBridge {
   /** Also how a setup that is under way is cancelled. */
   stop(): Promise<HostView> {
     this.stops++;
+    this.firstStart = false;
     return this.answer(() => this.options.controller.stop());
   }
 

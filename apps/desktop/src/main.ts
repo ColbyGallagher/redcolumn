@@ -210,7 +210,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   // Hosting a server on this computer (host/ipc.ts). Off in released builds.
   const hosting = registerHostIpc({ smoke, windows: () => windows.keys() });
   ipcMain.on('desktop:info', (event) => {
-    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting };
+    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });
   await restoreLastDir(path.join(app.getPath('userData'), 'last-dir.json'));
   windowStateStore = new WindowStateStore(path.join(app.getPath('userData'), 'window-state.json'));

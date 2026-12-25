@@ -157,6 +157,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
           stop: () => call('host:stop'),
           retry: () => call('host:retry'),
           openLogs: () => call('host:open-logs'),
+          connect: () => call('host:connect'),
         },
       }
     : {}),

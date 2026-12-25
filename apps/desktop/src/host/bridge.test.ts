@@ -4,7 +4,8 @@ import { HostBridge, hostView, parseSetUpInput, REQUIRED_FREE_BYTES, type HostBr
 import { HostControlError, type HostState } from './controller';
 import type { FolderCheck } from './windows';
 
-const input = { displayName: ' Studio PC ', name: 'Sam Example', email: 'sam@example.test', password: 'correct horse' };
+const details = { displayName: ' Studio PC ', name: 'Sam Example', email: 'sam@example.test', password: 'correct horse' };
+const input = { ...details, termsAccepted: true };
 const config = { hostId: 'h'.repeat(43), port: 47321 };
 
 /** A controller that records what it is asked and goes where it is told. */
@@ -42,6 +43,7 @@ function fake(initial: HostState['phase'] = 'not-set-up') {
   return controller;
 }
 
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 const open: FolderCheck = { freeBytes: REQUIRED_FREE_BYTES, blocked: null };
 
 function bridge(controller = fake(), more: Partial<HostBridgeOptions> = {}) {
@@ -49,7 +51,7 @@ function bridge(controller = fake(), more: Partial<HostBridgeOptions> = {}) {
 }
 
 test('setup input is checked, and trimmed, in the main process', () => {
-  assert.deepEqual(parseSetUpInput(input), { ...input, displayName: 'Studio PC' });
+  assert.deepEqual(parseSetUpInput(input), { ...details, displayName: 'Studio PC' });
   for (const bad of [
     null,
     'text',
@@ -60,10 +62,17 @@ test('setup input is checked, and trimmed, in the main process', () => {
     { ...input, email: 7 },
     { ...input, password: 'seven77' },
     { ...input, password: 'x'.repeat(1001) },
-    { ...input, displayName: 'x'.repeat(101) },
+    { ...input, displayName: 'x'.repeat(65) },
+    { ...input, displayName: 'Studio\u200bPC' },
+    { ...input, displayName: 'Studio\u202ePC' },
+    { ...input, displayName: 'Studio\u3164' },
+    { ...input, name: 'Sam\tExample' },
+    details,
+    { ...input, termsAccepted: 'yes' },
   ]) {
     assert.equal(parseSetUpInput(bad), null, JSON.stringify(bad));
   }
+  assert.equal(parseSetUpInput({ ...input, displayName: `${'x'.repeat(64)}\t` })?.displayName, 'x'.repeat(64));
 });
 
 test('the page gets only the fields it is meant to have', () => {
@@ -79,20 +88,80 @@ test('the page gets only the fields it is meant to have', () => {
 test('setup is followed by the first start and then by signing in to our own server, once', async () => {
   const controller = fake();
   const signedIn: unknown[] = [];
-  const view = await bridge(controller, { connectOwnHost: async (host, account) => void signedIn.push([host, account]) }).setUp(input);
+  const made = bridge(controller, {
+    connectOwnHost: async (host, account) => {
+      signedIn.push([host, account]);
+      return 'connected';
+    },
+  });
+  const view = await made.setUp(input);
+  await settle();
+  assert.equal((await made.state()).ownHost, 'connected');
   assert.equal(view.phase, 'running');
   assert.deepEqual(controller.calls, ['initialize', 'setUp', 'start']);
-  assert.deepEqual(signedIn, [[{ hostId: config.hostId, address: '127.0.0.1:47321' }, { email: input.email, password: input.password }]]);
+  assert.deepEqual(signedIn, [[{ hostId: config.hostId, addresses: ['127.0.0.1:47321'] }, { email: input.email, password: input.password }]]);
 });
 
 test('a failed sign-in of our own app leaves the server running', async () => {
-  const view = await bridge(fake(), {
+  const made = bridge(fake(), {
     connectOwnHost: async () => {
       throw new Error('no');
     },
-  }).setUp(input);
+  });
+  const view = await made.setUp(input);
   assert.equal(view.phase, 'running');
   assert.equal(view.refused, undefined);
+  await settle();
+  assert.equal((await made.state()).ownHost, 'failed');
+});
+
+test('signing in never holds up setup, has a time limit, and can be asked for again without the password', async () => {
+  const accounts: unknown[] = [];
+  const seen: unknown[] = [];
+  const made = bridge(fake(), {
+    connectLimitMs: 20,
+    connectOwnHost: (_host, account) => {
+      accounts.push(account);
+      return account ? new Promise(() => {}) : Promise.resolve('needs_sign_in' as const);
+    },
+  });
+  made.onChange((view) => seen.push(view.ownHost));
+  const view = await made.setUp(input);
+  assert.equal(view.phase, 'running');
+  assert.equal(view.ownHost, 'connecting');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal((await made.state()).ownHost, 'failed');
+  assert.equal((await made.connect()).ownHost, 'connecting');
+  await settle();
+  assert.equal((await made.state()).ownHost, 'needs_sign_in');
+  assert.equal(accounts[1], null);
+  assert.equal(seen.at(-1), 'needs_sign_in');
+});
+
+test('between setup and the first start the state says starting, not stopped', async () => {
+  const controller = fake();
+  let release!: () => void;
+  const start = controller.start;
+  controller.start = () => new Promise<void>((resolve) => (release = resolve)).then(start);
+  const made = bridge(controller);
+  const seen: string[] = [];
+  made.onChange((view) => seen.push(view.phase));
+  const setup = made.setUp(input);
+  await settle();
+  assert.equal((await made.state()).phase, 'starting');
+  assert.deepEqual(seen, ['starting']);
+  release();
+  assert.equal((await setup).phase, 'running');
+});
+
+test('a folder or path that cannot be checked or used is said by check(), before anything is typed', async () => {
+  const failing = (code?: string) => async () => {
+    throw Object.assign(new Error('C:\\somewhere'), { code });
+  };
+  assert.equal((await bridge(fake(), { checkFolder: failing() }).check()).blocked, 'check_failed');
+  assert.equal((await bridge(fake(), { checkPaths: failing('unsupported_path') }).check()).blocked, 'unsupported_path');
+  assert.equal((await bridge(fake(), { checkPaths: failing('path_check_failed') }).check()).blocked, 'check_failed');
+  assert.equal((await bridge(fake(), { checkPaths: async () => {} }).check()).blocked, null);
 });
 
 test('a setup that failed does not start anything', async () => {
