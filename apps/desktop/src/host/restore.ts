@@ -56,7 +56,8 @@ export type RestoreNotice =
   | 'old_data_kept';
 
 export type RestoreResult =
-  | { ok: true; madeAt: string; backups: { ok: true } | { ok: false; code: ReasonCode }; notices: RestoreNotice[] }
+  /** `kept`: the set-aside workspace that holds what was here, as `setAside` lists it. */
+  | { ok: true; madeAt: string; kept: string | null; backups: { ok: true } | { ok: false; code: ReasonCode }; notices: RestoreNotice[] }
   | { ok: false; code: RestoreFailure };
 
 export interface RestoreInput {
@@ -71,7 +72,7 @@ export interface RestoreInput {
 
 export interface RestoreDeps {
   parts: HostParts;
-  client: Pick<BackupClient, 'extract' | 'newStore'>;
+  client: Pick<BackupClient, 'extract' | 'newStore' | 'discardStore'>;
   cipher: SecretCipher;
   log?: (event: string, code?: string) => void;
   /** For tests of a crash: told as each step begins. */
@@ -164,6 +165,8 @@ export async function restoreWorkspace(
   let record: RestoreRecord | undefined;
   let database: Database | undefined;
   let committed = false;
+  /** Undoes the making of the new store. */
+  let discardStore: (() => Promise<unknown>) | undefined;
   try {
     lock = await step('lock', () => parts.lock());
     if (await liveDatabaseRunning(parts)) throw new Refused('host_running');
@@ -206,8 +209,12 @@ export async function restoreWorkspace(
 
     // A new store, locked with the key just typed. That it cannot be made does not keep the data back.
     const newStore = await step('store', () =>
-      client.newStore({ ...source, backupKey: Buffer.from(secrets.backupKey, 'base64url'), stateFile: path.join(staging.instance, 'backup-state.json') }, { signal })
-        .then((made) => ({ ok: true as const, folder: made.folder }), (err) => ({ ok: false as const, code: reasonOf(err).code })),
+      // Not cancelled part way: what it has made must be known, to be removed again.
+      client.newStore({ ...source, backupKey: Buffer.from(secrets.backupKey, 'base64url'), stateFile: path.join(staging.instance, 'backup-state.json') })
+        .then((made) => {
+          discardStore = () => client.discardStore({ folder: input.folder, recoveryKey, store: path.basename(made.folder) });
+          return { ok: true as const, folder: made.folder };
+        }, (err) => ({ ok: false as const, code: reasonOf(err).code })),
     );
 
     const recorded = Number(settings.serverPort);
@@ -244,13 +251,14 @@ export async function restoreWorkspace(
     await writeRecord(paths, record);
     committed = true;
     await deps.at?.('switch');
-    await switchWorkspaces(paths, record, switching);
+    const setAside = await switchWorkspaces(paths, record, switching);
     // Only a workspace counts: a folder of logs set aside is not anyone's data.
     const aside = pathsOf(paths.root, record.aside);
     const kept = await Promise.all([aside.hostJson, aside.pgdata, aside.blobs].map((p) => fs.stat(p).then(() => true, () => false)));
     return {
       ok: true,
       madeAt: createdAt,
+      kept: kept.includes(true) ? setAside : null,
       backups: newStore.ok ? { ok: true } : { ok: false, code: newStore.code },
       notices: ['later_work_lost', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
     };
@@ -263,6 +271,8 @@ export async function restoreWorkspace(
       // Files a server may still be using are left, and whoever takes the lock next tries again.
       if (stopped !== false) await discardRestore(paths, { ...record, phase: 'building' }, switching).catch((left) => log?.('restore_left', codeOf(left)));
     }
+    // Not while a switch may still move the new workspace in, which writes there.
+    if (code !== 'restore_unfinished') await discardStore?.().catch((left) => log?.('store_left', codeOf(left)));
     return { ok: false, code };
   } finally {
     await lock?.release();

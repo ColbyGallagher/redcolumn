@@ -147,8 +147,12 @@ export async function discardRestore(paths: HostPaths, record: RestoreRecord, op
   await fs.rm(recordFile(paths), { force: true });
 }
 
-/** The switch itself, from wherever it got to. `record.phase` is `switching` and on disk. */
-export async function switchWorkspaces(paths: HostPaths, record: RestoreRecord, options: SwitchOptions): Promise<void> {
+/**
+ * The switch itself, from wherever it got to. `record.phase` is `switching` and on disk. Returns the name
+ * the live workspace was set aside under, if this call moved it.
+ */
+export async function switchWorkspaces(paths: HostPaths, record: RestoreRecord, options: SwitchOptions): Promise<string | null> {
+  let setAside: string | null = null;
   const staging = path.join(paths.root, record.staging);
   // While the new one is still beside it, `instance` is the old one.
   if (await exists(staging)) {
@@ -158,7 +162,8 @@ export async function switchWorkspaces(paths: HostPaths, record: RestoreRecord, 
       if (!empty) {
         const aside = path.join(paths.root, record.aside);
         const taken = await exists(aside);
-        await renameHeld(paths.instance, taken ? `${aside}-${randomBytes(4).toString('hex')}` : aside, options);
+        setAside = taken ? `${record.aside}-${randomBytes(4).toString('hex')}` : record.aside;
+        await renameHeld(paths.instance, path.join(paths.root, setAside), options);
       }
     }
     await renameHeld(staging, paths.instance, options);
@@ -169,6 +174,7 @@ export async function switchWorkspaces(paths: HostPaths, record: RestoreRecord, 
     throw new HostError('files_failed', errorCode(err));
   });
   await fs.rm(recordFile(paths), { force: true });
+  return setAside;
 }
 
 async function flushFile(file: string): Promise<void> {

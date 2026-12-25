@@ -202,15 +202,18 @@ export class HostBackups {
     if (this.changing || (stop && this.client.backingUp)) return fail('busy');
     this.changing = true;
     const { parts, log } = this.options;
+    let release: (() => void) | undefined;
     try {
       // Also lets go of the lock that a set up or running host holds.
       if (stop) await this.controller.stop();
+      if (stop) release = this.controller.hold();
       const done = await this.controller.locked(async () => {
         if (stop && (await liveDatabaseRunning(parts))) return false;
         // Nothing here starts a database in a workspace it moves or deletes.
         await move(parts.paths, { stopStaging: async () => {} });
         return true;
       });
+      release?.();
       if (stop) await this.controller.initialize();
       return done ? { ok: true } : fail('host_running');
     } catch (err) {
@@ -218,6 +221,7 @@ export class HostBackups {
       if (stop) await this.controller.initialize().catch(() => undefined);
       return fail(codeOf(err) === 'instance_locked' ? 'host_running' : codeOf(err));
     } finally {
+      release?.();
       this.changing = false;
     }
   }
@@ -420,7 +424,8 @@ export class HostBackups {
     } catch {
       return { ok: false, code: 'busy' };
     }
-    const result = await restoreWorkspace({ parts, client: this.client, cipher, log }, input, { signal, onProgress });
+    const release = this.controller.hold();
+    const result = await restoreWorkspace({ parts, client: this.client, cipher, log }, input, { signal, onProgress }).finally(release);
     if (result.ok) this.refused = null;
     // What is on disk now, either way.
     await this.controller.initialize().catch((err) => log?.('restore_failed', codeOf(err)));

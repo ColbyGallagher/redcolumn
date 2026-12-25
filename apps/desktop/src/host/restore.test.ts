@@ -202,7 +202,7 @@ describe('restoring a backup', () => {
     const before = await files(source.store);
     const c = await computer(t, source);
     const result = await restoreWorkspace(c.deps, c.input);
-    assert.deepEqual(result, { ok: true, madeAt: source.madeAt, backups: { ok: true }, notices: ['later_work_lost', 'old_host_must_stay_off', 'everyone_signs_in_again'] });
+    assert.deepEqual(result, { ok: true, madeAt: source.madeAt, kept: null, backups: { ok: true }, notices: ['later_work_lost', 'old_host_must_stay_off', 'everyone_signs_in_again'] });
     await assertOneOrTheOther(c, source, false, 'new');
     // Only read.
     assert.deepEqual(await files(source.store), before);
@@ -227,6 +227,8 @@ describe('restoring a backup', () => {
     const result = await restoreWorkspace(c.deps, c.input);
     assert.ok(result.ok);
     assert.ok(result.notices.includes('old_data_kept'));
+    // Which one.
+    assert.deepEqual(await siblings(c.paths, 'before-restore'), [result.kept]);
     await assertOneOrTheOther(c, source, true, 'new');
   });
 
@@ -312,6 +314,8 @@ describe('restoring a backup', () => {
         const late = point === 'record.switching' || point === 'switch';
         assert.equal(result.ok, late);
         if (!late) assert.equal(!result.ok && result.code, 'cancelled');
+        // The empty store it may have made on the drive is gone again.
+        if (!late) assert.deepEqual(await fs.readdir(path.dirname(source.store)), [path.basename(source.store)]);
         await assertOneOrTheOther(c, source, hosting, late ? 'new' : 'old');
       });
 
@@ -406,6 +410,43 @@ describe('restoring a backup', () => {
     await (await c.parts.lock()).release();
     assert.deepEqual(await files(c.paths.instance), c.old);
     assert.equal(await readRecord(c.paths), null);
+  });
+
+  test('leaves a new store that has come to hold something', async (t) => {
+    const source = await backedUpHost(t);
+    const c = await computer(t, source);
+    const parent = path.dirname(source.store);
+    const abort = new AbortController();
+    c.deps.at = async (now) => {
+      if (now !== 'config') return;
+      const made = (await fs.readdir(parent)).find((name) => name !== path.basename(source.store))!;
+      await writeFiles(path.join(parent, made), { 'objects/aa/something': 'not ours to delete' });
+      abort.abort();
+    };
+    assert.deepEqual(await restoreWorkspace(c.deps, c.input, { signal: abort.signal }), { ok: false, code: 'cancelled' });
+    assert.equal((await fs.readdir(parent)).length, 2);
+  });
+
+  test('the service lets nothing start hosting or change settings while it restores', async (t) => {
+    const source = await backedUpHost(t);
+    const c = await computer(t, source, { hosting: true });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const there = new Promise<void>((resolve) => (reached = resolve));
+    c.parts.serverPortFree = async () => (reached(), await held, true);
+    const service = new HostBackups({ parts: c.parts, startProcess: inProcessBackups(async () => {}).start, admin: ADMIN(c.root), cipher: testCipher });
+    t.after(() => service.shutdown());
+    await service.initialize();
+    const restoring = service.restore(c.input);
+    await there;
+    await assert.rejects(service.controller.start(), { code: 'busy' });
+    await assert.rejects(service.controller.retry(), { code: 'busy' });
+    await assert.rejects(service.controller.setUp(INPUT), { code: 'busy' });
+    await assert.rejects(service.controller.updateConfig((config) => config), { code: 'busy' });
+    release();
+    assert.ok((await restoring).ok);
+    assert.equal((await service.controller.start()).phase, 'running');
   });
 
   test('the service finishes a switch before it reads anything, and says when it cannot', async (t) => {

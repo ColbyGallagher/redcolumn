@@ -280,6 +280,10 @@ export class BackupClient {
     return this.call({ op: 'extract', ...request }, controls);
   }
 
+  discardStore(request: RestoreSource & { store: string }): Promise<{ removed: boolean }> {
+    return this.call({ op: 'discardStore', ...request });
+  }
+
   newStore(request: NewStoreRequest, controls?: Controls): Promise<{ folder: string }> {
     return this.call({ op: 'newStore', ...request }, controls);
   }

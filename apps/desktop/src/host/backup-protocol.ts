@@ -31,7 +31,8 @@ export type Call =
   | { op: 'remove'; backupKey: Uint8Array; name: string }
   | ({ op: 'restorable' } & Sent<RestoreSource>)
   | ({ op: 'extract' } & Sent<ExtractRequest>)
-  | ({ op: 'newStore' } & Sent<NewStoreRequest>);
+  | ({ op: 'newStore' } & Sent<NewStoreRequest>)
+  | ({ op: 'discardStore' } & Sent<RestoreSource & { store: string }>);
 
 export type Op = Call['op'];
 
@@ -90,6 +91,7 @@ const CALLS: Record<Op, Record<string, Check>> = {
   restorable: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES) },
   extract: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES), store: isText, name: isText, outDir: isPath },
   newStore: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES), store: isText, backupKey: key, stateFile: isPath },
+  discardStore: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES), store: isText },
 };
 
 export function isHello(message: unknown): message is Hello {
@@ -197,6 +199,7 @@ const RESULTS: Record<Op, Check> = {
   restorable: shape({ stores: listOf(shape({ id: isString, backups: listOf(isInfo) })) }),
   extract: shape({ createdAt: isString, settings: (v) => typeof v === 'object' && v !== null && Object.values(v).every(isString) }),
   newStore: shape({ folder: isString }),
+  discardStore: shape({ removed: (v) => typeof v === 'boolean' }),
 };
 
 /** Whether a value is what this call returns. */

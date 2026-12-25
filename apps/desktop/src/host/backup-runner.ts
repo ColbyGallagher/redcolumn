@@ -18,7 +18,7 @@ import {
   type BackupInfo, type VerifyResult,
 } from './backup-read';
 import { explainReason, reasonOf, RunnerError, type Reason } from './backup-reason';
-import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, openWithRecoveryKey, type BackupRepo } from './backup-repo';
+import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, openWithRecoveryKey, REPO_FILE, type BackupRepo } from './backup-repo';
 import { verifyShare } from './backup-rotate';
 import { emptyState, reconcile, stateStore, type BackupState, type StateStore } from './backup-state';
 import { writeBackup, type WriteOptions } from './backup-write';
@@ -483,6 +483,22 @@ export class BackupRunner {
           const createdAt = this.now().toISOString();
           await stateStore(stateFile).save({ ...emptyState(), repo: { dir: repo.dir, repoFile: repo.repoFile, createdAt } });
           return { folder: repo.dir };
+        }),
+      async () => emptyState(),
+    );
+  }
+
+  /** Removes a store that \`newStore\` made and a restore has no use for, only while nothing has been put in it. */
+  discardStore({ folder, store, recoveryKey }: RestoreSource & { store: string }): Promise<{ removed: boolean }> {
+    return this.exclusive(
+      () =>
+        this.fromFolder(folder, async () => {
+          const repo = await this.openStore({ folder, recoveryKey }, store);
+          const inside = await readdir(repo.dir, { withFileTypes: true, recursive: true });
+          // The copies of its description are all the files a new store holds.
+          if (inside.some((entry) => !entry.isDirectory() && entry.name !== REPO_FILE)) return { removed: false };
+          await rm(repo.dir, { recursive: true, force: true });
+          return { removed: true };
         }),
       async () => emptyState(),
     );
