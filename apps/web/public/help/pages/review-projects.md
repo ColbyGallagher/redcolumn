@@ -22,6 +22,8 @@ If a link has already been used and you joined with it, sign in when redcolumn a
 
 If redcolumn says it is not the computer the link was made for, it does not connect. Ask the person hosting for a new link.
 
+To invite someone to a workspace hosted on your computer, open the project's **Members** and create an invite link. Send it only to the person it is for.
+
 ## Find your projects
 
 The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one. Open a project to see its sections:
