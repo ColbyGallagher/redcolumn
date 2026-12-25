@@ -137,6 +137,8 @@ let quitting = false;
 let windowStateStore: WindowStateStore | null = null;
 /** Set where hosting is offered (host/lifecycleGlue.ts); everywhere else closing and quitting are untouched. */
 let lifecycle: ReturnType<typeof hostLifecycle> | null = null;
+/** The app was asked for again while it was still starting at sign-in, so it opens a window after all. */
+let askedForWindow = false;
 /** The app is ending: nothing opens a window any more. */
 let leaving = false;
 app.on('will-quit', () => (leaving = true));
@@ -167,6 +169,7 @@ if (!app.requestSingleInstanceLock()) {
     // Not for a start at sign-in that came while the app was already running.
     const reopen = appStarted && !leaving && !windows.size && !!lifecycle?.background() && !argv.includes(HOSTING_ARG);
     if (reopen) createWindow();
+    else if (!appStarted && !argv.includes(HOSTING_ARG)) askedForWindow = true;
     noteArgv(argv);
     if (!reopen) focusWindow();
   });
@@ -747,7 +750,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
 
   app.on('web-contents-created', (_event, contents) => harden(contents));
   if (plan === 'background') void lifecycle!.startAtSignIn(forgetLoginItem);
-  else createWindow();
+  if (plan !== 'background' || askedForWindow) createWindow();
   appStarted = true;
   // Invite links, the one the app was started with included. The window asks what to show as it loads.
   joinLinks.listen((result) => {

@@ -48,8 +48,8 @@ export interface ResidencyOptions {
   /** True the first time it is asked, which is then remembered. */
   firstStillHosting: () => Promise<boolean>;
   quit: () => void;
-  /** Windows is shutting down: hosting stopping then changes nothing here. */
-  sessionEnding: () => boolean;
+  /** The app or Windows is closing down: hosting stopping then changes nothing here. */
+  ending: () => boolean;
   /** The app has no window on purpose (`true`), or has one again. */
   background: (on: boolean) => void;
   t: (english: string) => string;
@@ -58,6 +58,8 @@ export interface ResidencyOptions {
 export function createResidency(options: ResidencyOptions) {
   const { t } = options;
   let wanted = false;
+  /** Served since it was last stopped, or started at sign-in: only then is a failure stayed for. */
+  let kept = false;
   let background = false;
   let phase: HostPhase | undefined;
   const stayInBackground = (on: boolean) => {
@@ -65,15 +67,20 @@ export function createResidency(options: ResidencyOptions) {
     options.background(on);
   };
   const draw = (view: HostView) => options.tray(wanted ? trayModel(view, t) : null);
+  const follow = (next: HostPhase) => {
+    if (serving(next)) kept = true;
+    else if (next === 'stopped' || next === 'not-set-up') kept = false;
+    wanted = wantedAfter(wanted, next) && (kept || next !== 'failed');
+  };
   return {
     background: () => background,
     /** Every change of the hosting state. */
     update(): void {
-      if (options.sessionEnding()) return;
+      if (options.ending()) return;
       const view = options.view();
       const failedNow = view.phase === 'failed' && phase !== 'failed';
       phase = view.phase;
-      wanted = wantedAfter(wanted, view.phase);
+      follow(view.phase);
       draw(view);
       if (!background || options.windows()) return;
       // Nothing left to stay for: no process is left behind that nobody can see.
@@ -82,7 +89,7 @@ export function createResidency(options: ResidencyOptions) {
     },
     /** `false`: there is nothing to stay for, and the app quits as it always has. */
     lastWindowClosed(): boolean {
-      wanted = wantedAfter(wanted, options.view().phase);
+      follow(options.view().phase);
       if (!wanted) return false;
       stayInBackground(true);
       draw(options.view());
@@ -92,10 +99,10 @@ export function createResidency(options: ResidencyOptions) {
         .catch(() => undefined);
       return true;
     },
-    /** Started at sign-in: hosting is about to be started, with no window. */
+    /** Started at sign-in: hosting is about to be started, with no window unless one has been opened since. */
     startInBackground(): void {
-      wanted = true;
-      stayInBackground(true);
+      wanted = kept = true;
+      if (!options.windows()) stayInBackground(true);
       draw(options.view());
     },
     windowOpened(): void {

@@ -28,7 +28,7 @@ function residency(first: HostView = { phase: 'not-set-up' }) {
     notify: (text) => log.push(text),
     firstStillHosting: async () => !state.said && (state.said = true),
     quit: () => log.push('quit'),
-    sessionEnding: () => state.ending,
+    ending: () => state.ending,
     background: (on) => log.push(on ? 'background' : 'foreground'),
     t: english,
   });
@@ -123,5 +123,32 @@ test('hosting stopping for a Windows shutdown neither ends the app nor removes t
   r.state.ending = true;
   r.to({ phase: 'stopped' });
   assert.ok(r.tray());
+  assert.deepEqual(r.log, []);
+});
+
+test('a start that never got to serve leaves closing the window to quit', () => {
+  const r = residency({ phase: 'stopped' });
+  r.to({ phase: 'starting' });
+  r.to({ phase: 'failed' });
+  assert.equal(r.tray(), null);
+  assert.equal(r.close(), false);
+});
+
+test('a window opened before the start at sign-in got going is not taken for none', () => {
+  const r = residency({ phase: 'stopped' });
+  r.made.startInBackground();
+  assert.equal(r.made.background(), false);
+  r.to({ phase: 'running' });
+  assert.equal(r.close(), true);
+});
+
+test('once the app is leaving, hosting stopping neither draws the icon again nor quits again', () => {
+  const r = residency();
+  r.to({ phase: 'running' });
+  r.close();
+  r.log.length = 0;
+  r.state.ending = true;
+  r.to({ phase: 'stopping' });
+  r.to({ phase: 'stopped' });
   assert.deepEqual(r.log, []);
 });

@@ -79,6 +79,7 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     icon.setContextMenu(Menu.buildFromTemplate([item(open!), { label: model.status, enabled: false }, { type: 'separator' }, ...rest.map(item)]));
   };
 
+  let leaving = false;
   // While there is no window, this one, never shown, hears Windows shutting down.
   let listener: BaseWindow | null = null;
   const residency = createResidency({
@@ -90,7 +91,7 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     },
     firstStillHosting: () => bridge.firstStillHosting(),
     quit: () => app.quit(),
-    sessionEnding: () => session.ending(),
+    ending: () => leaving || session.ending(),
     background: (on) => {
       if (on) {
         listener = new BaseWindow({ show: false });
@@ -117,7 +118,10 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     cancelled: hooks.cancelled,
   });
   app.on('before-quit', (event) => gate(event, session.ending()));
-  app.on('will-quit', () => draw(null));
+  app.on('will-quit', () => {
+    leaving = true;
+    draw(null);
+  });
 
   if (testing) Object.assign(globalThis, { __rcTray: { model: () => shown, click: (id: TrayAction) => act[id]() } });
 
@@ -135,13 +139,15 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
      * to stay for, and `forget` takes the login item away.
      */
     async startAtSignIn(forget: () => void): Promise<void> {
-      residency.startInBackground();
+      // Only once what is on disk has been read: until then nothing is known to stay for.
       const view = await bridge.state();
-      if (view.phase !== 'not-set-up') await bridge.start();
-      else {
+      if (view.phase === 'not-set-up') {
         forget();
-        residency.update();
+        if (!hooks.windows()) app.quit();
+        return;
       }
+      residency.startInBackground();
+      await bridge.start();
     },
   };
 }
