@@ -295,6 +295,10 @@ export interface CommandActions {
   connectorRoute: (route: 'elbow' | 'straight') => void;
   /** Runs a 3D view action on the model in front. */
   model3d: (action: ModelAction) => void;
+  /** Capture: picture files, or the camera's photos, added to the selected markup; or its photos shown large. */
+  addPhotos: () => void;
+  takePhoto: () => void;
+  viewPhotos: () => void;
 }
 
 /** The state commands depend on. */
@@ -337,6 +341,9 @@ export interface CommandState {
   selectionCropped: boolean;
   /** Adjust Image has pictures selected to work on; Picture Colours has exactly one. */
   selectionPictures: number;
+  /** Capture: photos may be added to the one selected markup, and how many it has. */
+  selectionTakesPhotos?: boolean;
+  selectionPhotos?: number;
   /** Whether a Modify tool can work on the selection (true when nothing is selected). */
   selectionFits: (tool: CadTool | 'offset') => boolean;
   canPaste: boolean;
@@ -381,9 +388,11 @@ export interface CommandState {
   openTabCount: number;
   /** Whether there is a recently closed tab that can be reopened. */
   hasClosedTabs?: boolean;
-  leftTab: string;
-  rightTab: string;
+  leftTab: string | null;
+  rightTab: string | null;
   bottomTab: string;
+  /** Panels drawn in a stack below a side's main panel. */
+  stackedTabs?: readonly string[];
   /** The shape the Flowchart Shape tool draws, and how connectors bend. */
   flowShape: FlowShapeKind;
   connectorRoute: 'elbow' | 'straight';
@@ -451,7 +460,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
   const sel = s.selectionCount > 0;
   // Locked markups in the selection are skipped, not a reason to refuse.
   const nudgeable = sel && s.editable;
-  const sidePanelOpen = (id: string) => (s.showLeft && s.leftTab === id) || (s.showRight && s.rightTab === id) || (s.showBottom && s.bottomTab === id);
+  const sidePanelOpen = (id: string) => (s.showLeft && s.leftTab === id) || (s.showRight && s.rightTab === id) || (s.showBottom && s.bottomTab === id) || !!s.stackedTabs?.includes(id);
   const cmd = (id: string, category: CommandCategory, label: string, run: () => void, enabled = true, checked?: boolean): Command => ({
     id,
     category,
@@ -689,6 +698,9 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('edit.cutContent', 'Edit', msg('Cut Content'), () => a.setTool('cutContent'), s.pagesEditable && s.editable && s.canSaveCopy, s.tool === 'cutContent'),
     cmd('edit.editText', 'Edit', msg('Edit Text'), () => a.setTool('editText'), s.pagesEditable && s.editable, s.tool === 'editText'),
     cmd('edit.selectText', 'Edit', msg('Select Text'), () => a.setTool('selectText'), doc, s.tool === 'selectText'),
+    cmd('capture.addPhotos', 'Tools', msg('Add Photos…'), a.addPhotos, !!s.selectionTakesPhotos),
+    cmd('capture.takePhoto', 'Tools', msg('Take Photo…'), a.takePhoto, !!s.selectionTakesPhotos),
+    cmd('capture.viewPhotos', 'Tools', msg('View Photos'), a.viewPhotos, !!s.selectionPhotos),
     cmd('tools.columns', 'Tools', msg('Markup Columns & Statuses…'), a.manageColumns, doc),
     cmd('tools.assemblies', 'Tools', msg('Assemblies…'), a.manageAssemblies, doc),
     cmd('tools.library', 'Tools', msg('Browse Library…'), a.browseLibrary, true),

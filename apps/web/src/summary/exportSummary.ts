@@ -24,7 +24,8 @@ export interface SummaryPdfPart {
   title: string;
   subtitle: string;
   columns: { label: string; width: number; align?: 'right' }[];
-  rows: { cells: string[]; color?: string; total?: boolean }[];
+  /** `markupId`, with Include Capture Media ticked: the markup whose photos go under the row. */
+  rows: { cells: string[]; color?: string; total?: boolean; markupId?: string }[];
   totals: string[];
 }
 
@@ -239,7 +240,7 @@ function leadingColumns(config: BcfConfig, severalFiles: boolean): OutColumn[] {
 
 export interface Table {
   columns: OutColumn[];
-  rows: { texts: string[]; nums: (number | null)[]; color: string; total?: boolean }[];
+  rows: { texts: string[]; nums: (number | null)[]; color: string; total?: boolean; markupId?: string }[];
 }
 
 function project(config: BcfConfig, rows: readonly BuiltRow[], resolved: Map<string, Resolved>, severalFiles: boolean): Table {
@@ -249,7 +250,7 @@ function project(config: BcfConfig, rows: readonly BuiltRow[], resolved: Map<str
     columns,
     rows: rows.map((row) => {
       const cells = columns.map((col) => cellOut(row, col, config, resolved, all));
-      return { texts: cells.map((c) => c.text), nums: cells.map((c) => c.num), color: row.color };
+      return { texts: cells.map((c) => c.text), nums: cells.map((c) => c.num), color: row.color, ...(row.markup.photos?.length ? { markupId: row.markup.id } : {}) };
     }),
   };
 }
@@ -366,7 +367,7 @@ function toPdf(config: BcfConfig, table: Table, subtitle: string): SummaryPdfPar
     title: config.Title || 'Markup Summary',
     subtitle,
     columns: table.columns.map((c) => ({ label: c.label, width: c.width, ...(c.align ? { align: c.align } : {}) })),
-    rows: table.rows.map((r) => ({ cells: r.texts, ...(r.color ? { color: r.color } : {}), ...(r.total ? { total: true } : {}) })),
+    rows: table.rows.map((r) => ({ cells: r.texts, ...(r.color ? { color: r.color } : {}), ...(r.total ? { total: true } : {}), ...(config.IncludeMedia && r.markupId ? { markupId: r.markupId } : {}) })),
     totals: [],
   };
 }

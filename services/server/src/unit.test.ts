@@ -50,6 +50,7 @@ describe('logger', () => {
     const chunks: string[] = [];
     const logger = createLogger('info', { write: (s: string) => chunks.push(s) });
     logger.info({ body: { password: 'fictional-secret' }, user: { passwordHash: 'fictional-hash', token: 'fictional-token' } }, 'login');
+    logger.info({ challenge_token: 'fictional-token', body: { challenge_token: 'fictional-token', invite_token: 'fictional-token' } });
     const line = chunks.join('');
     assert.doesNotMatch(line, /fictional-(secret|hash|token)/);
     assert.match(line, /\[REDACTED\]/);
