@@ -41,8 +41,20 @@ TMP_IN_CONTAINER="$(docker compose -f "$SCRIPT_DIR/compose.yaml" exec -T server 
 tar -C "$BACKUP_DIR" -cf - . | docker compose -f "$SCRIPT_DIR/compose.yaml" exec -T server tar -xf - -C "$TMP_IN_CONTAINER"
 
 echo "Running redcolumn-admin restore..."
+RESTORE_STATUS=0
 docker compose -f "$SCRIPT_DIR/compose.yaml" exec -T server \
-  redcolumn-admin restore --from "$TMP_IN_CONTAINER" --yes
+  redcolumn-admin restore --from "$TMP_IN_CONTAINER" --yes || RESTORE_STATUS=$?
+
+# A running server still accepts the positions it gave to apps before the restore, and an app that
+# reconnects with one keeps changes the backup does not have. A new process makes every app load
+# its documents again. Also after a failed restore, which may have replaced the database already.
+echo "Restarting the server..."
+docker compose -f "$SCRIPT_DIR/compose.yaml" restart server
+
+if [[ "$RESTORE_STATUS" -ne 0 ]]; then
+  echo "Error: the restore failed." >&2
+  exit "$RESTORE_STATUS"
+fi
 
 echo "Running redcolumn-admin verify..."
 docker compose -f "$SCRIPT_DIR/compose.yaml" exec -T server \

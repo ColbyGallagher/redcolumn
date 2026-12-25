@@ -321,6 +321,8 @@ describe('deploy bundle sanity checks', () => {
     assert.doesNotMatch(backupSh, /\$\$/);
     assert.match(restoreSh, /redcolumn-admin restore/);
     assert.match(restoreSh, /redcolumn-admin verify/);
+    // Apps must not go on from a position the server gave them before the restore.
+    assert.match(restoreSh, /redcolumn-admin restore --from[^]* restart server\r?\n[^]*redcolumn-admin verify\r?\n/);
     assert.match(restoreSh, /mktemp -d/);
     assert.match(restoreSh, /tar -xf - -C/);
     assert.doesNotMatch(restoreSh, /\$\$/);
