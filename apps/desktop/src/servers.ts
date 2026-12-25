@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { writeAtomic } from './atomic';
+import { sendDirect, type DirectSignInResult } from './directSignIn';
 import { listenForCode, SignInClosed } from './loopback';
 import { isHostId, normalizeHostName, parseHostAddress, pinnedAddressOrigin, PinStore, type HostAddress } from './pins';
 import { pkcePair } from './pkce';
@@ -107,6 +108,12 @@ interface CachedAccess {
 
 const MAX_HOSTED = 32;
 const MAX_ADDRESSES = 8;
+
+/** No longer than the server reads (desktopDirectAuth.ts). */
+const MAX_EMAIL = 320;
+const MAX_PASSWORD = 16 * 1024;
+const MAX_CHALLENGE = 128;
+const MAX_CODE = 64;
 
 /** How long after the addresses were last tried before they are tried again. */
 const PROBE_GAP_MS = 10_000;
@@ -227,6 +234,8 @@ export class DesktopServers {
   private locating = new Map<string, Promise<void>>();
   private locatedAt = new Map<string, number>();
   private activeFlow: { close: (reason?: Error) => void } | null = null;
+  /** Counts, by key, each sign-in kept and each sign-out: a direct sign-in begun before the last one keeps nothing. */
+  private signInTurns = new Map<string, number>();
 
   constructor(options: DesktopServersOptions) {
     this.configFile = path.join(options.dir, 'servers.json');
@@ -634,16 +643,93 @@ export class DesktopServers {
         throw new Error('The server returned an invalid sign-in response.');
       }
 
-      const expiresAt = this.now() + expiresIn * 1000;
-      this.refreshTokens.set(key, { refreshToken, user });
-      this.accessTokens.set(key, { accessToken, expiresAt, user });
-      await this.saveTokens();
+      await this.keepSignIn(key, { accessToken, refreshToken, expiresIn, user });
 
       return { origin: current, user };
     } finally {
       loop.close();
       if (this.activeFlow === flow) this.activeFlow = null;
     }
+  }
+
+  private async keepSignIn(
+    key: string,
+    tokens: { accessToken: string; refreshToken: string; expiresIn: number; user: DesktopServerUser },
+  ): Promise<void> {
+    const { accessToken, refreshToken, expiresIn, user } = tokens;
+    this.endTurn(key);
+    this.refreshTokens.set(key, { refreshToken, user });
+    this.accessTokens.set(key, { accessToken, expiresAt: this.now() + expiresIn * 1000, user });
+    await this.saveTokens();
+  }
+
+  private endTurn(key: string): void {
+    this.signInTurns.set(key, (this.signInTurns.get(key) ?? 0) + 1);
+  }
+
+  /**
+   * The first step of signing in with a password typed into the app, to a hosted server only: its
+   * pin says who receives it. Any other server is answered 'off' and nothing is sent, whatever the
+   * page believes, and signs in through the system browser.
+   */
+  async signInDirect(name: string, email: string, password: string): Promise<DirectSignInResult> {
+    if (!email || email.length > MAX_EMAIL || !password || password.length > MAX_PASSWORD) return { error: 'credentials' };
+    return this.directSignIn(name, '/api/auth/desktop/password', { email, password });
+  }
+
+  /** The second step, for an account with two-factor on. */
+  async signInCode(name: string, challengeToken: string, code: string): Promise<DirectSignInResult> {
+    if (!challengeToken || challengeToken.length > MAX_CHALLENGE) return { error: 'expired' };
+    if (!code || code.length > MAX_CODE) return { error: 'code' };
+    return this.directSignIn(name, '/api/auth/desktop/mfa', { challenge_token: challengeToken, code });
+  }
+
+  private async directSignIn(name: string, route: string, fields: Record<string, string>): Promise<DirectSignInResult> {
+    const key = this.keyNamed(name);
+    const hostId = key && hostIdIn(key);
+    if (!key || !hostId) return { error: 'off' };
+    if (!this.originFor(key)) throw new Error('Add this server before signing in.');
+    const turn = this.signInTurns.get(key);
+    const superseded = () => this.signInTurns.get(key) !== turn || !this.originFor(key);
+
+    const reached = await this.reachHosted(key, hostId);
+    if (reached !== 'match') return { error: reached };
+    const origin = this.originFor(key);
+    if (!origin || superseded()) return { error: 'interrupted' };
+    const send = this.fetchFor(origin);
+    const reply = await sendDirect(send, new URL(route, origin).href, { ...fields, device_name: this.deviceName });
+    if (!('tokens' in reply)) return reply;
+    const { user, ...tokens } = reply.tokens;
+    if (!isServerUser(user)) return { error: 'failed' };
+    if (superseded()) {
+      // Not kept, so ended on the server too.
+      await send(new URL('/api/auth/desktop/logout', origin).href, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ refresh_token: tokens.refreshToken }),
+      }).catch(() => undefined);
+      return { error: 'interrupted' };
+    }
+    // Only these fields: whatever else the server put there does not reach the page.
+    const { id, email, name: userName, role, isAdmin } = user;
+    const kept = { id, email, name: userName, role, isAdmin };
+    await this.keepSignIn(key, { ...tokens, user: kept });
+    return { user: kept };
+  }
+
+  /**
+   * Whether the hosted server's key answers, asked before a password is sent, moving to another of
+   * its addresses if the one in use no longer does.
+   */
+  private async reachHosted(key: string, hostId: string): Promise<'match' | 'wrong-computer' | 'unreachable'> {
+    const server = this.activeHosted().find((h) => h.hostId === hostId);
+    if (!server) return 'unreachable';
+    const { result } = await this.probe([server.address], hostId);
+    if (result === 'match') return 'match';
+    await this.locate(key);
+    const moved = this.originFor(key);
+    if (moved && moved !== originOf(server.address)) return 'match';
+    return result === 'wrong-key' ? 'wrong-computer' : 'unreachable';
   }
 
   /**
@@ -751,6 +837,7 @@ export class DesktopServers {
     const origin = this.originFor(key) ?? (hostIdIn(key) ? null : key);
     const stored = this.refreshTokens.get(key);
     const cached = this.accessTokens.get(key);
+    this.endTurn(key);
     // Chosen now: remove() forgets a hosted server while this waits.
     const send = origin ? this.fetchFor(origin) : null;
     this.refreshTokens.delete(key);
