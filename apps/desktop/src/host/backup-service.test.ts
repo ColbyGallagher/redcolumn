@@ -13,7 +13,7 @@ import { listBackups } from './backup-read';
 import { openWithRecoveryKey } from './backup-repo';
 import { RunnerError } from './backup-reason';
 import { folderLabel, HostBackups } from './backup-service';
-import { hostPaths } from './config';
+import { HostError, hostPaths } from './config';
 import { holdsNothing } from './empty-database';
 import { parseRecoveryKey, recoveryKeyGroups } from './recovery-key';
 
@@ -305,6 +305,16 @@ describe('whether a host holds nothing', () => {
     await fs.writeFile(path.join(blobs, 'projects', 'plan'), 'Fictional plan');
     assert.equal(await holdsNothing(query(rows), blobs), false);
   });
+});
+
+test('a damaged host.json still gives a status, which says so', async (t) => {
+  const { service, world, chooseAndConfirm } = await host(t);
+  await chooseAndConfirm();
+  world.failing('readConfig', new HostError('config_damaged'), Infinity);
+  const status = await service.status();
+  assert.equal(status.problem, 'config_damaged');
+  assert.equal(status.folder, null);
+  assert.deepEqual(status.warnings, []);
 });
 
 test('a folder is named without its path', () => {

@@ -64,8 +64,8 @@ export interface HostBackupStatus {
   progress: Progress | null;
   lastSuccess: string | null;
   lastError: ReasonCode | null;
-  /** The record of the backups cannot be used: `state_lost`, `folder_mismatch` and so on. */
-  problem: ReasonCode | null;
+  /** The record of the backups cannot be used (`state_lost`, `folder_mismatch` and so on), or host.json cannot be read. */
+  problem: ReasonCode | HostErrorCode | null;
   updateRefused: UpdateRefusal | null;
   warnings: (Warning | 'no_folder' | 'recovery_key_unconfirmed')[];
 }
@@ -333,14 +333,16 @@ export class HostBackups {
     }
   }
 
+  /** Always answers: the screen that offers a restore needs it most when the files are damaged. */
   async status(): Promise<HostBackupStatus> {
-    const config = await this.controller.config();
+    let config: HostConfig | null = null;
     let saved: BackupStatus | null = null;
-    let problem: ReasonCode | null = null;
+    let problem: ReasonCode | HostErrorCode | null = null;
     try {
+      config = await this.controller.config();
       saved = await this.saved(config);
     } catch (err) {
-      problem = reasonOf(err).code;
+      problem = err instanceof HostError ? err.code : reasonOf(err).code;
     }
     const folder = config?.backup.folder ?? null;
     const pending = await readPendingKey(this.options.parts.paths, this.options.cipher).then(Boolean, () => true);
