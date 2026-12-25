@@ -21,18 +21,19 @@ const cipher: TokenCipher = {
 
 const person = (email: string, name = 'Sam Example') => ({ id: email, email, name, role: 'user' as const, isAdmin: false });
 
-type Reply = [number, unknown];
+type Reply = [number, unknown] | Response;
 
 /** A hosted server's routes, as the app sees them. `replies` stands in for any of them. */
-function host(replies: Record<string, Reply | (() => Promise<Reply>)> = {}) {
-  const sent: { route: string; body: Record<string, unknown> | null; authorization: string | undefined }[] = [];
+function host(replies: Record<string, Reply | (() => Promise<Reply>)> = {}, dead: readonly string[] = []) {
+  const sent: { route: string; body: Record<string, unknown> | null; authorization: string | undefined; host: string; timed: boolean }[] = [];
   let accepted = false;
   const tokens = (email: string): Reply => [200, { access_token: `access-${email}`, refresh_token: `refresh-${email}`, expires_in: 900, user: person(email) }];
   const fetch_: typeof fetch = async (input, init) => {
-    const route = new URL(String(input)).pathname;
+    const { pathname: route, hostname } = new URL(String(input));
+    if (dead.includes(hostname)) throw new TypeError('no answer');
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     const authorization = (init?.headers as Record<string, string> | undefined)?.authorization;
-    sent.push({ route, body, authorization });
+    sent.push({ route, body, authorization, host: hostname, timed: init?.signal instanceof AbortSignal });
     const given = replies[route];
     let reply: Reply;
     if (given) reply = typeof given === 'function' ? await given() : given;
@@ -50,12 +51,12 @@ function host(replies: Record<string, Reply | (() => Promise<Reply>)> = {}) {
       reply = [200, { ok: true }];
     } else if (route === '/api/auth/desktop/logout') reply = [200, {}];
     else reply = [404, { error: 'not_found' }];
-    return new Response(JSON.stringify(reply[1]), { status: reply[0] });
+    return reply instanceof Response ? reply : new Response(JSON.stringify(reply[1]), { status: reply[0] });
   };
   return { sent, fetch: fetch_, routes: () => sent.map((s) => s.route) };
 }
 
-async function setUp(t: TestContext, server = host(), keys: ProbeResult = 'match', dir?: string) {
+async function setUp(t: TestContext, server = host(), keys: ProbeResult | readonly string[] = 'match', dir?: string, over: { cipher?: TokenCipher } = {}) {
   if (!dir) {
     dir = makeTempDir('rc-join-');
     const made = dir;
@@ -64,10 +65,11 @@ async function setUp(t: TestContext, server = host(), keys: ProbeResult = 'match
   const tried: string[] = [];
   const probe: typeof probeAnswering = async (addresses) => {
     tried.push(...addresses.map((a) => `${a.host}:${a.port}`));
+    if (typeof keys !== 'string') return { result: 'match', addresses: addresses.filter((a) => keys.includes(a.host)) };
     return keys === 'match' ? { result: 'match', addresses: [...addresses] } : { result: keys };
   };
   const pins = new PinStore();
-  const servers = new DesktopServers({ dir, policy: { presetServers: [], allowedServers: null }, cipher, openExternal: async () => undefined, probe, hostedFetch: server.fetch, pins });
+  const servers = new DesktopServers({ dir, policy: { presetServers: [], allowedServers: null }, cipher: over.cipher ?? cipher, openExternal: async () => undefined, probe, hostedFetch: server.fetch, pins });
   await servers.load();
   const flow = new JoinFlow(servers, 'test-laptop');
   const stored = () => fs.readFile(path.join(dir!, 'servers.json'), 'utf8').catch(() => '');
@@ -174,9 +176,8 @@ test('a computer that does not answer can be tried again', async (t) => {
   assert.deepEqual(step(await flow.connect()), ['confirm', 'unreachable']);
 });
 
-test('a link that is used, expired, turned off or unknown says so, and leaves nothing', async (t) => {
+test('a link that is expired, turned off or unknown says so, and leaves nothing', async (t) => {
   const cases: [Reply, string][] = [
-    [[409, { error: 'invite_already_accepted' }], 'used'],
     [[410, { error: 'invite_expired' }], 'expired'],
     [[410, { error: 'invite_revoked' }], 'turned-off'],
     [[404, { error: 'invite_not_found' }], 'not-found'],
@@ -244,7 +245,8 @@ test('a sign-in whose invite is refused is ended and not kept', async (t) => {
   flow.read(LINK);
   await flow.connect();
   assert.deepEqual(step(await flow.signIn({ email: 'sam@example.test', password: PASSWORD })), ['invite', 'email-mismatch']);
-  assert.deepEqual(server.sent.at(-1), { route: '/api/auth/desktop/logout', body: { refresh_token: 'refresh-sam@example.test' }, authorization: undefined });
+  const { route, body } = server.sent.at(-1)!;
+  assert.deepEqual([route, body], ['/api/auth/desktop/logout', { refresh_token: 'refresh-sam@example.test' }]);
   assert.equal(await stored(), '');
 });
 
@@ -348,12 +350,239 @@ test('another link never takes the place of the one being asked about', async (t
   assert.equal(flow.state().step, 'invite');
 });
 
-test('a finished join waiting for a reload does not hold back the next link', async (t) => {
-  const { flow } = await setUp(t);
+test('a finished join waiting for its reload is kept, and returned to after the next link', async (t) => {
+  const { flow, servers } = await setUp(t);
+  servers.allowedOrigins();
   flow.read(LINK);
   await flow.connect();
-  assert.equal((await flow.create(newPerson)).step, 'done');
+  const done = await flow.create(newPerson);
+  assert.equal(done.step, 'done');
+  assert.equal(servers.list().servers[0]!.needsReload, true);
   assert.equal(flow.read(LINK).step, 'confirm');
+  assert.deepEqual(flow.cancel(), done);
+  // Also after a link that cannot be used.
+  assert.equal(flow.read('nonsense').step, 'failed');
+  assert.deepEqual(flow.cancel(), done);
+  assert.deepEqual(flow.cancel(), { step: 'none' }, 'dismissing the finished join ends it');
+  assert.deepEqual(flow.state(), { step: 'none' });
+  servers.pagesReloading();
+  servers.allowedOrigins();
+  assert.equal(servers.list().servers[0]!.needsReload, false);
+});
+
+test('a new link reaches a known workspace whose stored address no longer answers', async (t) => {
+  const first = await setUp(t);
+  first.flow.read(LINK);
+  await first.flow.connect();
+  await first.flow.create(newPerson);
+
+  const server = host(
+    { '/api/auth/desktop/refresh': [200, { access_token: 'fresh', refresh_token: 'next', expires_in: 900, user: person('sam@example.test') }] },
+    ['studio-pc', '192.168.20.5'],
+  );
+  const again = await setUp(t, server, ['10.0.0.7'], first.dir);
+  again.flow.read(LINK.replace('a=studio-pc:47321,192.168.20.5:47321', 'a=10.0.0.7:47321'));
+  const view = await again.flow.connect();
+  assert.equal((view as { current: { email: string } | null }).current?.email, 'sam@example.test');
+  assert.equal((await again.flow.accept()).step, 'done');
+  assert.ok(server.sent.every((s) => s.host === '10.0.0.7'));
+  const [entry] = (JSON.parse(await again.stored()) as { hosted: { address: string; addresses: string[] }[] }).hosted;
+  assert.equal(entry!.address, '10.0.0.7:47321');
+  assert.deepEqual([...entry!.addresses].sort(), ['10.0.0.7:47321', '192.168.20.5:47321', 'studio-pc:47321']);
+});
+
+test('a new link keeps its address for a known workspace that is signed in to afresh', async (t) => {
+  const first = await setUp(t);
+  first.flow.read(LINK);
+  await first.flow.connect();
+  await first.flow.create(newPerson);
+
+  // Nobody is signed in any more: the refresh is refused.
+  const server = host({ '/api/auth/desktop/refresh': [401, {}], member: [200, {}] }, ['studio-pc', '192.168.20.5']);
+  const again = await setUp(t, server, ['10.0.0.7'], first.dir);
+  again.flow.read(LINK.replace('a=studio-pc:47321,192.168.20.5:47321', 'a=10.0.0.7:47321'));
+  await again.flow.connect();
+  assert.equal((await again.flow.signIn({ email: 'sam@example.test', password: PASSWORD })).step, 'done');
+  assert.equal(again.servers.list().selectedOrigin, 'https://10.0.0.7:47321');
+});
+
+test('when the sign-in cannot be saved, only the saving is tried again', async (t) => {
+  let broken = true;
+  const failing: TokenCipher = {
+    ...cipher,
+    encryptString: (plain) => {
+      if (broken) throw new Error('disk');
+      return cipher.encryptString(plain);
+    },
+  };
+  const { flow, servers, server, stored } = await setUp(t, host(), 'match', undefined, { cipher: failing });
+  flow.read(LINK);
+  await flow.connect();
+  assert.deepEqual(step(await flow.create(newPerson)), ['save', 'not-saved']);
+  assert.deepEqual(servers.list().servers, []);
+  assert.ok(!(await stored()).includes('studio-pc'));
+  assert.deepEqual(step(await flow.save()), ['save', 'not-saved']);
+  broken = false;
+  assert.equal((await flow.save()).step, 'done');
+  assert.equal(servers.list().servers[0]!.signedIn, true);
+  assert.equal(server.routes().filter((r) => r === '/api/auth/desktop/invite').length, 1);
+});
+
+test('giving up on saving ends the session', async (t) => {
+  const failing: TokenCipher = { ...cipher, encryptString: () => { throw new Error('disk'); } };
+  const { flow, server, stored } = await setUp(t, host(), 'match', undefined, { cipher: failing });
+  flow.read(LINK);
+  await flow.connect();
+  await flow.create(newPerson);
+  assert.deepEqual(flow.cancel(), { step: 'none' });
+  await until(() => server.routes().includes('/api/auth/desktop/logout'));
+  assert.equal(server.sent.at(-1)!.body?.refresh_token, 'refresh-sam@example.test');
+  assert.ok(!(await stored()).includes('studio-pc'));
+});
+
+test('a lost reply when making the account leads to signing in', async (t) => {
+  let asked = 0;
+  const server = host({
+    member: [200, {}],
+    '/api/auth/desktop/invite': async () => {
+      if (asked++ === 0) throw new TypeError('connection reset');
+      return [409, { error: 'invite_already_accepted' }];
+    },
+  });
+  const { flow } = await setUp(t, server);
+  flow.read(LINK);
+  await flow.connect();
+  assert.deepEqual(step(await flow.create(newPerson)), ['invite', 'unreachable']);
+  assert.deepEqual(step(await flow.create(newPerson)), ['used', undefined]);
+  assert.deepEqual(step(await flow.signIn({ email: 'sam@example.test', password: 'wrong password' })), ['used', 'credentials']);
+  const done = await flow.signIn({ email: 'sam@example.test', password: PASSWORD });
+  assert.equal(done.step, 'done');
+  assert.equal((done as { projectId: string }).projectId, 'p1');
+});
+
+/** Waits for something sent without anyone waiting for it, and gives up in time. */
+async function until(done: () => unknown): Promise<void> {
+  for (let i = 0; i < 2000 && !done(); i++) await new Promise((next) => setImmediate(next));
+  assert.ok(done(), 'it never happened');
+}
+
+const USED: Reply = [409, { error: 'invite_already_accepted' }];
+
+test('a used link can be signed in with: with a project there it counts as joined', async (t) => {
+  const server = host({ member: [200, {}], [`/api/invites/${TOKEN}`]: USED });
+  const { flow, servers } = await setUp(t, server);
+  flow.read(LINK);
+  assert.deepEqual(step(await flow.connect()), ['used', undefined]);
+  assert.equal((await flow.signIn({ email: 'sam@example.test', password: PASSWORD })).step, 'done');
+  assert.equal(servers.list().servers[0]!.signedIn, true);
+  assert.ok(!server.routes().some((r) => r.endsWith('/accept')));
+});
+
+test('a used link with no project there keeps nothing', async (t) => {
+  const server = host({ [`/api/invites/${TOKEN}`]: USED });
+  const { flow, stored } = await setUp(t, server);
+  flow.read(LINK);
+  await flow.connect();
+  assert.deepEqual(step(await flow.signIn({ email: 'sam@example.test', password: PASSWORD })), ['failed', 'no-project']);
+  assert.equal(server.routes().at(-1), '/api/auth/desktop/logout');
+  assert.equal(await stored(), '');
+});
+
+test('accept asks again when someone else has signed in since they were shown', async (t) => {
+  const first = await setUp(t);
+  first.flow.read(LINK);
+  await first.flow.connect();
+  await first.flow.create(newPerson);
+  const server = host({ '/api/auth/desktop/refresh': [200, { access_token: 'fresh', refresh_token: 'next', expires_in: 900, user: person('sam@example.test') }] });
+  const again = await setUp(t, server, 'match', first.dir);
+  again.flow.read(LINK);
+  await again.flow.connect();
+  // Another window signs in as someone else.
+  await again.servers.signInDirect(`host:${HOST}`, 'kim@example.test', PASSWORD);
+  const view = await again.flow.accept();
+  assert.deepEqual(step(view), ['invite', 'account-changed']);
+  assert.equal((view as { current: { email: string } }).current.email, 'kim@example.test');
+  assert.ok(!server.routes().some((r) => r.endsWith('/accept')));
+});
+
+test('an answer that is too long is not read', async (t) => {
+  const long = (body: object) => new Response(JSON.stringify({ ...body, padding: ' '.repeat(300 * 1024) }));
+  const config = await setUp(t, host({ '/config.json': long({ auth: { desktopDirect: true } }) }));
+  config.flow.read(LINK);
+  assert.deepEqual(step(await config.flow.connect()), ['confirm', 'unreachable']);
+
+  const password = await setUp(t, host({ '/api/auth/desktop/password': long({ access_token: 'a', refresh_token: 'r', user: person('sam@example.test') }) }));
+  password.flow.read(LINK);
+  await password.flow.connect();
+  assert.deepEqual(step(await password.flow.signIn({ email: 'sam@example.test', password: PASSWORD })), ['invite', 'failed']);
+});
+
+// Each of these failed no test when taken out.
+
+test('cancel does not lose an invite that is being accepted', async (t) => {
+  let answer!: (reply: Reply) => void;
+  const { flow } = await setUp(t, host({ [`/api/invites/${TOKEN}/accept`]: () => new Promise<Reply>((done) => (answer = done)) }));
+  flow.read(LINK);
+  await flow.connect();
+  const signingIn = flow.signIn({ email: 'sam@example.test', password: PASSWORD });
+  await until(() => answer);
+  assert.notEqual(flow.cancel().step, 'none');
+  answer([200, { ok: true }]);
+  assert.equal((await signingIn).step, 'done');
+});
+
+test('the person signed in already cannot accept an invite made for another address', async (t) => {
+  const first = await setUp(t);
+  first.flow.read(LINK);
+  await first.flow.connect();
+  await first.flow.create(newPerson);
+  const server = host({
+    '/api/auth/desktop/refresh': [200, { access_token: 'fresh', refresh_token: 'next', expires_in: 900, user: person('sam@example.test') }],
+    [`/api/invites/${TOKEN}`]: [200, { invite: { email: 'kim@example.test', projectName: 'Kestrel Road', hasAccount: true } }],
+  });
+  const again = await setUp(t, server, 'match', first.dir);
+  again.flow.read(LINK);
+  await again.flow.connect();
+  assert.deepEqual(step(await again.flow.accept()), ['invite', 'email-mismatch']);
+  assert.ok(!server.routes().some((r) => r.endsWith('/accept')));
+});
+
+test('a project name with characters that are not seen is not shown', async (t) => {
+  const { flow } = await setUp(t, host({ [`/api/invites/${TOKEN}`]: [200, { invite: { projectName: 'Kestrel\u202eRoad', email: null } }] }));
+  flow.read(LINK);
+  assert.equal((await flow.connect() as { project: string | null }).project, null);
+});
+
+test('every request has a time limit', async (t) => {
+  const { flow, server } = await setUp(t);
+  flow.read(LINK);
+  await flow.connect();
+  await flow.signIn({ email: 'sam@example.test', password: PASSWORD });
+  assert.ok(server.sent.length >= 5);
+  assert.deepEqual(server.sent.filter((s) => !s.timed).map((s) => s.route), []);
+});
+
+test('a session that a new one replaces is ended', async (t) => {
+  const first = await setUp(t);
+  first.flow.read(LINK);
+  await first.flow.connect();
+  await first.flow.create(newPerson);
+  const server = host({ '/api/auth/desktop/refresh': [200, { access_token: 'fresh', refresh_token: 'next', expires_in: 900, user: person('sam@example.test') }] });
+  const again = await setUp(t, server, 'match', first.dir);
+  again.flow.read(LINK);
+  await again.flow.connect();
+  await again.flow.signIn({ email: 'kim@example.test', password: PASSWORD });
+  await until(() => server.routes().includes('/api/auth/desktop/logout'));
+  assert.equal(server.sent.find((s) => s.route === '/api/auth/desktop/logout')!.body?.refresh_token, 'next');
+});
+
+test('a step pressed twice is sent once', async (t) => {
+  const { flow, server } = await setUp(t);
+  flow.read(LINK);
+  await Promise.all([flow.connect(), flow.connect()]);
+  await Promise.all([flow.create(newPerson), flow.create(newPerson)]);
+  assert.equal(server.routes().filter((r) => r === '/config.json').length, 1);
+  assert.equal(server.routes().filter((r) => r === '/api/auth/desktop/invite').length, 1);
 });
 
 test('links that cannot be used say which side is at fault, without quoting them', async (t) => {

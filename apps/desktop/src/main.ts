@@ -22,6 +22,7 @@ import { openIntoWindow } from './open-file';
 import { captureOpenFiles, joinLinks, LaunchQueue, type LaunchItem } from './launch';
 import { isJoinLink, redactJoinLinks } from './joinLink';
 import { JoinFlow } from './join';
+import { reloadPages } from './reload';
 import { JoinPages } from './joinPages';
 import { LINK_SCHEME } from './links';
 import { createCertificateVerifier, PinStore } from './pins';
@@ -120,6 +121,8 @@ interface WindowState {
   win: BrowserWindow;
   /** The page has documents with unsaved changes (it reports this as they change). */
   unsaved: boolean;
+  /** The page holds changes that are nowhere else, so it must not be loaded again. */
+  holdsOnlyCopy: boolean;
   /** The page dealt with its unsaved changes, so the next close goes ahead. */
   confirmed: boolean;
   launches: LaunchQueue;
@@ -537,15 +540,13 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('servers:locate', (server) => servers.locate(str(server)));
   handle('servers:identify', (server) => servers.identify(str(server)));
   handle('servers:access-token', (server, forceRefresh) => servers.getAccessToken(str(server), { forceRefresh: forceRefresh === true }));
-  const reloadPages = () => {
-    servers.pagesReloading();
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.reload();
-    }
+  const reloadAll = () => {
+    const pages = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed()).map((win) => win.webContents);
+    reloadPages(pages, () => servers.pagesReloading());
   };
   ipcMain.handle('servers:reload', (event) => {
     if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
-    reloadPages();
+    reloadAll();
   });
 
   // Joining a shared workspace from an invite link (join.ts). The link's token and the sign-in tokens
@@ -572,13 +573,15 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     return pages.run(page, (join) => join.code(input));
   });
   joining('join:restart', (pages, page) => pages.run(page, (join) => join.restart()));
+  joining('join:save', (pages, page) => pages.run(page, (join) => join.save()));
   joining('join:accept', (pages, page) => pages.run(page, (join) => join.accept()));
   joining('join:cancel', (pages, page) => pages.run(page, (join) => join.cancel()));
   // A newly added server is in the pages' content security policy only once they are loaded again.
   ipcMain.handle('join:reload', (event) => {
     if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
-    if (anyUnsaved()) return false;
-    reloadPages();
+    // Changes a reload would lose, whether or not they are in a document that is shown.
+    if (anyUnsaved() || [...windows.values()].some((w) => w.holdsOnlyCopy)) return false;
+    reloadAll();
     return true;
   });
 
@@ -652,6 +655,11 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     state.unsaved = on === true;
   });
   // The page's theme: the title-bar buttons are drawn over it, so their symbols must contrast.
+  ipcMain.on('window:only-copy', (event, on) => {
+    const state = windows.get(event.sender);
+    if (!state || !fromApp(event)) return;
+    state.holdsOnlyCopy = on === true;
+  });
   ipcMain.on('window:theme-symbols', (event, color) => {
     const state = windows.get(event.sender);
     if (!state || !fromApp(event)) return;
@@ -755,7 +763,7 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   mainWindow = win;
   // Each window has its own queue; files opened from outside go to the one in front.
   const queue = new LaunchQueue(allowlist);
-  const state: WindowState = { win, unsaved: false, confirmed: false, launches: queue };
+  const state: WindowState = { win, unsaved: false, holdsOnlyCopy: false, confirmed: false, launches: queue };
   const contents = win.webContents;
   windows.set(contents, state);
   queue.attach(win);
@@ -806,7 +814,7 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   let hung = false;
   win.on('unresponsive', () => (hung = true));
   win.on('responsive', () => (hung = false));
-  win.webContents.on('render-process-gone', () => (state.unsaved = false));
+  win.webContents.on('render-process-gone', () => (state.unsaved = state.holdsOnlyCopy = false));
   win.on('close', (event) => {
     if (!background && shown && windowStateStore) {
       const next = win.isMinimized() ? undefined : captureBounds() ?? undefined;

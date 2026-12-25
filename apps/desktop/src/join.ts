@@ -3,10 +3,12 @@
  * between the link and the open project, with what the page shows at each step.
  *
  * Nothing is sent anywhere until the person says they want to (`connect`), and nothing is stored
- * until the invite has been accepted. The invite token, the passwords' answers and the sign-in
+ * until the invite has been accepted (a workspace added before may be moved to the address that
+ * answers). The invite token, the passwords' answers and the sign-in
  * tokens stay here: the page is given only a `JoinView`. Nothing here is logged, and no error
  * leaves here.
  */
+import { AnswerTooLong, readJson, ANSWER_BYTES } from './answer';
 import { sendDirect, type DirectTokens } from './directSignIn';
 import { parseHostBlock, shownText } from './hostBlock';
 import { parseJoinLink, type JoinLink, type JoinLinkResult } from './joinLink';
@@ -38,6 +40,12 @@ export type JoinProblem =
   | 'two-factor-unavailable'
   /** The project is split into lanes, and the invite does not say which. */
   | 'lane'
+  /** A used link, and the account signed in to is on no project there. */
+  | 'no-project'
+  /** Someone else is signed in than when they were shown. */
+  | 'account-changed'
+  /** Joined on the server, and this computer could not save it. */
+  | 'not-saved'
   | 'failed';
 
 export interface JoinPerson {
@@ -60,6 +68,10 @@ export type JoinView =
       current: JoinPerson | null;
       problem?: JoinProblem;
     }
+  /** The link has been used: signing in shows whether this person was the one who used it. */
+  | { step: 'used'; computer: string; problem?: JoinProblem }
+  /** Accepted, and not yet saved here: only the saving is left to do. */
+  | { step: 'save'; computer: string; project: string | null; problem?: JoinProblem }
   /** The two-factor step of signing in. */
   | { step: 'code'; computer: string; project: string | null; problem?: JoinProblem }
   | {
@@ -85,6 +97,8 @@ const MAX_PASSWORD = 16 * 1024;
 const MIN_PASSWORD = 8;
 const MAX_CODE = 64;
 const MAX_LINK_TEXT = 4000;
+/** A person's projects, with all their sessions: more than any other answer. */
+const SESSIONS_BYTES = 4 * 1024 * 1024;
 
 /** Problems there is no way past on this link. */
 const FINAL: ReadonlySet<JoinProblem> = new Set([
@@ -93,12 +107,12 @@ const FINAL: ReadonlySet<JoinProblem> = new Set([
   'not-allowed',
   'address-in-use',
   'wrong-computer',
-  'used',
   'expired',
   'turned-off',
   'not-found',
   'update-host',
   'lane',
+  'no-project',
 ]);
 
 const INVITE_PROBLEMS: Record<string, JoinProblem> = {
@@ -135,7 +149,13 @@ interface Session {
   invite?: Invite;
   current?: JoinPerson | null;
   challenge?: string;
+  /** The link has been used already. */
+  used?: boolean;
+  /** Set once the server has let the person in: what is left to save. */
+  accepted?: { projectId: string | null; tokens?: DirectTokens & { user: DesktopServerUser } };
 }
+
+type Done = Extract<JoinView, { step: 'done' }>;
 
 export class JoinFlow {
   private view: JoinView = { step: 'none' };
@@ -146,6 +166,8 @@ export class JoinFlow {
   private busy = false;
   /** An account may be being made or the invite spent: cancelling would lose track of it. */
   private accepting = false;
+  /** A join still waiting for its reload, while another link is dealt with. */
+  private finished: Done | null = null;
   private servers: JoinServers;
   private deviceName: string;
 
@@ -184,6 +206,7 @@ export class JoinFlow {
   }
 
   private begin(result: JoinLinkResult): void {
+    if (this.view.step === 'done') this.finished = this.view;
     this.turn++;
     this.session = null;
     this.busy = false;
@@ -201,11 +224,22 @@ export class JoinFlow {
     if (this.accepting) return this.state();
     this.turn++;
     // With a request out, the step that sent it discards the trial once it has ended what that made.
-    if (!this.busy) this.session?.trial?.discard();
+    if (!this.busy && this.session) this.drop(this.session);
     this.session = null;
     this.busy = false;
-    this.view = { step: 'none' };
-    return this.view;
+    // Dismissing anything else comes back to a join that has not had its reload.
+    this.view = this.view.step === 'done' ? { step: 'none' } : (this.finished ?? { step: 'none' });
+    this.finished = null;
+    return this.state();
+  }
+
+  /** Ends a session that was accepted and not saved, then lets the trial go. */
+  private drop(session: Session): void {
+    const tokens = session.accepted?.tokens;
+    const { trial } = session;
+    if (!trial) return;
+    if (tokens) void this.servers.endTrialSession(trial, tokens.refreshToken).finally(() => trial.discard());
+    else trial.discard();
   }
 
   /** Runs one step at a time, and drops what it finds if the session has ended meanwhile. */
@@ -235,7 +269,11 @@ export class JoinFlow {
   private problem(problem: JoinProblem): void {
     const session = this.session;
     if (!session) return;
-    if (FINAL.has(problem)) {
+    if (problem === 'used' && !session.used) {
+      session.used = true;
+      session.invite = { project: null, email: null, hasAccount: true };
+      this.view = { step: 'used', computer: session.computer };
+    } else if (FINAL.has(problem) || problem === 'used') {
       session.trial?.discard();
       this.session = null;
       this.view = { step: 'failed', computer: session.computer, problem };
@@ -244,10 +282,13 @@ export class JoinFlow {
     }
   }
 
-  private async send(session: Session, path: string, init: RequestInit = {}): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
+  private async send(session: Session, path: string, init: RequestInit = {}, limit = ANSWER_BYTES): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
     try {
       const res = await session.trial!.send(path, { ...init, signal: AbortSignal.timeout(ANSWER_MS) });
-      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      const body = (await readJson(res, limit).catch((err: unknown) => {
+        if (err instanceof AnswerTooLong) throw err;
+        return null;
+      })) as Record<string, unknown> | null;
       return { status: res.status, body };
     } catch {
       return null;
@@ -288,6 +329,7 @@ export class JoinFlow {
 
       const preview = await this.send(session, `/api/invites/${encodeURIComponent(session.link.token)}`);
       if (!live()) return;
+      session.used = false;
       if (!preview) return this.problem('unreachable');
       const invite = preview.body?.invite as Record<string, unknown> | undefined;
       if (preview.status !== 200 || !invite) return this.problem(this.refusal(preview));
@@ -302,10 +344,15 @@ export class JoinFlow {
     });
   }
 
+  /** The access token of whoever is signed in to this workspace here, asked at an address that answers. */
+  private async held(session: Session) {
+    await session.trial!.adopt();
+    return this.servers.getAccessToken(`host:${session.link.hostId}`).catch(() => null);
+  }
+
   private async signedIn(session: Session): Promise<JoinPerson | null> {
     if (!session.trial!.known) return null;
-    const key = `host:${session.link.hostId}`;
-    const token = await this.servers.getAccessToken(key).catch(() => null);
+    const token = await this.held(session);
     if (!token) return null;
     const name = shownText(token.user.name, MAX_NAME);
     const email = shownText(token.user.email, MAX_EMAIL);
@@ -314,6 +361,10 @@ export class JoinFlow {
 
   private showInvite(session: Session, problem?: JoinProblem, patch: Partial<Invite> = {}): void {
     session.invite = { ...session.invite!, ...patch };
+    if (session.used) {
+      this.view = { step: 'used', computer: session.computer, ...(problem ? { problem } : {}) };
+      return;
+    }
     this.view = {
       step: 'invite',
       computer: session.computer,
@@ -356,7 +407,7 @@ export class JoinFlow {
 
   /** An account that exists: signs in, and then accepts the invite as that person. */
   signIn(input: { email: string; password: string }): Promise<JoinView> {
-    return this.step(['invite'], async (session, live) => {
+    return this.step(['invite', 'used'], async (session, live) => {
       const fixed = session.invite!.email;
       const email = input.email.trim();
       this.showInvite(session);
@@ -412,27 +463,52 @@ export class JoinFlow {
     return this.step(['invite'], async (session, live) => {
       this.showInvite(session);
       const fixed = session.invite!.email;
-      if (!session.current) return;
-      if (fixed && fixed.toLowerCase() !== session.current.email.toLowerCase()) return this.problem('email-mismatch');
-      const token = await this.servers.getAccessToken(`host:${session.link.hostId}`).catch(() => null);
+      const shown = session.current;
+      if (!shown) return;
+      if (fixed && fixed.toLowerCase() !== shown.email.toLowerCase()) return this.problem('email-mismatch');
+      const token = await this.held(session);
       if (!live()) return;
       if (!token) {
         session.current = null;
         return this.showInvite(session, 'failed');
       }
+      // Another window may have signed in since: nobody is joined as a person not shown.
+      const email = shownText(token.user.email, MAX_EMAIL);
+      if (email !== shown.email) {
+        session.current = email ? { name: shownText(token.user.name, MAX_NAME) ?? email, email } : null;
+        return this.showInvite(session, 'account-changed');
+      }
       await this.acceptAs(session, token.accessToken);
+    });
+  }
+
+  /** Saves what has been accepted, after that failed. */
+  save(): Promise<JoinView> {
+    return this.step(['save'], async (session) => {
+      const { projectId, tokens } = session.accepted!;
+      await this.finish(session, projectId, tokens);
     });
   }
 
   /** Accepts the invite with this access token. `tokens`: a sign-in made for this, kept only if it works. */
   private async acceptAs(session: Session, accessToken: string, tokens?: DirectTokens & { user: DesktopServerUser }): Promise<void> {
     this.accepting = true;
-    const before = await this.projects(session, accessToken);
-    const reply = await this.send(session, `/api/invites/${encodeURIComponent(session.link.token)}/accept`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${accessToken}` },
-      body: '{}',
-    });
+    const before = session.used ? [] : await this.projects(session, accessToken);
+    const reply = session.used
+      ? null
+      : await this.send(session, `/api/invites/${encodeURIComponent(session.link.token)}/accept`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${accessToken}` },
+          body: '{}',
+        });
+    // A used link, perhaps by this person before an answer was lost: with a project here, they are in.
+    if (reply?.body?.error === 'invite_already_accepted' || session.used) {
+      const projects = await this.projects(session, accessToken);
+      if (projects.length) return this.finish(session, pick(projects, [], session.invite!.project), tokens);
+      if (tokens) await this.servers.endTrialSession(session.trial!, tokens.refreshToken);
+      session.used = true;
+      return this.problem('no-project');
+    }
     // Someone on the project already has nothing to accept, and is let in.
     if (!reply || (reply.status !== 200 && reply.body?.error !== 'already_member')) {
       if (tokens) await this.servers.endTrialSession(session.trial!, tokens.refreshToken);
@@ -446,7 +522,12 @@ export class JoinFlow {
   }
 
   private async projects(session: Session, accessToken: string): Promise<{ id: string; name: string }[]> {
-    const reply = await this.send(session, '/api/sessions', { headers: { accept: 'application/json', authorization: `Bearer ${accessToken}` } });
+    const reply = await this.send(
+      session,
+      '/api/sessions',
+      { headers: { accept: 'application/json', authorization: `Bearer ${accessToken}` } },
+      SESSIONS_BYTES,
+    );
     const list = reply?.body?.projects;
     return (Array.isArray(list) ? list : []).filter(
       (p): p is { id: string; name: string } => !!p && typeof p.id === 'string' && typeof p.name === 'string',
@@ -454,9 +535,19 @@ export class JoinFlow {
   }
 
   private async finish(session: Session, projectId: string | null, tokens?: DirectTokens & { user: DesktopServerUser }): Promise<void> {
-    const { origin } = await session.trial!.keep({ name: session.name ?? null, ...(tokens ? { tokens } : {}) });
+    // From here the person is in on the server: a failure to save must not lose that.
+    this.accepting = true;
+    session.accepted = { projectId, ...(tokens ? { tokens } : {}) };
     const { computer, invite } = session;
+    let origin: string;
+    try {
+      ({ origin } = await session.trial!.keep({ name: session.name ?? null, ...(tokens ? { tokens } : {}) }));
+    } catch {
+      this.view = { step: 'save', computer, project: invite!.project, problem: 'not-saved' };
+      return;
+    }
     this.session = null;
+    this.finished = null;
     this.view = {
       step: 'done',
       computer,

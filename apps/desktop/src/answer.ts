@@ -6,6 +6,8 @@
 /** Far more than a /config.json, an invite or a sign-in answer needs. */
 export const ANSWER_BYTES = 256 * 1024;
 
+export class AnswerTooLong extends Error {}
+
 /** The answer as JSON. Throws when it is longer than `max` bytes, dropping the connection, or is not JSON. */
 export async function readJson(res: Response, max = ANSWER_BYTES): Promise<unknown> {
   const reader = res.body?.getReader();
@@ -17,7 +19,7 @@ export async function readJson(res: Response, max = ANSWER_BYTES): Promise<unkno
     length += piece.value.byteLength;
     if (length > max) {
       void reader!.cancel().catch(() => undefined);
-      throw new Error('The answer is too long.');
+      throw new AnswerTooLong('The answer is too long.');
     }
     pieces.push(piece.value);
   }

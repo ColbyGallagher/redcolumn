@@ -152,6 +152,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
     signIn: (email: string, password: string) => call('join:sign-in', email, password),
     code: (code: string) => call('join:code', code),
     restart: () => call('join:restart'),
+    save: () => call('join:save'),
     accept: () => call('join:accept'),
     cancel: () => call('join:cancel'),
     reload: () => call('join:reload'),
@@ -175,6 +176,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
     return bytes ? new Uint8Array(bytes) : null;
   },
   setUnsavedChanges: (on: boolean) => ipcRenderer.send('window:unsaved', on === true),
+  setHoldsOnlyCopy: (on: boolean) => ipcRenderer.send('window:only-copy', on === true),
   // The system's regional format (Windows: Region › Regional format), for Number Format: Match the system.
   systemLocale: info.systemLocale,
   // Translations of the text the main process shows, sent once the page has chosen its language.
