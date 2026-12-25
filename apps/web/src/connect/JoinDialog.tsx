@@ -37,6 +37,8 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
   const [answers, setAnswers] = useState(0);
   const dialog = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
+  /** A request is out. A ref, to be read after waiting for something else. */
+  const inFlight = useRef(false);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -47,8 +49,10 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
   const send = async (request: () => Promise<DesktopJoinView>, commit = false) => {
     setBusy(true);
     setCommitting(commit);
+    inFlight.current = true;
     const next = await request().catch(() => null);
     if (!alive.current) return;
+    inFlight.current = false;
     setBusy(false);
     setCommitting(false);
     setAnswers((n) => n + 1);
@@ -57,9 +61,13 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
 
   const cancel = async () => {
     if (committing) return;
+    // Waiting only for the reload: there is nothing to give up, so this is Later.
+    if (view.step === 'done' && view.reload) return onClose();
     const next = await bridge.cancel().catch(() => null);
-    if (!next || next.step === 'none') onClose();
-    else onView(next);
+    if (!next || next.step === 'none') return onClose();
+    // A join still there with a request out is one being accepted: too late to cancel.
+    if (inFlight.current && next.step !== 'done') setCommitting(true);
+    onView(next);
   };
   const cancelRef = useRef(cancel);
   cancelRef.current = cancel;
@@ -316,7 +324,9 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
             <p role="status">{msg('Reload to finish. Save any open documents first.')}</p>
             {unsaved && (
               <div className="connect-error" role="alert">
-                {msg('There are unsaved changes. Choose Later and save them, then open File > Join a Shared Workspace… to finish.')}
+                {msg(
+                  'There are changes that are not saved yet. Choose Later, save them (or sign in again so that they can be sent), then open File > Join a Shared Workspace… to finish.',
+                )}
               </div>
             )}
             <div className="connect-actions">

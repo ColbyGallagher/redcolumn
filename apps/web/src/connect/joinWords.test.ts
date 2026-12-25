@@ -4,7 +4,7 @@ import { joinProblemText } from './joinWords.ts';
 
 const PROBLEMS = [
   'bad-link', 'newer-link', 'not-allowed', 'address-in-use', 'wrong-computer', 'unreachable', 'used', 'expired', 'turned-off',
-  'not-found', 'too-many', 'update-host', 'email-mismatch', 'account-exists', 'password-short', 'invalid-email', 'invalid-name',
+  'not-found', 'full', 'too-many', 'update-host', 'email-mismatch', 'account-exists', 'password-short', 'invalid-email', 'invalid-name',
   'credentials', 'code', 'code-expired', 'two-factor-unavailable', 'lane', 'no-project', 'account-changed', 'not-saved', 'failed',
 ] as const;
 

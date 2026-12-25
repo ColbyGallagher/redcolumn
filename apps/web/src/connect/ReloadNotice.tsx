@@ -20,7 +20,7 @@ export function ReloadNotice() {
       </button>
       {unsaved && (
         <div className="connect-error" role="alert">
-          {msg('There are unsaved changes. Save them first, then reload.')}
+          {msg('There are changes that are not saved yet. Save them, or sign in again so that they can be sent, then reload.')}
         </div>
       )}
     </div>

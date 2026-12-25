@@ -302,6 +302,7 @@ export type DesktopJoinProblem =
   | 'expired'
   | 'turned-off'
   | 'not-found'
+  | 'full'
   | 'too-many'
   | 'update-host'
   | 'email-mismatch'

@@ -23023,7 +23023,7 @@ msgid "The project could not be opened. Open it from the Projects panel."
 msgstr ""
 
 #: apps/web/src/connect/JoinDialog.tsx
-msgid "There are unsaved changes. Choose Later and save them, then open File > Join a Shared Workspace… to finish."
+msgid "There are changes that are not saved yet. Choose Later, save them (or sign in again so that they can be sent), then open File > Join a Shared Workspace… to finish."
 msgstr ""
 
 #: apps/web/src/connect/JoinDialog.tsx
@@ -23107,7 +23107,7 @@ msgid "Reload redcolumn to allow connections to the newly added server."
 msgstr ""
 
 #: apps/web/src/connect/ReloadNotice.tsx
-msgid "There are unsaved changes. Save them first, then reload."
+msgid "There are changes that are not saved yet. Save them, or sign in again so that they can be sent, then reload."
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
@@ -23404,6 +23404,10 @@ msgstr ""
 
 #: apps/web/src/connect/joinWords.ts
 msgid "There is already an account for this email. Sign in to it instead."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This computer already has as many shared workspaces as redcolumn keeps. Remove one in Preferences › Servers, then open the link again."
 msgstr ""
 
 #: apps/web/src/connect/joinWords.ts

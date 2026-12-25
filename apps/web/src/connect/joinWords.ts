@@ -34,6 +34,8 @@ export function joinProblemText(problem: DesktopJoinProblem, computer: string | 
       return msg('This link has been turned off. Ask for a new one.');
     case 'not-found':
       return msg('{computer} does not know this link. Ask for a new one.', { computer: name });
+    case 'full':
+      return msg('This computer already has as many shared workspaces as redcolumn keeps. Remove one in Preferences › Servers, then open the link again.');
     case 'too-many':
       return msg('Too many attempts. Wait a few minutes, then try again.');
     case 'update-host':

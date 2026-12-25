@@ -8,6 +8,7 @@ import { createHash, createPublicKey, randomUUID } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer as createNetServer, type AddressInfo, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
+import { Transform } from 'node:stream';
 import { createServer as createTlsServer } from 'node:tls';
 import { promisify } from 'node:util';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -50,6 +51,9 @@ async function listenAs(key: string, port: number, to: number | null) {
   const seen = { connections: 0 };
   /** While stalled, what the app sends waits here instead of reaching the server. */
   let stalled = false;
+  /** A request with this in it waits until released. */
+  let holding: string | null = null;
+  const held: (() => void)[] = [];
   const cert = issueCertificate({ privateKey: key, names: [HOST], addresses: ['127.0.0.1'], now: new Date() });
   const server = createTlsServer({ key, cert }, (socket) => {
     socket.on('error', () => {});
@@ -57,7 +61,13 @@ async function listenAs(key: string, port: number, to: number | null) {
     const upstream = connect(to, '127.0.0.1');
     upstream.on('error', () => socket.destroy());
     socket.on('close', () => upstream.destroy());
-    socket.pipe(upstream).pipe(socket);
+    const gate = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        if (holding && chunk.includes(holding)) held.push(() => done(null, chunk));
+        else done(null, chunk);
+      },
+    });
+    socket.pipe(gate).pipe(upstream).pipe(socket);
     if (stalled) socket.pause();
   });
   server.on('connection', (socket: Socket) => {
@@ -70,6 +80,12 @@ async function listenAs(key: string, port: number, to: number | null) {
   return {
     received,
     seen,
+    held,
+    hold: (text: string) => (holding = text),
+    release: () => {
+      holding = null;
+      for (const go of held.splice(0)) go();
+    },
     stall: (on: boolean) => {
       stalled = on;
       for (const socket of sockets) socket[on ? 'pause' : 'resume']();
@@ -365,12 +381,24 @@ test('an existing account joins by signing in; unsaved work holds back the reloa
     await dialog.getByRole('button', { name: 'Sign in and join' }).click();
     await expect(dialog.getByRole('button', { name: 'Joining…' })).toBeVisible();
     await expect.soft(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled({ timeout: 2000 });
+    // Once the invite is being accepted it is too late, and Cancel says so.
+    host.hold('/accept');
     host.stall(false);
+    await expect.poll(() => host!.held.length, { timeout: 60_000 }).toBe(1);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect.soft(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled({ timeout: 5000 });
+    host.release();
     await expect(dialog.getByRole('button', { name: 'Reload to finish' })).toBeVisible({ timeout: 60_000 });
+
+    // Escape is Later: the join is kept.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await joinCommand(page);
+    await expect.soft(dialog.getByRole('button', { name: 'Reload to finish' })).toBeVisible({ timeout: 5000 });
 
     // The drawing has not been saved: nothing is loaded again.
     await dialog.getByRole('button', { name: 'Reload to finish' }).click();
-    await expect(dialog.getByRole('alert')).toContainText('There are unsaved changes.');
+    await expect(dialog.getByRole('alert')).toContainText('There are changes that are not saved yet.');
     expect(await page.evaluate(() => (window as unknown as { notReloaded?: boolean }).notReloaded)).toBe(true);
     await shot(page, 'join-9-unsaved');
 
