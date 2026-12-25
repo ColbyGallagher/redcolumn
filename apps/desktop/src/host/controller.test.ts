@@ -344,6 +344,65 @@ describe('starting and stopping', () => {
   });
 });
 
+describe('a restore cut off in its switch', () => {
+  /** Between the two moves there is no live workspace. */
+  async function cutOff() {
+    const h = await running();
+    await h.controller.stop();
+    const config = h.world.config!;
+    h.world.config = null;
+    h.world.database = { port: 5001 };
+    h.world.restoring = { canFinish: false, config };
+    h.world.log.length = 0;
+    return { ...h, config, ...h.open() };
+  }
+
+  test('is never shown as not set up', async () => {
+    const { controller } = await cutOff();
+    const state = await controller.initialize();
+    assert.equal(state.phase, 'failed');
+    assert.deepEqual(state.failure, { code: 'restore_unfinished', canRetry: true });
+  });
+
+  for (const action of ['setUp', 'start', 'retry'] as const) {
+    test(`${action} is refused while it cannot be finished, and changes nothing`, async () => {
+      const { world, controller } = await cutOff();
+      await controller.initialize();
+      const state = action === 'setUp' ? await controller.setUp(INPUT) : await controller[action]();
+      assert.equal(failure(state), 'restore_unfinished');
+      assert.ok(!world.log.includes('beginSetup') && !world.log.includes('startServer'));
+      assert.equal(world.config, null);
+      assert.equal(world.lockHeld, false);
+    });
+  }
+
+  for (const action of ['start', 'retry'] as const) {
+    test(`${action} finishes it and hosts the result`, async () => {
+      const { world, controller } = await cutOff();
+      await controller.initialize();
+      world.restoring!.canFinish = true;
+      assert.equal((await controller[action]()).phase, 'running');
+    });
+  }
+
+  test('setUp finishes it and finds a host there already', async () => {
+    const { world, controller } = await cutOff();
+    await controller.initialize();
+    world.restoring!.canFinish = true;
+    await assert.rejects(controller.setUp(INPUT), { code: 'already_set_up' });
+    assert.equal(controller.state().phase, 'stopped');
+  });
+
+  test('can be finished on its own, leaving hosting stopped', async () => {
+    const { world, controller } = await cutOff();
+    await controller.initialize();
+    assert.equal(failure(await controller.finishRestore()), 'restore_unfinished');
+    world.restoring!.canFinish = true;
+    assert.equal((await controller.finishRestore()).phase, 'stopped');
+    assert.equal(world.lockHeld, false);
+  });
+});
+
 describe('a lost host.json', () => {
   for (const files of [false, true]) {
     test(`never sets up again over a finished host, ${files ? 'with' : 'without'} stored files`, async () => {

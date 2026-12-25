@@ -111,7 +111,6 @@ export class HostBackups {
   private progress: Progress | null = null;
   private refused: UpdateRefusal | null = null;
   private closed = false;
-  private restoreUnfinished = false;
 
   constructor(options: HostBackupsOptions) {
     this.options = options;
@@ -148,7 +147,8 @@ export class HostBackups {
   /** For the start of the app. Starts no server. */
   async initialize(): Promise<HostState> {
     // A crash during a restore's switch can have left no workspace in place: before anything is read.
-    await this.finishRestore();
+    // Nothing is made on a computer that was not restoring.
+    if (await readRecord(this.options.parts.paths).then(Boolean, () => true)) await this.finishRestore();
     // Starts the backup process, which removes an unencrypted dump that a crash left.
     await this.client.status().catch((err) => this.options.log?.('backup_failed', reasonOf(err).code));
     const state = await this.controller.initialize();
@@ -156,12 +156,9 @@ export class HostBackups {
     return state;
   }
 
-  /** Taking the lock does it (parts.ts). Nothing is made on a computer that was not restoring. */
-  private async finishRestore(): Promise<void> {
-    const { parts, log } = this.options;
-    if (!(await readRecord(parts.paths).then(Boolean, () => true))) return;
-    await parts.lock().then((lock) => lock.release(), (err) => log?.('restore_left', codeOf(err)));
-    this.restoreUnfinished = await readRecord(parts.paths).then((record) => record?.phase === 'switching', () => true);
+  /** Finishes, or clears away, what a restore was doing when the app ended. Starts nothing. */
+  async finishRestore(): Promise<HostState> {
+    return this.controller.finishRestore();
   }
 
   /** When the computer wakes: a backup may be due. */
@@ -374,7 +371,7 @@ export class HostBackups {
       lastError: saved?.lastError?.code ?? null,
       problem,
       updateRefused: this.refused,
-      restoreUnfinished: this.restoreUnfinished,
+      restoreUnfinished: await this.options.parts.restoreUnfinished(),
       warnings,
     };
   }

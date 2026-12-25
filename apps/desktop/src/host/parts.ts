@@ -29,7 +29,7 @@ import type { HostParts } from './controller';
 import { childEnv, choosePort, Postgres, readDatabasePort, writeDatabasePort } from './postgres';
 import { runProcess } from './run';
 import { runAdminTask, serverLogWriter, startServerProcess } from './server';
-import { finishRestore, lockAndFinish, stopLeftStaging } from './restore-switch';
+import { finishRestore, lockAndFinish, restoreUnfinished, stopLeftStaging } from './restore-switch';
 import { isServerProcess } from './serverProcess';
 import { toolPath } from './toolPath';
 
@@ -147,6 +147,7 @@ export function createHostParts(options: HostPartsOptions): HostParts {
               }),
           }),
       ),
+    restoreUnfinished: () => restoreUnfinished(paths),
     readConfig: () => readHostConfig(paths),
     writeConfig: (config) => writeHostConfig(paths, config),
     instanceExists: () => instanceExists(paths),

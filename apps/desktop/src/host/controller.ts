@@ -25,7 +25,10 @@ export interface Database {
 export interface HostParts {
   clock: Clock;
   paths: HostPaths;
+  /** Taking it finishes, or clears away, what a restore was doing when the app ended. */
   lock(): Promise<InstanceLock>;
+  /** A restore's switch is not finished: `instance` may be missing, the old workspace or the new one. */
+  restoreUnfinished(): Promise<boolean>;
   readConfig(): Promise<HostConfig | null>;
   writeConfig(config: HostConfig): Promise<void>;
   /** host.json, a database or stored files. */
@@ -81,6 +84,8 @@ export type HostFailureCode =
   | 'database_stopped'
   | 'identity_mismatch'
   | 'update_backup_failed'
+  /** Nothing is hosted or set up until a restore's switch is finished. */
+  | 'restore_unfinished'
   | 'admin_failed'
   | 'unexpected';
 
@@ -167,7 +172,7 @@ const ADDRESSES_EVERY_MS = 60_000;
 const NO_RESTART = new Set<HostFailureCode>([
   'instance_exists', 'server_port_in_use', 'newer_database', 'config', 'database_sign_in_refused', 'identity_mismatch', 'update_backup_failed',
   'config_damaged', 'config_unknown_version', 'secrets_missing', 'secrets_damaged', 'secrets_unknown_version', 'secrets_undecryptable',
-  'encryption_unavailable', 'unsupported_path', 'instance_locked', 'version_mismatch', 'pgdata_unknown', 'not_initialized',
+  'encryption_unavailable', 'unsupported_path', 'instance_locked', 'version_mismatch', 'pgdata_unknown', 'not_initialized', 'restore_unfinished',
 ]);
 /** Not even by hand, without something changing outside this app. */
 const NO_RETRY = new Set<HostFailureCode>(['instance_exists', 'config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path']);
@@ -266,6 +271,40 @@ export class HostController {
     return this.current;
   }
 
+  /**
+   * Finishes a restore's switch that was cut off, by taking the lock afresh. Throws `restore_unfinished`
+   * while it cannot be. The lock is kept, for the caller's own work.
+   */
+  private async finishLeft(): Promise<void> {
+    if (!(await this.parts.restoreUnfinished())) return;
+    await this.lock?.release();
+    this.lock = null;
+    await this.takeLock().catch((err) => this.hooks.log?.('restore_left', codeOf(err)));
+    if (await this.parts.restoreUnfinished()) throw new Failure('restore_unfinished');
+  }
+
+  /** Only finishes what a restore was doing, and reads what is there now. Starts nothing. */
+  async finishRestore(): Promise<HostState> {
+    this.refuseIfClosed();
+    if (this.operation || this.running) throw new HostControlError('busy');
+    return this.begin('stop', async () => {
+      try {
+        // Taking the lock does it.
+        await this.lock?.release();
+        this.lock = null;
+        await this.takeLock();
+        await this.lock!.release();
+        this.lock = null;
+        this.set({ phase: await this.phaseOnDisk() });
+      } catch (err) {
+        this.hooks.log?.('restore_left', codeOf(err));
+        await this.lock?.release();
+        this.lock = null;
+        this.fail((await this.parts.restoreUnfinished()) ? 'restore_unfinished' : codeOf(err));
+      }
+    });
+  }
+
   private refuseIfClosed(): void {
     if (this.closed) throw new HostControlError('shut_down');
   }
@@ -293,6 +332,7 @@ export class HostController {
 
   /** What the files say when nothing is running. Throws `instance_exists` for a lost host.json. */
   private async phaseOnDisk(): Promise<'stopped' | 'not-set-up'> {
+    if (await this.parts.restoreUnfinished()) throw new Failure('restore_unfinished');
     if (await this.parts.readConfig()) return 'stopped';
     if (await this.orphaned()) throw new Failure('instance_exists');
     return 'not-set-up';
@@ -331,8 +371,9 @@ export class HostController {
     return this.begin('setup', async (signal) => {
       // Looked at before anything is touched: an existing host is never set up again.
       try {
+        await this.finishLeft();
         if (await this.parts.readConfig()) {
-          if (this.current.phase === 'not-set-up') this.set({ phase: 'stopped' });
+          if (this.current.phase !== 'stopped') this.set({ phase: 'stopped' });
           throw new HostControlError('already_set_up');
         }
         this.set({ phase: 'setting-up', step: 'installing' });
@@ -513,6 +554,8 @@ export class HostController {
   private async bringUp(signal: AbortSignal): Promise<void> {
     const { parts } = this;
     const check = () => signal.throwIfAborted();
+    await this.finishLeft();
+    check();
     let config = await parts.readConfig();
     if (!config) {
       if (await this.orphaned()) throw new Failure('instance_exists');

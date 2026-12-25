@@ -80,6 +80,8 @@ export class FakeHost {
   /** The processes. */
   postgresRunning = false;
   lockHeld = false;
+  /** A restore cut off in its switch. Taking the lock finishes it if it `canFinish`, with this config. */
+  restoring: { canFinish: boolean; config: HostConfig } | null = null;
   servers: FakeServer[] = [];
   /** What the next servers do; `ready` when it runs out. */
   behaviours: ServerBehaviour[] = [];
@@ -126,12 +128,17 @@ export class FakeHost {
       await this.step('lock');
       if (this.lockHeld) throw new HostError('instance_locked');
       this.lockHeld = true;
+      if (this.restoring?.canFinish) {
+        this.config = this.restoring.config;
+        this.restoring = null;
+      }
       return {
         release: async () => {
           this.lockHeld = false;
         },
       };
     },
+    restoreUnfinished: async () => this.restoring !== null,
     readConfig: async () => {
       await this.step('readConfig');
       return this.config && structuredClone(this.config);

@@ -73,6 +73,11 @@ export async function readRecord(paths: HostPaths): Promise<RestoreRecord | null
   return { version, phase, staging: staging!, aside: aside!, madeAt };
 }
 
+/** Whether a switch has been begun and not finished. A record that cannot be read counts as one. */
+export async function restoreUnfinished(paths: HostPaths): Promise<boolean> {
+  return readRecord(paths).then((record) => record?.phase === 'switching', () => true);
+}
+
 export async function writeRecord(paths: HostPaths, record: RestoreRecord): Promise<void> {
   try {
     await fs.mkdir(paths.root, { recursive: true });
