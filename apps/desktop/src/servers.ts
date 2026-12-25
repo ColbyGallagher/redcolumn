@@ -115,6 +115,9 @@ const MAX_PASSWORD = 16 * 1024;
 const MAX_CHALLENGE = 128;
 const MAX_CODE = 64;
 
+/** How long ending a session that was not kept is tried for. Nothing waits for it. */
+const END_SESSION_MS = 10_000;
+
 /** How long after the addresses were last tried before they are tried again. */
 const PROBE_GAP_MS = 10_000;
 
@@ -700,21 +703,39 @@ export class DesktopServers {
     const reply = await sendDirect(send, new URL(route, origin).href, { ...fields, device_name: this.deviceName });
     if (!('tokens' in reply)) return reply;
     const { user, ...tokens } = reply.tokens;
-    if (!isServerUser(user)) return { error: 'failed' };
-    if (superseded()) {
-      // Not kept, so ended on the server too.
-      await send(new URL('/api/auth/desktop/logout', origin).href, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ refresh_token: tokens.refreshToken }),
-      }).catch(() => undefined);
-      return { error: 'interrupted' };
+    const unkept = !isServerUser(user) ? 'failed' : superseded() ? 'interrupted' : null;
+    if (unkept || !isServerUser(user)) {
+      this.endSession(send, origin, tokens.refreshToken);
+      return { error: unkept ?? 'failed' };
     }
     // Only these fields: whatever else the server put there does not reach the page.
     const { id, email, name: userName, role, isAdmin } = user;
     const kept = { id, email, name: userName, role, isAdmin };
-    await this.keepSignIn(key, { ...tokens, user: kept });
+    const before = { refresh: this.refreshTokens.get(key), access: this.accessTokens.get(key) };
+    try {
+      await this.keepSignIn(key, { ...tokens, user: kept });
+    } catch {
+      // Put back as it was, unless something else has changed it since: the page is told nobody signed in.
+      if (this.refreshTokens.get(key)?.refreshToken === tokens.refreshToken) {
+        if (before.refresh) this.refreshTokens.set(key, before.refresh);
+        else this.refreshTokens.delete(key);
+        if (before.access) this.accessTokens.set(key, before.access);
+        else this.accessTokens.delete(key);
+      }
+      this.endSession(send, origin, tokens.refreshToken);
+      return { error: 'failed' };
+    }
     return { user: kept };
+  }
+
+  /** Ends, on the server, a session that is not being kept here. Best effort, and not waited for. */
+  private endSession(send: typeof fetch, origin: string, refreshToken: string): void {
+    void send(new URL('/api/auth/desktop/logout', origin).href, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(END_SESSION_MS),
+    }).catch(() => undefined);
   }
 
   /**

@@ -204,3 +204,41 @@ test('of two sign-ins under way, as from two windows, one is kept and the other 
   assert.ok(!(await storedTokens()).includes('refresh-1'));
   assert.deepEqual(host.calls.at(-1)!.body, { refresh_token: 'refresh-1' });
 });
+
+const LOGOUT = `${ORIGIN}/api/auth/desktop/logout`;
+/** An answer that never comes. */
+const never: Answer = () => new Promise(() => {});
+
+test('ending a session that is not kept does not hold up the answer', { timeout: 5000 }, async (t) => {
+  const slow = held([200, tokens()]);
+  const host = server(slow.give, never);
+  const { servers } = await open(t, { hostedFetch: host.fetch });
+  const signing = servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD);
+  await slow.sent;
+  await servers.signOut(KEY_A);
+  slow.release();
+  assert.deepEqual(await signing, { error: 'interrupted' });
+  const logout = host.calls.at(-1)!;
+  assert.equal(logout.url, LOGOUT);
+  // And it is given up on in the end.
+  assert.ok(logout.init.signal);
+});
+
+test('tokens that come with no usable user are ended on the server', async (t) => {
+  const host = server([200, { ...tokens(), user: { id: 'u1' } }]);
+  const { servers, signedIn } = await open(t, { hostedFetch: host.fetch });
+  assert.deepEqual(await servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD), { error: 'failed' });
+  assert.deepEqual([host.calls.at(-1)!.url, host.calls.at(-1)!.body], [LOGOUT, { refresh_token: 'refresh-1' }]);
+  assert.equal(signedIn(), false);
+});
+
+test('a sign-in that cannot be saved is not kept in memory either, and is ended on the server', async (t) => {
+  const host = server([200, tokens()]);
+  const { servers, signedIn, storedTokens } = await open(t, { hostedFetch: host.fetch });
+  t.mock.method(fs, 'rename', async () => Promise.reject(new Error('disk full')), { times: 1 });
+  assert.deepEqual(await servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD), { error: 'failed' });
+  assert.equal(signedIn(), false);
+  assert.equal(await storedTokens(), '');
+  assert.equal(await servers.getAccessToken(KEY_A), null);
+  assert.deepEqual([host.calls.at(-1)!.url, host.calls.at(-1)!.body], [LOGOUT, { refresh_token: 'refresh-1' }]);
+});
