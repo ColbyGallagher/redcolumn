@@ -57,11 +57,10 @@ const PROBE_LIMIT_MS = 10_000;
 export function probeReady(port: number, certificate: string, signal: AbortSignal, timeoutMs = PROBE_LIMIT_MS): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error('cancelled'));
-    // Electron's BoringSSL refuses a self-signed certificate passed as `ca` (see certificate.ts), so the
-    // server's key is compared with ours instead, as probe.ts does. Nothing is written before it matches,
-    // and the handshake itself proves that the other end holds the private key.
     const pin = spkiPin(certificate);
-    const socket = connect({ host: '127.0.0.1', port, minVersion: 'TLSv1.2', rejectUnauthorized: false });
+    // Electron's BoringSSL takes a certificate that is not an authority's as `ca` only with
+    // `allowPartialTrustChain`; Node takes it either way.
+    const socket = connect({ host: '127.0.0.1', port, minVersion: 'TLSv1.2', ca: certificate, allowPartialTrustChain: true });
     let answer = '';
     const finish = (ok: boolean) => {
       clearTimeout(timer);
@@ -74,6 +73,7 @@ export function probeReady(port: number, certificate: string, signal: AbortSigna
     const timer = setTimeout(abort, timeoutMs);
     signal.addEventListener('abort', abort);
     socket.once('secureConnect', () => {
+      // Verified by now; the key as well, since that is what the host is known by.
       const held = socket.getPeerX509Certificate();
       if (!held || spkiPin(held.raw) !== pin) return finish(false);
       socket.write(`GET /readyz HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
