@@ -171,8 +171,9 @@ export async function restoreUntrusted(databaseUrl: string, dumpFile: string, op
 }
 
 /**
- * What a restore ends: whatever lets someone in without their password and second factor. A session
- * revoked, or an account removed from a project, after the backup was made must not come back with it.
+ * What a restore ends: whatever lets someone in without their password and second factor, so that a
+ * session or link revoked after the backup was made does not come back with it. Accounts, memberships
+ * and passwords do come back as they were at the backup: one removed or changed since is so again.
  * The value says which rows.
  */
 export const ENDED_BY_RESTORE: Record<string, string> = {

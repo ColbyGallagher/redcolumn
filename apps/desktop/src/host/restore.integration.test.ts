@@ -71,7 +71,8 @@ describe('restoring a real host', { skip: skipReal, timeout: 900_000 }, () => {
     const result = await service.restore(input);
     assert.ok(result.ok, JSON.stringify(result));
     assert.deepEqual(result.backups, { ok: true });
-    assert.deepEqual(result.notices, ['later_work_lost', 'old_host_must_stay_off', 'everyone_signs_in_again']);
+    assert.deepEqual(result.notices, ['later_work_lost', 'access_as_of_backup', 'old_host_must_stay_off', 'everyone_signs_in_again']);
+    assert.deepEqual(result.admins, [{ name: INPUT.name, email: INPUT.email }]);
     assert.equal((await laptop.parts.readConfig())!.hostId, hostId);
     assert.equal((await service.controller.start()).phase, 'running');
     await laptop.signIn();

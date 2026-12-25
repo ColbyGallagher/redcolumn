@@ -516,6 +516,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       schemaVersion: backup.schemaVersion,
       blobCount: 1,
       pendingMigrations: [],
+      admins: [{ name: 'Ada Lovelace', email: 'ada@northbridge.example' }],
     });
     assert.deepEqual(await readFile(join(restoredBlobs, storageKey)), sheet);
     if (realTools) {
@@ -1318,7 +1319,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     return tables.map((table) => table.name);
   }
 
-  it('restores a row of every table, and keeps what it held', async (t) => {
+  it('restores a row of every table, lists the admins', async (t) => {
     if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
     const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
     const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
@@ -1353,6 +1354,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       // Ways in are ended (the one invitation here is unused); everything else is there.
       const expected = Object.fromEntries(tables.map((name) => [name, name in ENDED_BY_RESTORE ? 0 : before[name]]));
       assert.deepEqual(await counts(to), expected);
+      assert.deepEqual(result.admins, [{ name: 'x', email: 'x' }]);
     } finally {
       await from.close();
       await to.close();

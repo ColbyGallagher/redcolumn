@@ -38,6 +38,8 @@ const tmp = (t: TestContext) => {
 };
 
 const HOST_KEY = createHostKey();
+const ADMINS = [{ name: 'Sam Example', email: 'sam@example.com' }];
+
 
 /** A backup of a host called "Studio PC", made by the service, on a "drive". */
 async function backedUpHost(t: TestContext) {
@@ -117,7 +119,7 @@ async function computer(t: TestContext, source: Source, { hosting = false } = {}
       const dump = await fs.readFile(path.join(request.fromDir, 'database.dump'), 'utf8');
       await writeFiles(path.join(path.dirname(request.blobDir), 'pgdata'), { restored: dump });
       await fs.cp(path.join(request.fromDir, 'blobs'), request.blobDir, { recursive: true });
-      return { ok: true };
+      return { ok: true, admins: ADMINS };
     },
   };
   if (hosting) {
@@ -202,7 +204,7 @@ describe('restoring a backup', () => {
     const before = await files(source.store);
     const c = await computer(t, source);
     const result = await restoreWorkspace(c.deps, c.input);
-    assert.deepEqual(result, { ok: true, madeAt: source.madeAt, kept: null, backups: { ok: true }, notices: ['later_work_lost', 'old_host_must_stay_off', 'everyone_signs_in_again'] });
+    assert.deepEqual(result, { ok: true, madeAt: source.madeAt, kept: null, backups: { ok: true }, admins: ADMINS, notices: ['later_work_lost', 'access_as_of_backup', 'old_host_must_stay_off', 'everyone_signs_in_again'] });
     await assertOneOrTheOther(c, source, false, 'new');
     // Only read.
     assert.deepEqual(await files(source.store), before);

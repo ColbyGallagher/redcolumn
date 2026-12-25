@@ -46,6 +46,11 @@ export type RestoreFailure =
 export type RestoreNotice =
   /** Sessions and links from before are ended: sign in again, and send unused invitations again. */
   | 'everyone_signs_in_again'
+  /**
+   * Accounts, project memberships and passwords are as they were when the backup was made: anyone removed
+   * since can sign in again, and a password changed since is the old one. The admins are listed to check.
+   */
+  | 'access_as_of_backup'
   /** Work synced after the backup was made is not in it. */
   | 'later_work_lost'
   /** The old computer must not host this workspace again: it has the same identity. */
@@ -57,8 +62,21 @@ export type RestoreNotice =
 
 export type RestoreResult =
   /** `kept`: the set-aside workspace that holds what was here, as `setAside` lists it. */
-  | { ok: true; madeAt: string; kept: string | null; backups: { ok: true } | { ok: false; code: ReasonCode }; notices: RestoreNotice[] }
+  | {
+      ok: true;
+      madeAt: string;
+      kept: string | null;
+      backups: { ok: true } | { ok: false; code: ReasonCode };
+      admins: AdminAccount[];
+      notices: RestoreNotice[];
+    }
   | { ok: false; code: RestoreFailure };
+
+/** Who can administer the restored host. */
+export interface AdminAccount {
+  name: string;
+  email: string;
+}
 
 export interface RestoreInput {
   /** From a dialog of the main process, never from the page. */
@@ -122,6 +140,14 @@ async function flushFiles(dir: string): Promise<void> {
       await handle.close();
     }
   }
+}
+
+/** What the admin program listed, as far as it is a list of accounts. */
+function adminAccounts(listed: unknown): AdminAccount[] {
+  return (Array.isArray(listed) ? listed : []).flatMap((account) => {
+    const { name, email } = (account ?? {}) as Partial<AdminAccount>;
+    return typeof name === 'string' && typeof email === 'string' ? [{ name, email }] : [];
+  });
 }
 
 /** The identity in a backup's settings. Without a usable one it is not a backup of a host. */
@@ -260,7 +286,8 @@ export async function restoreWorkspace(
       madeAt: createdAt,
       kept: kept.includes(true) ? setAside : null,
       backups: newStore.ok ? { ok: true } : { ok: false, code: newStore.code },
-      notices: ['later_work_lost', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
+      admins: adminAccounts(restored.admins),
+      notices: ['later_work_lost', 'access_as_of_backup', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
     };
   } catch (err) {
     let code = codeOf(err);

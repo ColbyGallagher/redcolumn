@@ -70,7 +70,8 @@ export type MigrationState = 'current' | 'pending' | 'newer' | 'mismatched';
 export type HostAdminSuccess =
   | { ok: true; task: 'createAdmin'; userId: string; email: string }
   | { ok: true; task: 'backup' | 'backupInPlace'; schemaVersion: string | null; blobCount: number }
-  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[] }
+  /** `admins`: who can administer the restored host, as the backup had them. */
+  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[] }
   | { ok: true; task: 'verify' }
   | {
       ok: true;
@@ -418,12 +419,16 @@ async function runTask(
       });
       // After the rows have been counted against the backup's, and before anything is served from them.
       await endSignIns(pool);
+      const { rows: admins } = await pool.query<{ name: string; email: string }>(
+        'SELECT name, email FROM users WHERE is_admin AND disabled_at IS NULL ORDER BY email_lower',
+      );
       return {
         ok: true,
         task: request.task,
         schemaVersion: manifest.schemaVersion,
         blobCount: manifest.blobs.length,
         pendingMigrations: verification.migrations.pending,
+        admins,
       };
     }
     case 'verify': {
