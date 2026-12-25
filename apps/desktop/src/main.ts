@@ -18,7 +18,8 @@ import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOu
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
 import { DEV_ORIGIN, isDev } from './dev';
 import { openIntoWindow } from './open-file';
-import { captureOpenFiles, LaunchQueue, type LaunchItem } from './launch';
+import { captureOpenFiles, joinLinks, LaunchQueue, type LaunchItem } from './launch';
+import { redactJoinLinks } from './joinLink';
 import { LINK_SCHEME } from './links';
 import { createCertificateVerifier, PinStore } from './pins';
 import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowlist, restoreLastDir, startDir } from './paths';
@@ -46,6 +47,7 @@ const focusedLaunches = () => (mainWindow ? windows.get(mainWindow.webContents)?
 /** Files named before any window exists wait here for the first one. */
 const waitingArgv: string[][] = [];
 const noteArgv = (argv: readonly string[]) => {
+  joinLinks.receive(argv);
   // Word, Excel and PowerPoint files open once LibreOffice has converted them to PDF.
   if (!staplerArguments(argv)) {
     const office = officeArguments(argv);
@@ -792,11 +794,11 @@ function smokeTest(win: BrowserWindow) {
         poll();
       })`)
       .then((info: { rendered: boolean }) => {
-        console.log(JSON.stringify({ ...info, errors }));
+        console.log(redactJoinLinks(JSON.stringify({ ...info, errors })));
         app.exit(info.rendered && !errors.length ? 0 : 1);
       })
       .catch((err) => {
-        console.error(err);
+        console.error(redactJoinLinks(String(err)));
         app.exit(1);
       });
   });

@@ -13,7 +13,7 @@ import { InProcessBroadcaster, type StreamEvent } from './broadcaster.ts';
 import { ConfigError, isOriginAllowed, loadConfig, normalizeOrigin } from './config.ts';
 import { canonicalizeJson, hashOperationPayload } from './pipeline.ts';
 import { runCli } from './cli.ts';
-import { createLogger } from './logger.ts';
+import { createLogger, redactInviteTokens } from './logger.ts';
 import { contentTypeForPath, isReservedServerPath, resolveStaticPath } from './static.ts';
 
 describe('admin CLI', () => {
@@ -46,6 +46,25 @@ describe('admin CLI', () => {
 });
 
 describe('logger', () => {
+  it('redacts the token of a join link, in any order and spelling of its parts', () => {
+    const token = 'fictional-invite-token';
+    const links = [
+      `redcolumn://join/?v=1&k=abc&a=studio-pc:47321&t=${token}`,
+      `REDCOLUMN://JOIN?t=${token}&v=1`,
+      `redcolumn://join/?t=x&t=${token}`,
+      `redcolumn%3A%2F%2Fjoin%2F%3Ft%3D${token}`,
+    ];
+    for (const link of links) {
+      assert.doesNotMatch(redactInviteTokens(`opened "${link}" today`), /fictional-invite/, link);
+      assert.match(redactInviteTokens(`opened "${link}" today`), /\[REDACTED\]" today$/, link);
+    }
+    const chunks: string[] = [];
+    createLogger('info', { write: (s: string) => chunks.push(s) }).info(links[0]!);
+    assert.doesNotMatch(chunks.join(''), /fictional-invite/);
+    // The other links are redacted as before.
+    assert.equal(redactInviteTokens('/invite/abcdefgh?x=1 ?invite=abcdefgh'), '/invite/[REDACTED]?x=1 ?invite=[REDACTED]');
+  });
+
   it('redacts secrets nested one level deep', () => {
     const chunks: string[] = [];
     const logger = createLogger('info', { write: (s: string) => chunks.push(s) });

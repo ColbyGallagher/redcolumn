@@ -2,11 +2,12 @@ import pino, { type DestinationStream, type Logger } from 'pino';
 import type { LogLevel } from './config.ts';
 
 // An invite token is a bearer credential. It appears in URLs as /api/invites/<token>, and in links
-// shaped /invite/<token> or ?invite=<token>.
-const INVITE_TOKEN_IN_URL = /(\/(?:api\/invites|invite)\/|[?&]invite=)[^/?#&\s'"]+/gi;
+// shaped /invite/<token> or ?invite=<token>. A join link (redcolumn://join/?…&t=<token>) holds one
+// too: all of it after `join` is dropped, so no order or spelling of its parameters lets one through.
+const INVITE_TOKEN_IN_URL = /(\/(?:api\/invites|invite)\/|[?&]invite=)[^/?#&\s'"]+|(redcolumn(?::|%3a)(?:\/|%2f){2}join)[^\s'"]+/gi;
 
 export function redactInviteTokens(text: string): string {
-  return text.replace(INVITE_TOKEN_IN_URL, '$1[REDACTED]');
+  return text.replace(INVITE_TOKEN_IN_URL, '$1$2[REDACTED]');
 }
 
 /** The part of a Fastify request that its request log records. */
