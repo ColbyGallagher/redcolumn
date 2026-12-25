@@ -5645,6 +5645,131 @@ select[size] {
   gap: 4px;
 }
 
+/* Capture photos: the Properties panel's thumbnails, the Markups list's badge and column, the viewer */
+.markup-photos.drop-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.photo-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-end: 6px;
+}
+
+.photo-thumb {
+  position: relative;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.photo-thumb img {
+  display: block;
+  width: 64px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 3px;
+}
+
+.photo-marked {
+  position: absolute;
+  inset-block-end: 1px;
+  inset-inline-end: 3px;
+  color: #fff;
+  font-size: 11px;
+  text-shadow: 0 0 2px #000;
+}
+
+.photo-badge {
+  margin-inline-start: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* The badge stays on the subject's line: the editor beside it leaves it room. */
+td > :not(.photo-badge):has(+ .photo-badge) {
+  display: inline-block;
+  width: calc(100% - 40px);
+  vertical-align: middle;
+}
+
+.photo-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.modal.photo-viewer {
+  width: min(960px, calc(100vw - 32px));
+}
+
+.photo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 8px;
+}
+
+.photo-tools .btn.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.photo-colours {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.swatch-button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.swatch-button.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.photo-stage {
+  position: relative;
+  margin: 0 auto;
+  background: #000;
+}
+
+.photo-stage img,
+.photo-stage svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.photo-stage img {
+  object-fit: fill;
+  user-select: none;
+}
+
+.photo-stage svg.marking {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+
 /* Markups list: search, Hide All, type icons and status history */
 .markups .markups-search {
   flex: none;

@@ -8,7 +8,7 @@ import { serverAddress } from './connect/serverAddress';
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
@@ -111,6 +111,9 @@ import { SpellCheckDialog } from './components/SpellCheckDialog';
 import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { PublishDialog, type PublishRequest } from './components/PublishDialog';
 import { CameraDialog } from './components/CameraDialog';
+import { PhotoViewer } from './components/PhotoViewer';
+import type { PhotoActions } from './components/MarkupPhotos';
+import { addPhotoFiles, addPhotos, flattenPhotosOf, mayChangePhotos, pickPhotoFiles } from './capture/photoFiles';
 import { ApplyRedactionsDialog, contrastOn, type RedactOptions } from './components/ApplyRedactionsDialog';
 import type { ExportOptions } from '@nb/markup/export';
 import type { PdfLayer } from './documents/layers';
@@ -1757,6 +1760,10 @@ export function App() {
   const [adjustImageFor, setAdjustImageFor] = useState<{ pane: Pane; ids: string[] } | null>(null);
   /** Right-click › Capture › View Capture: the picture shown. */
   const [captureView, setCaptureView] = useState<string | null>(null);
+  /** Capture › View Photos: the markup whose photos are shown large, and the photo in front. */
+  const [photoView, setPhotoView] = useState<{ store: AppDocument; id: string; photoId: string } | null>(null);
+  /** Capture › Take Photo: the markup the camera's photos go on. */
+  const [photoCamera, setPhotoCamera] = useState<{ store: AppDocument; id: string } | null>(null);
   /** File → New PDF, or Document → Insert → Blank Pages. */
   const [blankPdf, setBlankPdf] = useState<'new' | 'blank' | null>(null);
   const [combineOpen, setCombineOpen] = useState(false);
@@ -6399,8 +6406,9 @@ export function App() {
     };
     window.addEventListener('keydown', onAppKey);
     const onPaste = (e: ClipboardEvent) => {
-      if (isTypingTarget(e.target)) return;
       clearTimeout(pasteFallback);
+      // Already taken by what had the focus (the Photos box).
+      if (e.defaultPrevented || isTypingTarget(e.target)) return;
       const data = e.clipboardData;
       const text = data?.getData('text/plain') ?? '';
       const image = [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));
@@ -7633,7 +7641,11 @@ export function App() {
         if (file.pdf) {
           const { summaryPdf } = await import('@nb/markup/summary');
           const append = req.config.AppendToCurrentPDF && req.config.ExportFormat === 2 && built.length === 1 && held.length === 1 ? await annotatedBytes(held[0]!.open) : undefined;
-          const out = await summaryPdf(file.pdf, append);
+          // Include Capture Media: each markup's photos, with their marks, under its row.
+          const ids = new Set(file.pdf.rows.map((r) => r.markupId));
+          const photos = await flattenPhotosOf(sources.flatMap((x) => x.markups.filter((m) => ids.has(m.id))), 600);
+          const rows = file.pdf.rows.map((r) => (r.markupId ? { ...r, photos: (photos.get(r.markupId) ?? []).map((bytes) => ({ bytes, kind: 'jpg' as const })) } : r));
+          const out = await summaryPdf({ ...file.pdf, rows }, append);
           blobs.push({ name: file.filename, blob: new Blob([out as BlobPart], { type: 'application/pdf' }) });
         } else if (file.text != null) {
           const body = file.mime === 'text/csv' ? `\uFEFF${file.text}` : file.text;
@@ -8407,6 +8419,24 @@ export function App() {
     setNotice(msg('Captured {count, plural, one {# markup} other {# markups}}. The Capture column in the Markups list shows {value}.', { count: pictures.length, value: pictures.length === 1 ? msg('it') : msg('them') }));
   };
 
+  /** Capture: says what was added to a markup, and what could not be. */
+  const reportPhotos = ({ added, skipped = 0, rejected }: { added: number; skipped?: number; rejected: number }) => {
+    if (added) setNotice(msg('Added {count, plural, one {# photo} other {# photos}} to the markup.', { count: added }));
+    const problems = [
+      ...(skipped ? [msg('{count, plural, one {# file is} other {# files are}} not a picture that could be read.', { count: skipped })] : []),
+      ...(rejected ? [msg('{count, plural, one {# photo was} other {# photos were}} not added: a markup holds at most {max} photos, and only so much picture data.', { count: rejected, max: MAX_PHOTOS })] : []),
+    ];
+    if (problems.length) setError(problems.join(' '));
+  };
+  const addPhotoFilesTo = async (store: AppDocument, id: string, files: File[]) => {
+    if (files.length) reportPhotos(await addPhotoFiles(store, id, files, authorRef.current));
+  };
+  const photosFailed = (err: unknown) => setError(msg('Adding the photos failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+  const pickPhotosFor = (store: AppDocument, id: string) =>
+    void pickPhotoFiles()
+      .then((files) => addPhotoFilesTo(store, id, files))
+      .catch(photosFailed);
+
   /**
    * Right-click › Flatten: burns the selected markups into their pages; the rest stay markups. The
    * file as it was is kept as a revision first.
@@ -8732,6 +8762,10 @@ export function App() {
           },
           { label: msg('View Capture'), disabled: !one || !first.capture, onClick: () => setCaptureView(first.capture ?? null) },
           { label: msg('Remove Capture'), disabled: theirs || !ms.some((m) => m.capture), onClick: () => setAll(() => ({ capture: undefined })) },
+          SEP,
+          { label: msg('Add Photos…'), disabled: !one || !mayChangePhotos(store, first), onClick: () => pickPhotosFor(store, first.id) },
+          { label: msg('Take Photo…'), disabled: !one || !mayChangePhotos(store, first), onClick: () => setPhotoCamera({ store, id: first.id }) },
+          { label: msg('View Photos'), disabled: !one || !first.photos?.length, onClick: () => first.photos?.[0] && setPhotoView({ store, id: first.id, photoId: first.photos[0].id }) },
         ],
       },
       { label: msg('Flatten'), icon: MENU_ICONS.flatten, disabled: ro || !hasFacet(store, 'fileSteps') || allLocked || !!session || ms.every((m) => m.type === 'hyperlink' || m.type === 'space') || commandPolicy('document.flatten').disabledReason !== null, onClick: commandPolicy('document.flatten').run(() => void flattenSelected(pane, ms)) },
@@ -9950,6 +9984,21 @@ export function App() {
   const pane: Pane = paneB ? 'b' : 'a';
   const selectedMarkups = activeOpen ? [...toolsState.selected].map((id) => activeOpen.store.get(id)).filter((m): m is Markup => !!m) : [];
   const mayEditMarkup = (m: Markup) => !activeOpen || activeOpen.store.mayEdit(m);
+  /** What the Properties panel's Photos section and the Markups list's Photos column do, on the document in front. */
+  const photoActions: PhotoActions = {
+    add: (id) => {
+      if (activeOpen) pickPhotosFor(activeOpen.store, id);
+    },
+    addFiles: (id, files) => {
+      if (activeOpen) void addPhotoFilesTo(activeOpen.store, id, files).catch(photosFailed);
+    },
+    camera: (id) => {
+      if (activeOpen) setPhotoCamera({ store: activeOpen.store, id });
+    },
+    open: (id, photoId) => {
+      if (activeOpen) setPhotoView({ store: activeOpen.store, id, photoId });
+    },
+  };
   /** Cutout: draws a hole in the one selected area; with no area selected it says so instead of starting a cutout with nowhere to cut. */
   const startCutoutFromSelection = () => {
     const blocker = cutoutBlocker(selectedMarkups, mayEditMarkup);
@@ -10505,6 +10554,18 @@ export function App() {
     },
     connectorRoute: (route) => activeTools?.setConnectorRoute(route),
     model3d: (action) => activeModel?.view.controls()?.run(action),
+    addPhotos: () => {
+      const m = selectedMarkups[0];
+      if (m) photoActions.add(m.id);
+    },
+    takePhoto: () => {
+      const m = selectedMarkups[0];
+      if (m) photoActions.camera(m.id);
+    },
+    viewPhotos: () => {
+      const m = selectedMarkups[0];
+      if (m?.photos?.[0]) photoActions.open(m.id, m.photos[0].id);
+    },
   };
   /** A new document that is a copy of a template document (its markups too), under `name`. */
   const copyTemplate = async (choice: StoredFile, name: string) => {
@@ -10889,6 +10950,8 @@ export function App() {
     selectionAutoSizable: selectedMarkups.some(canAutoSize),
     selectionCroppable: selectedMarkups.filter((m) => m.type === 'image' && m.image && !m.locked).length === 1,
     selectionPictures: selectedMarkups.filter((m) => m.type === 'image' && m.image && !m.locked).length,
+    selectionTakesPhotos: !!activeOpen && selectedMarkups.length === 1 && mayChangePhotos(activeOpen.store, selectedMarkups[0]!),
+    selectionPhotos: selectedMarkups.length === 1 ? (selectedMarkups[0]!.photos?.length ?? 0) : 0,
     selectionCropped: selectedMarkups.some((m) => m.type === 'image' && !m.locked && !!cropOf(m)),
     selectionFits: (tool) => (tool === 'offset' ? !selectedMarkups.length || selectedMarkups.some(canOffset) : cadToolFits(tool, selectedMarkups)),
     canPaste: clipboardCount > 0,
@@ -11215,6 +11278,7 @@ export function App() {
             toolsState={toolsState}
             readOnly={!activeOpen || activeReadOnly}
             cellContext={cellContext}
+            photoActions={photoActions}
           />
         ) : tab === 'modify' ? (
           <ModifyPanel commands={commandMap} selectionCount={toolsState.selected.size} />
@@ -11749,6 +11813,7 @@ export function App() {
       onFiltered={setListKept}
       allHidden={allMarkupsHidden}
       onToggleAllHidden={toggleAllMarkupsHidden}
+      onOpenPhotos={photoActions.open}
     />
   );
 
@@ -12915,6 +12980,52 @@ export function App() {
             />
           );
         })()}
+      {photoView &&
+        (() => {
+          const { store } = photoView;
+          const m = store.get(photoView.id);
+          if (!m?.photos?.length) return null;
+          return (
+            <PhotoViewer
+              photos={m.photos}
+              startId={photoView.photoId}
+              readOnly={!mayChangePhotos(store, m)}
+              onMarks={(photoId, marks) => {
+                const now = store.get(m.id);
+                if (!now || !mayChangePhotos(store, now)) return;
+                store.checkpoint();
+                store.update(m.id, { photos: withPhotoMarks(now, photoId, marks) });
+              }}
+              onDelete={(photoId) => {
+                const now = store.get(m.id);
+                if (!now || !mayChangePhotos(store, now)) return;
+                const photos = withoutPhoto(now, photoId);
+                store.checkpoint();
+                store.update(m.id, { photos });
+                if (!photos) setPhotoView(null);
+              }}
+              onClose={() => setPhotoView(null)}
+            />
+          );
+        })()}
+      {photoCamera && (
+        <CameraDialog
+          mode="photos"
+          maxShots={MAX_PHOTOS - (photoCamera.store.get(photoCamera.id)?.photos?.length ?? 0)}
+          onCancel={() => setPhotoCamera(null)}
+          onDone={() => setPhotoCamera(null)}
+          onPhotos={(shots) => {
+            const { store, id } = photoCamera;
+            setPhotoCamera(null);
+            const existing = store.get(id)?.photos ?? [];
+            const made: MarkupPhoto[] = [];
+            for (const shot of shots) {
+              made.push({ id: crypto.randomUUID(), data: shot.data, name: photoName([...existing, ...made], 'jpg'), width: shot.width, height: shot.height, author: authorRef.current, addedAt: Date.now() });
+            }
+            reportPhotos(addPhotos(store, id, made));
+          }}
+        />
+      )}
       {captureView && (
         <div className="modal-backdrop" onMouseDown={() => setCaptureView(null)}>
           <div className="modal capture-view" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && setCaptureView(null)}>
