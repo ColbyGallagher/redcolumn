@@ -713,6 +713,15 @@ export function alignedByPoints(portal: Portal, page: number, onSource: readonly
   return t ? withPageAligned(portal, page, t) : null;
 }
 
+/**
+ * A page's alignment after its drawing moved on the page; null when the result cannot be stored
+ * (the move and what the page had already add up to no usable alignment).
+ */
+export function movedAlignment(portal: Pick<Portal, 'align'>, page: number, move: PortalTransform): PortalTransform | null {
+  const t = tidy(composeTransforms(move, pageTransform(portal, page)));
+  return isAlignment(t) ? t : null;
+}
+
 /** Linked pages whose drawing moved on the page (`moves`: page → how): their alignment follows it. */
 export function realignedPortals(portals: readonly Portal[], moves: ReadonlyMap<number, PortalTransform>): Portal[] {
   return portals.map((p) => {
@@ -720,9 +729,8 @@ export function realignedPortals(portals: readonly Portal[], moves: ReadonlyMap<
     const align: Record<string, PortalTransform> = { ...p.align };
     for (const i of p.pages) {
       const m = moves.get(i);
-      // A move that is no alignment (non-finite, collapsing, sheared) is ignored.
-      if (!m || !isAlignment(tidy(m))) continue;
-      const t = tidy(composeTransforms(m, pageTransform(p, i)));
+      const t = m && movedAlignment(p, i, m);
+      if (!t) continue;
       if (isIdentity(t)) delete align[String(i)];
       else align[String(i)] = t;
     }
@@ -753,6 +761,8 @@ function turnTransform(turns: PageTurns, page: number): PortalTransform {
  * pages), and its alignment with it. With `turns`, a rotation turns the outline with its pages; a
  * linked page turned differently from the portal's page leaves the portal (its copies no longer
  * sit where the others do). A portal left linking nothing (one page, and no other document) is dropped.
+ * The other documents hold the outline's coordinates too, so a portal with peers keeps them, and a
+ * rotation goes into its pages' alignment instead.
  */
 export function remapPortals(portals: readonly Portal[], to: (page: number) => number | null, turns?: PageTurns): Portal[] {
   return portals.flatMap((p) => {
@@ -764,15 +774,17 @@ export function remapPortals(portals: readonly Portal[], to: (page: number) => n
     const pages = [...new Set(alike.map((i) => to(i)!))].sort((a, b) => a - b);
     if (!portalLinks({ pages, peers: p.peers })) return [];
     const turned = !!(turns && turns.key(ref));
-    const points = turned ? p.points.map((pt): Point => { const [x, y] = turns!.point(ref, pt); return [x + 0, y + 0]; }) : p.points;
-    // Each page's alignment follows it: in the turned coordinates, R(page) ∘ T(page) ∘ R(ref)⁻¹.
-    const back = turned ? invertTransform(turnTransform(turns!, ref)) : null;
+    const rebased = turned && !p.peers?.length;
+    const points = rebased ? p.points.map((pt): Point => { const [x, y] = turns!.point(ref, pt); return [x + 0, y + 0]; }) : p.points;
+    // Each page's alignment follows it: R(page) ∘ T(page), then ∘ R(ref)⁻¹ when the outline turned.
+    const back = rebased ? invertTransform(turnTransform(turns!, ref)) : null;
     // A turn with no inverse places nothing: the portal cannot follow it.
-    if (turned && !back) return [];
+    if (rebased && !back) return [];
     const align: Record<string, PortalTransform> = {};
     for (const i of alike) {
       let t = pageTransform(p, i);
-      if (turned) t = composeTransforms(composeTransforms(turnTransform(turns!, i), t), back!);
+      if (turned) t = composeTransforms(turnTransform(turns!, i), t);
+      if (back) t = composeTransforms(t, back);
       t = tidy(t);
       if (!isIdentity(t)) align[String(to(i)!)] = t;
     }
@@ -815,7 +827,15 @@ function isAlignment(v: unknown): v is PortalTransform {
 /** A markup from another document whose geometry can be placed. */
 function placeable(m: Markup): boolean {
   const near = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Math.abs(n) <= PORTAL_LIMITS.coordinate);
-  return Array.isArray(m.points) && m.points.every(near) && (m.holes === undefined || (Array.isArray(m.holes) && m.holes.every((h) => Array.isArray(h) && h.every(near))));
+  const ring = (r: unknown) => Array.isArray(r) && r.every(near);
+  // A curve is its two control points; null is a straight side.
+  const curves = (l: unknown) => Array.isArray(l) && l.every((c) => c === null || (ring(c) && (c as unknown[]).length === 2));
+  return (
+    ring(m.points) &&
+    (m.holes === undefined || (Array.isArray(m.holes) && m.holes.every(ring))) &&
+    (m.curves === undefined || curves(m.curves)) &&
+    (m.holeCurves === undefined || (Array.isArray(m.holeCurves) && m.holeCurves.every((h) => h === null || curves(h))))
+  );
 }
 
 /** A markup's portal link as read from a file: both ids must be sound; null otherwise. */
@@ -842,9 +862,10 @@ export function withSafeLink(m: Markup): Markup {
  * corners, more than PORTAL_LIMITS.pages pages, an `align` that is not an object, or when it links
  * nothing (fewer than two pages and no other document). A bad page index is dropped, as are (with
  * `pageCount`) pages past the document's end, and pages whose alignment is unusable: copies must not
- * be placed where the drawing is not. At most PORTAL_LIMITS.portals are kept.
+ * be placed where the drawing is not. At most PORTAL_LIMITS.portals are kept. `keepUnlinked` keeps
+ * an otherwise sound portal that links nothing, for telling that apart from a malformed one.
  */
-export function sanitizePortals(raw: unknown, pageCount?: number): Portal[] {
+export function sanitizePortals(raw: unknown, pageCount?: number, keepUnlinked = false): Portal[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: Portal[] = [];
@@ -875,7 +896,7 @@ export function sanitizePortals(raw: unknown, pageCount?: number): Portal[] {
         const key = q && typeof q === 'object' && isId(q.doc) ? q.doc : '';
         if (key && key !== doc && !peers.some((x) => x.doc === key)) peers.push({ doc: key, name: shortText(q.name, 300) });
       }
-    if (!portalLinks({ pages, peers })) continue;
+    if (!keepUnlinked && !portalLinks({ pages, peers })) continue;
     const sourcePage = isPageIndex(r.sourcePage) && pages.includes(r.sourcePage) ? r.sourcePage : pages[0]!;
     seen.add(id);
     const portal: Portal = { id, name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 200) : 'Portal', points: (r.points as Point[]).map((p) => [p[0], p[1]]), pages, sourcePage };

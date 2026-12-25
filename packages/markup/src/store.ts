@@ -14,7 +14,7 @@ import { scaleOfMarkup, viewportAt, type Viewport } from './viewports';
 import { TYPE_INFO } from './types';
 import { unchangedSinceImport } from './digest';
 import { aiReviewEntries, aiReviewFromEntries, aiReviewKey, EMPTY_AI_REVIEW, remapAiOrigin, remapAiReview, sanitizeAiReview, type AiReviewChange, type AiReviewData, type AiReviewKind, type ReviewPassSettings } from './aiReview';
-import { orphanedLinks, peerChangesFor, planPeerChanges, planPortalSync, realignedPortals, relinkPlan, remapPortals, sanitizePortals, withSafeLink, type MarkupChange, type Portal, type PortalPeerChange } from './portals';
+import { movedAlignment, orphanedLinks, peerChangesFor, planPeerChanges, planPortalSync, portalLinks, realignedPortals, relinkPlan, remapPortals, sanitizePortals, withSafeLink, type MarkupChange, type Portal, type PortalPeerChange } from './portals';
 import { MIN_TRANSFORM_SCALE, type PortalTransform } from './portalGeometry';
 
 /** Bumped when the importer reads other tools' markups differently: older documents refresh the ones not edited since. */
@@ -967,8 +967,15 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         for (const [key, v] of keep) if (JSON.stringify(v) !== JSON.stringify(old.get(key))) this.aiReviewMap.set(key, structuredClone(v));
       }
       if (this.meta.has('portals')) {
-        // Turns differ with the page's size, so pages are alike only with the same turn and size.
-        const turnKey = (page: number) => (plan.turns[page] ? `${plan.turns[page]}:${oldSizes[page]?.width}x${oldSizes[page]?.height}` : '');
+        // Turns differ with the page's size, so pages are alike only with the same turn and size
+        // (to within half a point: one sheet size is written as 841.92 by one tool, 842 by another).
+        const sizes: { width: number; height: number }[] = [];
+        const sizeKey = (size: { width: number; height: number } | undefined) => {
+          if (!size) return '';
+          const i = sizes.findIndex((s) => Math.abs(s.width - size.width) <= 0.5 && Math.abs(s.height - size.height) <= 0.5);
+          return i < 0 ? sizes.push(size) - 1 : i;
+        };
+        const turnKey = (page: number) => (plan.turns[page] ? `${plan.turns[page]}:${sizeKey(oldSizes[page])}` : '');
         const portals = remapPortals(this.portalSnapshot, to, { key: turnKey, point: turn });
         if (portals.length) this.meta.set('portals', portals);
         else this.meta.delete('portals');
@@ -1283,10 +1290,18 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     const none = { copied: 0, adopted: 0, unlinked: 0, moved: 0 };
     if (this.locked) return none;
     // Kept only as it would be read back from a saved file (the JSON round trip turns -0 into 0).
-    const [next] = sanitizePortals(JSON.parse(JSON.stringify([portal])), this.pageCount);
+    const [next] = sanitizePortals(JSON.parse(JSON.stringify([portal])), this.pageCount, true);
     if (!next) return none;
-    this.undoManager.stopCapturing();
     const was = this.portalSnapshot.find((p) => p.id === portal.id);
+    if (!portalLinks(next)) {
+      // Narrowed by the caller until it links nothing: that removes it. Not when pages were
+      // refused (a bad index or alignment), which is a malformed portal and changes nothing.
+      if (!was || next.pages.length !== new Set(portal.pages).size) return none;
+      const unlinked = [...this.map.values()].filter((m) => m.portalLink?.portalId === was.id && !next.pages.includes(m.pageIndex) && this.mayEdit(m)).length;
+      this.removePortal(was.id);
+      return { ...none, unlinked };
+    }
+    this.undoManager.stopCapturing();
     const list = this.portalSnapshot.filter((p) => p.id !== portal.id);
     // A page newly linked gets a copy of each mirrored item; one no longer linked keeps its
     // copies as ordinary markups. All in the portal's undo step, and not synced again.
@@ -1374,14 +1389,17 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     // A move that cannot be applied (non-finite, or collapsing the page) is ignored.
     const usable = new Map([...transforms].filter(([, t]) => Number.isFinite(t.scale) && t.scale >= MIN_TRANSFORM_SCALE && Number.isFinite(t.dx) && Number.isFinite(t.dy)));
     if (!usable.size) return;
-    const linkedOn = new Map(this.portalSnapshot.map((p) => [p.id, new Set(p.pages)]));
+    const moves = pageMoves(usable);
+    const byId = new Map(this.portalSnapshot.map((p) => [p.id, p]));
     this.doc.transact(() => {
       for (const [id, m] of [...this.map.entries()]) {
         const t = usable.get(m.pageIndex);
-        if (!t || !m.portalLink || !linkedOn.get(m.portalLink.portalId)?.has(m.pageIndex)) continue;
+        const portal = m.portalLink && byId.get(m.portalLink.portalId);
+        // Copies move only where the portal's alignment can follow them.
+        if (!t || !portal?.pages.includes(m.pageIndex) || !movedAlignment(portal, m.pageIndex, moves.get(m.pageIndex)!)) continue;
         this.map.set(id, { ...m, ...mapGeometry(m, ([x, y]) => [x * t.scale + t.dx, y * t.scale + t.dy]) });
       }
-      this.meta.set('portals', realignedPortals(this.portalSnapshot, pageMoves(usable)));
+      this.meta.set('portals', realignedPortals(this.portalSnapshot, moves));
     }, DETECTION);
   }
 

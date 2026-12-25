@@ -5,8 +5,9 @@ import { MarkupStore } from './store.ts';
 import { DEFAULT_STYLES, type Markup, type Point } from './model.ts';
 import { exportWithAnnotations } from './export.ts';
 import { readPdfExtras } from './pdfExtras.ts';
-import { alignedByPoints, peerChangesFor, planPeerChanges, planPortalSync, relinkPlan, remapPortals, sanitizePortals, withPageAligned, type Portal, type PortalPeerChange } from './portals.ts';
+import { alignedByPoints, orphanedLinks, outlineOn, peerChangesFor, planPeerChanges, planPortalSync, realignedPortals, relinkPlan, remapPortals, sanitizePortals, withPageAligned, type Portal, type PortalPeerChange } from './portals.ts';
 import { polygonArea } from './portalGeometry.ts';
+import { planPageOps } from './pages.ts';
 
 // Portals whose pages are plotted differently (alignment), markups cut at the portal's edge,
 // pages replaced by a revision (Slip Sheet), and portals linking pages of two documents.
@@ -463,5 +464,149 @@ test('aligned: bending a side of a mirrored area moves the curve to where each p
   store.update('a', { curves: [[[170, 130], [230, 130]], null, null, null] });
   assert.deepEqual(onPage(store, 1)[0]!.curves![0], [[200, 150], [260, 150]]);
   assert.deepEqual(onPage(store, 2)[0]!.curves![0], [[170, 130], [230, 130]]);
+  await store.destroy();
+});
+
+// ---- Moves and alignments that cannot be applied --------------------------------------------
+
+const FLAT: Portal = { ...PORTAL, align: { '1': [0, 0, 0, 0, 1, 1] } };
+
+test('a slip sheet move too large to store moves neither the copy nor the alignment', async () => {
+  const store = await storeWith(PORTAL);
+  store.add(rect('a', 0, 150, 150));
+  const before = structuredClone([store.portals(), store.all()]);
+  store.realignPortalPages(new Map([[1, { scale: 1, dx: 2e7, dy: 0 }]]));
+  assert.deepEqual([store.portals(), store.all()], before);
+  await store.destroy();
+});
+
+test('a second slip sheet move that takes the alignment past the limit is ignored: the page stays linked', async () => {
+  const store = await storeWith(PORTAL);
+  store.add(rect('a', 0, 150, 150));
+  store.realignPortalPages(new Map([[1, { scale: 1, dx: 6e6, dy: 0 }]]));
+  const before = structuredClone([store.portals(), store.all()]);
+  store.realignPortalPages(new Map([[1, { scale: 1, dx: 6e6, dy: 0 }]]));
+  assert.deepEqual([store.portals(), store.all()], before);
+  assert.deepEqual(store.portals()[0]!.pages, [0, 1, 2]);
+  await store.destroy();
+});
+
+test('a sheared move is not taken up as an alignment', () => {
+  assert.equal(realignedPortals([PORTAL], new Map([[1, [1, 0, 0.5, 1, 0, 0]]]))[0]!.align, undefined);
+});
+
+test('narrowing a portal to one page removes it and unlinks its copies (one undo step)', async () => {
+  const store = await storeWith(PORTAL);
+  store.add(rect('a', 0, 150, 150));
+  store.checkpoint();
+  assert.equal(store.setPortal({ ...PORTAL, pages: [0] }).unlinked, 2);
+  assert.deepEqual(store.portals(), []);
+  assert.equal(store.all().length, 3);
+  assert.ok(store.all().every((m) => !m.portalLink));
+  store.undo();
+  assert.deepEqual(store.portals()[0]!.pages, [0, 1, 2]);
+  assert.ok(store.all().every((m) => m.portalLink));
+  await store.destroy();
+});
+
+test('a portal left with one page only because an alignment is unusable is not removed', async () => {
+  const store = await storeWith(PORTAL);
+  store.add(rect('a', 0, 150, 150));
+  const before = structuredClone([store.portals(), store.all()]);
+  store.setPortal({ ...PORTAL, pages: [0, 1], align: { '1': [0, 0, 0, 0, 1, 1] } });
+  assert.deepEqual([store.portals(), store.all()], before);
+  await store.destroy();
+});
+
+test('a new outline and alignment that hold one leg of a U delete the spare cut copy', async () => {
+  const store = await storeWith(PORTAL);
+  const u: Point[] = [[150, 200], [170, 200], [170, 320], [230, 320], [230, 200], [250, 200], [250, 340], [150, 340]];
+  store.add(mk('a', 'area', 0, u));
+  assert.equal(onPage(store, 1).length, 2);
+  store.setPortal({ ...PORTAL, points: square(100, 100, 200, 300), align: { '1': [1, 0, 0, 1, 10, 0] } });
+  assert.equal(onPage(store, 1).length, 1);
+  await store.destroy();
+});
+
+test('the planners keep the copies on a page that cannot be placed', () => {
+  const link = { portalId: 'p1', linkId: 'L' };
+  const all = [0, 1, 2].map((page) => ({ ...rect(`m${page}`, page, 150, 150), portalLink: link }));
+  const moved = { ...all[0]!, points: [[160, 160], [180, 180]] as Point[] };
+  const sync = planPortalSync({ changes: [{ was: all[0]!, now: moved }], markups: [moved, all[1]!, all[2]!], portals: [FLAT], newId: ids });
+  assert.deepEqual([sync.set.map((m) => m.id), sync.remove], [['m2'], []]);
+  const relink = relinkPlan(PORTAL, FLAT, all, ids);
+  assert.deepEqual([relink.set, relink.remove, relink.moved], [[], [], 0]);
+  const peer = planPeerChanges([{ portalId: 'p1', linkId: 'L', item: rect('x', -1, 160, 160), whole: true }], all, [FLAT], ids);
+  assert.deepEqual([peer.set.map((m) => m.id).sort(), peer.remove], [['m0', 'm2'], []]);
+});
+
+test('an unusable alignment gives no outline, and a reference that is no transform aligns nothing', () => {
+  assert.deepEqual(outlineOn(FLAT, 1), []);
+  assert.equal(withPageAligned(PORTAL, 1, [1, 0, 0, 1, 5, 5], [1, 0, 0, 1, 0, 0, 9]), null);
+});
+
+test('turned corners are never -0', () => {
+  const [p] = remapPortals([PORTAL], (i) => i, { key: () => 'k', point: (_, [x, y]) => [x === 100 ? -0 : x, y] });
+  assert.ok(Object.is(p!.points[0]![0], 0));
+});
+
+test('over-long document keys, peers past 50 and a home that is not a peer are left out', () => {
+  const peers = (keys: string[]) => keys.map((doc) => ({ doc, name: doc }));
+  const long = 'x'.repeat(101);
+  assert.equal(one({ doc: long, peers: peers(['L3']) })[0]!.doc, undefined);
+  assert.deepEqual(one({ doc: 'L2', peers: peers([long, 'L3']) })[0]!.peers, peers(['L3']));
+  assert.equal(one({ doc: 'L2', peers: peers(Array.from({ length: 60 }, (_, i) => `d${i}`)) })[0]!.peers!.length, 50);
+  for (const home of ['L9', 'L2', long, 7]) assert.equal(one({ doc: 'L2', peers: peers(['L3']), home })[0]!.home, undefined, String(home));
+});
+
+test('a change from another document with bad cutouts or curves is ignored', () => {
+  const area = mk('x', 'area', -1, square(150, 150, 250, 250));
+  const bad: Record<string, unknown>[] = [
+    { holes: 5 },
+    { holes: [[[NaN, 0], [1, 1], [2, 2]]] },
+    { curves: 5 },
+    { curves: [[[NaN, 0], [1, 1]]] },
+    { curves: [[[1, 1]]] },
+    { holeCurves: 5 },
+    { holeCurves: [5] },
+    { holeCurves: [[[[Infinity, 0], [1, 1]]]] },
+  ];
+  for (const patch of bad) {
+    const plan = planPeerChanges([{ portalId: 'p1', linkId: 'L', item: { ...area, ...patch } as Markup, whole: true }], [], [PORTAL], ids);
+    assert.deepEqual(plan, { set: [], remove: [] }, JSON.stringify(patch));
+  }
+});
+
+test('a link with a bad id counts as orphaned', () => {
+  const m = { ...rect('a', 0, 150, 150), portalLink: { portalId: 'p1', linkId: 5 } as unknown as Markup['portalLink'] };
+  assert.deepEqual(orphanedLinks([m], [PORTAL]).map((x) => [x.id, x.portalLink]), [['a', undefined]]);
+});
+
+// ---- Rotating pages -------------------------------------------------------------------------
+
+test('across documents: rotating the home document\'s page keeps the portal\'s coordinates, so both ways still sync', async () => {
+  const a = await MarkupStore.open('portal-turn-home', { persist: false });
+  const b = await MarkupStore.open('portal-turn-other', { persist: false });
+  const outline = square(50, 100, 200, 300);
+  a.setPortal({ ...PORTAL, points: outline, pages: [0], doc: 'L2', peers: [{ doc: 'L3', name: 'Level 3.pdf' }] });
+  b.setPortal({ ...PORTAL, points: outline, pages: [0], doc: 'L3', peers: [{ doc: 'L2', name: 'Level 2.pdf' }], home: 'L2' });
+  a.onPortalPeerChanges((c) => b.applyPortalPeerChanges(c));
+  b.onPortalPeerChanges((c) => a.applyPortalPeerChanges(c));
+  a.remapPages(planPageOps(1, [{ type: 'rotate', pages: [0], quarterTurns: 1 }]), [{ width: 400, height: 400 }]);
+  assert.deepEqual(a.portals()[0]!.points, outline);
+  // A quarter turn clockwise on a 400 pt page takes (x, y) to (400 − y, x).
+  a.add(mk('a', 'line', 0, [[270, 60], [290, 80]]));
+  assert.deepEqual(onPage(b, 0)[0]!.points, [[60, 130], [80, 110]]);
+  b.add(mk('b', 'line', 0, [[100, 200], [150, 250]]));
+  assert.deepEqual(a.all().find((m) => m.id !== 'a')!.points, [[200, 100], [150, 150]]);
+  await a.destroy();
+  await b.destroy();
+});
+
+test('rotating every page keeps pages whose size differs by rounding (841.92 and 842)', async () => {
+  const store = await storeWith(PORTAL);
+  const sizes = [841.92, 842, 842].map((width) => ({ width, height: 595 }));
+  store.remapPages(planPageOps(3, [{ type: 'rotate', pages: [0, 1, 2], quarterTurns: 1 }]), sizes);
+  assert.deepEqual(store.portals()[0]!.pages, [0, 1, 2]);
   await store.destroy();
 });
