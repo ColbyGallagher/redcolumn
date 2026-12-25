@@ -1319,7 +1319,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     return tables.map((table) => table.name);
   }
 
-  it('restores a row of every table, lists the admins', async (t) => {
+  it('restores a row of every table, lists the admins and moves the files in', async (t) => {
     if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
     const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
     const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
@@ -1355,6 +1355,10 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       const expected = Object.fromEntries(tables.map((name) => [name, name in ENDED_BY_RESTORE ? 0 : before[name]]));
       assert.deepEqual(await counts(to), expected);
       assert.deepEqual(result.admins, [{ name: 'x', email: 'x' }]);
+      // Moved, not copied: a restore needs room for them once.
+      const [asset] = (await to.pool.query<{ storage_key: string }>('SELECT storage_key FROM assets')).rows;
+      assert.equal(await readFile(join(restored, asset!.storage_key), 'utf8'), 'Fictional plan A-101');
+      await assert.rejects(access(join(fromDir, 'blobs', asset!.storage_key)), { code: 'ENOENT' });
     } finally {
       await from.close();
       await to.close();

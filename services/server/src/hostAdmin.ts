@@ -411,6 +411,8 @@ async function runTask(
         blobDir,
         fromDir,
         pgBinDir,
+        // The written-out backup is thrown away after this: moving needs room for the files only once.
+        moveBlobs: true,
         execPgRestore: async (...args) => {
           // One transaction: it replaces the database only if it succeeds.
           await restore(...args);

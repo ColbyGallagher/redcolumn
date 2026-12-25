@@ -39,7 +39,9 @@ const tmp = (t: TestContext) => {
 
 const HOST_KEY = createHostKey();
 const ADMINS = [{ name: 'Sam Example', email: 'sam@example.com' }];
-
+/** 1 GiB to spare, the dump and eight times that for its database, and each stored file once. */
+const ROOM_NEEDED =
+  1024 ** 3 + 9 * 'the database of Studio PC'.length + Object.values(BLOBS).reduce((sum, data) => sum + data.length, 0);
 
 /** A backup of a host called "Studio PC", made by the service, on a "drive". */
 async function backedUpHost(t: TestContext) {
@@ -234,6 +236,16 @@ describe('restoring a backup', () => {
     await assertOneOrTheOther(c, source, true, 'new');
   });
 
+  test('restores with just the room it needs, and says how much that is when there is less', async (t) => {
+    const source = await backedUpHost(t);
+    const c = await computer(t, source, { hosting: true });
+    c.space.free = ROOM_NEEDED - 1;
+    assert.deepEqual(await restoreWorkspace(c.deps, c.input), { ok: false, code: 'disk_full', needed: ROOM_NEEDED });
+    await assertOneOrTheOther(c, source, true, 'old');
+    c.space.free = ROOM_NEEDED;
+    assert.ok((await restoreWorkspace(c.deps, c.input)).ok);
+  });
+
   test('says when the port of the invite links is taken', async (t) => {
     const source = await backedUpHost(t);
     const c = await computer(t, source);
@@ -268,7 +280,6 @@ describe('restoring a backup', () => {
     }],
     ['a backup from a newer version', 'newer_version', async (c) => void (c.adminResult.error = 'backup_newer')],
     // Room for the backup's own files, but not for a database and the reserve beside them.
-    ['too little room to restore into', 'disk_full', async (c) => void (c.space.free = 100 * 1024 * 1024)],
     ['a backup that is not to be trusted', 'backup_not_trusted', async (c) => void (c.adminResult.error = 'backup_not_trusted')],
     ['a full disk', 'disk_full', async (c) => void (c.adminResult.error = 'disk_full')],
     ['files that do not check out', 'verification_failed', async (c) => void (c.adminResult.error = 'verification_failed')],

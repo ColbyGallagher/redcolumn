@@ -159,7 +159,7 @@ const REASONS: Record<ReasonCode, true> = {
 const isString: Check = (v) => typeof v === 'string';
 const isTextOrNull: Check = (v) => v === null || isString(v);
 const isNumber: Check = (v) => typeof v === 'number' && Number.isFinite(v);
-const isReason: Check = (v) => isRecord(v) && typeof v.code === 'string' && Object.hasOwn(REASONS, v.code) && (v.at === 'backup' || v.at === 'data');
+const isReason: Check = (v) => isRecord(v) && typeof v.code === 'string' && Object.hasOwn(REASONS, v.code) && (v.at === 'backup' || v.at === 'data') && (v.needed === undefined || Number.isSafeInteger(v.needed));
 const isReasonOrNull: Check = (v) => v === null || isReason(v);
 const listOf = (check: Check): Check => (v) => Array.isArray(v) && v.every(check);
 const shape = (fields: Record<string, Check>): Check => (v) => isRecord(v) && Object.entries(fields).every(([name, check]) => check(v[name]));

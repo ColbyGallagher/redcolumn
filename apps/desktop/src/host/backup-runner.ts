@@ -407,7 +407,7 @@ export class BackupRunner {
       // A folder that is not there, or a drive pulled out, is not one that holds no backups.
       if (reason.code === 'missing' && !(await lstatOrNull(this.io, folder).catch(() => null))) reason = { code: 'folder_unreachable', at: 'backup' };
       const { code, at } = await this.explain(reason.at === 'data' ? new RunnerError(reason.code, 'data') : new RunnerError(reason.code), folder);
-      throw new RunnerError(code, err instanceof BackupError && err.at === 'destination' ? 'data' : at);
+      throw new RunnerError(code, err instanceof BackupError && err.at === 'destination' ? 'data' : at, reasonOf(err).needed);
     }
   }
 
@@ -456,17 +456,18 @@ export class BackupRunner {
   }
 
   /**
-   * A restore keeps, on the disk of the host's data, the backup written out, the same files again in the
-   * new workspace, and a database. Looked at before any of it is written.
+   * A restore keeps, on the disk of the host's data, the backup written out and a database made from its
+   * dump. The stored files are moved from the one into the new workspace, so they are there once. Looked
+   * at before any of it is written.
    */
   private async roomToRestore(repo: BackupRepo, name: string, outDir: string): Promise<void> {
     const { files } = await readSnapshot(repo, name);
     const needed = files.reduce(
-      (sum, file) => sum + file.sizeBytes * (file.path === DUMP_FILE ? 1 + DATABASE_PER_DUMP_BYTE : 2),
+      (sum, file) => sum + file.sizeBytes * (file.path === DUMP_FILE ? 1 + DATABASE_PER_DUMP_BYTE : 1),
       SPACE_RESERVE,
     );
     const space = await this.io.statfs(dirname(outDir)).catch(() => null);
-    if (space && space.blocks > 0 && space.bavail * space.bsize < needed) throw new RunnerError('disk_full', 'data');
+    if (space && space.blocks > 0 && space.bavail * space.bsize < needed) throw new RunnerError('disk_full', 'data', needed);
   }
 
   /**

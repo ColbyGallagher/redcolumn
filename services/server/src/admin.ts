@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type pg from 'pg';
@@ -599,6 +599,13 @@ export async function runBackup(options: {
   return manifest;
 }
 
+async function moveFile(from: string, to: string): Promise<void> {
+  await rename(from, to).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EXDEV') throw err;
+    return copyFile(from, to);
+  });
+}
+
 export async function runRestore(options: {
   databaseUrl: string;
   pool: pg.Pool;
@@ -608,6 +615,8 @@ export async function runRestore(options: {
   /** Folder holding pg_dump and pg_restore. Without it they are found on `PATH`. */
   pgBinDir?: string;
   execPgRestore?: PgRestoreExecutor;
+  /** Takes the files out of `fromDir` in place of copying them, where the disk is the same. */
+  moveBlobs?: boolean;
 }): Promise<{ manifest: BackupManifest; verification: VerifyReport }> {
   const { databaseUrl, pool, blobDir, fromDir } = options;
   const migrationsDir = options.migrationsDir ?? DEFAULT_MIGRATIONS_DIR;
@@ -652,7 +661,8 @@ export async function runRestore(options: {
     const src = safeResolveUnder(blobsRoot, entry.path);
     const dst = safeResolveUnder(blobDir, entry.path);
     await mkdir(dirname(dst), { recursive: true });
-    await copyFile(src, dst);
+    if (options.moveBlobs) await moveFile(src, dst);
+    else await copyFile(src, dst);
   }
 
   const verification = await runVerify({

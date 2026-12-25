@@ -70,7 +70,8 @@ export type RestoreResult =
       admins: AdminAccount[];
       notices: RestoreNotice[];
     }
-  | { ok: false; code: RestoreFailure };
+  /** `needed`: with `disk_full` from the look before anything is written, the bytes to have free. */
+  | { ok: false; code: RestoreFailure; needed?: number };
 
 /** Who can administer the restored host. */
 export interface AdminAccount {
@@ -300,7 +301,8 @@ export async function restoreWorkspace(
     }
     // Not while a switch may still move the new workspace in, which writes there.
     if (code !== 'restore_unfinished') await discardStore?.().catch((left) => log?.('store_left', codeOf(left)));
-    return { ok: false, code };
+    const needed = (err as Error | null)?.name === 'RunnerError' ? reasonOf(err).needed : undefined;
+    return needed === undefined ? { ok: false, code } : { ok: false, code, needed };
   } finally {
     await lock?.release();
   }
