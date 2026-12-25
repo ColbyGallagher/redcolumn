@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { asText, checkSheets, checkTable, ExcelLinks, LIVE_SCRIPT, sheetNames, writeWorkbook } from './excel.ts';
+import { asText, checkSheets, checkTable, EXCEL_NEEDS, ExcelLinks, LIVE_SCRIPT, sheetNames, writeWorkbook } from './excel.ts';
 
 test('checkTable keeps strings and finite numbers only', () => {
   assert.deepEqual(checkTable([['A', 1], ['b', 2.5]]), [['A', 1], ['b', 2.5]]);
@@ -199,4 +199,32 @@ test('writeWorkbook writes extra sheets live, and replaces a file holding only i
     },
   });
   assert.ok(live);
+});
+
+test('ExcelLinks keeps what each ID was chosen for: a client’s blank register is never written', () => {
+  const links = new ExcelLinks();
+  const id = links.add('C:/blank.xlsx', 'source');
+  assert.equal(links.path(id, EXCEL_NEEDS.readSource), 'C:/blank.xlsx');
+  assert.equal(links.path(id, EXCEL_NEEDS.fillSource), 'C:/blank.xlsx');
+  for (const channel of ['write', 'replace', 'setCells', 'read'] as const) assert.throws(() => links.path(id, EXCEL_NEEDS[channel]), /no longer linked/, channel);
+  // Chosen for Quantity Link too: its cells may be set, but it is still not a sync target.
+  assert.equal(links.add('C:/blank.xlsx', 'linked'), id);
+  for (const channel of ['replace', 'setCells', 'readSource'] as const) assert.equal(links.path(id, EXCEL_NEEDS[channel]), 'C:/blank.xlsx');
+  assert.throws(() => links.path(id, EXCEL_NEEDS.write), /no longer linked/);
+  links.add('C:/blank.xlsx', 'sync');
+  for (const needs of Object.values(EXCEL_NEEDS)) assert.equal(links.path(id, needs), 'C:/blank.xlsx');
+});
+
+test('ExcelLinks saves roles, and reads links saved without them as sync and source', () => {
+  const links = new ExcelLinks();
+  const source = links.add('C:/blank.xlsx', 'source');
+  const none = links.add('C:/filled.xlsx');
+  const again = new ExcelLinks(JSON.parse(JSON.stringify(links.saved())));
+  assert.throws(() => again.path(source, EXCEL_NEEDS.write));
+  assert.equal(again.path(source, EXCEL_NEEDS.readSource), 'C:/blank.xlsx');
+  assert.equal(again.path(none), 'C:/filled.xlsx');
+  assert.throws(() => again.path(none, EXCEL_NEEDS.replace));
+  const old = new ExcelLinks({ 'xl-0123456789abcdef': 'C:/a.xlsx' });
+  assert.equal(old.path('xl-0123456789abcdef', EXCEL_NEEDS.write), 'C:/a.xlsx');
+  assert.equal(old.path('xl-0123456789abcdef', EXCEL_NEEDS.readSource), 'C:/a.xlsx');
 });

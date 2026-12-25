@@ -12,7 +12,7 @@ import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { FolderStore } from './folderDrive';
-import { checkCells, checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, setCellsNow, writeWorkbook } from './excel';
+import { checkCells, checkFill, checkLive, checkSheets, checkTable, EXCEL_NEEDS, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
 import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOutput, type StaplerOutputTarget } from './stapler';
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
@@ -450,13 +450,13 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
       if (result.canceled || !result.filePath) return null;
       const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
-      const id = excel.add(filePath);
+      const id = excel.add(filePath, 'sync');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
       return { id, name: path.basename(filePath) };
     });
-    handle('excel:write', (id, xlsx, table, extra, live) => writeWorkbook(excel.path(id), bytes(xlsx), checkTable(table), 'Markups', undefined, checkSheets(extra), checkLive(live)));
+    handle('excel:write', (id, xlsx, table, extra, live) => writeWorkbook(excel.path(id, EXCEL_NEEDS.write), bytes(xlsx), checkTable(table), 'Markups', undefined, checkSheets(extra), checkLive(live)));
     // Two-way sync reads the sheet it wrote and the hidden sheet beside it, nothing else in the workbook.
-    handle('excel:read', (id) => readWorkbookNow(excel.path(id), ['Markups', '_redcolumn']));
+    handle('excel:read', (id) => readWorkbookNow(excel.path(id, EXCEL_NEEDS.read), ['Markups', '_redcolumn']));
     // A comment register in the client's own file: the page picks the client's blank file, reads it to
     // place the rows, and Excel fills a copy in. The client's file itself is only ever read.
     handle('excel:pick-source', async () => {
@@ -466,11 +466,11 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       const filePath = result.filePaths[0];
       if (result.canceled || !filePath || !/\.xlsx$/i.test(filePath)) return null;
       const data = await readSource(filePath);
-      const id = excel.add(filePath);
+      const id = excel.add(filePath, 'source');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
       return { id, name: path.basename(filePath), bytes: data };
     });
-    handle('excel:read-source', (id) => readSource(excel.path(id)));
+    handle('excel:read-source', (id) => readSource(excel.path(id, EXCEL_NEEDS.readSource), excel.has(id, 'source') ? 'register' : 'workbook'));
     // Quantity Link: the person picks a workbook of their own; the page reads it, and its cells are set
     // through Excel while it is open, or the page's updated copy replaces the file while it is closed.
     handle('excel:pick-existing', async () => {
@@ -479,19 +479,19 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
       const filePath = result.filePaths[0];
       if (result.canceled || !filePath || !/\.xlsx$/i.test(filePath)) return null;
-      const data = await readSource(filePath);
-      const id = excel.add(filePath);
+      const data = await readSource(filePath, 'workbook');
+      const id = excel.add(filePath, 'linked');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
       return { id, name: path.basename(filePath), bytes: data };
     });
-    handle('excel:set-cells', (id, cells) => setCellsNow(excel.path(id), checkCells(cells)));
+    handle('excel:set-cells', (id, cells) => setCellsNow(excel.path(id, EXCEL_NEEDS.setCells), checkCells(cells)));
     handle('excel:replace', (id, data, base) => {
       if (typeof base !== 'string' || !/^[0-9a-f]{64}$/.test(base)) throw new Error('That request is not allowed.');
-      return replaceWorkbook(excel.path(id), bytes(data), base);
+      return replaceWorkbook(excel.path(id, EXCEL_NEEDS.replace), bytes(data), base);
     });
     if (process.platform === 'win32')
       handle('excel:fill', async (sourceId, suggestedName, fill) => {
-        const source = excel.path(sourceId);
+        const source = excel.path(sourceId, EXCEL_NEEDS.fillSource);
         const request = checkFill(fill);
         const win = mainWindow;
         const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;

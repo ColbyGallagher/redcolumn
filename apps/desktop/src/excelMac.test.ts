@@ -323,3 +323,58 @@ test('workbook bytes from the page are capped', async () => {
   await assert.rejects(writeWorkbook(PATH, huge, [['A']], 'Markups', deps), /cannot be written/);
   assert.equal(deps.written.length, 0);
 });
+
+test('replacing a workbook: Excel is asked first, and the file is checked right before the write', async () => {
+  const file = workbookZip(['Takeoff']);
+  const saved = workbookZip(['Takeoff', 'Added']);
+  const order: string[] = [];
+  let now = file;
+  const deps: WorkbookDeps = {
+    platform: 'darwin',
+    mac: { running: async () => true, installed: async () => true, run: async () => (order.push('excel'), (now = saved), 'not-open') },
+    read: async () => (order.push('read'), now),
+    write: async () => void order.push('write'),
+    run: async () => '',
+  };
+  // Saved while Excel was being asked: not written over.
+  assert.equal(await replaceWorkbook(PATH, file, sha256(file), deps), 'changed');
+  assert.deepEqual(order, ['excel', 'read']);
+  order.length = 0;
+  assert.equal(await replaceWorkbook(PATH, saved, sha256(saved), deps), 'file');
+  assert.deepEqual(order, ['excel', 'read', 'write']);
+});
+
+test('a refused write is “open” on Windows only; elsewhere it is an error', async () => {
+  const file = workbookZip(['Takeoff']);
+  for (const code of ['EACCES', 'EPERM']) {
+    const write = async () => {
+      throw Object.assign(new Error(code), { code });
+    };
+    for (const platform of ['darwin', 'linux'] as const) await assert.rejects(replaceWorkbook(PATH, file, sha256(file), { ...macDeps(file, fakeMac(), platform), write }), (e: Error) => e.message.includes(`could not be saved: ${code}`));
+    assert.equal(await replaceWorkbook('C:\\T.xlsx', file, sha256(file), { ...macDeps(file, fakeMac(), 'win32'), write, locked: async () => false }), 'open');
+  }
+});
+
+test('Mac and Linux: a workbook that is there but cannot be read is an error, not a missing one', async () => {
+  const read = async (): Promise<Uint8Array> => {
+    throw Object.assign(new Error('no permission'), { code: 'EACCES' });
+  };
+  for (const platform of ['darwin', 'linux'] as const) await assert.rejects(readWorkbookNow(PATH, ['Markups'], { ...macDeps(null, fakeMac(), platform), read }), /could not be read: no permission/);
+});
+
+test('cell writes: a busy or read-only workbook is said', async () => {
+  const cells = [{ sheet: 'Takeoff', cell: 'B4', value: 1 }];
+  await assert.rejects(setCellsNow(PATH, cells, macDeps(null, fakeMac({ running: true, answers: ['busy'] }))), /Excel is busy/);
+  await assert.rejects(setCellsNow(PATH, cells, macDeps(null, fakeMac({ running: true, answers: ['read-only'] }))), /is read-only/);
+});
+
+test('Mac without Automation permission: every way into Excel says how to allow it', async () => {
+  const file = workbookZip(['Markups']);
+  const deps = () => macDeps(file, fakeMac({ running: true, answers: ['not-permitted'] }));
+  const how = /System Settings.*Automation/;
+  await assert.rejects(readWorkbookNow(PATH, ['Markups'], deps()), how);
+  await assert.rejects(writeWorkbook(PATH, file, [['A']], 'Markups', deps()), how);
+  await assert.rejects(setCellsNow(PATH, [{ sheet: 'S', cell: 'A1', value: 1 }], deps()), how);
+  await assert.rejects(replaceWorkbook(PATH, file, sha256(file), deps()), how);
+  assert.match(macSetCellsScript(PATH, 'Takeoff.xlsx', []), /if errNum is -1743 then return "not-permitted"/);
+});

@@ -5,6 +5,7 @@ import { fillRegister } from './fillCopy.ts';
 import { writeLocal } from './targets.ts';
 import { buildWorkbook } from './xlsx.ts';
 import { WorkbookPatch } from './xlsxPatch.ts';
+import { findSheet, readWorkbook, workbookParts } from './xlsxRead.ts';
 
 /** A desktop app that answers `write` with each of `answers` in turn, holding `file` on disk. */
 function fakeExcel(answers: ('file' | 'merge')[], file: Uint8Array) {
@@ -40,4 +41,48 @@ test('without `fill` (a Mac or Linux) the page fills the client’s file itself'
   const done = await fillRegister({}, 'xl-1', 'Out', source, fill);
   assert.equal(done?.name, 'Out.xlsx');
   assert.ok(done?.bytes);
+});
+
+test('a `merge` answer with a very hidden sheet: it stays very hidden, and the person’s sheet is kept', async () => {
+  const file = buildWorkbook([{ name: 'Markups', table: [['Subject']] }, { name: '_redcolumn', table: [['old']], state: 'veryHidden' }, { name: 'Mine', table: [['Note']] }]);
+  const { excel, writes } = fakeExcel(['merge', 'file'], file);
+  await writeLocal(excel, 'xl-1', [{ name: 'Markups', table: [['Subject'], ['New']] }, { name: '_redcolumn', table: [['new']], state: 'veryHidden' }]);
+  const book = await readWorkbook(writes[1]!.xlsx);
+  assert.deepEqual(book.sheets.map((s) => [s.name, s.state]), [['Markups', 'visible'], ['_redcolumn', 'veryHidden'], ['Mine', 'visible']]);
+  assert.deepEqual(findSheet(book, '_redcolumn')!.rows, [['new']]);
+});
+
+test('a `merge` answer with rows reordered: links, checks and filter follow the rows', async () => {
+  const sheet = (rows: string[]) => ({
+    name: 'Markups',
+    table: [['Item', 'Status'], ...rows.map((r) => [r, 'Open'])],
+    links: rows.map((r, i) => ({ row: i + 1, col: 0, url: `redcolumn://markup?id=${r}` })),
+    validations: [{ column: 1, kind: 'list' as const, source: '$A$1:$A$3', rows: [[rows.indexOf('b') + 1, rows.indexOf('b') + 1]] as const }],
+  });
+  const file = buildWorkbook([sheet(['a', 'b', 'c']), { name: 'Mine', table: [['Note']] }]);
+  const { excel, writes } = fakeExcel(['merge', 'file'], file);
+  await writeLocal(excel, 'xl-1', [sheet(['b', 'a'])]);
+  const parts = workbookParts(writes[1]!.xlsx);
+  const xml = (await parts.text('xl/worksheets/sheet1.xml'))!;
+  const rels = (await parts.text('xl/worksheets/_rels/sheet1.xml.rels'))!;
+  const targets = new Map([...rels.matchAll(/Id="([^"]+)"[^>]*Target="([^"]+)"/g)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(
+    [...xml.matchAll(/<hyperlink ref="([^"]+)" r:id="([^"]+)"/g)].map((m) => [m[1], targets.get(m[2]!)]),
+    [['A2', 'redcolumn://markup?id=b'], ['A3', 'redcolumn://markup?id=a']],
+  );
+  assert.equal(targets.size, 2);
+  assert.deepEqual([...xml.matchAll(/sqref="([^"]+)"/g)].map((m) => m[1]), ['B2:B2']);
+  assert.deepEqual([...xml.matchAll(/<autoFilter ref="([^"]+)"/g)].map((m) => m[1]), ['A1:B3']);
+  // The order the file format fixes.
+  const at = ['</sheetData>', '<autoFilter', '<dataValidations', '<hyperlinks'].map((t) => xml.indexOf(t));
+  assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1]!)), String(at));
+});
+
+test('a sheet replaced without its spec keeps no links, checks or filter by row', async () => {
+  const file = buildWorkbook([{ name: 'Markups', table: [['Item'], ['a']], links: [{ row: 1, col: 0, url: 'https://example.com/a' }], validations: [{ column: 0, kind: 'date' }] }]);
+  const patch = await WorkbookPatch.open(file);
+  await patch.replaceSheet('Markups', [['Item'], ['b']]);
+  const parts = workbookParts(patch.bytes());
+  assert.doesNotMatch((await parts.text('xl/worksheets/sheet1.xml'))!, /hyperlink|dataValidation|autoFilter/);
+  assert.doesNotMatch((await parts.text('xl/worksheets/_rels/sheet1.xml.rels'))!, /example\.com/);
 });

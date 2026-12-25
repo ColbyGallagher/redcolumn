@@ -88,7 +88,7 @@ export async function writeLocal(excel: DesktopExcel, id: string, sheets: readon
   const read = await excel.read?.(id);
   if (read?.kind !== 'file') throw new Error(msg('The workbook could not be read, so your own sheets in it could not be kept. Try again.'));
   const patch = await (await import('./xlsxPatch')).WorkbookPatch.open(read.bytes);
-  for (const [i, s] of sheets.entries()) await patch.replaceSheet(names[i]!, s.table, s.state);
+  for (const [i, s] of sheets.entries()) await patch.replaceSheet(names[i]!, s.table, s.state, s);
   const again = await excel.write(id, await patch.bytes(), table, extra, { ...live, merged: true });
   if (again === 'merge') throw new Error(msg('The workbook changed while it was being updated. It is tried again shortly.'));
   return again;

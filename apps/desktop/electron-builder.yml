@@ -126,6 +126,9 @@ mac:
   hardenedRuntime: false
   icon: build/icon.icns
   category: public.app-category.productivity
+  # macOS shows this when asking whether redcolumn may control Excel (Sync to Excel, Quantity Link).
+  extendInfo:
+    NSAppleEventsUsageDescription: redcolumn writes your markups and linked values into the workbook you have open in Microsoft Excel.
 dmg:
   artifactName: redcolumn-${arch}.${ext}
 # The executable name is set because the package name (@nb/desktop) would otherwise become

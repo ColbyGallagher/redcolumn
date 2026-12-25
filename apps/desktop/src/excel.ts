@@ -430,11 +430,18 @@ export function stampOf(rows: unknown): string {
   return createHash('sha1').update(JSON.stringify(rows)).digest('hex').toUpperCase();
 }
 
+/** Runs a script against Excel on a Mac, turning a refused Automation permission into what to do about it. */
+async function askMac(mac: MacExcel, script: string): Promise<string> {
+  const answer = await mac.run(script);
+  if (answer === 'not-permitted') throw new Error('macOS does not let redcolumn control Microsoft Excel. Open System Settings, then Privacy & Security, then Automation, turn on Microsoft Excel under redcolumn, and try again.');
+  return answer;
+}
+
 /** The sheets of a Mac read, or null when Excel does not have the workbook open. Throws on Excel's errors. */
 async function macRead(mac: MacExcel, filePath: string, sheets: readonly string[]): Promise<{ name: string; rows: (string | number | boolean | null)[][] }[] | null> {
   const name = path.basename(filePath);
   if (!(await mac.running())) return null;
-  const answer = await mac.run(macReadScript(filePath, name, sheets));
+  const answer = await askMac(mac, macReadScript(filePath, name, sheets));
   if (answer === 'not-open') return null;
   if (answer === 'busy') throw new Error(`Excel is busy (a cell in ${name} may be being edited). It is tried again shortly.`);
   if (!answer.startsWith('[')) throw new Error(`Excel could not read ${name}${answer.startsWith('error: ') ? `: ${answer.slice(7)}` : '.'}`);
@@ -563,17 +570,22 @@ export type WorkbookRead = { kind: 'none' } | { kind: 'file'; bytes: Uint8Array 
 export async function readWorkbookNow(filePath: string, sheets: readonly string[], deps: WorkbookDeps = defaultDeps): Promise<WorkbookRead> {
   const name = path.basename(filePath);
   let bytes: Uint8Array | null = null;
+  let unread: unknown = null;
   try {
     bytes = await deps.read(filePath);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
+    // Windows locks an open workbook: Excel is asked below.
+    unread = err;
   }
   const platform = deps.platform ?? 'win32';
   if (platform !== 'win32') {
     // A Mac does not lock an open workbook: Excel is asked first, when it is running.
     const grids = platform === 'darwin' ? await macRead(deps.mac ?? macExcel, filePath, sheets) : null;
     if (grids) return { kind: 'live', stamp: stampOf(grids.find((g) => g.name === (sheets[0] ?? 'Markups'))?.rows ?? []), sheets: grids };
-    return bytes ? { kind: 'file', bytes } : { kind: 'none' };
+    if (bytes) return { kind: 'file', bytes };
+    // There, but unreadable: saying there is no workbook yet would have it written anew.
+    throw new Error(`${name} could not be read${unread instanceof Error ? `: ${unread.message}` : '.'}`);
   }
   if (bytes && !(await (deps.locked ?? isLocked)(filePath))) return { kind: 'file', bytes };
   const answer = await deps.run(READ_SCRIPT, JSON.stringify({ path: filePath, name, sheet: sheets[0] ?? 'Markups', sheets }));
@@ -693,7 +705,7 @@ async function writeWithoutCom(filePath: string, xlsx: Uint8Array, table: Table,
       const grids = await macRead(mac, filePath, [sheet]);
       if (grids && stampOf(grids[0]?.rows ?? []) !== live.stamp) return 'changed';
     }
-    if (answered(await mac.run(macWriteScript(filePath, name, request)))) return 'live';
+    if (answered(await askMac(mac, macWriteScript(filePath, name, request)))) return 'live';
   }
   let existing: Uint8Array | null;
   try {
@@ -703,7 +715,7 @@ async function writeWithoutCom(filePath: string, xlsx: Uint8Array, table: Table,
     existing = null;
   }
   if (live.own) {
-    if (mac && (await mac.installed()) && answered(await mac.run(macWriteScript(filePath, name, { ...request, openIfClosed: true })))) return 'live';
+    if (mac && (await mac.installed()) && answered(await askMac(mac, macWriteScript(filePath, name, { ...request, openIfClosed: true })))) return 'live';
     throw new Error(`${name} has columns of your own beside the table, and only Excel can move them along with it. Open ${name} in Excel, then sync again.`);
   }
   const names = existing ? sheetNames(existing) : null;
@@ -823,7 +835,7 @@ export async function setCellsNow(filePath: string, cells: readonly CellWrite[],
   } else if (platform === 'darwin') {
     const mac = deps.mac ?? macExcel;
     if (!(await mac.running())) return 'closed';
-    answer = await mac.run(macSetCellsScript(filePath, name, cells));
+    answer = await askMac(mac, macSetCellsScript(filePath, name, cells));
   } else return 'closed';
   if (answer === 'ok') return 'live';
   if (answer === 'not-open') return 'closed';
@@ -847,6 +859,20 @@ export function sha256(bytes: Uint8Array): string {
 export async function replaceWorkbook(filePath: string, next: Uint8Array, base: string, deps: WorkbookDeps = defaultDeps): Promise<'file' | 'changed' | 'open'> {
   const name = path.basename(filePath);
   if (next.length > MAX_WORKBOOK_BYTES) throw new Error(`${name} could not be updated: the new copy is too large.`);
+  // Excel is asked first: that can take seconds, and the hash must be checked right before the write,
+  // or a save made in the meantime would be lost.
+  const platform = deps.platform ?? 'win32';
+  if (platform === 'win32' && (await (deps.locked ?? isLocked)(filePath))) return 'open';
+  if (platform === 'darwin') {
+    const mac = deps.mac ?? macExcel;
+    if (await mac.running()) {
+      // Written only on a plain "not open": after "busy" or an error Excel may well hold the workbook.
+      const answer = await askMac(mac, macIsOpenScript(filePath, name));
+      if (answer === 'open') return 'open';
+      if (answer === 'busy') throw new Error(`Excel is busy (a cell in ${name} may be being edited). Try again in a moment.`);
+      if (answer !== 'not-open') throw new Error(`Excel could not update ${name}${answer.startsWith('error: ') ? `: ${answer.slice(7)}` : '.'}`);
+    }
+  }
   let current: Uint8Array;
   try {
     current = await deps.read(filePath);
@@ -855,22 +881,11 @@ export async function replaceWorkbook(filePath: string, next: Uint8Array, base: 
   }
   if (sha256(current) !== base) return 'changed';
   if (!keepsSheets(current, next)) throw new Error(`${name} could not be updated: the new copy is missing some of its sheets.`);
-  const platform = deps.platform ?? 'win32';
-  if (platform === 'win32' && (await (deps.locked ?? isLocked)(filePath))) return 'open';
-  if (platform === 'darwin') {
-    const mac = deps.mac ?? macExcel;
-    if (await mac.running()) {
-      // Written only on a plain "not open": after "busy" or an error Excel may well hold the workbook.
-      const answer = await mac.run(macIsOpenScript(filePath, name));
-      if (answer === 'open') return 'open';
-      if (answer === 'busy') throw new Error(`Excel is busy (a cell in ${name} may be being edited). Try again in a moment.`);
-      if (answer !== 'not-open') throw new Error(`Excel could not update ${name}${answer.startsWith('error: ') ? `: ${answer.slice(7)}` : '.'}`);
-    }
-  }
   try {
     await deps.write(filePath, next);
   } catch (err) {
-    if (LOCKED.has((err as NodeJS.ErrnoException).code ?? '')) return 'open';
+    // Only Windows refuses a write because Excel holds the file: elsewhere it is a permission problem.
+    if (platform === 'win32' && LOCKED.has((err as NodeJS.ErrnoException).code ?? '')) return 'open';
     throw new Error(`${name} could not be saved${err instanceof Error ? `: ${err.message}` : '.'}`);
   }
   return 'file';
@@ -1111,16 +1126,17 @@ Write-Output $result
 /** The client's file may be large (logos), but not without end: the page reads it too. */
 const MAX_SOURCE = 50 * 1024 * 1024;
 
-/** The client's register file, for the page to find the table in. */
-export async function readSource(filePath: string): Promise<Uint8Array> {
+/** The client's register file, for the page to find the table in, or a workbook picked for Quantity Link. */
+export async function readSource(filePath: string, use: 'register' | 'workbook' = 'register'): Promise<Uint8Array> {
   const name = path.basename(filePath);
+  const gone = use === 'register' ? `${name} is no longer where it was. Choose the client’s file again in the template.` : `${name} is no longer where it was. Choose it again.`;
   // One handle for the check and the read, so the file checked is the file read.
   const handle = await fs.open(filePath, 'r').catch(() => null);
-  if (!handle) throw new Error(`${name} is no longer where it was. Choose the client’s file again in the template.`);
+  if (!handle) throw new Error(gone);
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) throw new Error(`${name} is no longer where it was. Choose the client’s file again in the template.`);
-    if (stat.size > MAX_SOURCE) throw new Error(`${name} is too large to use as a register file.`);
+    if (!stat.isFile()) throw new Error(gone);
+    if (stat.size > MAX_SOURCE) throw new Error(use === 'register' ? `${name} is too large to use as a register file.` : `${name} is too large to link.`);
     return await handle.readFile();
   } finally {
     await handle.close();
@@ -1199,29 +1215,69 @@ export async function fillWorkbook(source: string, dest: string, fill: FillReque
   throw new Error(`Excel could not fill in ${from}${answer.startsWith('error: ') ? `: ${answer.slice(7)}` : '.'}`);
 }
 
-/** Workbooks the person chose in a Save dialog, by ID. Persisted by the caller. */
+/**
+ * What a workbook ID was granted for: `sync` (chosen in Sync to Excel's Save dialog), `source` (a
+ * client's blank register, only ever read) or `linked` (chosen for Quantity Link). A workbook chosen
+ * more than one way holds each.
+ */
+export type ExcelRole = 'sync' | 'source' | 'linked';
+
+/** The roles each IPC channel accepts (main.ts). `open` and `show` take any linked workbook. */
+export const EXCEL_NEEDS = {
+  write: ['sync'],
+  read: ['sync'],
+  readSource: ['source', 'linked'],
+  setCells: ['linked', 'sync'],
+  replace: ['linked', 'sync'],
+  fillSource: ['source'],
+} as const satisfies Record<string, readonly ExcelRole[]>;
+
+const ROLES: readonly ExcelRole[] = ['sync', 'source', 'linked'];
+
+/** Links saved without roles came from Sync to Excel or a client's register, which cannot be told apart. */
+const UNMARKED: readonly ExcelRole[] = ['sync', 'source'];
+
+/** Workbooks the person chose in a dialog, by ID. Persisted by the caller. */
 export class ExcelLinks {
   private paths: Map<string, string>;
+  private roles = new Map<string, Set<ExcelRole>>();
 
-  constructor(saved: Record<string, string> = {}) {
-    this.paths = new Map(Object.entries(saved).filter(([id, p]) => ID.test(id) && typeof p === 'string' && /\.xlsx$/i.test(p)));
+  /** `saved`: IDs to paths, and under `roles` (which older builds skip) IDs to roles. */
+  constructor(saved: Record<string, unknown> = {}) {
+    this.paths = new Map(Object.entries(saved).filter((e): e is [string, string] => ID.test(e[0]) && typeof e[1] === 'string' && /\.xlsx$/i.test(e[1])));
+    const roles = (saved.roles ?? {}) as Record<string, unknown>;
+    for (const id of this.paths.keys()) {
+      const had = roles[id];
+      this.roles.set(id, new Set(had === undefined ? UNMARKED : ROLES.filter((r) => Array.isArray(had) && had.includes(r))));
+    }
   }
 
-  add(filePath: string): string {
-    for (const [id, p] of this.paths) if (p === filePath) return id;
-    const id = `xl-${randomBytes(8).toString('hex')}`;
-    this.paths.set(id, filePath);
+  /** The workbook's ID, with `role` added to what it may be used for. */
+  add(filePath: string, role?: ExcelRole): string {
+    let id = [...this.paths].find(([, p]) => p === filePath)?.[0];
+    if (!id) {
+      id = `xl-${randomBytes(8).toString('hex')}`;
+      this.paths.set(id, filePath);
+      this.roles.set(id, new Set());
+    }
+    if (role) this.roles.get(id)!.add(role);
     return id;
   }
 
-  path(id: unknown): string {
+  /** Whether the ID was granted `role`. */
+  has(id: unknown, role: ExcelRole): boolean {
+    return typeof id === 'string' && !!this.roles.get(id)?.has(role);
+  }
+
+  /** The ID's path; with `needs`, only when it holds one of those roles. */
+  path(id: unknown, needs?: readonly ExcelRole[]): string {
     const p = typeof id === 'string' ? this.paths.get(id) : undefined;
-    if (!p) throw new Error('That workbook is no longer linked. Choose it again.');
+    if (!p || (needs && !needs.some((r) => this.has(id, r)))) throw new Error('That workbook is no longer linked. Choose it again.');
     return p;
   }
 
-  saved(): Record<string, string> {
-    return Object.fromEntries(this.paths);
+  saved(): Record<string, unknown> {
+    return { ...Object.fromEntries(this.paths), roles: Object.fromEntries([...this.roles].map(([id, r]) => [id, [...r]])) };
   }
 }
 
@@ -1229,7 +1285,7 @@ export class ExcelLinks {
 export async function loadExcelLinks(file: string): Promise<ExcelLinks> {
   const saved = await fs
     .readFile(file, 'utf8')
-    .then((t) => JSON.parse(t) as Record<string, string>)
+    .then((t) => JSON.parse(t) as Record<string, unknown>)
     .catch(() => ({}));
   return new ExcelLinks(saved);
 }
