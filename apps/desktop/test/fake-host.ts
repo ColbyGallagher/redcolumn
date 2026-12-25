@@ -3,6 +3,7 @@
 import { createHostKey } from '../src/host/certificate';
 import { HostError, type HostConfig, type HostSecrets } from '../src/host/config';
 import type { HostParts } from '../src/host/controller';
+import type { ServerCheck } from '../src/host/serverProcess';
 import type { AdminRequest, AdminResult, HostTls, ServerEnd, ServerHandle, ServerStatus } from '../src/host/server';
 import { FakeClock } from './fake-clock';
 
@@ -66,8 +67,10 @@ export class FakeHost {
   files = false;
   /** The `bin` each database was made with. */
   binDirs: string[] = [];
-  /** A process that is not ours, under the number in postmaster.pid. */
-  pid: number | null = null;
+  /** A live process under the number in postmaster.pid that is not our running PostgreSQL. */
+  stranger: ServerCheck | null = null;
+  /** How often a database was put aside. */
+  setAside = 0;
   /** The `bin` folders whose pg_ctl cannot be run. */
   brokenBins: string[] = [];
   /** `installed()` finds nothing, as with a damaged package or one antivirus holds. */
@@ -145,8 +148,15 @@ export class FakeHost {
       await this.step('endSetup');
       this.record = false;
     },
+    databaseUnopenable: async () => this.record && !this.config && !this.files && Boolean(this.database) && !this.secrets,
+    setAsideDatabase: async () => {
+      await this.step('setAsideDatabase');
+      this.setAside++;
+      this.database = null;
+    },
     loadOrCreateSecrets: async () => {
       await this.step('loadOrCreateSecrets');
+      if (!this.secrets && (this.database || this.files)) throw new HostError('secrets_missing');
       return (this.secrets ??= SECRETS);
     },
     readSecrets: async () => {
@@ -191,8 +201,12 @@ export class FakeHost {
     },
     chooseDatabasePort: async () => (this.database ? 5002 : 5001),
     serverPortFree: async (port) => !this.busyPorts.has(port),
-    postmasterPid: async () => this.pid ?? 42,
-    processAlive: () => this.pid !== null || this.postgresRunning,
+    postmasterPid: async () => {
+      await this.step('postmasterPid');
+      return 42;
+    },
+    processAlive: () => this.stranger !== null || this.postgresRunning,
+    checkPostmaster: async () => this.stranger ?? 'yes',
     startServer: async (_binDir, settings, tls) => {
       await this.step('startServer');
       const server = new FakeServer(this, settings, tls, this.behaviours.shift() ?? 'ready');

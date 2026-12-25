@@ -13,6 +13,7 @@ import type { ComponentErrorCode, InstallProgress } from './component';
 import { DATABASE_USER } from './pgClient';
 import { DATABASE_NAME, type StartOptions } from './postgres';
 import type { AdminRequest, AdminResult, HostTls, ServerFailureCode, ServerHandle } from './server';
+import type { ServerCheck } from './serverProcess';
 
 export interface Database {
   inspect(): Promise<'missing' | 'ready' | 'unknown'>;
@@ -35,6 +36,10 @@ export interface HostParts {
   /** Rejects unless the record is gone. */
   endSetup(): Promise<void>;
   loadOrCreateSecrets(): Promise<HostSecrets>;
+  /** An unfinished setup's database whose secrets are gone or cannot be read (config.ts). */
+  databaseUnopenable(): Promise<boolean>;
+  /** Renames such a database aside, never deleting it. */
+  setAsideDatabase(): Promise<void>;
   readSecrets(): Promise<HostSecrets>;
   /** `unsupported_path` for a folder PostgreSQL cannot work in. Creates nothing. */
   checkFolders(): Promise<void>;
@@ -49,9 +54,11 @@ export interface HostParts {
   writeDatabasePort(port: number): Promise<void>;
   chooseDatabasePort(): Promise<number>;
   serverPortFree(port: number): Promise<boolean>;
-  /** The number on the first line of postmaster.pid, and whether a process still has it. */
+  /** The number on the first line of postmaster.pid, `null` only if there is none, and whether a process still has it. */
   postmasterPid(): Promise<number | null>;
   processAlive(pid: number): boolean;
+  /** Whether that process is the server that wrote the file (serverProcess.ts). */
+  checkPostmaster(pid: number): Promise<ServerCheck>;
   startServer(binDir: string, settings: Record<string, string>, tls: HostTls): Promise<ServerHandle>;
   runAdmin(binDir: string, request: AdminRequest, options: { signal: AbortSignal; timeoutMs: number }): Promise<AdminResult>;
   /** Signs nothing in: asks `/readyz`, over TLS, after checking the key. Rejects unless it says ready. */
@@ -316,11 +323,29 @@ export class HostController {
         await this.tearDown();
         this.set({ phase: 'stopped' });
       } catch (err) {
-        if (err instanceof HostControlError) throw err;
+        if (err instanceof HostControlError) {
+          // Found once the lock was held: it goes again.
+          await this.tearDown();
+          this.set({ phase: 'stopped' });
+          throw err;
+        }
         await this.abandon(err, signal);
       }
     });
     return accountKept ? { ...state, accountKept } : state;
+  }
+
+  /** Stops what a setup left of a database nobody can open any more, and puts it aside. */
+  private async setAsideDatabase(signal: AbortSignal): Promise<void> {
+    const binDir = await this.install(signal);
+    const port = await this.parts.readDatabasePort().catch(() => null);
+    let failure: { error: unknown } | undefined;
+    // Without its password, the process alone proves the server ours.
+    if (port) await this.parts.database(binDir, '', port).stop().catch((error: unknown) => (failure = { error }));
+    signal.throwIfAborted();
+    if (await this.maybeRunning()) throw failure ? failure.error : new HostError('stop_failed');
+    await this.parts.setAsideDatabase();
+    signal.throwIfAborted();
   }
 
   private async setUpSteps(input: SetUpInput, signal: AbortSignal): Promise<boolean> {
@@ -332,10 +357,13 @@ export class HostController {
       return result;
     };
     await step(() => this.takeLock());
+    // Again: another copy of the app can have finished a setup while this one waited for the lock.
+    if (await step(() => parts.readConfig())) throw new HostControlError('already_set_up');
     // Before anything is made: what no record accounts for is never set up again.
     if (await step(() => this.orphaned())) throw new Failure('instance_exists');
     await step(() => parts.checkFolders());
     await step(() => parts.beginSetup());
+    if (await step(() => parts.databaseUnopenable())) await this.setAsideDatabase(signal);
     const secrets = await step(() => parts.loadOrCreateSecrets());
     const binDir = await this.install(signal);
     this.set({ phase: 'setting-up', step: 'database' });
@@ -578,10 +606,29 @@ export class HostController {
     this.running?.watch.abort();
     this.running = null;
     await this.stopServer();
-    await this.database?.stop();
+    try {
+      await this.database?.stop();
+    } catch (err) {
+      // Such as a pg_ctl that has gone: no failure when there is nothing left to stop.
+      if (await this.maybeRunning()) throw err;
+      this.hooks.log?.('stop_failed', codeOf(err));
+    }
     this.database = null;
     await this.lock?.release();
     this.lock = null;
+  }
+
+  /**
+   * Whether a PostgreSQL of ours may still be running: a live process has the number in
+   * postmaster.pid, and it is not clearly another's. What cannot be told counts as running.
+   */
+  private async maybeRunning(): Promise<boolean> {
+    try {
+      const pid = await this.parts.postmasterPid();
+      return pid !== null && this.parts.processAlive(pid) && (await this.parts.checkPostmaster(pid)) !== 'no';
+    } catch {
+      return true;
+    }
   }
 
   /**
@@ -614,8 +661,7 @@ export class HostController {
       }
     }
     // Not stopped while something may still be running. It is never ended by its number alone.
-    const pid = await parts.postmasterPid();
-    if (failure && pid !== null && parts.processAlive(pid)) throw failure.error;
+    if (failure && (await this.maybeRunning())) throw failure.error;
   }
 
   async stop(): Promise<HostState> {
@@ -641,10 +687,17 @@ export class HostController {
     });
   }
 
-  /** For quitting: calls off whatever is under way, stops everything and refuses what comes after. */
-  async shutdown(): Promise<HostState> {
+  /**
+   * For quitting: calls off whatever is under way, stops everything and refuses what comes after.
+   * The app quits whatever this says. `mayStillRun`: a server or PostgreSQL of this app may be left
+   * running, which is worth telling the person; the next start takes it over. A failure with nothing
+   * running, such as a damaged host.json, is not that, and neither is another copy of the app's host.
+   */
+  async shutdown(): Promise<HostState & { mayStillRun: boolean }> {
     this.closed = true;
-    return this.halt();
+    const state = await this.halt();
+    const others = state.failure?.code === 'instance_locked';
+    return { ...state, mayStillRun: !others && (this.server !== null || (await this.maybeRunning())) };
   }
 }
 

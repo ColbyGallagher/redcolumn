@@ -211,8 +211,12 @@ export async function writeHostConfig(paths: HostPaths, config: HostConfig): Pro
 
 /** Only that it is there counts, so a damaged one is as good as a whole one. */
 export async function setupPending(paths: HostPaths): Promise<boolean> {
+  return isThere(paths.setupJson);
+}
+
+async function isThere(file: string): Promise<boolean> {
   try {
-    await fs.lstat(paths.setupJson);
+    await fs.lstat(file);
     return true;
   } catch (err) {
     if (errorCode(err) === 'ENOENT') return false;
@@ -322,13 +326,40 @@ async function holdsData(dir: string): Promise<boolean> {
  * setup writes last, a database or stored files.
  */
 export async function instanceExists(paths: HostPaths): Promise<boolean> {
+  return (await isThere(paths.hostJson)) || (await holdsData(paths.pgdata)) || (await holdsData(paths.blobs));
+}
+
+/** New secrets may take the place of a file with one of these. */
+const REPLACEABLE: ReadonlySet<HostErrorCode> = new Set(['secrets_missing', 'secrets_undecryptable', 'secrets_damaged']);
+
+/**
+ * Whether setup stopped after it made the database, and the secrets that open it have since gone or
+ * cannot be read: setup.json there, no host.json, nothing stored. The server has never run, so there
+ * is nothing of anyone's in that database.
+ */
+export async function databaseUnopenable(paths: HostPaths, cipher: SecretCipher): Promise<boolean> {
+  if (!(await setupPending(paths)) || (await isThere(paths.hostJson))) return false;
+  if ((await holdsData(paths.blobs)) || !(await holdsData(paths.pgdata))) return false;
   try {
-    await fs.lstat(paths.hostJson);
-    return true;
+    await readSecrets(paths, cipher);
+    return false;
   } catch (err) {
-    if (errorCode(err) !== 'ENOENT') throw new HostError('instance_unreadable', errorCode(err));
+    if (err instanceof HostError && REPLACEABLE.has(err.code)) return true;
+    throw err;
   }
-  return (await holdsData(paths.pgdata)) || (await holdsData(paths.blobs));
+}
+
+/**
+ * Renames such a database aside, so that setup can make another. It is never deleted, and nothing
+ * happens to any other. Hold the instance lock, with its PostgreSQL stopped.
+ */
+export async function setAsideDatabase(paths: HostPaths, cipher: SecretCipher): Promise<void> {
+  if (!(await databaseUnopenable(paths, cipher))) return;
+  try {
+    await fs.rename(paths.pgdata, `${paths.pgdata}.unopenable-${randomBytes(8).toString('hex')}`);
+  } catch (err) {
+    throw new HostError('files_failed', errorCode(err));
+  }
 }
 
 /**
@@ -338,15 +369,14 @@ export async function instanceExists(paths: HostPaths): Promise<boolean> {
  *
  * Where there is no instance, a file that cannot be decrypted, or is damaged, would block setup for
  * good. It is renamed aside, never deleted, and new secrets are made. A database that setup did not
- * finish, but did put in place, counts as an instance: the error stays until that is removed.
+ * finish, but did put in place, counts as an instance: see setAsideDatabase.
  */
 export async function loadOrCreateSecrets(paths: HostPaths, cipher: SecretCipher): Promise<HostSecrets> {
   let unusable = false;
   try {
     return await readSecrets(paths, cipher);
   } catch (err) {
-    const replaceable: HostErrorCode[] = ['secrets_missing', 'secrets_undecryptable', 'secrets_damaged'];
-    if (!(err instanceof HostError) || !replaceable.includes(err.code)) throw err;
+    if (!(err instanceof HostError) || !REPLACEABLE.has(err.code)) throw err;
     unusable = err.code !== 'secrets_missing';
     if (await instanceExists(paths)) throw err;
   }

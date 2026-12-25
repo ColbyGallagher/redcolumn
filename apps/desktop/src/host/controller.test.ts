@@ -444,6 +444,141 @@ describe('stopping with a damaged package', () => {
   });
 });
 
+describe('whether PostgreSQL may still be running', () => {
+  /** The app ended, pg_ctl is gone, and another process has PostgreSQL's old number. */
+  for (const [check, phase] of [['no', 'stopped'], ['unknown', 'failed'], ['yes', 'failed']] as const) {
+    test(`a leftover number that is checked as ${check} is ${phase}`, async () => {
+      const { world, open } = await running();
+      killApp(world);
+      world.damaged = true;
+      world.brokenBins = [path.join('/postgres/17.12-1', 'bin')];
+      world.postgresRunning = false;
+      world.stranger = check;
+      assert.equal((await open().controller.stop()).phase, phase);
+    });
+  }
+
+  test('a pg_ctl that has gone does not fail a stop when nothing runs', async () => {
+    const { world, controller } = await running();
+    world.brokenBins = ['/pg/bin'];
+    world.postgresRunning = false;
+    assert.equal((await controller.stop()).phase, 'stopped');
+    assert.equal(world.lockHeld, false);
+  });
+
+  test('a pg_ctl that has gone fails the stop while PostgreSQL runs', async () => {
+    const { world, controller } = await running();
+    world.brokenBins = ['/pg/bin'];
+    assert.equal(failure(await controller.stop()), 'status_failed');
+    assert.equal(world.lockHeld, true);
+  });
+
+  test('a postmaster.pid that cannot be read counts as running', async () => {
+    const { world, controller } = await running();
+    world.brokenBins = ['/pg/bin'];
+    world.postgresRunning = false;
+    world.failing('postmasterPid', new HostError('files_failed'));
+    assert.equal(failure(await controller.stop()), 'status_failed');
+  });
+});
+
+describe('what quitting reports', () => {
+  test('nothing left after a clean stop', async () => {
+    const { controller } = await running();
+    assert.deepEqual(await controller.shutdown(), { phase: 'stopped', mayStillRun: false });
+  });
+
+  test('a PostgreSQL that would not stop', async () => {
+    const { world, controller } = await running();
+    world.failing('postgres.stop', new HostError('stop_failed'));
+    assert.equal((await controller.shutdown()).mayStillRun, true);
+  });
+
+  test('not the PostgreSQL of another copy of the app', async () => {
+    const { world, open } = await running();
+    const other = open().controller;
+    const state = await other.shutdown();
+    assert.equal(failure(state), 'instance_locked');
+    assert.equal(state.mayStillRun, false);
+    assert.equal(world.postgresRunning, true);
+  });
+
+  test('not files that are wrong while nothing runs', async () => {
+    for (const damage of ['lost', 'damaged'] as const) {
+      const { world, controller } = host();
+      await controller.setUp(INPUT);
+      if (damage === 'lost') world.config = null;
+      else world.failing('readConfig', new HostError('config_damaged'), 9);
+      const state = await controller.shutdown();
+      assert.equal(failure(state), damage === 'lost' ? 'instance_exists' : 'config_damaged');
+      assert.equal(state.mayStillRun, false, damage);
+    }
+  });
+});
+
+describe('secrets lost before setup finished', () => {
+  /** Setup made the database and failed, and secrets.bin went. */
+  async function unfinished() {
+    const h = host();
+    h.world.failing('writeConfig', new HostError('config_write_failed'));
+    await h.controller.setUp(INPUT);
+    h.world.secrets = null;
+    h.world.log.length = 0;
+    return h;
+  }
+
+  test('puts the database aside and sets up anew, stopping a leftover PostgreSQL first', async () => {
+    for (const leftover of [false, true]) {
+      const { world, controller } = await unfinished();
+      world.postgresRunning = leftover;
+      assert.equal((await controller.setUp(INPUT)).phase, 'stopped');
+      assert.equal(world.setAside, 1);
+      assert.ok(world.log.indexOf('postgres.stop') < world.log.indexOf('setAsideDatabase'));
+      assert.equal(world.processes, 0);
+      assert.equal((await controller.start()).phase, 'running');
+    }
+  });
+
+  test('leaves the database where it is while PostgreSQL may still run', async () => {
+    const { world, controller } = await unfinished();
+    world.postgresRunning = true;
+    world.failing('postgres.stop', new HostError('server_unproven'), 9);
+    assert.equal(failure(await controller.setUp(INPUT)), 'server_unproven');
+    assert.equal(world.setAside, 0);
+    assert.ok(world.database);
+  });
+
+  test('goes ahead when the number belongs to another program', async () => {
+    const { world, controller } = await unfinished();
+    world.stranger = 'no';
+    world.failing('postgres.stop', new HostError('server_unproven'));
+    assert.equal((await controller.setUp(INPUT)).phase, 'stopped');
+    assert.equal(world.setAside, 1);
+  });
+
+  test('never with stored files', async () => {
+    const { world, controller } = await unfinished();
+    world.files = true;
+    assert.equal(failure(await controller.setUp(INPUT)), 'secrets_missing');
+    assert.equal(world.setAside, 0);
+  });
+});
+
+test('a setup another copy of the app finished while the lock was waited for is left alone', async () => {
+  const { world, controller } = host();
+  const release = world.holding('lock');
+  const setup = controller.setUp(INPUT);
+  await until(world, () => world.log.includes('lock'));
+  const other = host();
+  await other.controller.setUp(INPUT);
+  Object.assign(world, { config: other.world.config, database: other.world.database, secrets: other.world.secrets });
+  release();
+  await assert.rejects(setup, { code: 'already_set_up' });
+  assert.equal(controller.state().phase, 'stopped');
+  assert.equal(world.lockHeld, false);
+  assert.ok(!world.log.includes('beginSetup'));
+});
+
 test('a late initialize() leaves newer state alone', async () => {
   for (const then of ['setUp', 'start'] as const) {
     const { world, controller } = host();
