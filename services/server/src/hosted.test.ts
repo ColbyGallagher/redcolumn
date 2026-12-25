@@ -240,16 +240,28 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
     });
   });
 
-  /** The fingerprint of the certificate served, which has to verify against one of `ca`. */
-  function certificateAt(port: number, ca: string[]): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const socket = tlsConnect({ host: '127.0.0.1', port, ca }, () => {
-        resolve(new X509Certificate(socket.getPeerCertificate().raw).fingerprint256);
-        socket.end();
-      });
-      socket.on('error', reject);
-      socket.setTimeout(10_000, () => socket.destroy(new Error('no handshake')));
-    });
+  /**
+   * The fingerprint of the certificate served, which has to be one of `expected`. Each is tried alone:
+   * they share a name, and of two authorities with one name OpenSSL may look at the wrong one only.
+   */
+  async function certificateAt(port: number, expected: string[]): Promise<string> {
+    let refused: unknown;
+    for (const cert of expected) {
+      try {
+        return await new Promise((resolve, reject) => {
+          const socket = tlsConnect({ host: '127.0.0.1', port, ca: cert }, () => {
+            resolve(new X509Certificate(socket.getPeerCertificate().raw).fingerprint256);
+            socket.end();
+          });
+          socket.on('error', reject);
+          socket.setTimeout(10_000, () => socket.destroy(new Error('no handshake')));
+        });
+      } catch (err) {
+        if (!['DEPTH_ZERO_SELF_SIGNED_CERT', 'CERT_SIGNATURE_FAILURE'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+        refused = err;
+      }
+    }
+    throw refused;
   }
 
   describe('its certificate', () => {
