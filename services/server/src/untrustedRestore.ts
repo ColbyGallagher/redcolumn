@@ -108,6 +108,12 @@ export async function createRestoreRole(pool: pg.Pool, databaseUrl: string): Pro
   return { databaseUrl: url.toString(), drop };
 }
 
+/**
+ * Whether pg_restore failed because the role may not do what it was asked: PostgreSQL's own words, as it
+ * writes them. A disk that refuses the server says "Permission denied", which is no sign of the dump.
+ */
+export const refusedByRole = (stderr: string): boolean => /ERROR: +(permission denied|must be (superuser|owner|a member))/.test(stderr);
+
 /** Takes the foreign keys off for the load, which is not in their order. Putting them back checks every row. */
 async function withoutForeignKeys(pool: pg.Pool, load: () => Promise<void>): Promise<void> {
   const { rows } = await pool.query<{ table: string; name: string; definition: string }>(
@@ -156,7 +162,7 @@ export async function restoreUntrusted(databaseUrl: string, dumpFile: string, op
         { env, maxBuffer: OUTPUT_LIMIT, windowsHide: true },
       ).catch((err: Error & { stderr?: string }) => {
         // Only SQL of the dump's own can ask for something the role may not do.
-        throw /permission denied|must be (superuser|owner|a member)/i.test(err.stderr ?? '') ? notTrusted('the role was refused') : err;
+        throw refusedByRole(err.stderr ?? '') ? notTrusted('the role was refused') : err;
       });
     });
   } finally {

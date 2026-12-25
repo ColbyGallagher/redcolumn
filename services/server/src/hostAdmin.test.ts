@@ -22,7 +22,7 @@ import {
 import { createLogger } from './logger.ts';
 import { listMigrationFiles, runMigrations } from './migrate.ts';
 import { databaseProxy, IMPOSTORS } from './testImpostor.ts';
-import { createRestoreRole, ENDED_BY_RESTORE, KEPT_BY_RESTORE, restoreUntrusted } from './untrustedRestore.ts';
+import { createRestoreRole, ENDED_BY_RESTORE, KEPT_BY_RESTORE, refusedByRole, restoreUntrusted } from './untrustedRestore.ts';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -1220,6 +1220,12 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       });
     });
   }
+
+  it("tells PostgreSQL's refusal of the role from a disk that refuses the server", () => {
+    assert.equal(refusedByRole('pg_restore: error: could not execute query: ERROR:  permission denied to COPY to or from an external program'), true);
+    assert.equal(refusedByRole('pg_restore: error: could not execute query: ERROR:  must be owner of table users'), true);
+    assert.equal(refusedByRole('pg_restore: error: COPY failed: ERROR:  could not extend file "base/5/16399": Permission denied'), false);
+  });
 
   // Last: it leaves the database looking as a newer version would.
   it('reports a database from a newer version and leaves it alone', async () => {
