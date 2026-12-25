@@ -518,6 +518,9 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('servers:remove', (server) => servers.remove(str(server)));
   handle('servers:select', (server) => servers.select(server === null || server === undefined ? null : str(server)));
   handle('servers:sign-in', (server) => servers.signIn(str(server)));
+  // In-app sign-in, for hosted servers only (DesktopServers checks). Tokens stay here: the page is told who signed in.
+  handle('servers:sign-in-direct', (server, email, password) => servers.signInDirect(str(server), str(email), str(password)));
+  handle('servers:sign-in-code', (server, challengeToken, code) => servers.signInCode(str(server), str(challengeToken), str(code)));
   handle('servers:sign-out', (server) => servers.signOut(str(server)));
   handle('servers:locate', (server) => servers.locate(str(server)));
   handle('servers:access-token', (server, forceRefresh) => servers.getAccessToken(str(server), { forceRefresh: forceRefresh === true }));

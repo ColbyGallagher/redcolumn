@@ -493,6 +493,108 @@ test('an out-of-date message from another window changes nothing once the server
   assert.equal(workspace.userId, 'ada');
 });
 
+const OFFICE = 'https://office.example';
+const SITE = 'https://site.example';
+const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+/** A desktop window on the server at `origin`, where Ada's id is `id`. Messages arrive as tasks, as a BroadcastChannel's do. */
+async function desktopWindow(origin: string, id: string, channel: SessionChannel) {
+  const server = fakeServer();
+  server.user = user(id, 'Ada Admin');
+  const workspace = new ServerWorkspace(undefined, undefined, channel);
+  workspace.configureDesktopServer({ server: { storageKey: origin, origin }, fetchImpl: server.fetch });
+  await workspace.activate();
+  return { server, workspace };
+}
+
+function slowChannels(): [SessionChannel, SessionChannel, unknown[]] {
+  const posted: unknown[] = [];
+  const ends: SessionChannel[] = [0, 1].map((i) => ({
+    onmessage: null,
+    postMessage: (message: unknown) => {
+      posted.push(message);
+      setTimeout(() => ends[1 - i]!.onmessage?.({ data: message }), 0);
+    },
+  }));
+  return [ends[0]!, ends[1]!, posted];
+}
+
+test('windows on two servers take no notice of who is signed in on the other', async () => {
+  const [a, b] = slowChannels();
+  const office = await desktopWindow(OFFICE, 'ada', a);
+  const site = await desktopWindow(SITE, 'ada-at-site', b);
+  await wait();
+  assert.equal(office.workspace.userId, 'ada');
+  assert.equal(site.workspace.userId, 'ada-at-site');
+  assert.ok(office.server.asked.filter((path) => path === '/auth/me').length <= 1);
+  assert.ok(site.server.asked.filter((path) => path === '/auth/me').length <= 1);
+});
+
+test('a message naming no server, from an older window, is ignored by a desktop window on one', async () => {
+  const [a, b] = slowChannels();
+  const office = await desktopWindow(OFFICE, 'ada', a);
+  const asked = office.server.asked.length;
+  b.postMessage({ userId: null });
+  b.postMessage({ userId: 'ada-at-site' });
+  await wait();
+  assert.equal(office.workspace.userId, 'ada');
+  assert.equal(office.server.asked.length, asked);
+});
+
+test('a message naming no server is still heard in a browser, where every window has the one server', async () => {
+  const server = fakeServer();
+  server.user = ADA;
+  const [a, b] = slowChannels();
+  const workspace = new ServerWorkspace(server.fetch, undefined, a);
+  await workspace.activate();
+  server.user = BEN;
+  b.postMessage({ userId: 'ben' });
+  await wait();
+  assert.equal(workspace.userId, 'ben');
+});
+
+test('a window told its session on this server has ended drops its copy without waiting for the server', async () => {
+  const { MemoryCacheBackend, OfflineCache } = await import('./offlineCache.ts');
+  const cache = new OfflineCache(OFFICE, new MemoryCacheBackend());
+  const [a, b] = slowChannels();
+  const server = fakeServer();
+  server.user = ADA;
+  const workspace = new ServerWorkspace(server.fetch, undefined, a, null, cache);
+  workspace.configureDesktopServer({ server: { storageKey: OFFICE, origin: OFFICE }, fetchImpl: server.fetch });
+  await workspace.activate();
+  await wait();
+  assert.notEqual(await cache.loadList('ada'), null);
+  server.reachable = false;
+  b.postMessage({ userId: null, server: OFFICE });
+  await wait();
+  assert.equal(workspace.getSnapshot().phase, 'signed-out');
+  assert.equal(await cache.loadList('ada'), null);
+});
+
+test('a sign-out heard of after someone signed in again does not leave the window signed out', async () => {
+  const [a, b] = slowChannels();
+  const { server, workspace } = await desktopWindow(OFFICE, 'ada', a);
+  await wait();
+  server.hold.add('/auth/me');
+  b.postMessage({ userId: null, server: OFFICE });
+  await wait();
+  assert.equal(workspace.getSnapshot().phase, 'signed-out', 'until the server says');
+  server.release('/auth/me');
+  await wait();
+  assert.equal(workspace.userId, 'ada');
+});
+
+test('what was last said of one server is said again of the next', async () => {
+  const [a, , posted] = slowChannels();
+  const { server, workspace } = await desktopWindow(OFFICE, 'ada', a);
+  workspace.configureDesktopServer({ server: { storageKey: SITE, origin: SITE }, fetchImpl: server.fetch });
+  await workspace.activate();
+  assert.deepEqual(posted, [
+    { userId: 'ada', server: OFFICE },
+    { userId: 'ada', server: SITE },
+  ]);
+});
+
 test('work begun for one person sends nothing unless they are the one signed in', async () => {
   const { server, workspace } = await signedIn();
   const asAda = workspace.fetchAs('ada');
@@ -1205,6 +1307,25 @@ test('a server that stops answering while the app is open marks what is shown as
 const DAY = 24 * 60 * 60 * 1000;
 
 /** A workspace over a cache whose clock is the test's, so time can move between starting and restarting. */
+test('a sign-out that ends after the window has changed server drops the old server’s copy', async () => {
+  const { MemoryCacheBackend, OfflineCache } = await import('./offlineCache.ts');
+  const server = fakeServer();
+  server.user = ADA;
+  const cache = new OfflineCache('https://office.example', new MemoryCacheBackend());
+  const workspace = new ServerWorkspace(server.fetch, undefined, null, null, cache);
+  const connect = (origin: string, signOut?: () => Promise<void>) =>
+    workspace.configureDesktopServer({ server: { storageKey: origin, origin }, fetchImpl: server.fetch, signOut });
+  connect('https://office.example', async () => connect('https://site.example'));
+  await workspace.activate();
+  await settled();
+  assert.notEqual(await cache.loadList('ada'), null);
+
+  await workspace.signOut('https://office.example');
+  await settled();
+  assert.equal(await cache.loadList('ada'), null);
+  assert.equal(await cache.whoWasSignedIn(), null);
+});
+
 async function agingWorkspace(backend?: import('./offlineCache.ts').CacheBackend) {
   const { MemoryCacheBackend, OfflineCache } = await import('./offlineCache.ts');
   const server = fakeServer();

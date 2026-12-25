@@ -65,6 +65,11 @@ export interface ServerConfig {
   /** Only the operator turns this on. Null leaves AI placement off: nothing is sent anywhere. */
   aiPlacement: AiPlacementConfig | null;
   autoMigrate: boolean;
+  /**
+   * Lets the desktop app sign in by posting the password to the server, for a server whose
+   * certificate the system browser would refuse. Off by default.
+   */
+  desktopDirectAuth: boolean;
   /** Root directory for local disk blob storage. */
   blobDir: string;
   /** Optional directory containing the built web app static bundle. */
@@ -340,6 +345,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const smtp = parseSmtpConfig(env);
   const aiPlacement = parseAiPlacementConfig(env);
   const autoMigrate = parseBoolean('AUTO_MIGRATE', env.AUTO_MIGRATE, true);
+  const desktopDirectAuth = parseBoolean('DESKTOP_DIRECT_AUTH', env.DESKTOP_DIRECT_AUTH, false);
   const blobDir = resolve(env.BLOB_DIR?.trim() || './data/blobs');
   const webDistDir = env.WEB_DIST_DIR?.trim() || null;
   const rawPublicOrigin = env.PUBLIC_ORIGIN?.trim();
@@ -375,6 +381,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     smtp,
     aiPlacement,
     autoMigrate,
+    desktopDirectAuth,
     blobDir,
     webDistDir,
     publicOrigin,

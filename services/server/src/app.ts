@@ -22,6 +22,7 @@ import {
   DESKTOP_PUBLIC_AUTH_PATHS,
   registerDesktopAuthRoutes,
 } from './desktopAuth.ts';
+import { registerDesktopDirectRoutes } from './desktopDirectAuth.ts';
 import { registerAccountRoutes } from './accountRoutes.ts';
 import { httpPlacementProvider, type PlacementProvider } from './aiPlacement.ts';
 import { registerAiPlacementRoute } from './aiPlacementRoute.ts';
@@ -329,7 +330,8 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       mode: 'server' as const,
       origin: resolveRequestOrigin(request, config),
       version: SERVER_VERSION,
-      auth: { local: true },
+      // Said only when it is on: no `desktopDirect` means the app signs in through the system browser.
+      auth: config.desktopDirectAuth ? { local: true, desktopDirect: true } : { local: true },
       authProviders: config.oidc
         ? [{ id: config.oidc.providerId, kind: 'oidc' as const, name: config.oidc.displayName }]
         : [],
@@ -576,6 +578,17 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       totpKeys,
       closeSession: (sessionId) => ws.closeSession(sessionId),
     });
+
+    if (config.desktopDirectAuth) {
+      registerDesktopDirectRoutes(auth, {
+        config,
+        db,
+        totpKeys,
+        notifications: options.notifications,
+        emailTransport,
+        logger,
+      });
+    }
 
     registerOidcRoutes(auth, {
       config,
