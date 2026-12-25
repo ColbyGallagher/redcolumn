@@ -29,6 +29,8 @@ export type ReasonCode =
   | 'folder_mismatch'
   /** The backup folder chosen is inside the host's own data, or holds it. */
   | 'folder_in_data'
+  /** A message between the app and the backup process was not understood. */
+  | 'invalid_request'
   /** The backup process ended part way. */
   | 'process_crashed';
 

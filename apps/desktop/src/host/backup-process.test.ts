@@ -1,6 +1,7 @@
 // The messages between the main process (backup-client.ts) and the backup process (backup-worker.ts),
 // over a channel in memory: what crosses it is copied, as between processes.
 import assert from 'node:assert/strict';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { RECOVERY_KEY, tempFolder } from '../../test/backup-helpers';
@@ -18,7 +19,7 @@ interface Wired extends Child {
   killed: boolean;
 }
 
-function wire(open: Parameters<typeof serveBackups>[1]): Wired {
+function wire(open: Parameters<typeof serveBackups>[1], beatMs?: number): Wired {
   let toWorker: (message: unknown) => void = () => {};
   let toMain: (message: unknown) => void = () => {};
   let exit = () => {};
@@ -43,12 +44,13 @@ function wire(open: Parameters<typeof serveBackups>[1]): Wired {
   serveBackups(
     { post: (message) => void (!child.killed && toMain(structuredClone(message))), onMessage: (listener) => void (toWorker = listener) },
     open,
+    beatMs,
   );
   return child;
 }
 
 /** The channel's kill stops nothing, so only a test with a stub may give up on a call quickly. */
-async function setUp(t: TestContext, stub?: Partial<Runner>, graceMs?: number) {
+async function setUp(t: TestContext, stub?: Partial<Runner>, graceMs?: number, stallMs?: number) {
   const root = tempFolder(t);
   const { paths, drive } = await layout(root);
   const started: Wired[] = [];
@@ -60,6 +62,7 @@ async function setUp(t: TestContext, stub?: Partial<Runner>, graceMs?: number) {
     },
     { paths, admin: { node: process.execPath, args: [join(root, 'host-admin.mjs')] } },
     graceMs,
+    stallMs,
   );
   return { client, drive, started };
 }
@@ -148,4 +151,137 @@ test('messages that are not right are ignored', () => {
   assert.equal(parseReply({ id: 1 }), null);
   assert.equal(parseReply({ id: 1, reason: { code: 1, at: 'backup' } }), null);
   assert.equal(parseReply({ id: 1, progress: { step: 'unknown' } }), null);
+});
+
+const code = (expected: string) => (err: unknown) => (assert.equal((err as RunnerError).reason?.code, expected, String(err)), true);
+const chosen = (drive: string) => ({ parent: drive, backupKey: BACKUP_KEY, recoveryKey: RECOVERY_KEY });
+const ops = (child: Wired) => child.posted.flatMap((m) => (m as { op?: string }).op ?? []);
+
+test('a call the process does not take is answered', async (t) => {
+  const { client, drive, started } = await setUp(t);
+  await client.setUp(chosen(drive));
+  await assert.rejects(client.backUp(request({ settings: {} })), code('invalid_request'));
+  // The next one is not held up behind it.
+  await client.backUp(request());
+  assert.equal(started.length, 1);
+});
+
+test('after a hello the process refuses, every call is answered', async (t) => {
+  const root = tempFolder(t);
+  const { paths } = await layout(root);
+  const client = new BackupClient(
+    () => wire(() => assert.fail('nothing to open')),
+    { paths, admin: { node: 'relative', args: [] } },
+  );
+  await assert.rejects(client.list(BACKUP_KEY), code('invalid_request'));
+  await assert.rejects(client.status(), code('invalid_request'));
+});
+
+test('a backup waits for a listing that is being made', async (t) => {
+  const { client, drive } = await setUp(t);
+  await client.setUp(chosen(drive));
+  const listing = client.list(BACKUP_KEY);
+  const made = client.backUp(request({ kind: 'manual' }));
+  assert.deepEqual(await listing, []);
+  await made;
+});
+
+test('closing drops what waits, and starts nothing', async (t) => {
+  const { client, started } = await setUp(t, { verify: () => new Promise<never>(() => {}) });
+  const running = assert.rejects(client.verify(BACKUP_KEY), code('process_crashed'));
+  const queued = assert.rejects(client.backUp(request({ kind: 'before-update' })), code('cancelled'));
+  client.close();
+  await Promise.all([running, queued]);
+  assert.equal(started.length, 1);
+  assert.deepEqual(ops(started[0]!), ['verify']);
+});
+
+test('a scheduled backup does not wait behind another kind', async (t) => {
+  const { client, drive, started } = await setUp(t);
+  await client.setUp(chosen(drive));
+  const update = client.backUp(request({ kind: 'before-update' }));
+  await assert.rejects(client.backUp(request()), code('busy'));
+  await update;
+  assert.equal(ops(started[0]!).filter((op) => op === 'backUp').length, 1);
+});
+
+test('each caller of a joined backup has its own progress and cancel', async (t) => {
+  const { client, drive, started } = await setUp(t);
+  await client.setUp(chosen(drive));
+  const stays: string[] = [];
+  const leaves: string[] = [];
+  const first = client.backUp(request(), { onProgress: (p) => stays.push(p.step) });
+  const controller = new AbortController();
+  const second = client.backUp(request(), {
+    signal: controller.signal,
+    onProgress: (p) => {
+      leaves.push(p.step);
+      controller.abort();
+    },
+  });
+  await assert.rejects(second, code('cancelled'));
+  await first;
+  assert.ok(stays.includes('checking'), stays.join());
+  assert.deepEqual(leaves, ['preparing']);
+  assert.ok(!ops(started[0]!).includes('cancel'));
+});
+
+test('a joined backup is cancelled when every caller has', async (t) => {
+  const { client, drive } = await setUp(t);
+  await client.setUp(chosen(drive));
+  const controllers = [new AbortController(), new AbortController()];
+  const calls = controllers.map((c) => assert.rejects(client.backUp(request(), { signal: c.signal }), code('cancelled')));
+  controllers.forEach((c) => c.abort());
+  await Promise.all(calls);
+});
+
+test('a reply that is not what the call returns is refused', async (t) => {
+  const { client } = await setUp(t, { list: async () => 'nonsense' as never, status: async () => ({ folder: 1 }) as never });
+  await assert.rejects(client.list(BACKUP_KEY), code('invalid_request'));
+  await assert.rejects(client.status(), code('invalid_request'));
+  assert.equal(parseReply({ id: 1, reason: { code: 'no_such_reason', at: 'backup' } }), null);
+});
+
+test('a process that stops moving is ended', async (t) => {
+  const { client, started } = await setUp(t, { list: () => new Promise<never>(() => {}) }, 50, 100);
+  await assert.rejects(client.list(BACKUP_KEY), code('folder_unreachable'));
+  assert.ok(started[0]!.killed);
+});
+
+test('a long call that reports activity is left alone', async (t) => {
+  const root = tempFolder(t);
+  const { paths } = await layout(root);
+  const open: Parameters<typeof serveBackups>[1] = (_hello, onActivity) =>
+    ({
+      async list() {
+        for (let i = 0; i < 20; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          onActivity();
+        }
+        return [];
+      },
+    }) as unknown as Runner;
+  const client = new BackupClient(() => wire(open, 0), { paths, admin: { node: process.execPath, args: [] } }, 50, 200);
+  assert.deepEqual(await client.list(BACKUP_KEY), []);
+});
+
+test('the real runner reports activity, and clears staging as it starts', async (t) => {
+  const root = tempFolder(t);
+  const { paths, drive } = await layout(root);
+  await mkdir(join(paths.staging, 'backup-old'), { recursive: true });
+  await writeFile(join(paths.staging, 'backup-old', 'database.dump'), 'plain text');
+  let beats = 0;
+  const client = new BackupClient(
+    () => {
+      const child = wire(undefined, 0);
+      const listen = child.onMessage.bind(child);
+      child.onMessage = (listener) => listen((message) => (((message as { alive?: boolean }).alive && beats++), listener(message)));
+      return child;
+    },
+    { paths, admin: { node: process.execPath, args: [join(root, 'host-admin.mjs')] } },
+  );
+  await client.setUp(chosen(drive));
+  assert.ok(beats > 0);
+  assert.deepEqual(await readdir(paths.staging), []);
+  client.close();
 });

@@ -7,7 +7,7 @@ import type { AdminProgram } from './backup-dump';
 import { KEY_BYTES } from './backup-format';
 import { BACKUP_KINDS } from './backup-manifest';
 import type { Reason, ReasonCode } from './backup-reason';
-import type { Progress, RunnerPaths, RunRequest, Step } from './backup-runner';
+import type { Progress, RunnerPaths, RunRequest, SetUpRequest, Step } from './backup-runner';
 import { RECOVERY_KEY_BYTES } from './recovery-key';
 
 /** The first message, once. */
@@ -19,8 +19,8 @@ export interface Hello {
 
 /** A call, without its id. */
 export type Call =
-  | { op: 'status'; backupKey?: Uint8Array }
-  | { op: 'setUp'; parent: string; backupKey: Uint8Array; recoveryKey: Uint8Array }
+  | { op: 'status'; backupKey?: Uint8Array; expectedFolder?: string }
+  | ({ op: 'setUp' } & Omit<SetUpRequest, 'backupKey' | 'recoveryKey'> & { backupKey: Uint8Array; recoveryKey: Uint8Array })
   | ({ op: 'backUp' } & Omit<RunRequest, 'backupKey'> & { backupKey: Uint8Array })
   | { op: 'list'; backupKey: Uint8Array }
   | { op: 'verify'; backupKey: Uint8Array }
@@ -31,7 +31,12 @@ export type Op = Call['op'];
 
 export type ToWorker = Hello | (Call & { id: number }) | { op: 'cancel'; id: number };
 
-export type FromWorker = { id: number; progress: Progress } | { id: number; value: unknown } | { id: number; reason: Reason };
+export type FromWorker =
+  | { id: number; progress: Progress }
+  /** Something was read or written: the call is not stuck. */
+  | { id: number; alive: true }
+  | { id: number; value: unknown }
+  | { id: number; reason: Reason };
 
 type Fields = Record<string, unknown>;
 type Check = (value: unknown) => boolean;
@@ -44,9 +49,11 @@ const isCount: Check = (v) => Number.isSafeInteger(v) && (v as number) >= 0 && (
 
 const key = isBytes(KEY_BYTES);
 
+const optional = (check: Check): Check => (v) => v === undefined || check(v);
+
 const CALLS: Record<Op, Record<string, Check>> = {
-  status: { backupKey: (v) => v === undefined || key(v) },
-  setUp: { parent: isPath, backupKey: key, recoveryKey: isBytes(RECOVERY_KEY_BYTES) },
+  status: { backupKey: optional(key), expectedFolder: optional(isText) },
+  setUp: { parent: isPath, backupKey: key, recoveryKey: isBytes(RECOVERY_KEY_BYTES), replaceDamagedState: optional((v) => typeof v === 'boolean') },
   backUp: {
     backupKey: key,
     databaseUrl: isText,
@@ -55,6 +62,7 @@ const CALLS: Record<Op, Record<string, Check>> = {
     settings: (v) => isRecord(v) && Object.values(v).every((s) => typeof s === 'string') && isText(v.tlsPrivateKey) && isText(v.totpEncryptionKey),
     kind: (v) => BACKUP_KINDS.includes(v as never),
     retention: (v) => isRecord(v) && isCount(v.keepDaily) && isCount(v.keepWeekly),
+    expectedFolder: optional(isText),
   },
   list: { backupKey: key },
   verify: { backupKey: key },
@@ -66,7 +74,7 @@ export function isHello(message: unknown): message is Hello {
   if (!isRecord(message) || message.type !== 'hello' || !isRecord(message.paths) || !isRecord(message.admin)) return false;
   const { paths, admin } = message;
   return (
-    ['stateFile', 'blobDir', 'staging'].every((name) => isPath(paths[name])) &&
+    ['dataDir', 'stateFile', 'blobDir', 'staging'].every((name) => isPath(paths[name])) &&
     isPath(admin.node) &&
     Array.isArray(admin.args) &&
     admin.args.every(isText)
@@ -84,15 +92,89 @@ export function parseCall(message: unknown): (Call & { id: number }) | { op: 'ca
 
 const STEPS: Step[] = ['preparing', 'dumping', 'encrypting', 'cleaning', 'checking'];
 
+// A record, so that a new code cannot be left out.
+const REASONS: Record<ReasonCode, true> = {
+  folder_unreachable: true,
+  folder_not_writable: true,
+  folder_not_ours: true,
+  disk_full: true,
+  file_too_large: true,
+  file_locked: true,
+  io_error: true,
+  busy: true,
+  cancelled: true,
+  wrong_key: true,
+  wrong_recovery_key: true,
+  damaged: true,
+  repo_damaged: true,
+  repo_mixed: true,
+  missing: true,
+  newer_version: true,
+  source_invalid: true,
+  destination_not_empty: true,
+  destination_in_backup: true,
+  too_large: true,
+  share_sign_in: true,
+  not_set_up: true,
+  database_unavailable: true,
+  dump_failed: true,
+  files_missing: true,
+  tools_unavailable: true,
+  state_unreadable: true,
+  state_write_failed: true,
+  state_lost: true,
+  folder_in_data: true,
+  process_crashed: true,
+  invalid_request: true,
+};
+
+const isString: Check = (v) => typeof v === 'string';
+const isTextOrNull: Check = (v) => v === null || isString(v);
+const isNumber: Check = (v) => typeof v === 'number' && Number.isFinite(v);
+const isReason: Check = (v) => isRecord(v) && typeof v.code === 'string' && Object.hasOwn(REASONS, v.code) && (v.at === 'backup' || v.at === 'data');
+const isReasonOrNull: Check = (v) => v === null || isReason(v);
+const listOf = (check: Check): Check => (v) => Array.isArray(v) && v.every(check);
+const shape = (fields: Record<string, Check>): Check => (v) => isRecord(v) && Object.entries(fields).every(([name, check]) => check(v[name]));
+
+const isStatus = shape({
+  folder: isTextOrNull,
+  since: isTextOrNull,
+  lastAttempt: isTextOrNull,
+  failures: isNumber,
+  lastSuccess: isTextOrNull,
+  lastError: isReasonOrNull,
+  cleanupError: isReasonOrNull,
+  cleanupFailures: isNumber,
+  checkFailures: isNumber,
+  folderProblem: isReasonOrNull,
+  unknown: listOf(isString),
+  missing: listOf(isString),
+  incomplete: listOf(isString),
+  unreadable: listOf(isString),
+  limitUsed: isNumber,
+  nearLimit: (v) => typeof v === 'boolean',
+});
+
+const RESULTS: Record<Op, Check> = {
+  status: isStatus,
+  setUp: isStatus,
+  backUp: shape({ name: isString, status: isStatus }),
+  list: listOf(shape({ name: isString, createdAt: isTextOrNull, kind: isTextOrNull, status: isString })),
+  verify: shape({ backups: listOf(shape({ name: isString, problem: isTextOrNull })), damaged: listOf(isString), missing: listOf(isString) }),
+  decide: isStatus,
+  remove: isStatus,
+};
+
+/** Whether a value is what this call returns. */
+export const isResult = (op: Op, value: unknown) => RESULTS[op](value);
+
 export function parseReply(message: unknown): FromWorker | null {
   if (!isRecord(message) || !Number.isSafeInteger(message.id)) return null;
   const { progress, reason } = message;
   if (progress !== undefined) {
     return isRecord(progress) && STEPS.includes(progress.step as Step) ? (message as unknown as FromWorker) : null;
   }
-  if (reason !== undefined) {
-    const good = isRecord(reason) && typeof (reason.code as ReasonCode) === 'string' && (reason.at === 'backup' || reason.at === 'data');
-    return good ? (message as unknown as FromWorker) : null;
-  }
+  if (reason !== undefined) return isReason(reason) ? (message as unknown as FromWorker) : null;
+  if (message.alive !== undefined) return message.alive === true ? (message as unknown as FromWorker) : null;
   return 'value' in message ? (message as unknown as FromWorker) : null;
 }

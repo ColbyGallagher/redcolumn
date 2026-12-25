@@ -13,6 +13,29 @@ import { CHUNK_BYTES, HEADER_BYTES, opener, SALT_BYTES, sealer, TAG_BYTES, type 
 export type BackupIo = Pick<typeof fs, 'open' | 'rename' | 'mkdir' | 'readdir' | 'lstat' | 'unlink' | 'rmdir' | 'statfs' | 'stat' | 'realpath'>;
 export const defaultIo: BackupIo = fs;
 
+/** The same file system, calling `done` after each operation: something that hangs stops the calls. */
+export function watchedIo(io: BackupIo, done: () => void): BackupIo {
+  const watch =
+    <A extends unknown[], R>(action: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      try {
+        return await action(...args);
+      } finally {
+        done();
+      }
+    };
+  const handle = (file: FileHandle) =>
+    new Proxy(file, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? watch(value.bind(target)) : value;
+      },
+    });
+  const watched = Object.fromEntries(Object.entries(io).map(([name, action]) => [name, watch(action as () => Promise<unknown>)]));
+  const open = async (...args: Parameters<BackupIo['open']>) => handle(await io.open(...args));
+  return { ...watched, open: watch(open) } as unknown as BackupIo;
+}
+
 export const TEMPORARY = /^\.rcbk-tmp-[0-9a-f]{32}$/;
 
 const CODES: Record<string, BackupErrorCode> = {

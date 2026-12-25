@@ -4,33 +4,62 @@
  */
 import type { Child } from '../token-ipc';
 import type { BackupInfo, VerifyResult } from './backup-read';
-import { parseReply, type Call, type Hello } from './backup-protocol';
+import { isResult, parseReply, type Call, type Hello, type Op } from './backup-protocol';
 import { RunnerError } from './backup-reason';
-import type { BackupStatus, Controls, RunRequest } from './backup-runner';
+import type { BackupStatus, Controls, Progress, RunRequest, SetUpRequest } from './backup-runner';
 
 /** How long a cancelled call may take to end before the process is ended: a hung share cannot be stopped otherwise. */
 export const CANCEL_GRACE_MS = 30_000;
 
+/**
+ * How long a call may go without anything read or written before the process is ended: a network folder
+ * can hang for ever. The dump is left out, as it has a limit of its own (backup-dump.ts).
+ */
+export const STALL_MS = 15 * 60_000;
+
 interface Waiting {
+  op: Op;
   resolve: (value: never) => void;
   reject: (err: Error) => void;
   onProgress?: Controls['onProgress'];
+  /** Something arrived: with the step it says, if it says one. */
+  moved: (step?: Progress['step']) => void;
   stop: () => void;
+}
+
+interface Made {
+  name: string;
+  status: BackupStatus;
+}
+
+/** A backup that is running or waiting, and everyone who asked for it. */
+interface Job {
+  result: Promise<Made>;
+  controller: AbortController;
+  callers: number;
+  listeners: Set<(progress: Progress) => void>;
 }
 
 export class BackupClient {
   private readonly start: () => Child;
   private readonly hello: Hello;
   private readonly graceMs: number;
+  private readonly stallMs: number;
   private child: Child | null = null;
   private next = 1;
   private readonly waiting = new Map<number, Waiting>();
-  private running: { kind: RunRequest['kind']; result: Promise<{ name: string; status: BackupStatus }> } | null = null;
+  private readonly jobs = new Map<RunRequest['kind'], Job>();
+  /** The runner does one thing at a time, so calls are sent one at a time. */
+  private queue: Promise<unknown> = Promise.resolve();
+  private queued = 0;
+  /** Counts the closes: what was queued before one is dropped. */
+  private closes = 0;
 
-  constructor(start: () => Child, hello: Omit<Hello, 'type'>, graceMs = CANCEL_GRACE_MS) {
+  constructor(start: () => Child, hello: Omit<Hello, 'type'>, graceMs = CANCEL_GRACE_MS, stallMs = STALL_MS) {
     this.start = start;
     this.hello = { type: 'hello', ...hello };
     this.graceMs = graceMs;
+    this.stallMs = stallMs;
   }
 
   private settle(id: number): Waiting | undefined {
@@ -51,19 +80,51 @@ export class BackupClient {
     const child = this.start();
     this.child = child;
     child.onMessage((message) => {
+      if (this.child !== child) return;
       const reply = parseReply(message);
-      if (!reply || this.child !== child) return;
-      if ('progress' in reply) return this.waiting.get(reply.id)?.onProgress?.(reply.progress);
-      const waiting = this.settle(reply.id);
-      if ('reason' in reply) waiting?.reject(new RunnerError(reply.reason.code, reply.reason.at));
-      else waiting?.resolve(reply.value as never);
+      const { id, progress } = (reply ?? message ?? {}) as { id?: number; progress?: unknown };
+      const waiting = this.waiting.get(id!);
+      if (!waiting) return;
+      // A step that is not understood is only not shown.
+      if (!reply && progress !== undefined) return;
+      if (reply && 'alive' in reply) return waiting.moved();
+      if (reply && 'progress' in reply) {
+        waiting.moved(reply.progress.step);
+        return waiting.onProgress?.(reply.progress);
+      }
+      this.settle(id!);
+      if (reply && 'reason' in reply) waiting.reject(new RunnerError(reply.reason.code, reply.reason.at));
+      else if (reply && 'value' in reply && isResult(waiting.op, reply.value)) waiting.resolve(reply.value as never);
+      else waiting.reject(new RunnerError('invalid_request'));
     });
     child.onExit(() => this.ended(child));
     child.post(this.hello);
     return child;
   }
 
-  private call<T>(call: Call, { signal, onProgress }: Controls = {}): Promise<T> {
+  /** Sends a call when those before it have ended. */
+  private call<T>(call: Call, controls: Controls = {}): Promise<T> {
+    const { signal } = controls;
+    return new Promise<T>((resolve, reject) => {
+      if (signal?.aborted) return reject(new RunnerError('cancelled'));
+      const closes = this.closes;
+      // Cancelled while it waits: nothing has been sent to cancel.
+      const drop = () => reject(new RunnerError('cancelled'));
+      signal?.addEventListener('abort', drop, { once: true });
+      const end = <V>(settle: (value: V) => void) => (value: V) => {
+        this.queued--;
+        settle(value);
+      };
+      const run = () => {
+        signal?.removeEventListener('abort', drop);
+        if (signal?.aborted || closes !== this.closes) return end(reject)(new RunnerError('cancelled'));
+        return this.send<T>(call, controls).then(end(resolve), end(reject));
+      };
+      this.queue = this.queued++ === 0 ? Promise.resolve(run()) : this.queue.then(run);
+    });
+  }
+
+  private send<T>(call: Call, { signal, onProgress }: Controls = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       if (signal?.aborted) return reject(new RunnerError('cancelled'));
       let child: Child;
@@ -82,37 +143,86 @@ export class BackupClient {
           this.ended(child);
         }, this.graceMs);
       };
+      let stall: ReturnType<typeof setTimeout> | undefined;
+      let dumping = false;
+      const moved = (step?: Progress['step']) => {
+        if (step) dumping = step === 'dumping';
+        clearTimeout(stall);
+        if (dumping) return;
+        stall = setTimeout(() => {
+          this.settle(id)?.reject(new RunnerError('folder_unreachable'));
+          child.kill();
+          this.ended(child);
+        }, this.stallMs);
+      };
       const stop = () => {
         clearTimeout(grace);
+        clearTimeout(stall);
         signal?.removeEventListener('abort', cancel);
       };
-      this.waiting.set(id, { resolve, reject, onProgress, stop });
+      this.waiting.set(id, { op: call.op, resolve, reject, onProgress, moved, stop });
       signal?.addEventListener('abort', cancel, { once: true });
+      moved();
       child.post({ id, ...call });
     });
   }
 
-  status(backupKey?: Buffer): Promise<BackupStatus> {
-    return this.call({ op: 'status', backupKey });
+  /** Without the key it is what is saved, which does not wait for what is running. */
+  status(backupKey?: Buffer, expectedFolder?: string): Promise<BackupStatus> {
+    const call: Call = { op: 'status', backupKey, expectedFolder };
+    return backupKey ? this.call(call) : this.send(call);
   }
 
-  setUp(request: { parent: string; backupKey: Buffer; recoveryKey: Buffer }): Promise<BackupStatus> {
+  setUp(request: SetUpRequest): Promise<BackupStatus> {
     return this.call({ op: 'setUp', ...request });
   }
 
   /**
-   * Never two at once. A second request of the same kind gets the result of the one that is running;
-   * another kind, such as the one before an update, runs after it.
+   * Never two at once. A second request of the same kind joins the one that is running, with its own
+   * progress and cancel: the backup is cancelled when every caller has. Another kind, such as the one
+   * before an update, runs after it, except a scheduled one, which is `busy`: it would start when the
+   * other ends, as an update's changes to the database begin.
    */
-  backUp(request: RunRequest, controls?: Controls): Promise<{ name: string; status: BackupStatus }> {
-    const current = this.running;
-    if (current?.kind === request.kind) return current.result;
-    const run = () => this.call<{ name: string; status: BackupStatus }>({ op: 'backUp', ...request }, controls);
-    const result = current ? current.result.then(run, run) : run();
-    const running = (this.running = { kind: request.kind, result });
-    const done = () => void (this.running === running && (this.running = null));
+  backUp(request: RunRequest, { signal, onProgress }: Controls = {}): Promise<Made> {
+    if (signal?.aborted) return Promise.reject(new RunnerError('cancelled'));
+    let job = this.jobs.get(request.kind);
+    if (!job || job.controller.signal.aborted) {
+      if (request.kind === 'scheduled' && [...this.jobs.keys()].some((kind) => kind !== 'scheduled')) {
+        return Promise.reject(new RunnerError('busy'));
+      }
+      job = this.startJob(request);
+    }
+    return this.join(job, { signal, onProgress });
+  }
+
+  private startJob(request: RunRequest): Job {
+    const controller = new AbortController();
+    const listeners: Job['listeners'] = new Set();
+    const result = this.call<Made>(
+      { op: 'backUp', ...request },
+      { signal: controller.signal, onProgress: (progress) => listeners.forEach((listener) => listener(progress)) },
+    );
+    const job: Job = { result, controller, callers: 0, listeners };
+    this.jobs.set(request.kind, job);
+    const done = () => void (this.jobs.get(request.kind) === job && this.jobs.delete(request.kind));
     result.then(done, done);
-    return result;
+    return job;
+  }
+
+  private join(job: Job, { signal, onProgress }: Controls): Promise<Made> {
+    job.callers++;
+    if (onProgress) job.listeners.add(onProgress);
+    if (!signal) return job.result;
+    return new Promise((resolve, reject) => {
+      const leave = () => {
+        // The last one gets what the backup does when it is cancelled.
+        if (--job.callers === 0) return job.controller.abort();
+        if (onProgress) job.listeners.delete(onProgress);
+        reject(new RunnerError('cancelled'));
+      };
+      signal.addEventListener('abort', leave, { once: true });
+      job.result.then(resolve, reject).finally(() => signal.removeEventListener('abort', leave));
+    });
   }
 
   list(backupKey: Buffer): Promise<BackupInfo[]> {
@@ -133,11 +243,12 @@ export class BackupClient {
 
   /** Ends the process if nothing is waiting for it: after a large backup it holds much memory. */
   release() {
-    if (this.waiting.size === 0 && !this.running) this.close();
+    if (this.waiting.size === 0 && this.queued === 0) this.close();
   }
 
-  /** Ends the process, as when hosting stops or the app quits. */
+  /** Ends the process, as when hosting stops or the app quits. What was waiting is not started. */
   close() {
+    this.closes++;
     const child = this.child;
     if (!child) return;
     this.ended(child);

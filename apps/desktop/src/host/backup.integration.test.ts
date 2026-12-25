@@ -97,7 +97,7 @@ describe('a backup of a real database and its files', { skip, timeout: 900_000 }
           kill: () => void child.kill(),
         };
       },
-      { paths: { stateFile: path.join(paths.instance, 'backup-state.json'), blobDir: paths.blobs, staging: paths.staging }, admin: { node: process.execPath, args: [path.join(bundle, 'dist', 'host-admin.mjs')] } },
+      { paths: { dataDir: paths.root, stateFile: path.join(paths.instance, 'backup-state.json'), blobDir: paths.blobs, staging: paths.staging }, admin: { node: process.execPath, args: [path.join(bundle, 'dist', 'host-admin.mjs')] } },
     );
   });
 
