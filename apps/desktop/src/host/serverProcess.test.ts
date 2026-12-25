@@ -28,7 +28,7 @@ test('on Windows, the process has to be created when the server says it started'
   const { run, calls } = answers(fileTime(0));
   await isServerProcess(file, { run, env, platform: 'win32' });
   assert.equal(calls[0]!.file, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
-  assert.deepEqual(calls[0]!.args, ['-NoProfile', '-NonInteractive', '-Command', '(Get-Process -Id 4321 -ErrorAction Stop).StartTime.ToFileTimeUtc()']);
+  assert.deepEqual(calls[0]!.args, ['-NoProfile', '-NonInteractive', '-Command', '$p = try { [Diagnostics.Process]::GetProcessById(4321) } catch { Get-Process -Id 4321 -ErrorAction Stop }; $p.StartTime.ToFileTimeUtc()']);
 });
 
 test('on Windows, what cannot be told is unknown', async () => {

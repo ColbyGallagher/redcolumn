@@ -2,7 +2,7 @@
  * The requests of in-app sign-in to a hosted server (servers.ts decides which server may be sent
  * them), and what its answers mean. Nothing sent or received is logged or put in an error.
  */
-import { readJson } from './answer';
+import { readAnswer } from './answer';
 import type { DesktopServerUser } from './servers';
 
 export type DirectSignInError =
@@ -58,7 +58,7 @@ export async function sendDirect(send: typeof fetch, url: string, fields: Record
       signal: AbortSignal.timeout(ANSWER_MS),
     });
     status = res.status;
-    body = (await readJson(res).catch(() => null)) as Record<string, unknown> | null;
+    body = await readAnswer(res);
   } catch {
     return { error: 'unreachable' };
   }

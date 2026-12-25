@@ -293,12 +293,13 @@ export class ServerWorkspace {
     this.restoring = null;
     this.leftHere.clear();
     this.waitingUploads.clear();
+    this.shared = undefined;
     this.expired = null;
     this.lastContact = null;
     this.cacheGeneration += 1;
     if (typeof window !== 'undefined') {
       this.viewStore = localViewStore(this.storageKey);
-      this.offlineCache = windowOfflineCacheFor(this.storageKey);
+      this.offlineCache = offlineCacheFor(this.storageKey);
     }
     this.set({ ...START });
     this.announce(null);
@@ -390,16 +391,35 @@ export class ServerWorkspace {
   private share(userId: string | null): void {
     if (this.shared === userId) return;
     this.shared = userId;
-    this.channel?.postMessage({ userId });
+    this.channel?.postMessage({ userId, server: this.storageKey });
   }
 
-  /** Another window has found someone else signed in, or nobody. The server is asked who. */
+  /**
+   * Another window has found someone else signed in to this window's server, or nobody. The server
+   * is asked who.
+   */
   private heard(message: unknown): void {
-    const userId = (message as { userId?: unknown } | null)?.userId;
+    const { userId, server } = (message ?? {}) as { userId?: unknown; server?: unknown };
     if (userId !== null && typeof userId !== 'string') return;
+    // A person has a different id on each server, so what is said of another one means nothing here.
+    // An older version names none: it is heeded only where every window has the same server, which is
+    // in a browser.
+    if (server === undefined ? this.server !== null : server !== this.storageKey) return;
     this.shared = userId;
     // Nothing of the server's has been asked for or shown here.
     if (this.state.phase === 'unknown') return;
+    // A session on this server has ended: the copy of its projects goes too, whether or not the
+    // server can be asked.
+    if (userId === null && server !== undefined) {
+      // An answer already on its way may be from before.
+      this.epoch += 1;
+      this.checking = null;
+      this.signedOut();
+      // On a desktop it can arrive late, after someone has signed in again. In a browser a sign-out
+      // the server refused leaves the cookie, and asking would sign the person in again.
+      if (this.server) void this.check();
+      return;
+    }
     if (userId === null ? this.state.phase === 'signed-out' : userId === this.userId) return;
     if (this.userId !== null) {
       this.suspend();
@@ -527,6 +547,11 @@ export class ServerWorkspace {
     void this.refresh();
   }
 
+  /** Tells other windows on the server kept under `server` that it has been signed out of here. */
+  tellSignedOut(server: string): void {
+    this.channel?.postMessage({ userId: null, server });
+  }
+
   /** The session has ended. Signing in again as the same person finds the same view tabs. */
   signedOut(): void {
     if (this.state.phase === 'signed-out') return;
@@ -554,17 +579,25 @@ export class ServerWorkspace {
    * Signs out, closing the view tabs and keeping unfinished uploads for the same person. Open
    * documents hear of it through `onSession` and lock. It ends the session here even when the
    * server cannot be told, which `signOutFailed` then says.
+   *
+   * `on` is the `storageKey` of the server the person meant: nothing is done if this window has
+   * since changed to another.
    */
-  async signOut(): Promise<void> {
+  async signOut(on: string = this.storageKey): Promise<void> {
+    if (on !== this.storageKey) return;
     const was = this.userId;
+    const cache = this.offlineCache;
     let confirmed = false;
     try {
       if (this.customSignOut) await this.customSignOut();
       else await this.client.logout();
       confirmed = true;
     } finally {
-      // Not when the server answered that the session is someone else's: theirs stays.
-      if (this.userId === null || this.userId === was) {
+      if (on !== this.storageKey) {
+        // Changed while the server was being told: only what was kept for the old one goes.
+        if (was !== null) void cache?.forget(was).catch((err: unknown) => console.warn('Could not drop the copy of the projects:', err));
+      } else if (this.userId === null || this.userId === was) {
+        // Not when the server answered that the session is someone else's: theirs stays.
         this.putAway();
         // What was kept stays kept, for the same person signing in again.
         if (was !== null) this.leftHere.add(was);
@@ -1014,7 +1047,7 @@ export class ServerWorkspace {
 }
 
 /** What is kept for when the server cannot be reached: this device's storage, sealed as a document's unsent changes are. */
-function windowOfflineCacheFor(storageKey: string): OfflineCache | null {
+export function offlineCacheFor(storageKey: string): OfflineCache | null {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
   // Loaded when first used, so a visit that never meets a server never loads or opens it.
   const sealer = {
@@ -1026,7 +1059,7 @@ function windowOfflineCacheFor(storageKey: string): OfflineCache | null {
 
 function windowOfflineCache(): OfflineCache | null {
   if (typeof window === 'undefined') return null;
-  return windowOfflineCacheFor(window.location.origin);
+  return offlineCacheFor(window.location.origin);
 }
 
 function windowChannel(): SessionChannel | null {
