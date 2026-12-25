@@ -22,7 +22,7 @@ Choose {{File > Host on This Computer…}}. You can also open it from the Projec
 
 ## After setting up
 
-When the app has signed in to your host, the last screen offers **Create a project** and **Invite people**. Invitations are made for a project, so create one first.
+When the app has signed in to your host, the last screen offers **Create a project**. Once other computers can reach your host it also offers **Invite people**. Invitations are made for a project, so create one first.
 
 The app reloads to reach your host for the first time. If something is not saved yet, save it and choose again.
 

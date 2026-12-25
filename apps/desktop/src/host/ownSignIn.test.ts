@@ -28,6 +28,7 @@ function servers(more: Partial<World> = {}) {
   });
   const made: OwnServers = {
     list: state,
+    setOwnHost: (own) => void calls.push(['own', own]),
     async addHostedServer(input) {
       calls.push(['add', input]);
       if (world.added !== 'added') return { result: world.added };
@@ -62,14 +63,14 @@ test('adds its own server, chooses it when no other is, and signs in with the ac
   const own = ownHost(s.made);
   assert.equal(own.userId(), null);
   assert.equal(await own.connect(HOST, ACCOUNT, new AbortController().signal), 'connected');
-  assert.deepEqual(s.calls, [['add', HOST], ['select', `host:${HOST_ID}`], ['sign-in', `host:${HOST_ID}`, ACCOUNT.email, ACCOUNT.password]]);
+  assert.deepEqual(s.calls, [['own', HOST], ['add', HOST], ['select', `host:${HOST_ID}`], ['sign-in', `host:${HOST_ID}`, ACCOUNT.email, ACCOUNT.password]]);
   assert.equal(own.userId(), 'u1');
 });
 
 test('leaves the chosen server alone, and a live sign-in too', async () => {
   const s = servers({ selected: 'https://reviews.example.test', signedIn: true });
   assert.equal(await connect(s), 'connected');
-  assert.deepEqual(s.calls, [['add', HOST]]);
+  assert.deepEqual(s.calls, [['own', HOST], ['add', HOST]]);
 });
 
 test('signs in again where the kept sign-in has ended', async () => {
@@ -82,7 +83,7 @@ test('says why it could not, and sends no password where it was not added', asyn
   for (const [added, result] of [['not-allowed', 'not_allowed'], ['address-in-use', 'address_in_use'], ['unreachable', 'failed']] as const) {
     const s = servers({ added });
     assert.equal(await connect(s), result);
-    assert.deepEqual(s.calls, [['add', HOST]]);
+    assert.deepEqual(s.calls, [['own', HOST], ['add', HOST]]);
   }
 });
 
@@ -98,7 +99,7 @@ test('two-factor, a refused password and no account all leave the signing in to 
 test('a kept sign-in that cannot be looked at is not signed in over', async () => {
   const s = servers({ signedIn: true, token: 'unreachable' });
   assert.equal(await connect(s), 'failed');
-  assert.deepEqual(s.calls.map(([name]) => name), ['add', 'select']);
+  assert.deepEqual(s.calls.map(([name]) => name), ['own', 'add', 'select']);
 });
 
 test('once given up on, nothing more is sent', async () => {
@@ -110,5 +111,23 @@ test('once given up on, nothing more is sent', async () => {
     return add(input);
   };
   assert.equal(await connect(s, ACCOUNT, limit.signal), 'failed');
-  assert.deepEqual(s.calls.map(([name]) => name), ['add']);
+  assert.deepEqual(s.calls.map(([name]) => name), ['own', 'add']);
+});
+
+test('a later look does not choose the server again: the person may have disconnected', async () => {
+  const s = servers({ signedIn: true });
+  assert.equal(await connect(s, null), 'connected');
+  assert.ok(!s.calls.some(([name]) => name === 'select'));
+});
+
+test('given up on while a kept sign-in is looked at, no password is sent', async () => {
+  const s = servers({ signedIn: true, token: 'ended' });
+  const limit = new AbortController();
+  const get = s.made.getAccessToken;
+  s.made.getAccessToken = async (name) => {
+    limit.abort();
+    return get(name);
+  };
+  assert.equal(await connect(s, ACCOUNT, limit.signal), 'failed');
+  assert.ok(!s.calls.some(([name]) => name === 'sign-in'));
 });

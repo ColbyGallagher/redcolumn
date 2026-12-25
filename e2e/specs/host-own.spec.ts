@@ -143,7 +143,8 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
     // The page opened before the server was up, on its saved copy, and catches up by itself.
     await page.keyboard.press('Escape');
     await expect(page.getByText('Signed in as Alex Example')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reconnect' })).toHaveCount(0, { timeout: 60_000 });
+    // Sooner than the page's own next try, which is 15 seconds after the last.
+    await expect(page.getByRole('button', { name: 'Reconnect' })).toHaveCount(0, { timeout: 5_000 });
     await shot(page, 'host-5-reconnected');
   } finally {
     await guest?.close();

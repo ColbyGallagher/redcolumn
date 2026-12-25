@@ -217,18 +217,20 @@ function ownHostText(ownHost: DesktopHostState['ownHost']): string {
 
 interface DoneProps {
   ownHost: DesktopHostState['ownHost'];
+  /** False while no other computer could use an invitation. */
+  reachable?: boolean;
   /** Goes to this computer's own server; absent where the app cannot. */
   onGo?: (next: HostNext) => void;
   onConnect: () => void;
   onClose: () => void;
 }
 
-export function Done({ ownHost, onGo, onConnect, onClose }: DoneProps) {
+export function Done({ ownHost, reachable, onGo, onConnect, onClose }: DoneProps) {
   const signedIn = ownHost === 'connected';
   return (
     <>
       <p>{msg('This computer is hosting.')}</p>
-      <p>{ownHostText(ownHost)}</p>
+      <p role="status">{ownHostText(ownHost)}</p>
       <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
       <div className="actions">
         <button type="button" className={signedIn && onGo ? 'btn' : 'btn primary'} onClick={onClose}>
@@ -246,9 +248,11 @@ export function Done({ ownHost, onGo, onConnect, onClose }: DoneProps) {
         )}
         {signedIn && onGo && (
           <>
-            <button type="button" className="btn" onClick={() => onGo('invite')}>
-              {msg('Invite people')}
-            </button>
+            {reachable !== false && (
+              <button type="button" className="btn" onClick={() => onGo('invite')}>
+                {msg('Invite people')}
+              </button>
+            )}
             <button type="button" className="btn primary" onClick={() => onGo('create-project')}>
               {msg('Create a project')}
             </button>

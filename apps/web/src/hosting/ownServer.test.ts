@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openOwnServer, takeHostNext, type OwnServerApp } from './ownServer.ts';
+import { onDesktopServerChanged } from '../connect/desktopServer.ts';
+import { openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type OwnServerApp, type OwnWorkspace } from './ownServer.ts';
 
 const SERVER = `host:${'h'.repeat(43)}`;
 
-function world(needsReload: boolean, reloads = true) {
+function world(needsReload: boolean, reloads = true, before: string | null = null) {
   const calls: string[] = [];
   const held = new Map<string, string>();
   const storage = {
@@ -18,7 +19,8 @@ function world(needsReload: boolean, reloads = true) {
   };
   const app = {
     servers: {
-      select: async (name: string) => (calls.push(`select ${name}`), state),
+      list: async () => ({ ...state, selectedOrigin: before }),
+      select: async (name: string | null) => (calls.push(`select ${name}`), state),
       reload: async () => void calls.push('reload'),
     },
     join: { reload: async () => (calls.push('join.reload'), reloads) },
@@ -46,6 +48,51 @@ test('unsaved work holds the reload back, and nothing is left to happen later', 
   assert.equal(await openOwnServer(w.app, SERVER, 'invite', w.storage), 'unsaved');
   assert.equal(takeHostNext(w.storage), null);
   assert.ok(!w.calls.includes('reload'));
+});
+
+test('unsaved work also puts the server chosen before back', async () => {
+  for (const [before, name] of [[null, 'null'], ['https://reviews.example.test', 'https://reviews.example.test']] as const) {
+    const w = world(true, false, before);
+    await openOwnServer(w.app, SERVER, 'invite', w.storage);
+    assert.deepEqual(w.calls, [`select ${SERVER}`, 'join.reload', `select ${name}`]);
+  }
+});
+
+test('the app shell is told of a server it can show at once', async () => {
+  const w = world(false);
+  const told: unknown[] = [];
+  const off = onDesktopServerChanged((state) => void told.push(state.selectedOrigin));
+  await openOwnServer(w.app, SERVER, 'invite', w.storage);
+  off();
+  assert.deepEqual(told, ['https://127.0.0.1:47321']);
+});
+
+test('a page on its own server, without it, asks again once this app is signed in', () => {
+  const asked: string[] = [];
+  const page = (over: Partial<ReturnType<OwnWorkspace['getSnapshot']>> = {}, storageKey = SERVER): OwnWorkspace => ({
+    storageKey,
+    getSnapshot: () => ({ phase: 'signed-in', offline: { since: 1 }, needsServer: false, ...over }),
+    reconnect: async () => void asked.push('reconnect'),
+  });
+  const connected = { ownHost: 'connected', server: SERVER } as const;
+  const watch = (workspace: OwnWorkspace) => reconnectWhenOwnServerIsBack(workspace);
+  const offline = watch(page());
+  offline({ ownHost: 'connecting', server: SERVER });
+  assert.equal(asked.length, 0);
+  offline(connected);
+  offline(connected);
+  assert.equal(asked.length, 1, 'once, as it becomes connected');
+  watch(page({ offline: null, phase: 'unreachable' }))(connected);
+  assert.equal(asked.length, 2);
+  watch(page({ offline: null }))(connected);
+  watch(page({}, 'host:another'))(connected);
+  assert.equal(asked.length, 2);
+});
+
+test('a server removed from the list is not chosen', async () => {
+  const w = world(false);
+  assert.equal(await openOwnServer(w.app, `host:${'x'.repeat(43)}`, 'sign-in', w.storage), 'gone');
+  assert.deepEqual(w.calls, []);
 });
 
 test('a server that is no longer listed, and a kept value that is not one, go nowhere', async () => {

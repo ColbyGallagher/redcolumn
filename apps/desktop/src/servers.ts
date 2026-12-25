@@ -280,6 +280,8 @@ export class DesktopServers {
   /** The search for a hosted server's address under way, and when the last one ended, by key. */
   private locating = new Map<string, Promise<void>>();
   private locatedAt = new Map<string, number>();
+  /** The server this app runs itself, at the one address it is reached at (setOwnHost). */
+  private own: { hostId: string; origin: string } | null = null;
   /** Hosted servers pinned for now but not stored (tryHosted). */
   private trials = new Set<HostedServer>();
   /** Every address a hosted server was reached at since the start: a window may still be on one. */
@@ -404,11 +406,27 @@ export class DesktopServers {
     }
   }
 
+  /**
+   * Names the server this app runs itself, which a managed list of servers never keeps it from: that
+   * key at that loopback address, and nothing else. Only the main process calls this, with what the
+   * host controller says; nothing a page, a link or a server says does.
+   */
+  setOwnHost({ hostId, addresses }: HostedInput): void {
+    const address = parseAddresses(addresses)?.[0];
+    this.own = isHostId(hostId) && address?.host === '127.0.0.1' ? { hostId, origin: originOf(address) } : null;
+    this.syncPins();
+  }
+
+  private allowsHosted(hostId: string, address: HostAddress): boolean {
+    const origin = originOf(address);
+    return (this.own?.hostId === hostId && this.own.origin === origin) || isServerAllowedByPolicy(origin, this.policy);
+  }
+
   private keyAllowed(key: string): boolean {
     const hostId = hostIdIn(key);
     if (!hostId) return isServerAllowedByPolicy(key, this.policy);
     if (this.policy.allowedServers === null) return true;
-    return !!this.hosted.find((h) => h.hostId === hostId)?.addresses.some((a) => isServerAllowedByPolicy(originOf(a), this.policy));
+    return !!this.hosted.find((h) => h.hostId === hostId)?.addresses.some((a) => this.allowsHosted(hostId, a));
   }
 
   /**
@@ -442,8 +460,9 @@ export class DesktopServers {
     const out: string[] = [];
     const seen = new Set<string>();
     const hosted = this.activeHosted().map((h) => originOf(h.address));
-    for (const origin of [...this.policy.presetServers, ...this.userServers, ...hosted]) {
-      if (!isServerAllowedByPolicy(origin, this.policy)) continue;
+    // A hosted server's addresses are already only those allowed (activeHosted).
+    const ordinary = [...this.policy.presetServers, ...this.userServers].filter((o) => isServerAllowedByPolicy(o, this.policy));
+    for (const origin of [...ordinary, ...hosted]) {
       if (!seen.has(origin)) {
         seen.add(origin);
         out.push(origin);
@@ -467,7 +486,7 @@ export class DesktopServers {
   private activeHosted(): HostedServer[] {
     const ordinary = this.ordinaryHosts();
     return this.hosted.flatMap((server) => {
-      const addresses = server.addresses.filter((a) => isServerAllowedByPolicy(originOf(a), this.policy) && !ordinary.has(a.host));
+      const addresses = server.addresses.filter((a) => this.allowsHosted(server.hostId, a) && !ordinary.has(a.host));
       if (!addresses.length) return [];
       const address = addresses.includes(server.address) ? server.address : addresses[0]!;
       return [{ ...server, address, addresses }];
@@ -694,7 +713,7 @@ export class DesktopServers {
     const { hostId } = input;
     const given = parseAddresses(input.addresses);
     if (!isHostId(hostId) || !given) throw new Error('That is not a hosted server.');
-    const allowed = given.filter((a) => isServerAllowedByPolicy(originOf(a), this.policy));
+    const allowed = given.filter((a) => this.allowsHosted(hostId, a));
     if (!allowed.length) return { result: 'not-allowed' };
     const free = this.freeAddresses(hostId, allowed);
     if (!free.length) return { result: 'address-in-use' };

@@ -8,7 +8,7 @@ import {
   normalizeServerOrigin,
   type TokenCipher,
 } from './servers.ts';
-import { makeTempDir } from './safe.ts';
+import { makeTempDir, removeTempDir } from './safe.ts';
 
 function fakeCipher(available = true): TokenCipher {
   return {
@@ -230,5 +230,44 @@ test('signOut during an in-flight refresh does not restore rotated tokens', asyn
     assert.equal(servers.list().servers[0]?.signedIn, false);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a managed list does not keep the app off the server it hosts itself, and nothing else gets past it', async () => {
+  const dir = makeTempDir('redcolumn-own-host-');
+  try {
+    const own = { hostId: 'h'.repeat(43), addresses: ['127.0.0.1:47321'] };
+    const other = 'o'.repeat(43);
+    const servers = new DesktopServers({
+      dir,
+      policy: { presetServers: [], allowedServers: ['https://reviews.example.test'] },
+      cipher: fakeCipher(true),
+      openExternal: async () => undefined,
+      probe: async (addresses) => ({ result: 'match', addresses: [...addresses] }),
+    });
+    await servers.load();
+    assert.deepEqual(await servers.addHostedServer(own), { result: 'not-allowed' });
+    servers.setOwnHost(own);
+    // Not another key at its address, and not its key at another address or port.
+    for (const claim of [
+      { hostId: other, addresses: own.addresses },
+      { hostId: own.hostId, addresses: ['studio-pc:47321'] },
+      { hostId: own.hostId, addresses: ['127.0.0.1:47322'] },
+      { hostId: own.hostId, addresses: ['192.168.1.20:47321'] },
+    ]) {
+      assert.deepEqual(await servers.addHostedServer(claim), { result: 'not-allowed' }, JSON.stringify(claim));
+      const tried = await servers.tryHosted(claim);
+      assert.deepEqual(tried, { result: 'not-allowed' }, JSON.stringify(claim));
+    }
+    const added = await servers.addHostedServer({ ...own, addresses: ['studio-pc:47321', ...own.addresses] });
+    assert.equal(added.result, 'added');
+    assert.deepEqual(servers.list().servers.map((s) => s.origin), ['https://127.0.0.1:47321']);
+    assert.deepEqual(servers.allowedOrigins(), ['https://127.0.0.1:47321']);
+    await servers.select(`host:${own.hostId}`);
+    assert.equal(servers.list().selectedOrigin, 'https://127.0.0.1:47321');
+    // The exception is for this computer's own server only: an ordinary one stays refused.
+    await assert.rejects(servers.add('https://127.0.0.1:47321/'), /not allowed/);
+  } finally {
+    removeTempDir(dir);
   }
 });

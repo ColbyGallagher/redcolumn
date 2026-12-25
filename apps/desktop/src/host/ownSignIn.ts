@@ -4,7 +4,7 @@
 import type { DesktopServers } from '../servers';
 import type { ConnectResult, OwnHost } from './bridge';
 
-export type OwnServers = Pick<DesktopServers, 'list' | 'addHostedServer' | 'select' | 'getAccessToken' | 'signInDirect'>;
+export type OwnServers = Pick<DesktopServers, 'list' | 'setOwnHost' | 'addHostedServer' | 'select' | 'getAccessToken' | 'signInDirect'>;
 
 export function ownHost(servers: OwnServers) {
   let hostId: string | null = null;
@@ -18,14 +18,17 @@ export function ownHost(servers: OwnServers) {
     async connect(host: OwnHost, account: { email: string; password: string } | null, signal: AbortSignal): Promise<ConnectResult> {
       hostId = host.hostId;
       const name = `host:${host.hostId}`;
+      // A managed list of servers does not keep the app off the one it hosts itself.
+      servers.setOwnHost(host);
       const added = await servers.addHostedServer(host);
       if (signal.aborted) return 'failed';
       if (added.result === 'not-allowed') return 'not_allowed';
       // Another server is listed at this computer's address. It is the person's to remove.
       if (added.result === 'address-in-use') return 'address_in_use';
       if (added.result !== 'added') return 'failed';
-      // Only where none is chosen: nobody is taken off the server they are on.
-      if (added.state.selectedOrigin === null) await servers.select(name);
+      // At first setup only, and where none is chosen: nobody is taken off the server they are on, or put
+      // back on this one after they disconnected.
+      if (account && added.state.selectedOrigin === null) await servers.select(name);
       // A sign-in that still works is left as it is, whoever it is of. One that has ended is not one.
       if (entry()?.signedIn) {
         const token = await servers.getAccessToken(name).catch(() => undefined);

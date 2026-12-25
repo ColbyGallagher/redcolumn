@@ -28,14 +28,14 @@ function title(screen: Screen): string {
   }
 }
 
-/** File › Host on This Computer…: setting hosting up, and what it is doing afterwards. */
 interface Props {
   bridge: DesktopHostBridge;
-  /** Goes to this computer's own server, `server`. `unsaved`: it could not without losing work. */
+  /** Goes to this computer's own server, `server`. `unsaved`: it could not without losing work. `gone`: it is not listed. */
   onGo?: (server: string, next: HostNext) => Promise<string>;
   onClose: () => void;
 }
 
+/** File › Host on This Computer…: setting hosting up, and what it is doing afterwards. */
 export function HostDialog({ bridge, onGo, onClose }: Props) {
   const [state, setState] = useHostState(bridge);
   const [flow, setFlow] = useState<Flow>({ stage: 'intro', submitted: false, asked: false });
@@ -122,7 +122,11 @@ export function HostDialog({ bridge, onGo, onClose }: Props) {
       ? (next: HostNext) => {
           setUnsaved(false);
           void onGo(server, next).then(
-            (outcome) => setUnsaved(outcome === 'unsaved'),
+            (outcome) => {
+              setUnsaved(outcome === 'unsaved');
+              // Removed from the list since: it is added and signed in to again.
+              if (outcome === 'gone') void request(() => bridge.connect());
+            },
             () => setRefused('unexpected'),
           );
         }
@@ -167,7 +171,7 @@ export function HostDialog({ bridge, onGo, onClose }: Props) {
         {screen === 'intro' && <Intro check={check} agreed={agreed} onAgree={setAgreed} onContinue={() => setFlow((f) => ({ ...f, stage: 'details' }))} onClose={onClose} />}
         {screen === 'details' && <DetailsForm values={details} onChange={setDetails} onBack={() => setFlow((f) => ({ ...f, stage: 'intro' }))} onSubmit={() => void setUp()} />}
         {screen === 'progress' && state && <Progress state={state} cancelling={busy} onCancel={() => void cancel()} onClose={onClose} />}
-        {screen === 'done' && <Done ownHost={state?.ownHost} onGo={go} onConnect={() => void request(() => bridge.connect())} onClose={onClose} />}
+        {screen === 'done' && <Done ownHost={state?.ownHost} reachable={state?.reachable} onGo={go} onConnect={() => void request(() => bridge.connect())} onClose={onClose} />}
         {screen === 'failed' && state?.failure && <Failed failure={state.failure} busy={busy} onRetry={() => void retry()} onOpenLogs={() => void bridge.openLogs()} onClose={onClose} />}
         {screen === 'status' && state && !askingToStop && (
           <Status

@@ -31,8 +31,7 @@ export interface WsHandle {
   revalidateAccess: () => Promise<void>;
   /** Fans out review events only to subscribed connections allowed by Postgres RLS. */
   publishReviewEvents: (events: readonly ReviewEvent[]) => Promise<void>;
-  /** Open sockets, and how many different people they are signed in as. */
-  /** `except`: a user whose connections are left out. */
+  /** Open sockets, and how many different people they are signed in as; those of the user `except` are left out. */
   counts: (except?: string) => { people: number; connections: number };
   close: () => Promise<void>;
 }
