@@ -26,13 +26,13 @@ test('a Windows x64 build needs the whole bundled server', async () => {
   try {
     await assert.rejects(x64, /build-host\.mjs/);
     for (const file of FILES) {
-      const path = join(projectDir, 'dist', 'host', file);
+      const path = join(projectDir, 'dist', 'host-server', file);
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, '');
     }
     await x64();
     for (const file of FILES) {
-      const path = join(projectDir, 'dist', 'host', file);
+      const path = join(projectDir, 'dist', 'host-server', file);
       rmSync(path);
       await assert.rejects(x64, /lacks/, file);
       writeFileSync(path, '');

@@ -33,7 +33,7 @@ function missingHostFiles(dir) {
 
 exports.default = async function beforePack(context) {
   if (context.electronPlatformName === 'win32' && context.arch === Arch.x64) {
-    const host = join(context.packager.projectDir, 'dist', 'host');
+    const host = join(context.packager.projectDir, 'dist', 'host-server');
     const missing = missingHostFiles(host);
     if (missing.length) throw new Error(`${host} lacks ${missing.join(', ')}. Run node scripts/build-host.mjs first.`);
   }

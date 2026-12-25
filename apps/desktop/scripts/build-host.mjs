@@ -11,15 +11,15 @@
 //
 // Nothing else is loaded from outside the bundle but Node's own modules: the build fails otherwise.
 //
-//   node scripts/build-host.mjs [--arch=x64|arm64]   for packaging, into dist/host
+//   node scripts/build-host.mjs [--arch=x64|arm64]   for packaging, into dist/host-server
 //   node scripts/build-host.mjs --out=<empty folder> for this machine, to test the bundle
 //
-// Where the app cannot host yet, packaging gets no dist/host at all rather than one that cannot run.
+// Where the app cannot host yet, packaging gets no dist/host-server at all rather than one that cannot run.
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bareImports, copyMigrations } from './host-files.mjs';
+import { BUNDLE_DIR, bareImports, copyMigrations } from './host-files.mjs';
 
 const HOSTING_TARGETS = new Set(['win32-x64']);
 const ARGON2_PACKAGES = {
@@ -38,7 +38,7 @@ const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.s
 const arch = option('arch') ?? process.arch;
 const testOut = option('out');
 const target = `${process.platform}-${arch}`;
-const out = testOut ? resolve(testOut) : join(desktop, 'dist', 'host');
+const out = testOut ? resolve(testOut) : join(desktop, 'dist', BUNDLE_DIR);
 
 if (testOut) {
   if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} is not empty`);

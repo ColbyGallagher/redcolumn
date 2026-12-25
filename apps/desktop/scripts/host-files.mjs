@@ -3,6 +3,9 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { join } from 'node:path';
 
+/** The folder in dist/ the bundle is written to. Not one tsc writes: src/host compiles to dist/host. */
+export const BUNDLE_DIR = 'host-server';
+
 /** Copies the .sql files with LF line endings. */
 export function copyMigrations(from, to) {
   mkdirSync(to, { recursive: true });

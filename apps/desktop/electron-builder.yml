@@ -36,8 +36,9 @@ files:
   # Search by meaning's model and runtime are an extra resource too (scripts/fetch-search-models.mjs).
   - "!dist/semantic/**"
   - "!dist/.semantic-cache/**"
-  # The bundled server is an extra resource on Windows (scripts/build-host.mjs).
-  - "!dist/host/**"
+  # The bundled server is an extra resource on Windows (scripts/build-host.mjs). Not dist/host, which is
+  # where tsc puts src/host.
+  - "!dist/host-server/**"
 extraResources:
   - from: ../web/dist
     to: web
@@ -108,9 +109,9 @@ win:
   # it. Windows only until hosting is supported elsewhere. electron-builder drops a node_modules
   # folder at the top of an entry, so that one has its own.
   extraResources:
-    - from: dist/host
+    - from: dist/host-server
       to: host
-    - from: dist/host/node_modules
+    - from: dist/host-server/node_modules
       to: host/node_modules
 nsis:
   oneClick: false
