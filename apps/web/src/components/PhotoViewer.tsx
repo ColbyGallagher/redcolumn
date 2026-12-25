@@ -60,6 +60,15 @@ export function PhotoViewer({ photos, startId, readOnly, onMarks, onDelete, onCl
   const [color, setColor] = useState(COLOURS[0]!);
   const [draft, setDraft] = useState<PhotoMark | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  // A button that goes disabled (Undo Mark with no marks left) drops the focus, and keys would then
+  // reach the page underneath, where Delete removes the markup: the viewer takes the focus back.
+  useEffect(() => {
+    const d = dialog.current;
+    if (!d) return;
+    const at = d.ownerDocument.activeElement;
+    if (!at || at === d.ownerDocument.body || (d.contains(at) && at.matches(':disabled'))) d.focus();
+  });
   // The photos as they are now, for a mark finished after they changed (the text is asked for first).
   const latest = useRef(photos);
   latest.current = photos;
@@ -92,6 +101,8 @@ export function PhotoViewer({ photos, startId, readOnly, onMarks, onDelete, onCl
     if (tool === 'text') {
       void askText(msg('Text on Photo'), '', { confirm: msg('Add') }).then((text) => {
         if (text) add(photo.id, { kind: 'text', at: p, text: text.slice(0, MAX_PHOTO_TEXT), color, size: TEXT_SIZE });
+        // Back from the Text dialog, once it has gone.
+        setTimeout(() => dialog.current?.focus());
       });
       return;
     }
@@ -119,6 +130,7 @@ export function PhotoViewer({ photos, startId, readOnly, onMarks, onDelete, onCl
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
+        ref={dialog}
         className="modal photo-viewer"
         role="dialog"
         aria-label={msg('Photos')}

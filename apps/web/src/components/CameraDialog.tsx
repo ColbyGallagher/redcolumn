@@ -55,16 +55,22 @@ export function CameraDialog({ onDone, onCancel, mode = 'pages', onPhotos, maxSh
 
   useEffect(() => {
     let live: MediaStream | null = null;
+    let closed = false;
     navigator.mediaDevices
       ?.getUserMedia({ video: { facingMode: 'environment', width: { ideal: PHOTO[settings.get().photoResolution].width }, height: { ideal: PHOTO[settings.get().photoResolution].height } } })
       .then((s) => {
+        // Answered after the dialog went: nothing else would ever turn the camera off.
+        if (closed) return s.getTracks().forEach((t) => t.stop());
         live = s;
         setStream(s);
         if (video.current) video.current.srcObject = s;
       })
       .catch((err: Error) => setError(err.name === 'NotAllowedError' ? msg('The camera is blocked for this site.') : msg('No camera: {message}', { message: err.message })));
     if (!navigator.mediaDevices) setError(msg('This browser has no camera access.'));
-    return () => live?.getTracks().forEach((t) => t.stop());
+    return () => {
+      closed = true;
+      live?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
 
   const capture = () => {

@@ -1,7 +1,7 @@
 import { msg } from '@nb/i18n';
 import type { Markup } from '@nb/markup';
 import { useState } from 'react';
-import { photoFilesIn } from '../capture/photoFiles';
+import { filesIn } from '../capture/photoFiles';
 
 export interface PhotoActions {
   /** Pick picture files to add. */
@@ -27,25 +27,27 @@ export function MarkupPhotos({ markup: m, readOnly, actions }: { markup: Markup;
       tabIndex={0}
       aria-label={msg('Photos')}
       onDragOver={(e) => {
-        if (readOnly || ![...e.dataTransfer.types].includes('Files')) return;
+        if (![...e.dataTransfer.types].includes('Files')) return;
+        // Taken over even when nothing may be added, or the browser would open the dropped file.
         e.preventDefault();
-        setOver(true);
+        if (readOnly) e.dataTransfer.dropEffect = 'none';
+        else setOver(true);
       }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {
         setOver(false);
-        const files = photoFilesIn(e.dataTransfer);
-        if (readOnly || !files.length) return;
+        const files = filesIn(e.dataTransfer);
+        if (!files.length) return;
         e.preventDefault();
         e.stopPropagation();
-        actions.addFiles(m.id, files);
+        if (!readOnly) actions.addFiles(m.id, files);
       }}
       onPaste={(e) => {
-        const files = photoFilesIn(e.clipboardData);
-        if (readOnly || !files.length) return;
+        const files = filesIn(e.clipboardData);
+        if (!files.length) return;
+        // Not stopped: the window's paste handler has to see it, to call off the app's own paste.
         e.preventDefault();
-        e.stopPropagation();
-        actions.addFiles(m.id, files);
+        if (!readOnly) actions.addFiles(m.id, files);
       }}
     >
       <h4>{msg('Photos')}</h4>

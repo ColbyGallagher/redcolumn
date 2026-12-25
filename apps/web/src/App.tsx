@@ -6406,8 +6406,9 @@ export function App() {
     };
     window.addEventListener('keydown', onAppKey);
     const onPaste = (e: ClipboardEvent) => {
-      if (isTypingTarget(e.target)) return;
       clearTimeout(pasteFallback);
+      // Already taken by what had the focus (the Photos box).
+      if (e.defaultPrevented || isTypingTarget(e.target)) return;
       const data = e.clipboardData;
       const text = data?.getData('text/plain') ?? '';
       const image = [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));

@@ -111,15 +111,15 @@ export async function pickPhotoFiles(): Promise<File[]> {
   });
 }
 
-/** The image files in a drop or a paste. */
-export function photoFilesIn(data: DataTransfer | null): File[] {
+/** The files in a drop or a paste, pictures or not (`addPhotoFiles` counts those it cannot use). */
+export function filesIn(data: DataTransfer | null): File[] {
   if (!data) return [];
   const files = [...data.files];
   if (!files.length) for (const item of data.items ?? []) if (item.kind === 'file') {
     const f = item.getAsFile();
     if (f) files.push(f);
   }
-  return files.filter(isPhotoFile);
+  return files;
 }
 
 /** A photo with its marks drawn on, as a JPEG (its longest side at most `maxSide`), for reports. */
