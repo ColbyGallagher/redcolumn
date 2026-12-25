@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { writeAtomic } from './atomic';
-import { sendDirect, type DirectSignInResult } from './directSignIn';
+import { sendDirect, type DirectSignInResult, type DirectTokens } from './directSignIn';
+import { parseHostBlock, shownHostName } from './hostBlock';
 import { listenForCode, SignInClosed } from './loopback';
 import { isHostId, normalizeHostName, parseHostAddress, pinnedAddressOrigin, PinStore, type HostAddress } from './pins';
 import { pkcePair } from './pkce';
@@ -22,6 +23,8 @@ export interface DesktopServerInfo {
   origin: string;
   /** Set for a hosted server: what stays the same when its address, and so `origin`, changes. */
   hostId: string | null;
+  /** What a hosted server's computer calls itself. Its own words: shown, and nothing more. */
+  name: string | null;
   preset: boolean;
   signedIn: boolean;
   user: DesktopServerUser | null;
@@ -75,6 +78,8 @@ export interface HostedServer {
   address: HostAddress;
   /** Each has answered with this key. */
   addresses: HostAddress[];
+  /** From its /config.json. */
+  name?: string;
 }
 
 /** A HostedServer as servers.json holds it, with each address as `host:port`. */
@@ -82,11 +87,35 @@ interface StoredHostedServer {
   hostId: string;
   address: string;
   addresses: string[];
+  name?: string;
 }
 
-export type AddHostedResult =
-  | { result: 'added'; origin: string; state: DesktopServersState }
-  | { result: 'not-allowed' | 'address-in-use' | Exclude<ProbeResult, 'match'> };
+export type HostedRefusal = 'not-allowed' | 'address-in-use' | Exclude<ProbeResult, 'match'>;
+
+export type AddHostedResult = { result: 'added'; origin: string; state: DesktopServersState } | { result: HostedRefusal };
+
+export interface HostedInput {
+  hostId: string;
+  addresses: readonly string[];
+}
+
+/**
+ * A hosted server that has shown its key and is pinned but not stored, for an invite that may yet be
+ * cancelled. One of `keep` or `discard` ends it.
+ */
+export interface HostedTrial {
+  hostId: string;
+  /** Whether this server was stored already. */
+  known: boolean;
+  /** Sends to the server, through the certificate check. */
+  send(path: string, init?: RequestInit): Promise<Response>;
+  /** Stores the server, selects it, and keeps the sign-in made on it, if one was. */
+  keep(input: { name: string | null; tokens?: DirectTokens & { user: DesktopServerUser } }): Promise<{ origin: string; reload: boolean }>;
+  discard(): void;
+}
+
+/** How long a hosted server is given for its /config.json. */
+const CONFIG_MS = 10_000;
 
 interface StoredConfig {
   servers: string[];
@@ -151,7 +180,7 @@ export function parseHostedServers(value: unknown): HostedServer[] {
   const taken = new Set<string>();
   for (const item of Array.isArray(value) ? value.slice(0, MAX_HOSTED) : []) {
     if (!item || typeof item !== 'object') continue;
-    const { hostId, address, addresses } = item as Record<string, unknown>;
+    const { hostId, address, addresses, name } = item as Record<string, unknown>;
     const list = parseAddresses(addresses);
     const current = parseHostAddress(address);
     const inUse = current && list?.find((a) => addressText(a) === addressText(current));
@@ -159,7 +188,8 @@ export function parseHostedServers(value: unknown): HostedServer[] {
     if (ids.has(hostId) || list.some((a) => taken.has(a.host))) continue;
     ids.add(hostId);
     for (const a of list) taken.add(a.host);
-    out.push({ hostId, address: inUse, addresses: list });
+    const shown = shownHostName(name);
+    out.push({ hostId, address: inUse, addresses: list, ...(shown ? { name: shown } : {}) });
   }
   return out;
 }
@@ -236,6 +266,12 @@ export class DesktopServers {
   /** The search for a hosted server's address under way, and when the last one ended, by key. */
   private locating = new Map<string, Promise<void>>();
   private locatedAt = new Map<string, number>();
+  /** Hosted servers pinned for now but not stored (tryHosted). */
+  private trials = new Set<HostedServer>();
+  /** Every address a hosted server was reached at since the start: a window may still be on one. */
+  private used = new Set<string>();
+  /** The origins every page loaded so far may connect to (allowedOrigins). */
+  private served: Set<string> | null = null;
   private activeFlow: { close: (reason?: Error) => void } | null = null;
   /** Counts, by key, each sign-in kept and each sign-out: a direct sign-in begun before the last one keeps nothing. */
   private signInTurns = new Map<string, number>();
@@ -293,7 +329,12 @@ export class DesktopServers {
       selectedOrigin: this.selected && this.originFor(this.selected),
     };
     if (this.hosted.length) {
-      payload.hosted = this.hosted.map((h) => ({ hostId: h.hostId, address: addressText(h.address), addresses: h.addresses.map(addressText) }));
+      payload.hosted = this.hosted.map((h) => ({
+        hostId: h.hostId,
+        address: addressText(h.address),
+        addresses: h.addresses.map(addressText),
+        ...(h.name ? { name: h.name } : {}),
+      }));
     }
     await writeAtomic(this.configFile, JSON.stringify(payload, null, 2), { mode: 0o600 });
   }
@@ -378,7 +419,9 @@ export class DesktopServers {
     const hostId = hostIdIn(key);
     if (!hostId) return this.configuredOrigins().includes(key) ? key : null;
     const server = this.activeHosted().find((h) => h.hostId === hostId);
-    return server ? originOf(server.address) : null;
+    if (!server) return null;
+    this.used.add(addressText(server.address));
+    return originOf(server.address);
   }
 
   private configuredOrigins(): string[] {
@@ -413,12 +456,13 @@ export class DesktopServers {
       const addresses = server.addresses.filter((a) => isServerAllowedByPolicy(originOf(a), this.policy) && !ordinary.has(a.host));
       if (!addresses.length) return [];
       const address = addresses.includes(server.address) ? server.address : addresses[0]!;
-      return [{ hostId: server.hostId, address, addresses }];
+      return [{ ...server, address, addresses }];
     });
   }
 
   private syncPins(): void {
-    this.pins.replace(this.activeHosted().map(({ hostId, addresses }) => ({ hostId, hosts: addresses.map((a) => a.host) })));
+    const all = [...this.activeHosted(), ...this.trials];
+    this.pins.replace(all.map(({ hostId, addresses }) => ({ hostId, hosts: addresses.map((a) => a.host) })));
   }
 
   /** Whether `origin` is listed as a server that is not a hosted one. */
@@ -428,7 +472,8 @@ export class DesktopServers {
 
   /** How to reach `origin`: a hosted server's requests must pass Chromium's certificate check. */
   private fetchFor(origin: string): typeof fetch {
-    if (this.isOrdinary(origin) || !this.hosted.some((h) => h.addresses.some((a) => originOf(a) === origin))) {
+    const hosted = [...this.hosted, ...this.trials];
+    if (this.isOrdinary(origin) || !hosted.some((h) => h.addresses.some((a) => originOf(a) === origin))) {
       return this.fetchImpl;
     }
     const hostedFetch = this.hostedFetch;
@@ -443,7 +488,11 @@ export class DesktopServers {
   allowedOrigins(): string[] {
     // Every address of a hosted server, so that moving to another one needs no reload.
     const hosted = this.activeHosted().flatMap((h) => h.addresses.map(originOf));
-    return [...new Set([...this.configuredOrigins(), ...hosted])];
+    const origins = [...new Set([...this.configuredOrigins(), ...hosted])];
+    // Asked for by each page as it loads.
+    const before = this.served;
+    this.served = new Set(before ? origins.filter((o) => before.has(o)) : origins);
+    return origins;
   }
 
   list(): DesktopServersState {
@@ -454,9 +503,11 @@ export class DesktopServers {
       const cached = this.accessTokens.get(key);
       const stored = this.refreshTokens.get(key);
       const user = cached?.user ?? stored?.user ?? null;
+      const hostId = hostIdIn(key);
       return {
         origin,
-        hostId: hostIdIn(key),
+        hostId,
+        name: (hostId && this.hosted.find((h) => h.hostId === hostId)?.name) || null,
         preset: presetSet.has(origin),
         signedIn: stored !== undefined || cached !== undefined,
         user,
@@ -497,39 +548,109 @@ export class DesktopServers {
   /**
    * Adds a workspace hosted on another computer, or replaces the addresses of one already known.
    * Only addresses where its key answers now are stored and pinned, and only then may Chromium
-   * contact them. The arguments come from an invite link the person accepted, or from this
-   * computer's own host: never from the network.
+   * contact them. Addresses already known are asked too, so one that still answers, which a window
+   * may be using, is not dropped. The arguments come from an invite link the person accepted, or
+   * from this computer's own host: never from the network.
    */
-  async addHostedServer(input: { hostId: string; addresses: readonly string[] }): Promise<AddHostedResult> {
+  async addHostedServer(input: HostedInput): Promise<AddHostedResult> {
+    const found = await this.findHosted(input);
+    if ('result' in found) return found;
+    const origin = await this.storeHosted(found.entry);
+    if (!origin) return { result: 'address-in-use' };
+    return { result: 'added', origin, state: this.list() };
+  }
+
+  /** As addHostedServer, but storing nothing until it is kept. */
+  async tryHosted(input: HostedInput): Promise<{ trial: HostedTrial } | { result: HostedRefusal }> {
+    const found = await this.findHosted(input);
+    if ('result' in found) return found;
+    const { entry } = found;
+    const { hostId } = entry;
+    const known = this.hosted.some((h) => h.hostId === hostId);
+    this.trials.add(entry);
+    this.syncPins();
+    const discard = () => {
+      if (this.trials.delete(entry)) this.syncPins();
+    };
+    const send = (route: string, init?: RequestInit) => {
+      // A stored server may have moved since; a new one is where it answered.
+      const origin = this.originFor(hostKey(hostId)) ?? originOf(entry.address);
+      return this.fetchFor(origin)(new URL(route, origin).href, init);
+    };
+    return {
+      trial: {
+        hostId,
+        known,
+        send,
+        discard,
+        keep: async ({ name, tokens }) => {
+          // Looked at again: another may have been added, with one of these names, since.
+          const stored = this.hosted.find((h) => h.hostId === hostId);
+          const latest = stored ? { ...stored, addresses: [...stored.addresses] } : entry;
+          const origin = await this.storeHosted({ ...latest, ...(name ? { name } : {}) });
+          if (!origin) throw new Error('Another workspace uses this address.');
+          discard();
+          const key = hostKey(hostId);
+          if (tokens) {
+            const previous = this.refreshTokens.get(key);
+            const { id, email, name: userName, role, isAdmin } = tokens.user;
+            await this.keepSignIn(key, { ...tokens, user: { id, email, name: userName, role, isAdmin } });
+            if (previous) this.endSession(this.fetchFor(origin), origin, previous.refreshToken);
+          }
+          this.selected = key;
+          await this.saveConfig();
+          const served = this.served;
+          return { origin, reload: !served || !served.has(origin) };
+        },
+      },
+    };
+  }
+
+  private takenNames(hostId: string): Set<string> {
+    return new Set([...this.ordinaryHosts(), ...this.hosted.filter((h) => h.hostId !== hostId).flatMap((h) => h.addresses.map((a) => a.host))]);
+  }
+
+  /**
+   * Without the host names another server, hosted or not, already has. A pin has no port: this key
+   * would be accepted at the other server's address too, so no name is ever shared.
+   */
+  private freeAddresses(hostId: string, list: readonly HostAddress[]): HostAddress[] {
+    const taken = this.takenNames(hostId);
+    return list.filter((a) => !taken.has(a.host));
+  }
+
+  private async findHosted(input: HostedInput): Promise<{ entry: HostedServer } | { result: HostedRefusal }> {
     const { hostId } = input;
     const given = parseAddresses(input.addresses);
     if (!isHostId(hostId) || !given) throw new Error('That is not a hosted server.');
     const allowed = given.filter((a) => isServerAllowedByPolicy(originOf(a), this.policy));
     if (!allowed.length) return { result: 'not-allowed' };
-    const others = () => this.hosted.filter((h) => h.hostId !== hostId);
-    /**
-     * Without the host names another server, hosted or not, already has. A pin has no port: this key
-     * would be accepted at the other server's address too, so no name is ever shared.
-     */
-    const free = (list: readonly HostAddress[]) => {
-      const taken = new Set([...this.ordinaryHosts(), ...others().flatMap((h) => h.addresses.map((a) => a.host))]);
-      return list.filter((a) => !taken.has(a.host));
-    };
-    const candidates = free(allowed);
-    if (!candidates.length) return { result: 'address-in-use' };
-    const found = await this.probe(candidates, hostId);
+    const free = this.freeAddresses(hostId, allowed);
+    if (!free.length) return { result: 'address-in-use' };
+    const stored = this.activeHosted().find((h) => h.hostId === hostId);
+    const asked = [...new Map([...free, ...(stored?.addresses ?? [])].map((a) => [addressText(a), a])).values()];
+    const found = await this.probe(asked, hostId);
     if (found.result !== 'match') return { result: found.result };
-
-    // Looked at again: the list may have changed while the addresses were tried.
-    const addresses = free(found.addresses);
     const previous = this.hosted.find((h) => h.hostId === hostId);
-    const address = addresses.find((a) => previous && originOf(a) === originOf(previous.address)) ?? addresses[0];
+    // Looked at again: the list may have changed while the addresses were tried.
+    const addresses = this.freeAddresses(hostId, found.addresses).slice(0, MAX_ADDRESSES);
+    const address = addresses.find((a) => previous && addressText(a) === addressText(previous.address)) ?? addresses[0];
     if (!address) return { result: 'address-in-use' };
+    return { entry: { hostId, address, addresses, ...(previous?.name ? { name: previous.name } : {}) } };
+  }
+
+  /** Stores the entry in place of any with its key, and returns its origin; null when its names are taken by now. */
+  private async storeHosted(found: HostedServer): Promise<string | null> {
+    const { hostId } = found;
+    const others = () => this.hosted.filter((h) => h.hostId !== hostId);
+    const addresses = this.freeAddresses(hostId, found.addresses);
+    const address = addresses.find((a) => addressText(a) === addressText(found.address)) ?? addresses[0];
+    if (!address) return null;
     if (others().length >= MAX_HOSTED) {
       throw new Error('There are too many hosted workspaces. Remove one first.');
     }
-
-    const entry: HostedServer = { hostId, address, addresses };
+    const previous = this.hosted.find((h) => h.hostId === hostId);
+    const entry: HostedServer = { ...found, address, addresses };
     this.hosted = [...others(), entry];
     const origin = originOf(address);
     this.syncPins();
@@ -539,13 +660,71 @@ export class DesktopServers {
       // Only this entry goes back: others may have been added or removed meanwhile.
       if (this.hosted.includes(entry)) {
         // Not if another server has taken one of its names since.
-        const back = previous && free(previous.addresses).length === previous.addresses.length;
+        const back = previous && this.freeAddresses(hostId, previous.addresses).length === previous.addresses.length;
         this.hosted = [...others(), ...(back ? [previous] : [])];
         this.syncPins();
       }
       throw err;
     }
-    return { result: 'added', origin, state: this.list() };
+    return origin;
+  }
+
+  /**
+   * After connecting to a hosted server: reads what it says about itself and, when that is about
+   * this key, keeps its name and any new address of its that answers with the key. Addresses are
+   * only added: none that may be in use is taken away.
+   */
+  async identify(name: string): Promise<DesktopServersState> {
+    const key = this.keyNamed(name);
+    const hostId = key && hostIdIn(key);
+    const origin = key && hostId && this.originFor(key);
+    if (!hostId || !origin) return this.list();
+    let block;
+    try {
+      const res = await this.fetchFor(origin)(new URL('/config.json', origin).href, { signal: AbortSignal.timeout(CONFIG_MS) });
+      const body = res.ok ? ((await res.json()) as { host?: unknown } | null) : null;
+      block = parseHostBlock(body?.host, hostId);
+    } catch {
+      return this.list();
+    }
+    const stored = this.hosted.find((h) => h.hostId === hostId);
+    if (!block || !stored) return this.list();
+    const known = new Set(stored.addresses.map(addressText));
+    const listed = block.addresses.map((a) => parseHostAddress(a)!);
+    const fresh = this.freeAddresses(hostId, listed).filter((a) => !known.has(addressText(a)) && isServerAllowedByPolicy(originOf(a), this.policy));
+    let added: HostAddress[] = [];
+    if (fresh.length) {
+      // With room for too few, the known ones are asked too, to see which can make way.
+      const full = stored.addresses.length + fresh.length > MAX_ADDRESSES;
+      const found = await this.probe(full ? [...fresh, ...stored.addresses] : fresh, hostId);
+      if (found.result === 'match') added = found.addresses;
+    }
+    // Looked at again: the entry may have changed or gone while the server was asked.
+    const now = this.hosted.find((h) => h.hostId === hostId);
+    if (!now) return this.list();
+    const have = new Set(now.addresses.map(addressText));
+    const answering = new Set(added.map(addressText));
+    const next = [...now.addresses];
+    let spare = next.filter((a) => !answering.has(addressText(a)) && !this.used.has(addressText(a)) && a !== now.address);
+    let changed = false;
+    for (const a of this.freeAddresses(hostId, added)) {
+      if (have.has(addressText(a))) continue;
+      if (next.length >= MAX_ADDRESSES) {
+        const drop = spare.shift();
+        if (!drop) break;
+        next.splice(next.indexOf(drop), 1);
+      }
+      next.push(a);
+      changed = true;
+    }
+    const shown = block.name ?? now.name;
+    if (changed || shown !== now.name) {
+      now.addresses = next;
+      if (shown) now.name = shown;
+      this.syncPins();
+      await this.saveConfig().catch((err: unknown) => console.warn('Could not save what a hosted server says about itself:', err));
+    }
+    return this.list();
   }
 
   async remove(name: string): Promise<DesktopServersState> {
@@ -920,7 +1099,9 @@ export class DesktopServers {
     if (!now || !stored) return;
     const answering = new Set(found.addresses.map(addressText));
     if (answering.has(addressText(now.address))) return;
-    const next = now.addresses.find((a) => answering.has(addressText(a)));
+    // Best one that every page may already connect to: another needs a reload first.
+    const reachable = now.addresses.filter((a) => answering.has(addressText(a)));
+    const next = reachable.find((a) => this.served?.has(originOf(a))) ?? reachable[0];
     if (!next) return;
     stored.address = next;
     await this.saveConfig().catch((err: unknown) => console.warn('Could not save the new address of a hosted server:', err));

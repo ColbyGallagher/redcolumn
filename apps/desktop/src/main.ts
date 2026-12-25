@@ -529,6 +529,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('servers:sign-in-code', (server, challengeToken, code) => servers.signInCode(str(server), str(challengeToken), str(code)));
   handle('servers:sign-out', (server) => servers.signOut(str(server)));
   handle('servers:locate', (server) => servers.locate(str(server)));
+  handle('servers:identify', (server) => servers.identify(str(server)));
   handle('servers:access-token', (server, forceRefresh) => servers.getAccessToken(str(server), { forceRefresh: forceRefresh === true }));
   ipcMain.handle('servers:reload', (event) => {
     if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');

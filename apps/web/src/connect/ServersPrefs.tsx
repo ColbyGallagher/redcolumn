@@ -201,10 +201,13 @@ export function ServersPrefs() {
               <li key={server.origin} className={`servers-prefs-item${active ? ' active' : ''}`}>
                 <div className="servers-prefs-meta">
                   <div className="servers-prefs-origin">
-                    <strong>{server.origin}</strong>
+                    <strong>
+                      <bdi>{server.name ?? server.origin}</bdi>
+                    </strong>
                     {active && <span className="connect-badge">{msg('Active')}</span>}
                     {server.preset && <span className="connect-badge">{msg('Managed')}</span>}
                   </div>
+                  {server.name && <div className="pref-note">{server.origin}</div>}
                   <div className="pref-note">
                     {awaitingReload
                       ? msg('Reload required before connecting. Choose Reload now above.')

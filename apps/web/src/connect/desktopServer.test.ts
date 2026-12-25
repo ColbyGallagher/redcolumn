@@ -117,3 +117,21 @@ test('loadDesktopServerConfig reads remote /config.json and falls back gracefull
     auth: { local: true },
   });
 });
+
+test('a hosted server\'s name and addresses are taken only when they are about the key held', async () => {
+  const id = 'A'.repeat(43);
+  const answering = (claimed: string) => async () =>
+    new Response(
+      JSON.stringify({ mode: 'server', version: '1', auth: { local: true }, host: { id: claimed, name: 'Studio PC', addresses: ['studio-pc:47321'] } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  const hosted = (storageKey: string) => ({ storageKey, origin: 'https://studio-pc:47321', relocate: async () => undefined });
+  const mine = await loadDesktopServerConfig(hosted(`host:${id}`), answering(id));
+  assert.equal(mine.name, 'Studio PC');
+  assert.deepEqual(mine.host?.addresses, ['studio-pc:47321']);
+  const other = await loadDesktopServerConfig(hosted(`host:${id}`), answering('B'.repeat(43)));
+  assert.equal(other.name, undefined);
+  assert.equal(other.host, undefined);
+  // An ordinary server cannot give itself another name.
+  assert.equal((await loadDesktopServerConfig('https://review.example.com', answering(id))).name, undefined);
+});

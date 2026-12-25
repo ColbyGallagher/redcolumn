@@ -1139,13 +1139,17 @@ export function App() {
           if (live) setAppConfig(LOCAL_MODE_CONFIG);
           return;
         }
-        const server = serverAddress(origin, servers.find((s) => s.origin === origin)?.hostId, desktopServers);
+        const listed = servers.find((s) => s.origin === origin);
+        const server = serverAddress(origin, listed?.hostId, desktopServers);
         serverWorkspace.configureDesktopServer(desktopServerConnection(server, desktopServers));
         // A slow server's answer must not undo a later choice of another.
         const cfg = await unlessServerChanged(serverWorkspace, () => loadDesktopServerConfig(server));
         if (!cfg) return;
-        if (live) setAppConfig(cfg);
+        // Offline, a hosted server is still called what it was last called.
+        if (live) setAppConfig(cfg.name || !listed?.name ? cfg : { ...cfg, name: listed.name });
         void serverWorkspace.check();
+        // Only the main process stores anything about it, from what it reads itself.
+        if (listed?.hostId && cfg.version) void desktopServers.identify(server.storageKey).catch(() => undefined);
       };
       void desktopServers.list().then(applyDesktopServer);
       const unsubscribe = onDesktopServerChanged((state) => void applyDesktopServer(state));

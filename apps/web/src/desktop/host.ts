@@ -221,6 +221,8 @@ export interface DesktopServerInfo {
   origin: string;
   /** Set for a hosted server, whose address and so `origin` can change. */
   hostId: string | null;
+  /** What a hosted server's computer calls itself. */
+  name: string | null;
   preset: boolean;
   signedIn: boolean;
   user: DesktopServerUser | null;
@@ -277,6 +279,8 @@ export interface DesktopServersBridge {
   signOut(server: string): Promise<void>;
   /** Where a hosted server is now, after a request to it got no answer. Null for other servers. */
   locate(server: string): Promise<{ origin: string } | null>;
+  /** After connecting to a hosted server: the main process reads and keeps its name and addresses. */
+  identify(server: string): Promise<DesktopServersState>;
   accessToken(server: string, forceRefresh?: boolean): Promise<DesktopAccessTokenResult | null>;
   reload(): Promise<void>;
 }
