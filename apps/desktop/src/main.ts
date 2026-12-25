@@ -25,7 +25,9 @@ import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowli
 import { SystemFonts, systemFontDirs } from './fonts';
 import { RevuSettings, revuSettingsRoot } from './revuSettings';
 import { copyPathByToken, revealFileByToken } from './reveal';
-import { pkiRequest } from './pki';
+import { DEFAULT_NETWORK, parsePkiNetwork, pkiNetworkStore, pkiRequest, proxyConfig, routedTransport, type PkiNetwork } from './pki';
+import { electronTransport, ProxySessions } from './pki-net';
+import { writeAtomic } from './atomic';
 import { TokenClient } from './token-ipc';
 import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
 import { registerAppProtocol } from './protocol';
@@ -289,8 +291,33 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     }
     return broker.request(request as GraphRequest);
   });
-  // Time stamp servers and revocation checks for digital signatures (pki.ts).
-  handle('pki:fetch', (url, body, type) => pkiRequest(url, body, type));
+  // Time stamp servers and revocation checks for digital signatures (pki.ts). The session of their own
+  // keeps nothing and only answers which proxy the system (or Preferences › Signature) names for an
+  // address; a request through a proxy is made in a session with just that proxy (pki-net.ts).
+  const pkiSession = session.fromPartition('redcolumn-pki');
+  const pkiProxies = new ProxySessions();
+  const pkiNetworkFile = path.join(app.getPath('userData'), 'pki-network.json');
+  let savedNetwork: PkiNetwork = DEFAULT_NETWORK;
+  try {
+    savedNetwork = parsePkiNetwork(JSON.parse(await fs.readFile(pkiNetworkFile, 'utf8')));
+  } catch {
+    // None saved, or not valid any more: the system's settings.
+  }
+  await pkiSession.setProxy(proxyConfig(savedNetwork)).catch(() => pkiSession.setProxy({ mode: 'system' }));
+  const pkiNetwork = pkiNetworkStore({
+    initial: savedNetwork,
+    file: pkiNetworkFile,
+    apply: async (n) => {
+      await pkiSession.setProxy(proxyConfig(n));
+      await pkiSession.closeAllConnections();
+      await pkiProxies.closeAllConnections();
+    },
+    save: (json) => writeAtomic(pkiNetworkFile, json),
+  });
+  const pkiTransport = routedTransport({ internal: () => pkiNetwork.get().internal, resolveProxy: (url) => pkiSession.resolveProxy(url), proxied: electronTransport(pkiProxies) });
+  handle('pki:fetch', (url, body, type) => pkiRequest(url, body, type, pkiTransport, pkiNetwork.get().internal));
+  handle('pki:network', () => pkiNetwork.get());
+  handle('pki:set-network', (raw) => pkiNetwork.set(raw));
   // The root CAs Node ships (Mozilla's list), so a card's chain can be checked up to a known root.
   handle('pki:roots', () => [...tls.rootCertificates]);
   // Installed fonts, for text set in the person's own choice of font: ids only, never paths (fonts.ts).
