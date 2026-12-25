@@ -4,16 +4,19 @@
  * Electron's main process. Every step that a later one relies on is saved first (backup-state.ts).
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Dump } from './backup-dump';
 import { BackupError } from './backup-error';
 import { parseRepoFile, unwrapBackupKey } from './backup-format';
 import { defaultIo, lstatOrNull, type BackupIo } from './backup-io';
-import { isSnapshotName, type BackupKind } from './backup-manifest';
+import { isSnapshotName, manifestFiles, MANIFEST_FILE, type BackupKind, type ManifestFile, type Part } from './backup-manifest';
 import { DEFAULT_RETENTION, neededObjects, pruneBackups, removeLeftovers, removeSnapshot } from './backup-prune';
-import { isWithin, listBackups, snapshotEntries, verifyBackups, type BackupInfo, type VerifyResult } from './backup-read';
+import {
+  fileProblem, isWithin, listBackups, readFileParts, readSnapshot, snapshotEntries, verifyBackups,
+  type BackupInfo, type VerifyResult,
+} from './backup-read';
 import { explainReason, reasonOf, RunnerError, type Reason } from './backup-reason';
 import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, type BackupRepo } from './backup-repo';
 import { verifyShare } from './backup-rotate';
@@ -31,6 +34,15 @@ const LEFTOVER_AGE_MS = 60 * 60_000;
 const STARTED_MS = Date.now() - process.uptime() * 1000;
 
 const CRASHED: Reason = { code: 'process_crashed', at: 'data' };
+/** What the dump names when files are bad (`BAD_FILES_FILENAME` in services/server/src/admin.ts). */
+export const BAD_FILES = 'bad-files.json';
+
+interface BadFile {
+  path: string;
+  sha256: string;
+  /** Another path has this content, good, so the backup is complete without looking further. */
+  goodCopy?: true;
+}
 
 export interface RunnerPaths {
   /** The whole of the host's data: no backup folder may be in it or hold it. */
@@ -112,6 +124,13 @@ export interface BackupStatus {
   checkFailures: number;
   /** Stored files that a backup needs, which a check found damaged or gone and no backup has put right. */
   damaged: number;
+  /**
+   * Stored files the last backup found missing or damaged, whether or not their content was to be had from
+   * another stored file or an earlier backup.
+   */
+  badFiles: number;
+  /** Of those, the ones with no good copy, for which it failed. */
+  lostFiles: number;
   /** Why the folder could not be read just now. */
   folderProblem: Reason | null;
   /** While either has a name in it, nothing is cleaned up until `decide`. */
@@ -136,6 +155,8 @@ export const statusOfState = (state: BackupState, folderProblem: Reason | null =
   cleanupFailures: state.cleanupFailures,
   checkFailures: state.checkFailures,
   damaged: without(state.damaged, state.unneeded).length,
+  badFiles: state.badFiles,
+  lostFiles: state.lostFiles,
   folderProblem,
   unknown: state.unknown,
   missing: state.missing,
@@ -169,6 +190,44 @@ export async function savedStatus(store: StateStore, expectedFolder?: string, ac
 
 const union = (a: readonly string[], b: readonly string[]) => [...new Set([...a, ...b])];
 const without = (a: readonly string[], b: readonly string[]) => a.filter((item) => !b.includes(item));
+
+async function badFilesIn(source: string): Promise<BadFile[]> {
+  let text: string;
+  try {
+    text = await readFile(join(source, BAD_FILES), 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new RunnerError('io_error', 'data');
+  }
+  try {
+    const list = JSON.parse(text) as BadFile[];
+    const isBadFile = ({ path, sha256, goodCopy }: BadFile) =>
+      typeof path === 'string' && /^[0-9a-f]{64}$/.test(sha256) && (goodCopy === undefined || goodCopy === true);
+    if (list.every(isBadFile)) return list;
+  } catch {
+    // Reported below.
+  }
+  throw new RunnerError('dump_failed', 'data');
+}
+
+/** The manifest's entry for the content of each bad file. */
+export function wantedFiles(bad: BadFile[], manifest: ManifestFile[]): Map<string, ManifestFile | undefined> {
+  const listed = new Map(manifest.map((entry) => [entry.path, entry]));
+  return new Map(bad.map((file) => [file.sha256, listed.get(`blobs/${file.path}`)]));
+}
+
+/** Whether these parts read back now as the file the manifest lists. Objects that do not are noted. */
+async function readsAs(repo: BackupRepo, file: ManifestFile, parts: Part[], damaged: Set<string>, signal?: AbortSignal) {
+  if (parts.reduce((sum, part) => sum + part.size, 0) !== file.sizeBytes) return false;
+  let failed: string | undefined;
+  try {
+    await readFileParts(repo, file, parts, async () => {}, signal, (object) => (failed = object));
+    return true;
+  } catch (err) {
+    if ((await fileProblem(repo, err)) !== 'missing' && failed) damaged.add(failed);
+    return false;
+  }
+}
 
 export class BackupRunner {
   private readonly deps: RunnerDeps;
@@ -453,11 +512,13 @@ export class BackupRunner {
       const dumpedAt = new Date(this.now());
       // As the snapshot writes it.
       dumpedAt.setUTCMilliseconds(0);
-      await this.deps.dump({ databaseUrl, pgBinDir, blobDir, outDir: source }, signal);
+      await this.deps.dump({ databaseUrl, pgBinDir, blobDir, outDir: source, listBadFiles: true }, signal);
       onProgress?.({ step: 'encrypting' });
+      const stored = await this.copiesOfBadFiles(repo, source, signal);
       const options: WriteOptions = {
         source,
         blobsDir: blobDir,
+        stored,
         settings: request.settings,
         kind: request.kind,
         now: () => new Date(dumpedAt),
@@ -477,6 +538,49 @@ export class BackupRunner {
     } finally {
       await this.removeStaging();
     }
+  }
+
+  /**
+   * For each stored file the dump found bad, and no good copy of, the parts of an earlier backup of this host
+   * that hold its content and read back good. The new backup is then complete. If any has no good copy, it fails.
+   */
+  private async copiesOfBadFiles(repo: BackupRepo, source: string, signal?: AbortSignal): Promise<Map<string, Part[]>> {
+    const found = new Map<string, Part[]>();
+    const bad = await badFilesIn(source);
+    if (bad.length === 0) {
+      await this.save({ badFiles: 0, lostFiles: 0 });
+      return found;
+    }
+    const manifest = manifestFiles(await readFile(join(source, MANIFEST_FILE), 'utf8'));
+    const sought = bad.filter((file) => !file.goodCopy);
+    const wanted = wantedFiles(sought, manifest);
+    const damaged = new Set<string>();
+    const tried = new Set<string>();
+    const entries = new Set(await snapshotEntries(repo));
+    // Newest first.
+    for (const name of [...this.state.known].reverse()) {
+      if (found.size === wanted.size) break;
+      if (!entries.has(name)) continue;
+      try {
+        const { snapshot } = await readSnapshot(repo, name);
+        for (const [sha256, file] of wanted) {
+          if (found.has(sha256) || !file || !Object.hasOwn(snapshot.parts, sha256)) continue;
+          const parts = snapshot.parts[sha256]!;
+          // Most backups name the same objects, which are read once.
+          const key = `${sha256} ${parts.map((part) => part.object).join()}`;
+          if (tried.has(key)) continue;
+          tried.add(key);
+          if (await readsAs(repo, file, parts, damaged, signal)) found.set(sha256, parts);
+        }
+      } catch (err) {
+        // One that cannot be read has no copy to give.
+        await fileProblem(repo, err);
+      }
+    }
+    const lostFiles = sought.filter((file) => !found.has(file.sha256)).length;
+    await this.save({ badFiles: bad.length, lostFiles, damaged: union(this.state.damaged, [...damaged]) });
+    if (lostFiles > 0) throw new RunnerError('files_missing', 'data');
+    return found;
   }
 
   /** A backup made before an update is what the update is undone with: all of it is read. */

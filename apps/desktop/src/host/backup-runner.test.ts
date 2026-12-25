@@ -4,13 +4,14 @@ import { cp, mkdir, open as openFile, readdir, readFile, rm, stat, symlink, writ
 import { join } from 'node:path';
 import test, { describe } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { errno, faultyIo, makeSource, RECOVERY_KEY, sha } from '../../test/backup-helpers';
+import { BLOBS, errno, faultyIo, makeSource, RECOVERY_KEY, sha } from '../../test/backup-helpers';
 import { BACKUP_KEY, fakeDump, ready, request } from '../../test/backup-runner-helpers';
 import type { Job } from '../../test/backup-runner-killed';
 import { listBackups, restoreBackup, verifyBackups } from './backup-read';
 import { RunnerError } from './backup-reason';
 import { openRepository, openWithRecoveryKey } from './backup-repo';
-import { savedStatus, type BackupRunner, type Progress } from './backup-runner';
+import { backupWarnings } from './backup-schedule';
+import { savedStatus, wantedFiles, type BackupRunner, type Progress } from './backup-runner';
 import { stateStore } from './backup-state';
 import { writeBackup } from './backup-write';
 
@@ -541,4 +542,121 @@ test('clean-ups and checks that keep failing are counted', async (t) => {
   day(4);
   const { status } = await runner.backUp(request({ retention: oneADay }));
   assert.deepEqual([status.cleanupFailures, status.checkFailures, status.cleanupError], [0, 0, null]);
+});
+
+describe('a stored file that is damaged or gone', () => {
+  const PLAN = 'projects/alpha/plan';
+
+  /** Two projects have the plan, and the first one's copy of it has gone bad. */
+  async function withTwin(t: Parameters<typeof ready>[0], alsoLost: boolean) {
+    const plan = 'Fictional plan A-101';
+    const twin = 'projects/beta/plan';
+    const blobs = { ...BLOBS, [twin]: plan };
+    const listed = [{ path: PLAN, sha256: sha(plan), goodCopy: true }];
+    if (alsoLost) listed.push({ path: 'projects/alpha/detail', sha256: sha(BLOBS['projects/alpha/detail']) } as never);
+    const set = await ready(t, {
+      dump: async ({ outDir, blobDir }) => {
+        await makeSource(outDir, 'a dump', blobs);
+        await mkdir(join(blobDir, 'projects', 'beta'), { recursive: true });
+        await writeFile(join(blobDir, twin), plan);
+        for (const { path } of listed) await writeFile(join(blobDir, path), 'Scribbled over');
+        await writeFile(join(outDir, 'bad-files.json'), JSON.stringify(listed));
+      },
+    });
+    return set;
+  }
+
+  test('is reported when another path has a good copy of it, which the backup reads', async (t) => {
+    const { runner, repoDir, root } = await withTwin(t, false);
+    const { name, status } = await runner.backUp(request());
+    assert.deepEqual([status.badFiles, status.lostFiles, status.lastError], [1, 0, null]);
+    assert.deepEqual(backupWarnings(status, new Date(Date.UTC(2030, 0, 1, 13))), ['files_repairable']);
+    const out = join(root, 'restored');
+    await restoreBackup(await open(repoDir), name, out);
+    assert.equal(await readFile(join(out, 'blobs', PLAN), 'utf8'), 'Fictional plan A-101');
+  });
+
+  test('is counted, not as lost, beside one that no path or backup has', async (t) => {
+    const { runner } = await withTwin(t, true);
+    await assert.rejects(runner.backUp(request()), reason('files_missing', 'data'));
+    const status = await runner.status();
+    assert.deepEqual([status.badFiles, status.lostFiles], [2, 1]);
+  });
+
+  test('is found in the manifest without going through it once for each', () => {
+    let looks = 0;
+    const manifest = Array.from({ length: 200 }, (_, i) => ({
+      get path() {
+        looks++;
+        return `blobs/projects/alpha/${i}`;
+      },
+      sha256: sha(`file ${i}`),
+      sizeBytes: 1,
+    }));
+    const bad = manifest.map((_, i) => ({ path: `projects/alpha/${i}`, sha256: sha(`file ${i}`) }));
+    looks = 0;
+    const wanted = wantedFiles(bad, manifest);
+    assert.equal(wanted.get(sha('file 199')), manifest[199]);
+    assert.ok(looks <= 2 * manifest.length, `${looks} looks`);
+  });
+
+  /** As the admin task does when asked: the manifest keeps what the database lists, and the bad are named. */
+  async function withBadFiles(t: Parameters<typeof ready>[0]) {
+    const bad: string[] = [];
+    const asked: (boolean | undefined)[] = [];
+    let dumps = 0;
+    const set = await ready(t, {
+      dump: async (dumpRequest) => {
+        asked.push(dumpRequest.listBadFiles);
+        await fakeDump(() => `dump ${++dumps}`)(dumpRequest);
+        if (bad.length === 0) return;
+        const listed = bad.map((path) => ({ path, sha256: sha(BLOBS[path as keyof typeof BLOBS]) }));
+        await writeFile(join(dumpRequest.outDir, 'bad-files.json'), JSON.stringify(listed));
+      },
+    });
+    const harm = async (path: string) => {
+      bad.push(path);
+      await writeFile(join(set.paths.blobDir, path), 'Scribbled over');
+    };
+    return { ...set, harm, asked };
+  }
+
+  test('is taken from an earlier backup, and the new one is complete', async (t) => {
+    const { runner, repoDir, root, harm, asked, day } = await withBadFiles(t);
+    await runner.backUp(request({ kind: 'manual' }));
+    await harm(PLAN);
+    day(2);
+    const { name, status } = await runner.backUp(request({ kind: 'before-update' }));
+    assert.deepEqual(asked, [true, true]);
+    assert.deepEqual([status.badFiles, status.lostFiles, status.lastError], [1, 0, null]);
+    const out = join(root, 'restored');
+    await restoreBackup(await open(repoDir), name, out);
+    assert.equal(await readFile(join(out, 'blobs', PLAN), 'utf8'), 'Fictional plan A-101');
+    assert.deepEqual(backupWarnings(status, new Date(Date.UTC(2030, 0, 2, 13))), ['files_repairable']);
+  });
+
+  test('fails the backup when there is no good copy, and says how many at once', async (t) => {
+    const { runner, repoDir, harm, state } = await withBadFiles(t);
+    await harm(PLAN);
+    await assert.rejects(runner.backUp(request()), reason('files_missing', 'data'));
+    assert.deepEqual(await names(repoDir), []);
+    const status = await runner.status();
+    assert.deepEqual([status.badFiles, status.lostFiles], [1, 1]);
+    assert.deepEqual(backupWarnings(status, new Date(Date.UTC(2030, 0, 1, 13))), ['files_missing']);
+    assert.deepEqual((await state()).lastError, { code: 'files_missing', at: 'data' });
+  });
+
+  test('fails the backup when the earlier copy is damaged too', async (t) => {
+    const { runner, repoDir, harm, state } = await withBadFiles(t);
+    await runner.backUp(request({ kind: 'manual' }));
+    const object = (await open(repoDir)).keys.objectName(Buffer.from(sha('Fictional plan A-101'), 'hex'));
+    const path = join(repoDir, 'objects', object.slice(0, 2), object);
+    const bytes = await readFile(path);
+    bytes[bytes.length - 1]! ^= 1;
+    await writeFile(path, bytes);
+    await harm(PLAN);
+    await assert.rejects(runner.backUp(request()), reason('files_missing', 'data'));
+    assert.deepEqual((await state()).damaged, [object]);
+    assert.equal((await names(repoDir)).length, 1);
+  });
 });

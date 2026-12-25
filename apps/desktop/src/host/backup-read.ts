@@ -157,7 +157,7 @@ export async function listBackups(repo: BackupRepo, damaged: ReadonlySet<string>
 }
 
 /** Decrypts one file from its objects, checking each object's name and the file's own hash. */
-async function readFileParts(
+export async function readFileParts(
   repo: BackupRepo,
   file: ManifestFile,
   parts: Part[],
