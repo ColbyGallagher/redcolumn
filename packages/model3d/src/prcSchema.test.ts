@@ -65,9 +65,60 @@ test('a loop count that is not a whole number is refused', () => {
 });
 
 test('a long loop that leaves a value each time does not keep them all', () => {
-  const { r, schemas } = schemaReader([15, 26, 100_000, 26, 5], (w) => w.uint(42));
+  // for 100000: constant 5. Then take values back, one per 23 0 22 0: set a variable from the
+  // stack after an instruction that leaves nothing.
+  const take = (n: number) => schemaReader([15, 26, 100_000, 26, 5, ...Array.from({ length: n }, () => [23, 0, 22, 0]).flat()], () => {});
+  const newest = take(1024);
+  assert.doesNotThrow(() => evalSchema(newest.schemas, 2, newest.r));
+  const older = take(2049);
+  assert.throws(() => evalSchema(older.schemas, 2, older.r), /no value to use/);
+});
+
+/** A reader holding the schemas of entity types 0, 1, 2 and so on, then the unsigned integers 5 and 42. */
+function chainReader(types: number[][]) {
+  const w = new PrcBitWriter().uint(types.length);
+  types.forEach((tokens, type) => {
+    w.uint(type).uint(tokens.length);
+    for (const t of tokens) w.uint(t);
+  });
+  const r = new PrcBitReader(w.uint(5).uint(42).finish());
+  return { r, schemas: readSchemas(r) };
+}
+
+test('a type may have 16 fathers, one above another, not 17', () => {
+  // Each type's father is the next one; the last reads an unsigned.
+  const chain = (fathers: number) => chainReader([...Array.from({ length: fathers }, (_, i) => [6, i + 1]), [3]]);
+  const most = chain(16);
+  evalSchema(most.schemas, 0, most.r);
+  assert.equal(most.r.uint(), 42);
+  const over = chain(17);
+  assert.throws(() => evalSchema(over.schemas, 0, over.r), /inherits too deeply/);
+});
+
+test('instructions may nest 64 deep, not 65', () => {
+  // Each else (18) runs the next instruction inside it; the innermost reads an unsigned.
+  const nested = (depth: number) => chainReader([[...new Array<number>(depth - 1).fill(18), 3]]);
+  const most = nested(64);
+  evalSchema(most.schemas, 0, most.r);
+  assert.equal(most.r.uint(), 42);
+  const over = nested(65);
+  assert.throws(() => evalSchema(over.schemas, 0, over.r), /nests too deeply/);
+});
+
+test('every schema run on one reader takes its steps from the same limit', () => {
+  const { r, schemas } = schemaReader([15, 26, 600_000, 26, 5], () => {});
   evalSchema(schemas, 2, r);
-  assert.equal(r.uint(), 42);
+  assert.throws(() => evalSchema(schemas, 2, r), /too many steps/);
+});
+
+test('a schema of up to 65536 types is read, not more', () => {
+  const types = (count: number) => {
+    const w = new PrcBitWriter().uint(count);
+    for (let i = 0; i < count; i++) w.uint(i).uint(0);
+    return new PrcBitReader(w.finish());
+  };
+  assert.equal(readSchemas(types(65536)).size, 65536);
+  assert.throws(() => readSchemas(types(65537)), /too many types/);
 });
 
 test('deeply nested blocks, ifs and operators are refused before the stack overflows', () => {
@@ -203,6 +254,45 @@ test('array, word, boolean and integer sizes larger than the data are refused be
   assert.throws(() => readVariableInteger(new PrcBitReader(plain), 0), /no bits/);
 });
 
+test('the zero-bit Huffman arrays of one short stream share an allowance', () => {
+  const payload = freeValues(60_000);
+  const w = new PrcBitWriter();
+  for (let a = 0; a < 40; a++) {
+    w.bit(1).uint(2);
+    for (let i = 0; i < 8; i++) w.char(payload[i] ?? 0);
+    w.uint(16);
+  }
+  const r = new PrcBitReader(w.finish());
+  assert.equal(readValueArray(r, 2).length, 60_000);
+  assert.throws(() => {
+    for (let a = 1; a < 40; a++) readValueArray(r, 2);
+  }, /more values than bits/);
+});
+
+test('a variable integer may be 33 bits wide, not 34', () => {
+  const bytes = new PrcBitWriter().bit(1).bits(4294967295, 32).bit(0).finish();
+  assert.equal(readVariableInteger(new PrcBitReader(bytes), 33), -4294967295);
+  assert.throws(() => readVariableInteger(new PrcBitReader(bytes), 34), /too wide/);
+});
+
+test('a Huffman payload that claims more than 32 bits in its last word is refused', () => {
+  const w = new PrcBitWriter().bit(1).uint(1).char(0).char(0).char(0).char(0).uint(33);
+  assert.throws(() => readValueArray(new PrcBitReader(w.finish()), 8), /bad length/);
+});
+
+test('Huffman bits that match no code are refused', () => {
+  // Codes 0 and 10, then the data 11.
+  const bytes = lowFirstBytes([[2, 3], [2, 8], [0, 2], [1, 2], [0, 1], [1, 2], [2, 2], [2, 2], [1, 32], [3, 2]]);
+  assert.throws(() => huffmanDecode(bytes, 2, false), /code not found/);
+});
+
+test('a lone leaf with a long code cannot claim more values than the data holds', () => {
+  // One leaf (value 3) with a code of 5 bits, the count, then one code.
+  const lone = (count: number) => lowFirstBytes([[1, 3], [3, 8], [3, 2], [5, 3], [0, 5], [count, 32], [0, 5]]);
+  assert.deepEqual(huffmanDecode(lone(1), 2, false), [3]);
+  assert.throws(() => huffmanDecode(lone(100), 2, false), /more values than bits/);
+});
+
 test('random bytes read as compressed arrays end, with values or an error', () => {
   const next = random(5);
   const readers = [
@@ -210,7 +300,7 @@ test('random bytes read as compressed arrays end, with values or an error', () =
     (r: PrcBitReader) => readValueArray(r, 16, { short: true, signed: true }),
     (r: PrcBitReader) => readCompressedIntegers(r),
     (r: PrcBitReader) => readCompressedIndices(r),
-    (r: PrcBitReader) => huffmanDecode(Uint8Array.from({ length: 64 }, () => r.char()), 6, true, 1000),
+    (r: PrcBitReader) => huffmanDecode(Uint8Array.from({ length: 64 }, () => r.char()), 6, true, { left: 1000 }),
   ];
   for (let i = 0; i < 2000; i++) {
     const bytes = Uint8Array.from({ length: 96 }, () => next(256));

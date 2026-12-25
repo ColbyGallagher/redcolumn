@@ -60,6 +60,7 @@ const T = {
  * levels, and use only the newest few values.
  */
 const MAX_TOKENS = 1 << 20;
+const MAX_TYPES = 1 << 16;
 const MAX_NESTING = 64;
 const MAX_FATHERS = 16;
 const MAX_VALUES = 1024;
@@ -96,6 +97,8 @@ export function readSchemas(r: PrcBitReader): Schemas {
   const out: Schemas = new Map();
   // Each type takes at least its number and its token count, each token at least one bit.
   const count = r.count(2);
+  // Empty types add no tokens, so the token limit does not bound them.
+  if (count > MAX_TYPES) throw new Error('PRC schema has too many types');
   let total = 0;
   for (let i = 0; i < count; i++) {
     const type = r.uint();

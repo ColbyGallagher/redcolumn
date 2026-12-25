@@ -37,18 +37,29 @@ class LowFirstBits {
 
 const signExtend = (v: number, bits: number) => (bits > 0 && v >= 2 ** (bits - 1) ? v - 2 ** bits : v);
 
-/** The most values a Huffman array whose codes take no bits may claim. */
+/** The most values Huffman arrays whose codes take no bits may claim. */
 const MAX_HUFFMAN_VALUES = 1 << 24;
-/** What such an array may claim however little of the stream is left. */
+/** What such arrays may claim however short the stream is. */
 const MIN_HUFFMAN_ALLOWANCE = 1 << 16;
 /** The widest variable integer: a sign and 32 bits of magnitude. */
 const MAX_INTEGER_BITS = 33;
 
 /**
- * Decodes a Huffman-coded array of `bitsPerValue`-bit values. `maxFree` bounds the count of an array
- * whose values take no bits, which the data itself does not limit.
+ * The values that the zero-bit arrays of one reader may still claim between them: each costs the
+ * stream only a few bytes, so a limit on each alone would not bound the memory they take.
  */
-export function huffmanDecode(bytes: Uint8Array, bitsPerValue: number, signed: boolean, maxFree = MAX_HUFFMAN_VALUES): number[] {
+const allowances = new WeakMap<PrcBitReader, { left: number }>();
+const allowanceOf = (r: PrcBitReader) => {
+  let a = allowances.get(r);
+  if (!a) allowances.set(r, (a = { left: Math.min(MAX_HUFFMAN_VALUES, MIN_HUFFMAN_ALLOWANCE + 16 * r.remaining()) }));
+  return a;
+};
+
+/**
+ * Decodes a Huffman-coded array of `bitsPerValue`-bit values. An array whose values take no bits,
+ * which the data itself does not limit, takes its count from `free`.
+ */
+export function huffmanDecode(bytes: Uint8Array, bitsPerValue: number, signed: boolean, free = { left: MAX_HUFFMAN_VALUES }): number[] {
   const r = new LowFirstBits(bytes);
   const leafCount = r.bits(bitsPerValue + 1);
   if (leafCount === 0) return [];
@@ -69,9 +80,10 @@ export function huffmanDecode(bytes: Uint8Array, bitsPerValue: number, signed: b
   const count = r.bits(32);
   // Every value takes a code of at least one bit, except a lone leaf's code, which may take none.
   const onlyLength = leafCount === 1 ? Math.floor([...byCode.keys()][0]! / 2 ** 32) : 1;
-  if (onlyLength === 0 ? count > Math.min(maxFree, MAX_HUFFMAN_VALUES) : count * onlyLength > r.remaining()) throw new Error('PRC Huffman data has more values than bits');
+  if (onlyLength === 0 ? count > free.left : count * onlyLength > r.remaining()) throw new Error('PRC Huffman data has more values than bits');
+  if (onlyLength === 0) free.left -= count;
   const out: number[] = [];
-  // A tree of one leaf has a code of length 0 or 1.
+  // A tree of one leaf has one value; its code (of 0 to 32 bits) is stepped over each time.
   const only = leafCount === 1 ? [...byCode.values()][0]! : 0;
   for (let i = 0; i < count; i++) {
     let code = 0;
@@ -115,8 +127,7 @@ export function readValueArray(r: PrcBitReader, bitsPerValue: number, opts: { sh
   for (let i = 0; i < bytes.length; i++) bytes[i] = r.char();
   const lastBits = r.uint();
   if (lastBits > 32) throw new Error('PRC Huffman data has a bad length');
-  // Arrays are mostly followed by at least a bit per value, so the stream's size bounds them.
-  return huffmanDecode(bytes, bitsPerValue, opts.signed ?? false, Math.max(MIN_HUFFMAN_ALLOWANCE, r.remaining()));
+  return huffmanDecode(bytes, bitsPerValue, opts.signed ?? false, allowanceOf(r));
 }
 
 /** An integer of n bits: a sign bit, then n - 1 bits of magnitude (high bit first). */
