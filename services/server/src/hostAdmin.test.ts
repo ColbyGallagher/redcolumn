@@ -279,7 +279,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     run(
       {
         databaseUrl: urlFor(names.main),
-        ...(request.task === 'backup' || request.task === 'restore' ? { pgBinDir } : {}),
+        ...(['backup', 'backupInPlace', 'restore'].includes(request.task as string) ? { pgBinDir } : {}),
         ...request,
       },
       stand,
@@ -411,6 +411,46 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       } finally {
         await restored.close();
       }
+    }
+  });
+
+  it('backs up with the files listed where they are', async () => {
+    const part = join(blobDir, 'uploads', 'p1', 'unfinished.part');
+    await mkdir(dirname(part), { recursive: true });
+    await writeFile(part, 'half a sheet');
+    const outDir = join(root, 'backup in place');
+    const backup = (await call({ task: 'backupInPlace', blobDir, outDir })).result;
+    assert.ok(backup.ok && backup.task === 'backupInPlace', JSON.stringify(backup));
+    assert.equal(backup.blobCount, 1);
+    assert.deepEqual((await readdir(outDir)).sort(), ['database.dump', 'manifest.json']);
+    const manifest = JSON.parse(await readFile(join(outDir, 'manifest.json'), 'utf8'));
+    assert.deepEqual(manifest.blobs.map((blob: { path: string }) => blob.path), [storageKey]);
+    await rm(part);
+
+    for (const changed of [null, Buffer.from('not what the database lists')]) {
+      await (changed ? writeFile(join(blobDir, storageKey), changed) : rm(join(blobDir, storageKey)));
+      expectFailure((await call({ task: 'backupInPlace', blobDir, outDir: join(root, `short ${changed === null}`) })).result, 'files_missing');
+      await writeFile(join(blobDir, storageKey), sheet);
+    }
+  });
+
+  it('lists the files that are bad, in place of failing, when asked to', async () => {
+    for (const [name, changed] of [['gone', null], ['changed', Buffer.from('not what the database lists')]] as const) {
+      await (changed ? writeFile(join(blobDir, storageKey), changed) : rm(join(blobDir, storageKey)));
+      const outDir = join(root, `bad ${name}`);
+      const { result } = await call({ task: 'backupInPlace', blobDir, outDir, badFiles: 'list' });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.deepEqual(JSON.parse(await readFile(join(outDir, 'bad-files.json'), 'utf8')), [{ path: storageKey, sha256: sheetSha }]);
+      const manifest = JSON.parse(await readFile(join(outDir, 'manifest.json'), 'utf8'));
+      assert.deepEqual(manifest.blobs, [{ path: storageKey, sha256: sheetSha, sizeBytes: sheet.length }]);
+      await writeFile(join(blobDir, storageKey), sheet);
+    }
+    const outDir = join(root, 'nothing bad');
+    assert.equal((await call({ task: 'backupInPlace', blobDir, outDir, badFiles: 'list' })).result.ok, true);
+    assert.deepEqual((await readdir(outDir)).sort(), ['database.dump', 'manifest.json']);
+    // Only that one task, and only in so many words.
+    for (const request of [{ task: 'backup', badFiles: 'list' }, { task: 'backupInPlace', badFiles: 'yes' }]) {
+      expectFailure((await call({ ...request, blobDir, outDir: join(root, 'refused') })).result, 'invalid_request');
     }
   });
 
