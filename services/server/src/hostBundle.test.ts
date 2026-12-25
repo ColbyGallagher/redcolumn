@@ -2,7 +2,7 @@
 // folder outside the repository, where it has no workspace and no node_modules to fall back on, and
 // run by plain Node against a real Postgres.
 import assert from 'node:assert/strict';
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,6 +13,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createPool } from './db.ts';
+import { spawnHosted, type Hosted } from './hostTestKit.ts';
+import { testCertificate } from './testCertificate.ts';
+import { httpsFetch, signIn } from './testHttps.ts';
 import { blankPdf } from './testSupport.ts';
 import { bareImports, checkNativeImports, copyMigrations } from '../../../apps/desktop/scripts/host-files.mjs';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
@@ -215,9 +218,15 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
   let root: string;
   let host: string;
   let databaseUrl: string;
-  let server: ChildProcess | undefined;
+  let server: Hosted | undefined;
   let base: string;
-  let output = '';
+  const tls = testCertificate();
+
+  /** What the app sends to start a server. */
+  function start(env: Record<string, string> = {}) {
+    const settings = { DATABASE_URL: databaseUrl, HOST: '127.0.0.1', PORT: '0', BLOB_DIR: join(root, 'blobs') };
+    return { type: 'start' as const, env: { ...settings, AUTO_MIGRATE: 'true', ...env }, tls };
+  }
   /** Every decoy that runs adds its name to this file. */
   let loaded: string;
   let decoy: string;
@@ -248,37 +257,19 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
     url.pathname = `/${dbName}`;
     databaseUrl = url.toString();
 
-    server = spawn(process.execPath, [join(host, 'dist', 'hosted.mjs')], {
+    server = spawnHosted([join(host, 'dist', 'hosted.mjs')], {
       cwd: root,
-      env: {
-        ...cleanEnv(),
-        DATABASE_URL: databaseUrl,
-        HOST: '127.0.0.1',
-        PORT: '0',
-        BLOB_DIR: join(root, 'blobs'),
-        COOKIE_SECURE: 'false',
-        // Blank is not set.
-        PDFIUM_WASM_PATH: '  ',
-        NAPI_RS_NATIVE_LIBRARY_PATH: decoy,
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      // Neither is taken from the environment.
+      env: { ...cleanEnv(), PDFIUM_WASM_PATH: join(root, 'absent.wasm'), NAPI_RS_NATIVE_LIBRARY_PATH: decoy },
     });
-    server.stdout!.on('data', (chunk) => (output += String(chunk)));
-    server.stderr!.on('data', (chunk) => (output += String(chunk)));
-    const deadline = Date.now() + 30_000;
-    let address: RegExpExecArray | null = null;
-    while (!(address = /"address":"(http:[^"]+)"/.exec(output))) {
-      assert.equal(server.exitCode, null, `the server ended:\n${output}`);
-      assert.ok(Date.now() < deadline, `the server did not listen:\n${output}`);
-      await sleep(50);
-    }
-    base = address[1]!;
+    server.send(start());
+    base = `https://127.0.0.1:${(await server.next('ready')).port}`;
   });
 
   after(async () => {
-    if (server && server.exitCode === null && server.signalCode === null) {
-      const exited = once(server, 'exit');
-      server.kill();
+    if (server && server.child.exitCode === null && server.child.signalCode === null) {
+      const exited = once(server.child, 'exit');
+      server.child.kill('SIGKILL');
       await exited;
     }
     if (DATABASE_URL) {
@@ -315,31 +306,26 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
     assert.ok((status.applied as string[]).length > 0);
     await hostAdmin({ task: 'createAdmin', databaseUrl, ...ADMIN });
 
-    const config = (await (await fetch(`${base}/config.json`)).json()) as { version: string };
+    const config = JSON.parse((await httpsFetch(`${base}/config.json`, tls.cert)).text) as { version: string };
     assert.equal(config.version, VERSION);
 
-    const login = await fetch(`${base}/auth/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: base },
-      body: JSON.stringify({ email: ADMIN.email, password: ADMIN.password }),
-    });
-    assert.equal(login.status, 200);
-    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    const cookie = await signIn(base, tls.cert, ADMIN.email, ADMIN.password);
 
     async function call(method: string, path: string, body?: object | Buffer) {
       const raw = Buffer.isBuffer(body);
-      const res = await fetch(`${base}/api/projects${path}`, {
+      const sent = body === undefined ? undefined : raw ? body : JSON.stringify(body);
+      const res = await httpsFetch(`${base}/api/projects${path}`, tls.cert, {
         method,
         headers: {
           cookie,
           origin: base,
-          ...(body === undefined ? {} : { 'content-type': raw ? 'application/octet-stream' : 'application/json' }),
+          ...(sent === undefined ? {} : { 'content-type': raw ? 'application/octet-stream' : 'application/json', 'content-length': String(Buffer.byteLength(sent)) }),
           ...(raw ? { 'x-upload-offset': '0' } : {}),
         },
-        body: body === undefined ? undefined : raw ? new Uint8Array(body) : JSON.stringify(body),
+        body: sent,
       });
-      const json = (await res.json()) as Record<string, any>;
-      assert.ok(res.ok, `${method} ${path}: ${res.status} ${JSON.stringify(json)}`);
+      const json = JSON.parse(res.text) as Record<string, any>;
+      assert.ok(res.status < 300, `${method} ${path}: ${res.status} ${res.text}`);
       return json;
     }
 
@@ -362,7 +348,7 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
       await sleep(100);
       revision = await call('GET', path);
     }
-    assert.equal(revision.processingStatus, 'ready', `${revision.processingError as string}\n${output}`);
+    assert.equal(revision.processingStatus, 'ready', `${revision.processingError as string}\n${server!.output()}`);
     assert.deepEqual(
       revision.pages.map((page: { width: number; height: number }) => ({ width: page.width, height: page.height })),
       SIZES,
@@ -390,27 +376,20 @@ describe('the bundled server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
     assert.match(ended, /Cannot find module 'pg-native'/);
   });
 
-  /** Runs a bundled server that is expected to end without listening. */
-  function startRefused(bundle: string, env: NodeJS.ProcessEnv) {
-    return promisify(execFile)(process.execPath, [join(bundle, 'dist', 'hosted.mjs')], {
-      cwd: root,
-      env: { ...cleanEnv(), DATABASE_URL: databaseUrl, HOST: '127.0.0.1', PORT: '0', BLOB_DIR: join(root, 'blobs'), ...env },
-      timeout: 30_000,
-    });
-  }
-
-  it('does not start with a PDFIUM_WASM_PATH it cannot use', async () => {
-    const empty = join(root, 'empty.wasm');
-    writeFileSync(empty, '');
-    for (const path of [join(root, 'absent.wasm'), empty]) {
-      await assert.rejects(startRefused(host, { PDFIUM_WASM_PATH: path }), /Cannot load PDFium from/, path);
-    }
+  it('stops when the app says so', async () => {
+    server!.send({ type: 'stop' });
+    await server!.next('stopped');
+    assert.equal(await server!.ended(), 0);
   });
 
   it('does not start without the PDFium it ships with', async () => {
     const copy = join(root, 'without-pdfium');
     cpSync(host, copy, { recursive: true });
     rmSync(join(copy, 'pdfium.wasm'));
-    await assert.rejects(startRefused(copy, {}), /Cannot load PDFium from .*pdfium\.wasm/);
+    const refused = spawnHosted([join(copy, 'dist', 'hosted.mjs')], { cwd: root, env: cleanEnv() });
+    refused.send(start());
+    assert.equal((await refused.next('failed')).code, 'config');
+    assert.equal(await refused.ended(), 1);
+    assert.match(refused.output(), /Cannot load PDFium from .*pdfium\.wasm/);
   });
 });
