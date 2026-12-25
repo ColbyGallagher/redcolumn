@@ -244,6 +244,15 @@ describe('workspaces set aside', () => {
     assert.equal(await holds(paths), 'new');
   });
 
+  test('are neither put back nor deleted while a restore record is there', async (t) => {
+    const { paths, record, aside } = await switched(t);
+    await writeRecord(paths, newRecord(new Date()));
+    await assert.rejects(putBack(paths, record.aside, { stopStaging }), { code: 'files_failed' });
+    await assert.rejects(deleteSetAside(paths, record.aside), { code: 'files_failed' });
+    assert.equal(await holds(paths), 'new');
+    assert.equal(await holds(aside), 'old');
+  });
+
   test('a part of one cannot be put back', async (t) => {
     const { paths, record, aside } = await switched(t);
     await fs.rm(aside.hostJson);
