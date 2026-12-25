@@ -47,7 +47,8 @@ function wire(open: Parameters<typeof serveBackups>[1]): Wired {
   return child;
 }
 
-async function setUp(t: TestContext, stub?: Partial<Runner>) {
+/** The channel's kill stops nothing, so only a test with a stub may give up on a call quickly. */
+async function setUp(t: TestContext, stub?: Partial<Runner>, graceMs?: number) {
   const root = tempFolder(t);
   const { paths, drive } = await layout(root);
   const started: Wired[] = [];
@@ -58,7 +59,7 @@ async function setUp(t: TestContext, stub?: Partial<Runner>) {
       return child;
     },
     { paths, admin: { node: process.execPath, args: [join(root, 'host-admin.mjs')] } },
-    50,
+    graceMs,
   );
   return { client, drive, started };
 }
@@ -109,7 +110,7 @@ test('a process that ends fails what waits, and the next call starts another', a
 });
 
 test('a cancelled call that does not end ends the process', async (t) => {
-  const { client, started } = await setUp(t, { verify: () => new Promise<never>(() => {}) });
+  const { client, started } = await setUp(t, { verify: () => new Promise<never>(() => {}) }, 50);
   const controller = new AbortController();
   const running = client.verify(BACKUP_KEY, { signal: controller.signal });
   setImmediate(() => controller.abort());
