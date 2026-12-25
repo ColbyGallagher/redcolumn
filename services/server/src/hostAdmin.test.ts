@@ -9,7 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { defaultExecPgDump, pgToolPath } from './admin.ts';
-import { authenticateLocalUser } from './auth.ts';
+import { authenticateLocalUser, createLocalUser, createSession } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import {
   MAX_REQUEST_BYTES,
@@ -121,6 +121,8 @@ describe('host admin request validation', () => {
       [{ ...createAdmin, email: 'ada' }, 'email'],
       [{ ...createAdmin, name: '  ' }, 'name'],
       [{ ...createAdmin, password: '1234567' }, 'password'],
+      [{ ...createAdmin, setupUnfinished: 'yes' }, 'setupUnfinished'],
+      [{ ...status, setupUnfinished: true }, undefined],
       [{ ...backup, outDir: 'relative/out' }, 'outDir'],
       [{ ...backup, blobDir: `${folder('blobs')}\0` }, 'blobDir'],
       [{ ...backup, pgBinDir: '' }, 'pgBinDir'],
@@ -248,6 +250,85 @@ function containerTools(): HostAdminTools | undefined {
     },
   };
 }
+
+describe('the account of an unfinished setup (Postgres)', { skip: !DATABASE_URL }, () => {
+  const name = `rc_host_setup_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const databaseUrl = () => {
+    const url = new URL(DATABASE_URL!);
+    url.pathname = `/${name}`;
+    url.port ||= '5432';
+    return url.toString();
+  };
+  let admin: DbHandle;
+  let handle: DbHandle;
+
+  before(async () => {
+    admin = createDb(DATABASE_URL!);
+    await admin.pool.query(`CREATE DATABASE ${name}`);
+    handle = createDb(databaseUrl());
+  });
+
+  after(async () => {
+    await handle?.close();
+    await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.close();
+  });
+
+  const CORRECTED = 'fictional-admin-Secret-99';
+  const setUp = (email: string, person = 'Ada Lovelace', password = ADMIN_PASSWORD) =>
+    run({ task: 'createAdmin', databaseUrl: databaseUrl(), email, name: person, password, setupUnfinished: true }, undefined, [
+      new URL(DATABASE_URL!).password,
+      CORRECTED,
+    ]);
+  const accounts = async () =>
+    (await handle.pool.query('SELECT id, email, name, password_hash, is_admin FROM users ORDER BY email')).rows;
+
+  it('makes the account, and a later try replaces its address, name and password', async () => {
+    const first = (await setUp('adda@northbridge.example')).result;
+    assert.ok(first.ok && first.task === 'createAdmin', JSON.stringify(first));
+    const second = (await setUp(' Ada@Northbridge.example ', 'Ada King', CORRECTED)).result;
+    assert.ok(second.ok && second.task === 'createAdmin', JSON.stringify(second));
+    assert.equal(second.userId, first.userId);
+    assert.equal(second.email, 'Ada@Northbridge.example');
+    assert.deepEqual((await accounts()).map((u) => [u.email, u.name, u.is_admin]), [['Ada@Northbridge.example', 'Ada King', true]]);
+    assert.equal(await authenticateLocalUser(handle.db, 'adda@northbridge.example', ADMIN_PASSWORD), null);
+    assert.equal(await authenticateLocalUser(handle.db, 'ada@northbridge.example', ADMIN_PASSWORD), null);
+    assert.equal((await authenticateLocalUser(handle.db, 'ada@northbridge.example', CORRECTED))?.id, first.userId);
+  });
+
+  const refused = async () => {
+    const before = await accounts();
+    expectFailure((await setUp('cy@northbridge.example', 'Cy')).result, 'account_in_use');
+    assert.deepEqual(await accounts(), before);
+  };
+
+  it('refuses once the account has signed in', async () => {
+    const [account] = await accounts();
+    await createSession(handle.db, account.id, 60_000);
+    await refused();
+    await handle.pool.query('UPDATE sessions SET revoked_at = NOW()');
+    await refused();
+    await handle.pool.query('DELETE FROM sessions');
+    await handle.pool.query(
+      `INSERT INTO desktop_refresh_tokens (id, family_id, user_id, token_hash, expires_at) VALUES ('t', 'f', $1, 'h', NOW())`,
+      [account.id],
+    );
+    await refused();
+    await handle.pool.query('DELETE FROM desktop_refresh_tokens');
+  });
+
+  it('refuses beside a project', async () => {
+    await handle.pool.query(`INSERT INTO workspaces (id, name) VALUES ('w', 'Northbridge')`);
+    await handle.pool.query(`INSERT INTO projects (id, workspace_id, name) VALUES ('p', 'w', 'Harbour Street Depot')`);
+    await refused();
+    await handle.pool.query('DELETE FROM workspaces');
+  });
+
+  it('refuses beside a second account', async () => {
+    await createLocalUser(handle.db, { email: 'ben@northbridge.example', name: 'Ben', password: ADMIN_PASSWORD });
+    await refused();
+  });
+});
 
 describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);

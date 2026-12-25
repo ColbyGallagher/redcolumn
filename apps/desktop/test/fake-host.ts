@@ -216,7 +216,7 @@ export class FakeHost {
     runAdmin: async (_binDir, request: AdminRequest, { signal }): Promise<AdminResult> => {
       await this.step(`admin.${request.task}`, signal);
       if (request.task !== 'createAdmin') return { ok: true };
-      if (this.account) return { ok: false, error: { code: 'user_exists' } };
+      if (this.account && !request.setupUnfinished) return { ok: false, error: { code: 'user_exists' } };
       this.account = request.email;
       return { ok: true };
     },

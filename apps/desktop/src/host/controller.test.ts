@@ -121,13 +121,13 @@ describe('first setup', () => {
     });
   }
 
-  test('an account made by an earlier try is kept, and said so', async () => {
+  test('a later try with a corrected address takes over the account of the first', async () => {
     const { world, controller } = host();
     world.failing('writeConfig', new HostError('config_write_failed'));
     await controller.setUp(INPUT);
-    const state = await controller.setUp({ ...INPUT, password: 'another password' });
-    assert.equal(state.phase, 'stopped');
-    assert.equal(state.accountKept, true);
+    const state = await controller.setUp({ ...INPUT, email: 'sam.example@example.com' });
+    assert.deepEqual(state, { phase: 'stopped' });
+    assert.equal(world.account, 'sam.example@example.com');
   });
 
   test('is refused for a host that exists, and for bad input', async () => {

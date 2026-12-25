@@ -316,10 +316,10 @@ export class HostController {
 
   /**
    * First setup, safe to repeat after a crash or a failure at any step. Ends `stopped`. A failure is
-   * the returned state, not a rejection. `accountKept`: an earlier try had already made the account,
-   * and its password stands.
+   * the returned state, not a rejection. A later try's name, address and password are the ones that
+   * stand.
    */
-  async setUp(input: SetUpInput): Promise<HostState & { accountKept?: boolean }> {
+  async setUp(input: SetUpInput): Promise<HostState> {
     this.refuseIfClosed();
     if (this.operation) throw new HostControlError('busy');
     const text = (v: string) => v.trim().length > 0 && v.length <= 1000 && !/[\u0000-\u001f]/.test(v);
@@ -327,8 +327,7 @@ export class HostController {
       throw new HostControlError('invalid_input');
     }
     if (this.running || this.current.phase === 'stopped') throw new HostControlError('already_set_up');
-    let accountKept = false;
-    const state = await this.begin('setup', async (signal) => {
+    return this.begin('setup', async (signal) => {
       // Looked at before anything is touched: an existing host is never set up again.
       try {
         if (await this.parts.readConfig()) {
@@ -336,7 +335,7 @@ export class HostController {
           throw new HostControlError('already_set_up');
         }
         this.set({ phase: 'setting-up', step: 'installing' });
-        accountKept = await this.setUpSteps(input, signal);
+        await this.setUpSteps(input, signal);
         await this.tearDown();
         this.set({ phase: 'stopped' });
       } catch (err) {
@@ -349,7 +348,6 @@ export class HostController {
         await this.abandon(err, signal);
       }
     });
-    return accountKept ? { ...state, accountKept } : state;
   }
 
   /** Stops what a setup left of a database nobody can open any more, and puts it aside. */
@@ -365,7 +363,7 @@ export class HostController {
     signal.throwIfAborted();
   }
 
-  private async setUpSteps(input: SetUpInput, signal: AbortSignal): Promise<boolean> {
+  private async setUpSteps(input: SetUpInput, signal: AbortSignal): Promise<void> {
     const { parts } = this;
     const step = async <T>(work: () => Promise<T>): Promise<T> => {
       signal.throwIfAborted();
@@ -392,10 +390,12 @@ export class HostController {
 
     this.set({ phase: 'setting-up', step: 'account' });
     const { email, name, password } = input;
+    const databaseUrl = this.databaseUrl(secrets, databasePort);
+    // The record is there and host.json is not, so the server has never run.
     const made = await step(() =>
-      parts.runAdmin(binDir, { task: 'createAdmin', databaseUrl: this.databaseUrl(secrets, databasePort), email, name, password }, { signal, timeoutMs: ADMIN_LIMIT_MS }),
+      parts.runAdmin(binDir, { task: 'createAdmin', databaseUrl, email, name, password, setupUnfinished: true }, { signal, timeoutMs: ADMIN_LIMIT_MS }),
     );
-    if (!made.ok && made.error.code !== 'user_exists') {
+    if (!made.ok) {
       throw new Failure(made.error.code === 'database_sign_in_refused' ? 'database_sign_in_refused' : 'admin_failed');
     }
 
@@ -421,7 +421,6 @@ export class HostController {
     );
     // Setup has finished whether or not this works; the next start tries again before the server runs.
     await step(() => parts.endSetup().catch((err: unknown) => this.hooks.log?.('setup_record_left', codeOf(err))));
-    return !made.ok;
   }
 
   async start(): Promise<HostState> {

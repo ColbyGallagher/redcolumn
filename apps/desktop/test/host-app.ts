@@ -8,7 +8,7 @@ import { HostController, type SetUpInput } from '../src/host/controller';
 import { createHostParts } from '../src/host/parts';
 import { testCipher } from './test-cipher';
 
-const { RC_ROOT, RC_HOST_DIR, RC_PG_ZIP, RC_PG_BIN, RC_DAMAGED } = process.env;
+const { RC_ROOT, RC_HOST_DIR, RC_PG_ZIP, RC_PG_BIN, RC_DAMAGED, RC_NO_CONFIG } = process.env;
 
 if (process.send) {
   const parts = createHostParts({
@@ -31,6 +31,8 @@ if (process.send) {
     // With the package itself the test damages a file instead.
     parts.installed = async () => (RC_DAMAGED ? null : RC_PG_BIN!);
   }
+  // Setup gets as far as the account and fails.
+  if (RC_NO_CONFIG) parts.writeConfig = async () => Promise.reject(new Error('host.json cannot be written'));
   const controller = new HostController(parts, {
     beforeMigrate: async () => {
       throw new Error('nothing here should need migrating');
