@@ -14,6 +14,7 @@ import { HostController } from './controller';
 import { hostOffer } from './offer';
 import { ownHost, type OwnServers } from './ownSignIn';
 import { createHostParts } from './parts';
+import { createLoginItem } from './startup';
 import { checkDataFolder } from './windows';
 import { hostPaths } from './config';
 
@@ -81,6 +82,7 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
     signedIn: () => own.userId() !== null,
     computerName: os.hostname(),
     downloadBytes: POSTGRES_PACKAGE.size,
+    loginItem: createLoginItem(app, app.isPackaged),
     log,
   });
 
@@ -101,6 +103,11 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
   handle('host:connect', () => bridge.connect());
   handle('host:settings', () => bridge.settings());
   handle('host:set-keep-awake', (input) => bridge.setKeepAwake(input));
+  handle('host:set-start-at-sign-in', (input) => bridge.setStartAtSignIn(input));
+  handle('host:take-request', () => bridge.takeRequest());
+  bridge.onRequest(() => {
+    for (const contents of options.windows()) if (!contents.isDestroyed()) contents.send('host:request');
+  });
   bridge.onChange((view) => {
     for (const contents of options.windows()) if (!contents.isDestroyed()) contents.send('host:changed', view);
   });

@@ -163,6 +163,13 @@ contextBridge.exposeInMainWorld('redcolumn', {
           connect: () => call('host:connect'),
           settings: () => call('host:settings'),
           setKeepAwake: (on: boolean) => call('host:set-keep-awake', on),
+          setStartAtSignIn: (on: boolean) => call('host:set-start-at-sign-in', on),
+          takeRequest: () => call('host:take-request'),
+          onRequest(cb: () => void) {
+            const listener = () => cb();
+            ipcRenderer.on('host:request', listener);
+            return () => unsubscribe('host:request', listener as (...args: unknown[]) => void);
+          },
         },
       }
     : {}),

@@ -18,6 +18,14 @@ export function HostOptions({ bridge }: { bridge: DesktopHostBridge }) {
         {msg('Keep this computer awake while hosting')}
       </label>
       <p className="host-hint">{msg('Closing a laptop’s lid may still put it to sleep.')}</p>
+      {settings.startAtSignIn === null ? (
+        <p className="host-hint">{msg('Starting when you sign in to Windows is offered in the installed app only.')}</p>
+      ) : (
+        <label className="host-check">
+          <input type="checkbox" checked={settings.startAtSignIn} onChange={(e) => void bridge.setStartAtSignIn(e.target.checked).then(setSettings)} />
+          {msg('Start hosting when I sign in to Windows')}
+        </label>
+      )}
     </div>
   );
 }

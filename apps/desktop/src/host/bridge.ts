@@ -6,6 +6,7 @@
 import type { HostController, HostState, SetUpInput } from './controller';
 import { HostControlError } from './controller';
 import { computerNameOk, CONTROL_CHARACTERS, LIMITS } from './limits';
+import type { LoginItem } from './startup';
 import type { FolderBlock, FolderCheck } from './windows';
 
 /** Plan 6.2: hosting needs this much free space. */
@@ -36,6 +37,8 @@ export type HostView = Pick<HostState, 'phase' | 'progress' | 'step' | 'people' 
 /** What the hosting window lets the person choose. */
 export interface HostSettings {
   keepAwake: boolean;
+  /** Whether Windows starts hosting at sign-in; `null` where it cannot (a run from source). */
+  startAtSignIn: boolean | null;
 }
 
 export interface HostCheck {
@@ -72,6 +75,7 @@ export interface HostBridgeOptions {
   signedIn?: () => boolean;
   connectLimitMs?: number;
   log?: (event: string) => void;
+  loginItem?: Pick<LoginItem, 'read' | 'write'>;
 }
 
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max && !CONTROL_CHARACTERS.test(v.trim());
@@ -112,6 +116,8 @@ export class HostBridge {
   /** The sign-in under way. One that was given up on says nothing more. */
   private signingIn: AbortController | undefined;
   private readonly listeners = new Set<(view: HostView) => void>();
+  private asked: 'invite' | null = null;
+  private readonly askedListeners = new Set<() => void>();
 
   constructor(options: HostBridgeOptions) {
     this.options = options;
@@ -122,6 +128,23 @@ export class HostBridge {
   onChange(listener: (view: HostView) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** The notification area asks the page for something; the page takes it when it can. */
+  request(what: 'invite'): void {
+    this.asked = what;
+    for (const listener of this.askedListeners) listener();
+  }
+
+  onRequest(listener: () => void): void {
+    this.askedListeners.add(listener);
+  }
+
+  /** Once: a page loaded again is not asked twice. */
+  takeRequest(): 'invite' | null {
+    const asked = this.asked;
+    this.asked = null;
+    return asked;
   }
 
   private changed(): void {
@@ -158,7 +181,39 @@ export class HostBridge {
   async settings(): Promise<HostSettings> {
     await this.ready;
     const config = await this.options.controller.config().catch(() => null);
-    return { keepAwake: config?.keepAwake ?? true };
+    return { keepAwake: config?.keepAwake ?? true, startAtSignIn: this.readLoginItem() };
+  }
+
+  private readLoginItem(): boolean | null {
+    try {
+      return this.options.loginItem?.read() ?? null;
+    } catch {
+      this.options.log?.('login_item_unreadable');
+      return null;
+    }
+  }
+
+  /** Windows holds the answer; host.json keeps a record of it. */
+  async setStartAtSignIn(value: unknown): Promise<HostSettings> {
+    await this.ready;
+    // Only for a host that is set up: there would be nothing to start.
+    if (typeof value === 'boolean' && (await this.options.controller.config().catch(() => null))) {
+      try {
+        const now = this.options.loginItem?.write(value);
+        if (typeof now === 'boolean') await this.options.controller.updateConfig((config) => ({ ...config, startWithWindows: now }));
+      } catch {
+        this.options.log?.('setting_not_saved');
+      }
+    }
+    return this.settings();
+  }
+
+  /** True the first time it is asked for this host, which is then kept. */
+  async firstStillHosting(): Promise<boolean> {
+    const config = await this.options.controller.config().catch(() => null);
+    if (!config || config.saidStillHosting) return false;
+    await this.options.controller.updateConfig((c) => ({ ...c, saidStillHosting: true as const })).catch(() => this.options.log?.('setting_not_saved'));
+    return true;
   }
 
   async setKeepAwake(value: unknown): Promise<HostSettings> {

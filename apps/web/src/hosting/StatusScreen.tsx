@@ -55,7 +55,7 @@ export function Status({ state, busy, onStart, onStop, onConnect, onClose, child
         </p>
       )}
       <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
-      <p>{msg('Hosting works on this computer only for now. Quitting redcolumn or closing its last window stops it.')}</p>
+      <p>{msg('Hosting works on this computer only for now. Closing the last window keeps it going, with redcolumn in the notification area. Quitting redcolumn stops it.')}</p>
       {children}
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>

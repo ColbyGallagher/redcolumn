@@ -5,6 +5,9 @@
  * the English is used.
  */
 
+import fs from 'node:fs/promises';
+import { writeAtomic } from './atomic';
+
 const MAX_STRINGS = 500;
 const MAX_LENGTH = 2000;
 
@@ -29,4 +32,25 @@ export function setStrings(value: unknown): boolean {
   }
   strings = next;
   return true;
+}
+
+/** The table is a few kilobytes; anything much larger is not one. */
+const MAX_FILE_BYTES = 256 * 1024;
+
+/**
+ * Keeps the last table on disk, for text shown while there is no window to send one: a start at
+ * sign-in has none.
+ */
+export async function saveStrings(file: string, value: unknown): Promise<void> {
+  if (!setStrings(value)) return;
+  await writeAtomic(file, JSON.stringify(value));
+}
+
+/** English where there is no file, or it is not a table. */
+export async function loadStrings(file: string): Promise<void> {
+  try {
+    if ((await fs.stat(file)).size <= MAX_FILE_BYTES) setStrings(JSON.parse(await fs.readFile(file, 'utf8')));
+  } catch {
+    // Not kept yet, or damaged.
+  }
 }

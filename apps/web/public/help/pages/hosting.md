@@ -9,7 +9,7 @@ Choose {{File > Host on This Computer…}}. You can also open it from the Projec
 - Hosting works on this computer only. Letting others on your network connect comes in a later update, so there is no invite link to give them yet.
 - This app signs in to your own host by itself once it is set up.
 - **Backups are not set up.** If this computer is lost or its disk fails, what is hosted on it is lost.
-- The computer has to be on, and redcolumn has to be running. Quitting redcolumn stops hosting.
+- The computer has to be on, and redcolumn has to be running. Closing its windows keeps hosting; quitting redcolumn stops it.
 
 ## Setting it up
 
@@ -28,7 +28,13 @@ The app reloads to reach your host for the first time. If something is not saved
 
 If the app could not sign in, the window says why. **Sign this app in** tries again. If your account asks for a second code, **Sign in** takes you to where you enter it. If **Preferences › Servers** already has another workspace at this computer's address, remove that one first.
 
-## Sleep and quitting
+## The notification area
+
+While it hosts, redcolumn has an icon in the notification area, next to the clock. Its menu has **Open redcolumn**, a line saying how many people are connected, **Invite people…** (once other computers can reach your host), **Stop hosting** and **Quit**. Closing the last window leaves redcolumn there. If hosting fails, the icon says so and offers **Try again**.
+
+## Sleep, sign-in and quitting
+
+**Start hosting when I sign in to Windows** is off unless you turn it on. redcolumn then starts in the notification area with no window. It is offered in the installed app. Windows, or Task Manager's list of startup apps, can switch it off.
 
 **Keep this computer awake while hosting** is on unless you turn it off. It stops the computer going to sleep by itself while it hosts. Closing a laptop's lid may still put it to sleep.
 
@@ -46,4 +52,4 @@ The window says what happened. **Try again** starts over from where it stopped, 
 
 Choose {{File > Host on This Computer…}} again. The window says whether the computer is hosting and how many other people are connected. You are not counted.
 
-**Stop hosting** asks first, and says how many other people are connected. They can keep working on documents they have opened; their changes stay on their computers and sync when you start again. **Start hosting** starts it again. After you quit and reopen redcolumn, hosting stays stopped until you start it. The app signs in to it again when it starts.
+**Stop hosting** asks first, and says how many other people are connected. They can keep working on documents they have opened; their changes stay on their computers and sync when you start again. **Start hosting** starts it again. After you quit and reopen redcolumn, hosting stays stopped until you start it, unless it starts when you sign in. The app signs in to it again when it starts.

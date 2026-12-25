@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { HostView } from './bridge';
+import { createResidency, trayModel, type TrayModel } from './residency';
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const english = (text: string) => text;
+const ids = (view: HostView) => trayModel(view, english).actions.map((a) => a.id);
+
+test('the menu says what hosting is doing and offers what can be done', () => {
+  assert.equal(trayModel({ phase: 'running', people: 3 }, english).status, 'Hosting. People connected: 3');
+  assert.equal(trayModel({ phase: 'running', people: 0 }, english).status, 'Hosting. Nobody else is connected yet.');
+  assert.equal(trayModel({ phase: 'starting', step: 'waiting' }, english).status, 'Hosting stopped unexpectedly. Trying again…');
+  assert.deepEqual(ids({ phase: 'running', reachable: true }), ['open', 'invite', 'stop', 'quit']);
+  assert.deepEqual(ids({ phase: 'running', reachable: false }), ['open', 'stop', 'quit']);
+  assert.deepEqual(ids({ phase: 'failed' }), ['open', 'retry', 'quit']);
+  assert.deepEqual(ids({ phase: 'stopping' }), ['open', 'quit']);
+});
+
+function residency(first: HostView = { phase: 'not-set-up' }) {
+  const state = { view: first, windows: 1, ending: false, said: false };
+  const log: string[] = [];
+  let tray: TrayModel | null = null;
+  const made = createResidency({
+    view: () => state.view,
+    windows: () => state.windows,
+    tray: (model) => (tray = model),
+    notify: (text) => log.push(text),
+    firstStillHosting: async () => !state.said && (state.said = true),
+    quit: () => log.push('quit'),
+    sessionEnding: () => state.ending,
+    background: (on) => log.push(on ? 'background' : 'foreground'),
+    t: english,
+  });
+  const to = (view: HostView) => {
+    state.view = view;
+    made.update();
+  };
+  const close = () => {
+    state.windows = 0;
+    return made.lastWindowClosed();
+  };
+  return { made, state, log, to, close, tray: () => tray };
+}
+
+const STILL = 'redcolumn is still hosting. It is in the notification area.';
+const BROKEN = 'Hosting stopped because of a problem.';
+
+test('with hosting off closing the last window is left to quit, and there is no icon', () => {
+  for (const phase of ['not-set-up', 'stopped', 'setting-up', 'downloading', 'failed'] as const) {
+    const r = residency();
+    r.to({ phase });
+    assert.equal(r.close(), false, phase);
+    assert.equal(r.tray(), null);
+    assert.deepEqual(r.log, []);
+  }
+});
+
+test('while hosting the app stays, and says so the first time only', async () => {
+  const r = residency();
+  r.to({ phase: 'running', people: 0 });
+  assert.ok(r.tray());
+  assert.equal(r.close(), true);
+  await settle();
+  r.made.windowOpened();
+  assert.equal(r.close(), true);
+  await settle();
+  assert.deepEqual(r.log, ['background', STILL, 'foreground', 'background']);
+});
+
+test('stopping from the icon with no window ends the app, once stopped', () => {
+  const r = residency();
+  r.to({ phase: 'running' });
+  r.close();
+  r.log.length = 0;
+  r.to({ phase: 'stopping' });
+  assert.ok(r.tray());
+  assert.deepEqual(r.log, []);
+  r.to({ phase: 'stopped' });
+  assert.equal(r.tray(), null);
+  assert.deepEqual(r.log, ['quit']);
+});
+
+test('stopping with a window open only removes the icon', () => {
+  const r = residency();
+  r.to({ phase: 'running' });
+  r.to({ phase: 'stopped' });
+  assert.equal(r.tray(), null);
+  assert.deepEqual(r.log, []);
+});
+
+test('a crash with no window open is shown and can be tried again', () => {
+  const r = residency();
+  r.to({ phase: 'running' });
+  r.close();
+  r.log.length = 0;
+  r.to({ phase: 'starting', step: 'waiting' });
+  r.to({ phase: 'failed' });
+  r.to({ phase: 'failed' });
+  assert.deepEqual(r.log, [BROKEN]);
+  assert.equal(r.tray()!.status, BROKEN);
+  assert.ok(r.tray()!.actions.some((a) => a.id === 'retry'));
+});
+
+test('a start at sign-in that fails leaves the icon with Try again, not a hidden process', () => {
+  const r = residency({ phase: 'stopped' });
+  r.state.windows = 0;
+  r.made.startInBackground();
+  r.to({ phase: 'failed' });
+  assert.ok(r.tray()!.actions.some((a) => a.id === 'retry'));
+  assert.deepEqual(r.log, ['background', BROKEN]);
+  // Looking again finds nothing set up.
+  r.to({ phase: 'not-set-up' });
+  assert.equal(r.tray(), null);
+  assert.deepEqual(r.log, ['background', BROKEN, 'quit']);
+});
+
+test('hosting stopping for a Windows shutdown neither ends the app nor removes the icon', () => {
+  const r = residency();
+  r.to({ phase: 'running' });
+  r.close();
+  r.log.length = 0;
+  r.state.ending = true;
+  r.to({ phase: 'stopped' });
+  assert.ok(r.tray());
+  assert.deepEqual(r.log, []);
+});

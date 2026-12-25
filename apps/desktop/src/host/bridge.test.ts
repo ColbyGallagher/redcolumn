@@ -393,10 +393,40 @@ test('keeping the computer awake is on until it is turned off, and only a yes or
   const made = bridge(controller);
   const seen: string[] = [];
   made.onChange((view) => seen.push(view.phase));
-  assert.deepEqual(await made.settings(), { keepAwake: true });
-  assert.deepEqual(await made.setKeepAwake('no'), { keepAwake: true });
+  assert.deepEqual(await made.settings(), { keepAwake: true, startAtSignIn: null });
+  assert.deepEqual(await made.setKeepAwake('no'), { keepAwake: true, startAtSignIn: null });
   assert.deepEqual(seen, []);
-  assert.deepEqual(await made.setKeepAwake(false), { keepAwake: false });
+  assert.deepEqual(await made.setKeepAwake(false), { keepAwake: false, startAtSignIn: null });
   // Told, so that the hold on the computer's sleep is let go at once.
   assert.deepEqual(seen, ['stopped']);
+});
+
+test('starting at sign-in is set in Windows, only for a host that is set up', async () => {
+  const controller = fake('stopped');
+  let entry = false;
+  const made = bridge(controller, { loginItem: { read: () => entry, write: (on) => (entry = on) } });
+  assert.equal((await made.setStartAtSignIn(true)).startAtSignIn, false);
+  controller.saved = { ...config, startWithWindows: false } as never;
+  assert.equal((await made.setStartAtSignIn('yes')).startAtSignIn, false);
+  assert.equal((await made.setStartAtSignIn(true)).startAtSignIn, true);
+  assert.equal((controller.saved as never as { startWithWindows: boolean }).startWithWindows, true);
+});
+
+test('what the notification area asks of the page is taken once', () => {
+  const made = bridge();
+  let told = 0;
+  made.onRequest(() => told++);
+  made.request('invite');
+  assert.equal(told, 1);
+  assert.equal(made.takeRequest(), 'invite');
+  assert.equal(made.takeRequest(), null);
+});
+
+test('that hosting carries on is said once for a host', async () => {
+  const controller = fake('stopped');
+  const made = bridge(controller);
+  assert.equal(await made.firstStillHosting(), false);
+  controller.saved = { ...config } as never;
+  assert.equal(await made.firstStillHosting(), true);
+  assert.equal(await made.firstStillHosting(), false);
 });

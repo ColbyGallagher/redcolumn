@@ -107,6 +107,8 @@ export interface HostConfig {
   postgres: { build: string; port: number };
   startWithWindows: boolean;
   keepAwake: boolean;
+  /** Set once the person has been told that closing the window leaves hosting on. */
+  saidStillHosting?: true;
   backup: {
     folder: string | null;
     time: string;
@@ -166,6 +168,8 @@ export function parseHostConfig(text: string): HostConfig {
     postgres: { build: field(postgres, 'build', matching(/^\d+\.\d+-\d+$/)), port: field(postgres, 'port', port) },
     startWithWindows: field(data, 'startWithWindows', isBoolean),
     keepAwake: field(data, 'keepAwake', isBoolean),
+    // Absent in a file from before it, and anything else there is as good as absent.
+    ...(data.saidStillHosting === true ? { saidStillHosting: true as const } : {}),
     backup: {
       folder: field(backup, 'folder', orNull(isText)),
       time: field(backup, 'time', matching(/^([01]\d|2[0-3]):[0-5]\d$/)),

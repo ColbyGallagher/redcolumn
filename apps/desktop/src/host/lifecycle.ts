@@ -27,6 +27,15 @@ export function quitQuestion(people: number, t: (english: string) => string): Qu
   };
 }
 
+/** Asked before stopping from the notification area, where others are connected. */
+export function stopQuestion(people: number, t: (english: string) => string): Question {
+  return {
+    message: t('Stop hosting?'),
+    detail: `${t('People connected: {count}').replace('{count}', String(people))}\n\n${t('Their changes are kept on their computers and sync when you host again.')}`,
+    buttons: [t('Stop hosting'), t('Keep hosting')],
+  };
+}
+
 export interface QuitGateOptions {
   view: () => Pick<HostView, 'phase' | 'people'>;
   /** A window still has its question about unsaved changes to ask, which comes first. */

@@ -1,4 +1,4 @@
-import { setStrings, t } from './i18n';
+import { loadStrings, saveStrings, setStrings, t } from './i18n';
 import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
@@ -14,6 +14,7 @@ import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
 import { hostLifecycle } from './host/lifecycleGlue';
+import { createLoginItem, HOSTING_ARG, startPlan } from './host/startup';
 import { FolderStore } from './folderDrive';
 import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
@@ -136,6 +137,9 @@ let quitting = false;
 let windowStateStore: WindowStateStore | null = null;
 /** Set where hosting is offered (host/lifecycleGlue.ts); everywhere else closing and quitting are untouched. */
 let lifecycle: ReturnType<typeof hostLifecycle> | null = null;
+/** The app is ending: nothing opens a window any more. */
+let leaving = false;
+app.on('will-quit', () => (leaving = true));
 
 // Certificate pinning (pins.ts) depends on these two, so they stay, and they must come before the app
 // is ready. Over HTTP/2 Chromium reuses an open connection for another host name with the same address
@@ -159,12 +163,12 @@ if (!app.requestSingleInstanceLock()) {
   joinLinks.receive(process.argv);
   app.on('second-instance', (_event, argv) => {
     joinLinks.receive(argv);
+    // Hosting with no window: what was asked for gets one, made before the files named are noted.
+    // Not for a start at sign-in that came while the app was already running.
+    const reopen = appStarted && !leaving && !windows.size && !!lifecycle?.background() && !argv.includes(HOSTING_ARG);
+    if (reopen) createWindow();
     noteArgv(argv);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    if (!reopen) focusWindow();
   });
   // macOS hands a clicked comment link to the running app (or the starting one) as an event.
   app.on('open-url', (event, url) => {
@@ -176,6 +180,14 @@ if (!app.requestSingleInstanceLock()) {
   // The e2e suite adds a policy file of its own; a further file can only restrict more.
   const policyLoad = loadPolicy({ extraFile: process.env.RECOLUMN_E2E === '1' ? process.env.RECOLUMN_POLICY_FILE : undefined }).catch(failedPolicy);
   void app.whenReady().then(() => start(policyLoad));
+}
+
+/** The window last in front, brought up. */
+function focusWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
 }
 
 async function start(policyLoad: Promise<ManagedPolicy>) {
@@ -227,17 +239,33 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
 
   // Hosting a server on this computer (host/ipc.ts). Off in released builds.
   const hosting = registerHostIpc({ smoke, servers, windows: () => windows.keys() });
-  if (hosting)
+  // Started by the login item (host/startup.ts). Where hosting is no longer offered, nothing stays behind.
+  const plan = startPlan(process.argv, !!hosting);
+  const loginItem = createLoginItem(app, app.isPackaged && !smoke);
+  const forgetLoginItem = () => {
+    if (process.platform === 'win32') loginItem.write(false);
+  };
+  if (plan === 'nothing') {
+    forgetLoginItem();
+    app.quit();
+    return;
+  }
+  // For text shown with no window yet, the language of the last one.
+  const stringsFile = path.join(app.getPath('userData'), 'ui-strings.json');
+  if (hosting) {
+    await loadStrings(stringsFile);
     lifecycle = hostLifecycle(hosting, {
       pending: () => [...windows.values()].some((w) => w.unsaved && !w.confirmed),
+      windows: () => windows.size,
       front: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+      open: () => (windows.size ? focusWindow() : void createWindow()),
       cancelled: () => {
         quitting = false;
         // The next close asks about unsaved changes again.
         for (const state of windows.values()) state.confirmed = false;
-        if (!windows.size) createWindow();
       },
     });
+  }
   ipcMain.on('desktop:info', (event) => {
     event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });
@@ -663,7 +691,8 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    setStrings(strings);
+    if (lifecycle) void saveStrings(stringsFile, strings).catch(() => undefined);
+    else setStrings(strings);
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {
@@ -717,7 +746,8 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   });
 
   app.on('web-contents-created', (_event, contents) => harden(contents));
-  createWindow();
+  if (plan === 'background') void lifecycle!.startAtSignIn(forgetLoginItem);
+  else createWindow();
   appStarted = true;
   // Invite links, the one the app was started with included. The window asks what to show as it loads.
   joinLinks.listen((result) => {
@@ -894,5 +924,6 @@ function smokeTest(win: BrowserWindow) {
 }
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // While hosting, the app stays on in the notification area (host/residency.ts).
+  if (process.platform !== 'darwin' && !lifecycle?.lastWindowClosed()) app.quit();
 });
