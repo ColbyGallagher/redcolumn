@@ -49,6 +49,7 @@ function step(name, cmd, cmdArgs, opts = {}) {
 if (!skipBuild) {
   step('Build the web app', 'pnpm', ['--filter', '@nb/web', 'build']);
   step('Compile the desktop app', 'pnpm', ['--filter', '@nb/desktop', 'build']);
+  step('Bundle the server', 'node', ['scripts/build-host.mjs', `--arch=${arch}`], { cwd: desktop });
   step('Fetch the assistant Node binary', 'node', ['scripts/fetch-assistant-node.mjs', `--arch=${arch}`], { cwd: desktop });
   rmSync(outDir, { recursive: true, force: true });
   step('Package (unpacked)', 'pnpm', [

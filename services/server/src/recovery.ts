@@ -173,6 +173,7 @@ export async function acquireRecoveryLock(
   databaseUrl: string,
   logger?: Logger,
   waitMs = 5_000,
+  Client: typeof pg.Client = pg.Client,
 ): Promise<{ release: () => Promise<void> } | null> {
   let holder: pg.Client | null = null;
   let retaking: Promise<void> | undefined;
@@ -181,7 +182,7 @@ export async function acquireRecoveryLock(
 
   const connect = async (): Promise<pg.Client> => {
     // Without probes a connection that died silently is believed for hours, and the lock with it.
-    const client = new pg.Client({
+    const client = new Client({
       connectionString: databaseUrl,
       keepAlive: true,
       keepAliveInitialDelayMillis: 10_000,
