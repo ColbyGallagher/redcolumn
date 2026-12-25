@@ -446,6 +446,10 @@ msgid "Collapse the panel names"
 msgstr "Bereichsnamen ausblenden"
 
 #: apps/web/src/App.tsx
+msgid "Collapse the stacked panels"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Combine failed: {value}"
 msgstr "Kombinieren fehlgeschlagen: {value}"
 
@@ -754,7 +758,7 @@ msgid "Drag to a side of the window to dock this panel there"
 msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Drag to a side or the bottom of the window to dock this panel there"
+msgid "Drag to a side of the window, the bottom, or below a panel to dock it there"
 msgstr ""
 
 #: apps/web/src/App.tsx
@@ -820,6 +824,14 @@ msgstr "Allen in der Sitzung wird diese Markierung mit Ihrer Nachricht angezeigt
 #: apps/web/src/App.tsx
 msgid "Exp"
 msgstr "Erw."
+
+#: apps/web/src/App.tsx apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
+msgid "Expand"
+msgstr "Erweitern"
+
+#: apps/web/src/App.tsx
+msgid "Expand the stacked panels"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Export Markups CSV"
@@ -1191,6 +1203,10 @@ msgid "Modify"
 msgstr "Ändern"
 
 #: apps/web/src/App.tsx
+msgid "Move this panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Move to Left Pane"
 msgstr "In linken Bereich verschieben"
 
@@ -1201,6 +1217,10 @@ msgstr "In neues Fenster verschieben"
 #: apps/web/src/App.tsx
 msgid "Move to Right Pane"
 msgstr "In rechten Bereich verschieben"
+
+#: apps/web/src/App.tsx
+msgid "Move {panel}"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Multiply…"
@@ -1515,6 +1535,14 @@ msgid "Panels"
 msgstr "Bereiche"
 
 #: apps/web/src/App.tsx
+msgid "Panels stacked below the left panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Panels stacked below the right panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Parent"
 msgstr "Übergeordnet"
 
@@ -1745,6 +1773,10 @@ msgstr "Größe des Seitenbereichs ändern"
 #: apps/web/src/App.tsx
 msgid "Resize split"
 msgstr "Teilung anpassen"
+
+#: apps/web/src/App.tsx
+msgid "Resize the stacked panels"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Restore failed: {value}"
@@ -2141,6 +2173,14 @@ msgstr "Geteilte Ansicht"
 #: apps/web/src/App.tsx
 msgid "Split into {count} files."
 msgstr "In {count} Dateien aufgeteilt."
+
+#: apps/web/src/App.tsx
+msgid "Stack {panel} Below the Left Panel"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Stack {panel} Below the Right Panel"
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/MenuBar.tsx
 msgid "Stamp"
@@ -5454,10 +5494,6 @@ msgstr "Ort löschen (Links dorthin funktionieren nicht mehr)"
 #: apps/web/src/components/BookmarksPanel.tsx
 msgid "Delete the bookmark and those under it"
 msgstr "Lesezeichen und die darunter liegenden löschen"
-
-#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
-msgid "Expand"
-msgstr "Erweitern"
 
 #: apps/web/src/components/BookmarksPanel.tsx
 msgid "File the pages under a bookmark template, by their sheet numbers"
