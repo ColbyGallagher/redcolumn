@@ -319,6 +319,7 @@ import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelU
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
 import { SyncStatusBar } from './review/SyncStatusBar';
+import { useLiveCursors } from './review/cursorLayer';
 import { assistantCall, beginComparison, type AssistantDocument, type AssistantStitching } from './desktop/assistant';
 import type { AssistantStandards } from './desktop/assistantStandards';
 import { apply as applyAffine, compose as composeAffine, invert as invertStitch, scaleOf as affineScale, visiblePolygon, type Affine } from '@nb/stitch';
@@ -6990,6 +6991,9 @@ export function App() {
   const v = paneB && ctlB ? ctlB.viewer : ctl?.viewer;
   // A model in front of the right pane makes it active too: PDF commands then have no document, rather than acting on the left pane's.
   const activeOpen = paneB && (openB || modelB) ? openB : open;
+  // Other people's pointers on a server document, in whichever pane shows one.
+  useLiveCursors(ctl?.viewer, modelA ? undefined : open?.store);
+  useLiveCursors(ctlB?.viewer, modelB ? undefined : openB?.store);
   /** The drawing the active PDF was converted from in this visit, if any. */
   const activeCad = useCadConversion(activeOpen?.file.id);
   // Review Sheet Scales rows: worked out only while the panel is open, and only when pages, sheets or scales change.

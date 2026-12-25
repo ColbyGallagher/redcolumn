@@ -307,6 +307,10 @@ export interface Settings {
   showThumbnailsOnOpen: boolean;
   /** The start screen (no document open) shows a step-by-step tip from the help. */
   startTips: boolean;
+  /** On a server document, draw the other people's pointers on the drawing. */
+  showOtherCursors: boolean;
+  /** On a server document, let the others see this pointer. */
+  showMyCursor: boolean;
   /** Ribbon groups the user switched off, as "tab/Group name" (Customize Ribbon). */
   hiddenRibbonGroups: string[];
   /** Snapshot: resolution of the picture it copies, in dots per inch. */
@@ -626,6 +630,8 @@ export const DEFAULT_SETTINGS: Settings = {
   restoreTabs: false,
   showThumbnailsOnOpen: false,
   startTips: true,
+  showOtherCursors: true,
+  showMyCursor: true,
   hiddenRibbonGroups: [],
   snapshotDpi: 200,
   snapshotVector: true,

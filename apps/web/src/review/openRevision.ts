@@ -176,6 +176,7 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks, c
       documentTitle: info.document.title,
       documentNumber: info.document.number,
       revisionLabel: info.revision.label,
+      revisionId: info.revision.id,
       userId: info.user.id,
       userName: info.user.name,
       role: info.role,

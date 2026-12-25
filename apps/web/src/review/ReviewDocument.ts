@@ -27,7 +27,7 @@ import {
 } from '@nb/markup';
 import type { GeoRegion, Scale } from '@nb/measure';
 import type { StatusDef, StatusCategory } from '@nb/ops';
-import type { PresenceUser, StatusRules, SyncDocument, SyncFacet, SyncStatus } from '@nb/sync';
+import type { PointerMove, PointerPlace, PresenceUser, StatusRules, SyncDocument, SyncFacet, SyncStatus } from '@nb/sync';
 import type { SheetInfo } from '@nb/sheets';
 import type { AppDocument, FacetName } from './facets.ts';
 import { issueTempLabel } from './issueNumbering.ts';
@@ -104,6 +104,9 @@ export interface ReviewTransport {
   onPresence(listener: (users: PresenceUser[]) => void): () => void;
   onAccess(listener: (role: string, rules?: StatusRules) => void): () => void;
   onSessionEnded(listener: () => void): () => void;
+  /** Live cursors, where the transport and the server have them. */
+  setPointer?(at: PointerPlace | null): void;
+  onPointers?(listener: (moves: PointerMove[]) => void): () => void;
 }
 
 export interface ReviewDocumentInfo {
@@ -113,6 +116,8 @@ export interface ReviewDocumentInfo {
   documentTitle: string;
   documentNumber: string;
   revisionLabel: string;
+  /** Which revision is open, so that a pointer on another one is not shown on this one. */
+  revisionId?: string;
   userId: string;
   userName: string;
   role: ProjectRole;
@@ -231,6 +236,15 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
 
   retryNow(): void {
     this.transport.retryNow();
+  }
+
+  /** Says where this user's pointer is on the drawing, or with `null` that there is none to show. */
+  sendPointer(at: PointerPlace | null): void {
+    this.transport.setPointer?.(at);
+  }
+
+  onPointers(listener: (moves: PointerMove[]) => void): () => void {
+    return this.transport.onPointers?.(listener) ?? (() => undefined);
   }
 
   /**
