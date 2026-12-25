@@ -322,7 +322,7 @@ test('a hosted server that does not allow sign-in from the app is never offered 
     await card.getByLabel('Password', { exact: true }).fill(PASSWORD);
     host = await listenAs(key, port, server.port);
     await card.getByRole('button', { name: 'Sign in', exact: true }).click();
-    const refusal = "This computer's redcolumn does not allow sign-in from the app. Ask the person hosting it to update redcolumn.";
+    const refusal = 'The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here.';
     await expect(card.getByRole('alert')).toHaveText(refusal, { timeout: 30_000 });
     await expect.soft(card.getByRole('alert')).toBeFocused({ timeout: 2000 });
     await expect.soft(card.getByRole('button', { name: 'Sign in in browser' })).toHaveCount(0);

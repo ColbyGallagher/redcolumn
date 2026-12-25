@@ -23159,6 +23159,10 @@ msgid "That code was not accepted. Check the code and try again."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
+msgid "The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "The server did not confirm the sign-out, so this browser may still be signed in to it. When the server can be reached, choose Refresh and sign out again."
 msgstr "O servidor não confirmou o fim da sessão, pelo que este navegador ainda pode ter sessão iniciada nele. Quando for possível contactar o servidor, escolha Atualizar e termine a sessão novamente."
 
@@ -23176,10 +23180,6 @@ msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
 msgid "This account uses two-factor authentication. Sign in with your email address and password instead."
-msgstr ""
-
-#: apps/web/src/connect/authErrors.ts
-msgid "This computer's redcolumn does not allow sign-in from the app. Ask the person hosting it to update redcolumn."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts

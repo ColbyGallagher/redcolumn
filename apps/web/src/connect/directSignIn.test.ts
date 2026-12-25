@@ -90,6 +90,14 @@ test('each refusal has a message of its own, and only an expired challenge start
   assert.equal(step.kind === 'error' && step.restart, false);
 });
 
+test('a host that takes no password from the app is named as the other computer', async () => {
+  const step = await submitSignIn(directSignInClient(bridge({ error: 'off' }), { storageKey: HOSTED.storageKey }), password);
+  assert.equal(
+    step.kind === 'error' && step.message,
+    'The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here.',
+  );
+});
+
 test('a refused request shows nothing of what was typed', async () => {
   const client = directSignInClient(bridge(new Error('refused correct horse')), { storageKey: HOSTED.storageKey });
   const step = await submitSignIn(client, password);

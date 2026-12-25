@@ -7,7 +7,7 @@ export const describeSignOutFailure = (): string =>
 
 /** For a hosted server that does not take a password from the app, which the browser cannot reach. */
 export const describeNoAppSignIn = (): string =>
-  msg("This computer's redcolumn does not allow sign-in from the app. Ask the person hosting it to update redcolumn.");
+  msg('The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here.');
 
 /** Why signing in or accepting an invitation did not work, for the person trying. */
 export function describeAuthError(err: unknown): string {
