@@ -650,6 +650,9 @@ function tests(): void {
     assert.deepEqual(buildsOf(root), ['16.4-1', '17.12-1', '17.12-1.old-notes']);
   });
 
+  // macOS lets a running program's file be opened for writing, so nothing there tells that it runs.
+  const locks = { skip: process.platform === 'darwin' && 'macOS does not lock the file of a running program' };
+
   /** Runs a copy of Node under the name of one of PostgreSQL's programs, from the installed folder. */
   async function running(root: string): Promise<() => Promise<void>> {
     const program = path.join(bin(root), 'pg_dump.exe');
@@ -664,7 +667,7 @@ function tests(): void {
     };
   }
 
-  test('a copy that is running is not replaced, and nothing about it changes', async (t) => {
+  test('a copy that is running is not replaced, and nothing about it changes', locks, async (t) => {
     const root = await damaged();
     const stop = await running(root);
     t.after(stop);
@@ -677,7 +680,7 @@ function tests(): void {
     assert.equal(await installPostgres(installOptions(root, goodComponent())), bin(root));
   });
 
-  test('a copy that starts running during the download is not replaced', async (t) => {
+  test('a copy that starts running during the download is not replaced', locks, async (t) => {
     const root = await damaged();
     let stop: (() => Promise<void>) | undefined;
     let started: Promise<void> | undefined;
@@ -734,7 +737,7 @@ function tests(): void {
     assert.deepEqual(buildsOf(root), ['17.12-1']);
   });
 
-  test('a running copy whose program is read-only is not replaced', async (t) => {
+  test('a running copy whose program is read-only is not replaced', locks, async (t) => {
     const root = await damaged();
     const stop = await running(root);
     const file = path.join(bin(root), 'pg_dump.exe');
@@ -748,7 +751,7 @@ function tests(): void {
     assert.equal(existsSync(file), true);
   });
 
-  test('a copy that starts running just before it is moved aside is put back', async (t) => {
+  test('a copy that starts running just before it is moved aside is put back', locks, async (t) => {
     const root = await damaged();
     let stop: (() => Promise<void>) | undefined;
     t.after(() => stop?.());

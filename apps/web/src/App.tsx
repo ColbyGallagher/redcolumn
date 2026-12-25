@@ -12269,6 +12269,8 @@ export function App() {
                     />
                   ) : appConfig.mode === 'server' ? (
                     <ConnectView
+                      // Nothing typed, waited for or refused on one server's screen carries to the next.
+                      key={serverWorkspace.storageKey}
                       config={appConfig}
                       initialInviteToken={initialInviteToken}
                       onOpenLocal={() => openFromDisk()}

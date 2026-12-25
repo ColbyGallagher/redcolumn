@@ -8,7 +8,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { pgToolPath } from './admin.ts';
+import { defaultExecPgDump, pgToolPath } from './admin.ts';
 import { authenticateLocalUser } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import {
@@ -21,6 +21,7 @@ import {
 } from './hostAdmin.ts';
 import { createLogger } from './logger.ts';
 import { listMigrationFiles } from './migrate.ts';
+import { databaseProxy, IMPOSTORS } from './testImpostor.ts';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -156,6 +157,24 @@ describe('host admin request validation', () => {
     assert.equal(parseHostAdminRequest(atLimit).ok, true);
     expectFailure((await run(`${atLimit} `)).result, 'invalid_request');
   });
+});
+
+describe('whatever answers on the database port instead', () => {
+  const url = FICTIONAL_URL;
+
+  for (const asked of IMPOSTORS) {
+    it(`is given no password or query when it answers "${asked}"`, async () => {
+      const database = await databaseProxy(url);
+      try {
+        database.become(asked);
+        const { result } = await run({ task: 'migrationStatus', databaseUrl: database.url });
+        expectFailure(result, 'database_sign_in_refused');
+        database.assertNothingGiven(asked);
+      } finally {
+        database.close();
+      }
+    });
+  }
 });
 
 describe('PostgreSQL tool paths', () => {
@@ -472,6 +491,72 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
         expectFailure(result, code);
       }
     }
+  });
+
+  /** A Terminate message: the first connection, which only signs in, says goodbye with it. */
+  const GOODBYE = 'X\0\0\0\u0004';
+
+  for (const asked of ['clear', 'md5'] as const) {
+    it(`gives no password to one that answers "${asked}" once the address has been tried`, async () => {
+      const database = await databaseProxy(urlFor(names.main));
+      try {
+        database.becomeAfter(GOODBYE, asked);
+        const { result } = await run({ task: 'migrationStatus', databaseUrl: database.url }, undefined, [realPassword()]);
+        expectFailure(result, 'database_sign_in_refused');
+        database.assertNothingGiven(asked);
+      } finally {
+        database.close();
+      }
+    });
+  }
+
+  // Each tool connects for itself, so these need the real ones.
+  for (const asked of ['clear', 'md5', 'trust'] as const) {
+    it(`lets neither pg_dump nor pg_restore answer "${asked}"`, async (t) => {
+      if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+      const database = await databaseProxy(urlFor(names.main));
+      try {
+        const fromDir = join(root, `for restore ${asked}`);
+        assert.equal((await call({ task: 'backup', blobDir, outDir: fromDir })).result.ok, true);
+
+        // pg_dump connects after the backup's own connection has taken its snapshot.
+        database.becomeAfter('pg_export_snapshot', asked);
+        const outDir = join(root, `refused ${asked}`);
+        const backup = (await call({ task: 'backup', databaseUrl: database.url, blobDir, outDir })).result;
+        expectFailure(backup, 'backup_failed');
+        database.assertNothingGiven(asked);
+
+        database.become('real');
+        database.becomeAfter(GOODBYE, asked);
+        const restore = (
+          await call({ task: 'restore', databaseUrl: database.url, blobDir: join(root, 'not restored'), fromDir })
+        ).result;
+        assert.equal(expectFailure(restore, 'restore_failed').databaseChanged, false);
+        database.assertNothingGiven(asked);
+      } finally {
+        database.close();
+      }
+    });
+  }
+
+  it('holds the tools to SCRAM, and leaves the other admin commands as they were', async (t) => {
+    if (process.platform === 'win32') return t.skip('needs a stand-in tool');
+    await mkdir(join(root, 'empty'), { recursive: true });
+    const bin = await standInTool(
+      'pg dump that says how to sign in',
+      'pg_dump',
+      'while [ "$#" -gt 1 ]; do [ "$1" = -f ] && printf %s "${PGREQUIREAUTH-unset}" > "$2"; shift; done',
+    );
+    const outDir = join(root, 'how hosted');
+    const hosted = await runProcess(
+      { task: 'backup', databaseUrl: urlFor(names.main), blobDir, outDir, pgBinDir: bin },
+      envWithPath(bin),
+    );
+    assert.equal(hosted.result.ok, true, JSON.stringify(hosted.result));
+    assert.equal(await readFile(join(outDir, 'database.dump'), 'utf8'), 'scram-sha-256');
+    const plain = join(root, 'how plain');
+    await defaultExecPgDump(urlFor(names.main), plain, { binDir: bin });
+    assert.equal(await readFile(plain, 'utf8'), process.env.PGREQUIREAUTH ?? 'unset');
   });
 
   /** Runs the entry as its caller will: a new process, with the request on stdin and nothing else. */

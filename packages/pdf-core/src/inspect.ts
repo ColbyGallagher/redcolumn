@@ -25,6 +25,8 @@ export interface PdfByteSource {
 const ROTATIONS: readonly PageRotation[] = [0, 90, 180, 270];
 
 let modulePromise: Promise<WrappedPdfiumModule> | null = null;
+/** The bytes `modulePromise` was made from. */
+let loadedFrom: ArrayBuffer | null = null;
 
 function isWasmAbort(err: unknown): boolean {
   return /Aborted\(|RuntimeError|memory access out of bounds|unreachable/.test(
@@ -33,6 +35,10 @@ function isWasmAbort(err: unknown): boolean {
 }
 
 function getPdfium(wasmBinary: ArrayBuffer): Promise<WrappedPdfiumModule> {
+  if (wasmBinary !== loadedFrom) {
+    loadedFrom = wasmBinary;
+    modulePromise = null;
+  }
   modulePromise ??= (async () => {
     const m = await init({ wasmBinary });
     m.PDFiumExt_Init();
@@ -185,6 +191,44 @@ export async function inspectPdfPages(
         // Ignore cleanup errors to avoid masking the root error.
       }
     }
+  }
+}
+
+/** What is called in PDFium above. */
+const CALLED = [
+  'PDFiumExt_Init',
+  'FPDF_LoadCustomDocument',
+  'FPDF_GetLastError',
+  'FPDF_GetPageCount',
+  'FPDF_GetPageSizeByIndexF',
+  'FPDF_LoadPage',
+  'FPDFPage_GetRotation',
+  'FPDF_ClosePage',
+  'FPDF_CloseDocument',
+  'malloc',
+  'free',
+];
+
+/** Without a cross-reference table, which PDFium rebuilds. */
+const ONE_PAGE_PDF =
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj ' +
+  '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 1 1]>>endobj trailer<</Root 1 0 R>>\n%%EOF';
+
+/**
+ * Fails unless `wasmBinary` is a PDFium that the functions here work with: it must export what they
+ * call and, for a build that does not match the JavaScript around it, read a one-page PDF.
+ */
+export async function checkPdfium(wasmBinary: ArrayBuffer): Promise<void> {
+  const module = await WebAssembly.compile(wasmBinary).catch(() => {
+    throw new Error('it is not a WebAssembly file');
+  });
+  const exported = new Set(WebAssembly.Module.exports(module).map((e) => e.name));
+  const missing = CALLED.filter((name) => !exported.has(name));
+  if (missing.length) throw new Error(`it is not the PDFium this server needs: it does not export ${missing.join(', ')}`);
+  try {
+    await inspectPdfPagesFromBytes(wasmBinary, new TextEncoder().encode(ONE_PAGE_PDF));
+  } catch (err) {
+    throw new Error(`it is not the PDFium this server needs: it cannot read a PDF (${(err as Error).message})`);
   }
 }
 

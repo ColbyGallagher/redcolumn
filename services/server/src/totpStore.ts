@@ -1,8 +1,9 @@
 // The database side of two-factor sign-in: enrollment, second-factor checks, and the short-lived
 // challenges that sit between a correct password and a session.
 import { randomUUID } from 'node:crypto';
-import type { Kysely } from 'kysely';
-import { generateSessionToken, hashSessionToken, withSignInAccount } from './auth.ts';
+import type { Kysely, Transaction } from 'kysely';
+import { revokeOtherSessionsIn } from './accountSessions.ts';
+import { generateSessionToken, hashSessionToken, withSignInAccount, type SecondFactorProof } from './auth.ts';
 import type { Database } from './db.ts';
 import { clearFailedLogins, isLockedNow, recordFailedLogin, type LockoutPolicy } from './lockout.ts';
 import {
@@ -86,18 +87,39 @@ export async function beginTotpEnrollment(
 }
 
 export type ConfirmEnrollmentResult =
-  | { ok: true; recoveryCodes: string[] }
-  | { ok: false; error: 'totp_not_started' | 'invalid_code' };
+  /** `revoked` is the sessions that ended. */
+  | { ok: true; recoveryCodes: string[]; revoked: string[] }
+  | { ok: false; error: 'totp_not_started' | 'invalid_code' | 'unauthenticated' };
 
-/** Turns two-factor on once the person has shown their app produces a valid code. */
+/**
+ * Takes the account row FOR NO KEY UPDATE: a sign-in under way, which holds it FOR SHARE, has then
+ * written what it is going to, or looks again afterwards (lock order in auth.ts).
+ */
+async function lockAccount(trx: Transaction<Database>, userId: string): Promise<void> {
+  await trx.selectFrom('users').select('id').where('id', '=', userId).forNoKeyUpdate().executeTakeFirst();
+}
+
+/** Whether the session asking for a change has ended since. Looked at with the account locked. */
+async function hasEnded(trx: Transaction<Database>, sessionId: string): Promise<boolean> {
+  const live = await trx.selectFrom('sessions').select('id').where('id', '=', sessionId).where('revoked_at', 'is', null).executeTakeFirst();
+  return !live;
+}
+
+/**
+ * Turns two-factor on once the person has shown their app produces a valid code. With
+ * `keepSessionId`, every other session and desktop device ends in the same transaction.
+ */
 export async function confirmTotpEnrollment(
   db: Kysely<Database>,
   keys: TotpKeys,
   userId: string,
   code: string,
   now: Date = new Date(),
+  keepSessionId?: string,
 ): Promise<ConfirmEnrollmentResult> {
   return db.transaction().execute(async (trx): Promise<ConfirmEnrollmentResult> => {
+    await lockAccount(trx, userId);
+    if (keepSessionId && (await hasEnded(trx, keepSessionId))) return { ok: false, error: 'unauthenticated' };
     const row = await trx
       .selectFrom('user_totp')
       .select(['secret_ciphertext', 'enabled_at'])
@@ -128,16 +150,25 @@ export async function confirmTotpEnrollment(
         })),
       )
       .execute();
-    return { ok: true, recoveryCodes };
+    const revoked = keepSessionId ? await revokeOtherSessionsIn(trx, userId, keepSessionId) : [];
+    return { ok: true, recoveryCodes, revoked };
   });
 }
 
-/** Removes two-factor, its recovery codes and any challenge still open. */
-export async function disableTotp(db: Kysely<Database>, userId: string): Promise<void> {
-  await db.transaction().execute(async (trx) => {
+/**
+ * Removes two-factor, its recovery codes and its challenges, so that a sign-in not yet finished is
+ * refused. With `keepSessionId`, every other session and desktop device ends in the same
+ * transaction; returns the sessions that ended, or null, changing nothing, if that session has
+ * itself ended.
+ */
+export async function disableTotp(db: Kysely<Database>, userId: string, keepSessionId?: string): Promise<string[] | null> {
+  return db.transaction().execute(async (trx) => {
+    await lockAccount(trx, userId);
+    if (keepSessionId && (await hasEnded(trx, keepSessionId))) return null;
     await trx.deleteFrom('user_totp').where('user_id', '=', userId).execute();
     await trx.deleteFrom('user_recovery_codes').where('user_id', '=', userId).execute();
     await trx.deleteFrom('totp_challenges').where('user_id', '=', userId).execute();
+    return keepSessionId ? revokeOtherSessionsIn(trx, userId, keepSessionId) : [];
   });
 }
 
@@ -224,8 +255,8 @@ export async function createMfaChallenge(
 }
 
 export type MfaVerification =
-  /** `passwordHash` is the password the challenge rests on, for `withSignInAccount`. */
-  | { ok: true; userId: string; passwordHash: string }
+  /** `proof` is for `withSignInAccount`. */
+  | { ok: true; userId: string; proof: SecondFactorProof }
   | { ok: false; reason: 'invalid_challenge' | 'invalid_code' };
 
 /**
@@ -233,7 +264,8 @@ export type MfaVerification =
  * disabled, and the code right. A wrong code counts against the challenge (burned after
  * MFA_CHALLENGE_MAX_ATTEMPTS) and against the account's lockout. On success the challenge is spent
  * and the account's failure count cleared; the caller then creates the session through
- * `withSignInAccount`, since the password can be reset before it does.
+ * `withSignInAccount` with `proof`, since the password can be reset, or two-factor turned off,
+ * before it does.
  */
 export async function verifyMfaChallenge(
   db: Kysely<Database>,
@@ -303,7 +335,7 @@ export async function verifyMfaChallenge(
     .executeTakeFirst();
   if (!spent) return { ok: false, reason: 'invalid_challenge' };
   await clearFailedLogins(db, challenge.user_id);
-  return { ok: true, userId: challenge.user_id, passwordHash: challenge.password_hash };
+  return { ok: true, userId: challenge.user_id, proof: { passwordHash: challenge.password_hash, challengeId: challenge.id } };
 }
 
 /**
