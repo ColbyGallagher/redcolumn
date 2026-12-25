@@ -29092,6 +29092,66 @@ msgstr "Vous ne pouvez que consulter cette session."
 msgid "You do not have access to this session. Ask the host to add you."
 msgstr "Vous n’avez pas accès à cette session. Demandez à l’hôte de vous ajouter."
 
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox Projects open in the browser version of redcolumn."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox is not set up for this site."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in cannot return to this address."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed ({status})."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in failed: {reason}"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in has expired."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Dropbox sign-in was closed."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Sign in to Dropbox to open Dropbox Projects."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "Signing in to Dropbox"
+msgstr ""
+
+#: apps/web/src/studio/drive/dropbox.ts
+msgid "The Dropbox sign-in window was blocked. Allow pop-ups for this site, then try again."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxHttp.ts
+msgid "Dropbox did not answer in time: could not {what}."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxHttp.ts
+msgid "Dropbox sent an answer redcolumn could not read."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxHttp.ts
+msgid "Dropbox sent an answer that is too large."
+msgstr ""
+
+#: apps/web/src/studio/drive/dropboxHttp.ts apps/web/src/studio/drive/onedrive.ts
+msgid "Offline: could not {what}."
+msgstr "Hors ligne : impossible de {what}."
+
 #: apps/web/src/studio/drive/folder.ts
 msgid "Choose a folder for the session first."
 msgstr "Choisissez d’abord un dossier pour la session."
@@ -29183,10 +29243,6 @@ msgstr "Aucun accès supplémentaire n’a été demandé à Microsoft."
 #: apps/web/src/studio/drive/onedrive.ts
 msgid "Not allowed to {what}."
 msgstr "Non autorisé à {what}."
-
-#: apps/web/src/studio/drive/onedrive.ts
-msgid "Offline: could not {what}."
-msgstr "Hors ligne : impossible de {what}."
 
 #: apps/web/src/studio/drive/onedrive.ts
 msgid "OneDrive could not {what}: the file is open in Excel, so it is locked. Close it and the update is saved."
