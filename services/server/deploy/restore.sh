@@ -49,11 +49,27 @@ docker compose -f "$SCRIPT_DIR/compose.yaml" exec -T server \
 # reconnects with one keeps changes the backup does not have. A new process makes every app load
 # its documents again. Also after a failed restore, which may have replaced the database already.
 echo "Restarting the server..."
-docker compose -f "$SCRIPT_DIR/compose.yaml" restart server
+RESTART_STATUS=0
+docker compose -f "$SCRIPT_DIR/compose.yaml" restart server || RESTART_STATUS=$?
+# The restarted server may still be migrating the restored database, so wait until it is healthy.
+# --no-recreate keeps the container as it is, whatever has changed in the configuration since.
+if [[ "$RESTART_STATUS" -eq 0 ]]; then
+  docker compose -f "$SCRIPT_DIR/compose.yaml" up -d --no-deps --no-recreate --wait server || RESTART_STATUS=$?
+fi
 
 if [[ "$RESTORE_STATUS" -ne 0 ]]; then
   echo "Error: the restore failed." >&2
+  if [[ "$RESTART_STATUS" -ne 0 ]]; then
+    echo "The server also did not restart and become healthy. Check 'docker compose logs server'." >&2
+  fi
   exit "$RESTORE_STATUS"
+fi
+
+if [[ "$RESTART_STATUS" -ne 0 ]]; then
+  echo "Error: the database was restored, but the server did not restart and become healthy." >&2
+  echo "Check 'docker compose logs server'. If it was not restarted, run 'docker compose restart server'." >&2
+  echo "Once it is healthy, run 'docker compose exec server redcolumn-admin verify'." >&2
+  exit "$RESTART_STATUS"
 fi
 
 echo "Running redcolumn-admin verify..."
