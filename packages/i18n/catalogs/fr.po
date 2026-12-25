@@ -23462,6 +23462,11 @@ msgstr "Pilote PKCS#11"
 msgid "Pictures"
 msgstr "Images"
 
+#. an item in the Mac print dialog's PDF menu; it is a file name, so no / \ or :
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Print to redcolumn"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Save the filled-in register"
 msgstr "Enregistrer le registre rempli"
