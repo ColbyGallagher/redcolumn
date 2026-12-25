@@ -7759,7 +7759,7 @@ export function App() {
     const register = { rows: buildRows(listed.map((m) => (raised.has(m.id) ? { ...m, raisedRev: raised.get(m.id)! } : m)), cellContext, {}, null), columns: listColumns(columnSet.columns), statuses: columnSet.statuses, template, docId: activeOpen.file.id, exportedAt: new Date().toISOString(), values, linkOf };
     const name = `${activeOpen.file.name.replace(/\.pdf$/i, '')} ${template.name}`;
     const excel = localExcel();
-    if (fill && template.clientFile && excel?.readSource && excel.fill) {
+    if (fill && template.clientFile && excel?.readSource) {
       // The client's own file: read it to place the rows, then a copy is filled in (by Excel, or here without it).
       try {
         const source = await excel.readSource(template.clientFile.id);
@@ -14015,7 +14015,7 @@ export function App() {
           initialId={templateFor(registerTemplates, activeOpen.store.drawingStandard()?.id)?.id}
           values={{ document: activeOpen.file.name.replace(/\.pdf$/i, ''), exportDate: new Date().toLocaleDateString('en-CA'), reviewer: author }}
           counts={{ comments: registerMarkups('comments').length, all: registerMarkups('all').length }}
-          canFill={!!localExcel()?.fill}
+          canFill={!!localExcel()?.readSource}
           onExport={exportRegister}
           onTemplates={(id) => setRegisterTemplatesOpen({ id })}
           onClose={() => setRegisterOpen(false)}
