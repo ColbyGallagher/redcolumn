@@ -1,11 +1,14 @@
-import { msg } from '@nb/i18n';
+import { msg, msgParts } from '@nb/i18n';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { desktop, type DesktopServerInfo, type DesktopServersState } from '../desktop/host';
 import { MANAGED_NOTE } from '../desktop/policy';
+import { keyed } from '../i18n/keyed';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { notifyDesktopServerChanged } from './desktopServer';
 import { HostEntry } from '../hosting/HostEntry';
+import { requestJoin } from './joinRequest';
+import { ReloadNotice } from './ReloadNotice';
 import { storageKeyOf } from './serverAddress';
 import './connect.css';
 
@@ -20,6 +23,8 @@ export function ServersPrefs() {
   const [urlInput, setUrlInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set after Sign in for a hosted server, whose sign-in is on the screen behind these. */
+  const [signInElsewhere, setSignInElsewhere] = useState(false);
   const [pendingReloadOrigins, setPendingReloadOrigins] = useState<ReadonlySet<string>>(() => new Set());
 
   const refresh = useCallback(async () => {
@@ -44,7 +49,7 @@ export function ServersPrefs() {
   }
 
   const allBlocked = state.managed.allowedServers !== null && state.managed.allowedServers.length === 0;
-  const needsReload = pendingReloadOrigins.size > 0;
+  const needsReload = pendingReloadOrigins.size > 0 || state.servers.some((s) => s.needsReload);
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -76,6 +81,7 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
       const next = await bridge.select(server && nameOf(server));
       setState(next);
@@ -91,11 +97,14 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
-      await bridge.signIn(nameOf(server));
+      // A hosted server's certificate is one the browser refuses: it is chosen here, and signed in to on the screen for it.
+      if (!server.hostId) await bridge.signIn(nameOf(server));
       const next = await bridge.select(nameOf(server));
       setState(next);
       notifyDesktopServerChanged(next);
+      if (server.hostId) setSignInElsewhere(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Sign-in failed.'));
     } finally {
@@ -107,6 +116,7 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
       if (state.selectedOrigin === server.origin) {
         if (!(await settleDraftsBeforeSignOut(serverWorkspace))) return;
@@ -127,6 +137,7 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
       const wasSelected = state.selectedOrigin === origin;
       const next = await bridge.remove(nameOf(server));
@@ -167,14 +178,13 @@ export function ServersPrefs() {
         </div>
       )}
 
-      {needsReload && (
-        <div className="servers-prefs-reload" role="status">
-          <span>{msg('Reload redcolumn to allow connections to the newly added server.')}</span>
-          <button type="button" className="btn small primary" onClick={() => void bridge.reload()}>
-            {msg('Reload now')}
-          </button>
-        </div>
+      {signInElsewhere && (
+        <p className="pref-note" role="status">
+          {keyed(msgParts('Close Preferences, open the {projects} panel and choose {signIn}.', { projects: <strong>{msg('Projects')}</strong>, signIn: <strong>{msg('Sign in')}</strong> }))}
+        </p>
       )}
+
+      {needsReload && <ReloadNotice />}
 
       {state.servers.length === 0 ? (
         <p className="pref-note">{msg('No review servers configured.')}</p>
@@ -182,15 +192,18 @@ export function ServersPrefs() {
         <ul className="servers-prefs-list">
           {state.servers.map((server) => {
             const active = state.selectedOrigin === server.origin;
-            const awaitingReload = pendingReloadOrigins.has(server.origin);
+            const awaitingReload = server.needsReload || pendingReloadOrigins.has(server.origin);
             return (
               <li key={server.origin} className={`servers-prefs-item${active ? ' active' : ''}`}>
                 <div className="servers-prefs-meta">
                   <div className="servers-prefs-origin">
-                    <strong>{server.origin}</strong>
+                    <strong>
+                      <bdi>{server.name ?? server.origin}</bdi>
+                    </strong>
                     {active && <span className="connect-badge">{msg('Active')}</span>}
                     {server.preset && <span className="connect-badge">{msg('Managed')}</span>}
                   </div>
+                  {server.name && <div className="pref-note">{server.origin}</div>}
                   <div className="pref-note">
                     {awaitingReload
                       ? msg('Reload required before connecting. Choose Reload now above.')
@@ -241,6 +254,13 @@ export function ServersPrefs() {
       )}
 
       <HostEntry />
+      {desktop()?.join && (
+        <p className="servers-prefs-join">
+          <button type="button" className="btn small" onClick={requestJoin}>
+            {msg('Join a Shared Workspace…')}
+          </button>
+        </p>
+      )}
 
       {state.managed.canAdd && !allBlocked && (
         <form className="servers-prefs-add" onSubmit={(e) => void handleAdd(e)}>

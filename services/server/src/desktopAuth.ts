@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import {
   createSession,
   extractBearerToken,
@@ -177,6 +177,85 @@ export async function revokeRefreshFamily(
   });
 }
 
+/**
+ * The account desktop tokens are about to be issued to, locked FOR SHARE so a concurrent
+ * revoke-all (FOR NO KEY UPDATE) cannot run between reading it and writing the new tokens. Call it in the
+ * transaction that then calls `issueDesktopTokens`, and issue nothing if it returns no row or a
+ * disabled one.
+ */
+export async function lockDesktopUser(trx: Transaction<Database>, userId: string) {
+  return trx
+    .selectFrom('users')
+    .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at'])
+    .where('id', '=', userId)
+    .forShare()
+    .executeTakeFirst();
+}
+
+/**
+ * Writes a new refresh token family and its first access session. The account must be locked in this
+ * transaction: as above, or by `withSignInAccount` in auth.ts.
+ */
+export async function issueDesktopTokens(
+  trx: Transaction<Database>,
+  userRow: NonNullable<Awaited<ReturnType<typeof lockDesktopUser>>>,
+  input: { deviceName?: string | null; accessTtlMs?: number; refreshTtlMs?: number; now?: Date } = {},
+): Promise<DesktopTokenPair> {
+  const now = input.now ?? new Date();
+  const accessTtlMs = input.accessTtlMs ?? DESKTOP_ACCESS_TTL_MS;
+  const refreshTtlMs = input.refreshTtlMs ?? DESKTOP_REFRESH_TTL_MS;
+  const familyId = randomUUID();
+  const refreshToken = generateSessionToken();
+  const deviceName =
+    typeof input.deviceName === 'string' && input.deviceName.trim().length > 0
+      ? input.deviceName.trim().slice(0, 128)
+      : null;
+
+  await trx
+    .insertInto('desktop_refresh_tokens')
+    .values({
+      id: randomUUID(),
+      family_id: familyId,
+      user_id: userRow.id,
+      token_hash: hashSessionToken(refreshToken),
+      device_name: deviceName,
+      expires_at: new Date(now.getTime() + refreshTtlMs),
+      rotated_at: null,
+      revoked_at: null,
+      last_used_at: now,
+    })
+    .execute();
+
+  const accessSession = await createSession(trx, userRow.id, accessTtlMs, { refreshFamilyId: familyId });
+  return {
+    accessToken: accessSession.token,
+    expiresAt: accessSession.expiresAt,
+    expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
+    refreshToken,
+    sessionId: accessSession.sessionId,
+    familyId,
+    user: {
+      id: userRow.id,
+      email: userRow.email,
+      name: userRow.name,
+      role: userRow.role,
+      isAdmin: userRow.is_admin,
+    },
+  };
+}
+
+/** The JSON body of a response that hands a desktop client its tokens. */
+export function desktopTokenResponse(tokens: DesktopTokenPair) {
+  return {
+    access_token: tokens.accessToken,
+    token_type: 'Bearer' as const,
+    expires_in: tokens.expiresInSeconds,
+    expires_at: tokens.expiresAt.toISOString(),
+    refresh_token: tokens.refreshToken,
+    user: tokens.user,
+  };
+}
+
 export async function exchangeDesktopAuthCode(
   db: Kysely<Database>,
   input: {
@@ -195,16 +274,6 @@ export async function exchangeDesktopAuthCode(
 
   const now = new Date();
   const codeHash = hashSessionToken(input.code);
-  const accessTtlMs = input.accessTtlMs ?? DESKTOP_ACCESS_TTL_MS;
-  const refreshTtlMs = input.refreshTtlMs ?? DESKTOP_REFRESH_TTL_MS;
-  const familyId = randomUUID();
-  const refreshToken = generateSessionToken();
-  const refreshHash = hashSessionToken(refreshToken);
-  const refreshExpiresAt = new Date(now.getTime() + refreshTtlMs);
-  const deviceName =
-    typeof input.deviceName === 'string' && input.deviceName.trim().length > 0
-      ? input.deviceName.trim().slice(0, 128)
-      : null;
 
   return db.transaction().execute(async (trx): Promise<DesktopGrantResult> => {
     const lookup = await trx
@@ -219,14 +288,9 @@ export async function exchangeDesktopAuthCode(
       return { ok: false, error: 'invalid_grant' };
     }
 
-    // Lock the user row FOR SHARE so a concurrent revoke-all (FOR NO KEY UPDATE) cannot race with
-    // exchanging this code for a fresh refresh token + session.
-    const userRow = await trx
-      .selectFrom('users')
-      .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at'])
-      .where('id', '=', lookup.user_id)
-      .forShare()
-      .executeTakeFirst();
+    // Locked before the code is consumed, so a concurrent revoke-all cannot race with exchanging
+    // this code for a fresh refresh token + session.
+    const userRow = await lockDesktopUser(trx, lookup.user_id);
 
     const consumed = await trx
       .updateTable('desktop_auth_codes')
@@ -250,40 +314,13 @@ export async function exchangeDesktopAuthCode(
       return { ok: false, error: 'invalid_grant' };
     }
 
-    await trx
-      .insertInto('desktop_refresh_tokens')
-      .values({
-        id: randomUUID(),
-        family_id: familyId,
-        user_id: userRow.id,
-        token_hash: refreshHash,
-        device_name: deviceName,
-        expires_at: refreshExpiresAt,
-        rotated_at: null,
-        revoked_at: null,
-        last_used_at: now,
-      })
-      .execute();
-
-    const accessSession = await createSession(trx, userRow.id, accessTtlMs, { refreshFamilyId: familyId });
-    return {
-      ok: true,
-      tokens: {
-        accessToken: accessSession.token,
-        expiresAt: accessSession.expiresAt,
-        expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
-        refreshToken,
-        sessionId: accessSession.sessionId,
-        familyId,
-        user: {
-          id: userRow.id,
-          email: userRow.email,
-          name: userRow.name,
-          role: userRow.role,
-          isAdmin: userRow.is_admin,
-        },
-      },
-    };
+    const tokens = await issueDesktopTokens(trx, userRow, {
+      deviceName: input.deviceName,
+      accessTtlMs: input.accessTtlMs,
+      refreshTtlMs: input.refreshTtlMs,
+      now,
+    });
+    return { ok: true, tokens };
   });
 }
 
@@ -825,14 +862,7 @@ export function registerDesktopAuthRoutes(
         return reply.code(400).send({ error: result.error });
       }
 
-      return reply.code(200).send({
-        access_token: result.tokens.accessToken,
-        token_type: 'Bearer',
-        expires_in: result.tokens.expiresInSeconds,
-        expires_at: result.tokens.expiresAt.toISOString(),
-        refresh_token: result.tokens.refreshToken,
-        user: result.tokens.user,
-      });
+      return reply.code(200).send(desktopTokenResponse(result.tokens));
     },
   );
 

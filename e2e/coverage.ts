@@ -204,6 +204,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'help.home': { skip: 'opens an external site' },
   'help.install': { spec: 'app-commands' },
   'server.host': { spec: 'hosting' },
+  'server.join': { spec: 'host-join' },
   'help.logs': { spec: 'app-commands' },
   'help.suggest': { skip: 'opens an external site' },
   'help.support': { skip: 'opens an external site' },

@@ -136,8 +136,11 @@ contextBridge.exposeInMainWorld('redcolumn', {
     remove: (server: string) => call('servers:remove', server),
     select: (server: string | null) => call('servers:select', server),
     signIn: (server: string) => call('servers:sign-in', server),
+    signInDirect: (server: string, email: string, password: string) => call('servers:sign-in-direct', server, email, password),
+    signInCode: (server: string, challengeToken: string, code: string) => call('servers:sign-in-code', server, challengeToken, code),
     signOut: (server: string) => call('servers:sign-out', server),
     locate: (server: string) => call('servers:locate', server),
+    identify: (server: string) => call('servers:identify', server),
     accessToken: (server: string, forceRefresh?: boolean) => call('servers:access-token', server, forceRefresh === true),
     reload: () => call('servers:reload'),
   },
@@ -161,6 +164,24 @@ contextBridge.exposeInMainWorld('redcolumn', {
         },
       }
     : {}),
+  join: {
+    state: () => call('join:state'),
+    read: (text: string) => call('join:read', text),
+    connect: () => call('join:connect'),
+    create: (name: string, email: string, password: string) => call('join:create', name, email, password),
+    signIn: (email: string, password: string) => call('join:sign-in', email, password),
+    code: (code: string) => call('join:code', code),
+    restart: () => call('join:restart'),
+    save: () => call('join:save'),
+    accept: () => call('join:accept'),
+    cancel: () => call('join:cancel'),
+    reload: () => call('join:reload'),
+    onChange(cb: (view: unknown) => void) {
+      const listener = (_event: unknown, view: unknown) => cb(view);
+      ipcRenderer.on('join:changed', listener);
+      return () => unsubscribe('join:changed', listener as (...args: unknown[]) => void);
+    },
+  },
   assistantInfo: () => call('assistant:get'),
   setAssistantEnabled: (on: boolean) => call('assistant:set', on),
   onAssistantCall(cb: (call: { id: string; method: string; params: unknown }) => void) {
@@ -175,6 +196,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
     return bytes ? new Uint8Array(bytes) : null;
   },
   setUnsavedChanges: (on: boolean) => ipcRenderer.send('window:unsaved', on === true),
+  setHoldsOnlyCopy: (on: boolean) => ipcRenderer.send('window:only-copy', on === true),
   // The system's regional format (Windows: Region › Regional format), for Number Format: Match the system.
   systemLocale: info.systemLocale,
   // Translations of the text the main process shows, sent once the page has chosen its language.

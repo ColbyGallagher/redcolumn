@@ -275,6 +275,9 @@ export interface RedcolumnDesktop {
   servers?: DesktopServersBridge;
   /** Absent unless this computer can host and this build offers it. */
   host?: DesktopHostBridge;
+  join?: DesktopJoinBridge;
+  /** Says that this window holds changes that are nowhere else, so it must not be loaded again. */
+  setHoldsOnlyCopy?(on: boolean): void;
 }
 
 export interface DesktopServerUser {
@@ -289,9 +292,13 @@ export interface DesktopServerInfo {
   origin: string;
   /** Set for a hosted server, whose address and so `origin` can change. */
   hostId: string | null;
+  /** What a hosted server's computer calls itself. */
+  name: string | null;
   preset: boolean;
   signedIn: boolean;
   user: DesktopServerUser | null;
+  /** The pages were loaded before it was added, so they may not connect to it yet. */
+  needsReload: boolean;
 }
 
 export interface DesktopServersState {
@@ -303,6 +310,24 @@ export interface DesktopServersState {
     canAdd: boolean;
   };
 }
+
+/** As DirectSignInError in the desktop app's directSignIn.ts. */
+export type DesktopSignInError =
+  | 'credentials'
+  | 'code'
+  | 'expired'
+  | 'too-many'
+  | 'unreachable'
+  | 'wrong-computer'
+  | 'off'
+  | 'two-factor-unavailable'
+  | 'interrupted'
+  | 'failed';
+
+export type DesktopSignInResult =
+  | { user: DesktopServerUser }
+  | { mfaRequired: true; challengeToken: string }
+  | { error: DesktopSignInError };
 
 export interface DesktopAccessTokenResult {
   accessToken: string;
@@ -320,11 +345,85 @@ export interface DesktopServersBridge {
   remove(server: string): Promise<DesktopServersState>;
   select(server: string | null): Promise<DesktopServersState>;
   signIn(server: string): Promise<{ origin: string; user: DesktopServerUser }>;
+  /** Email and password typed into the app, for a hosted server. Others answer 'off'. */
+  signInDirect(server: string, email: string, password: string): Promise<DesktopSignInResult>;
+  /** The two-factor step that `signInDirect` asked for. */
+  signInCode(server: string, challengeToken: string, code: string): Promise<DesktopSignInResult>;
   signOut(server: string): Promise<void>;
   /** Where a hosted server is now, after a request to it got no answer. Null for other servers. */
   locate(server: string): Promise<{ origin: string } | null>;
+  /** After connecting to a hosted server: the main process reads and keeps its name and addresses. */
+  identify(server: string): Promise<DesktopServersState>;
   accessToken(server: string, forceRefresh?: boolean): Promise<DesktopAccessTokenResult | null>;
   reload(): Promise<void>;
+}
+
+/** As JoinProblem in the desktop app's join.ts. */
+export type DesktopJoinProblem =
+  | 'bad-link'
+  | 'newer-link'
+  | 'not-allowed'
+  | 'address-in-use'
+  | 'wrong-computer'
+  | 'unreachable'
+  | 'used'
+  | 'expired'
+  | 'turned-off'
+  | 'not-found'
+  | 'full'
+  | 'too-many'
+  | 'update-host'
+  | 'email-mismatch'
+  | 'account-exists'
+  | 'password-short'
+  | 'invalid-email'
+  | 'invalid-name'
+  | 'credentials'
+  | 'code'
+  | 'code-expired'
+  | 'two-factor-unavailable'
+  | 'lane'
+  | 'no-project'
+  | 'account-changed'
+  | 'not-saved'
+  | 'failed';
+
+/** As JoinView in the desktop app's join.ts: where a join has got to. */
+export type DesktopJoinView =
+  | { step: 'none' }
+  | { step: 'confirm'; computer: string; problem?: DesktopJoinProblem }
+  | {
+      step: 'invite';
+      computer: string;
+      project: string | null;
+      email: string | null;
+      hasAccount: boolean;
+      current: { name: string; email: string } | null;
+      problem?: DesktopJoinProblem;
+    }
+  | { step: 'used'; computer: string; problem?: DesktopJoinProblem }
+  | { step: 'save'; computer: string; project: string | null; problem?: DesktopJoinProblem }
+  | { step: 'code'; computer: string; project: string | null; problem?: DesktopJoinProblem }
+  | { step: 'done'; computer: string; project: string | null; projectId: string | null; server: string; reload: boolean }
+  | { step: 'failed'; computer: string | null; problem: DesktopJoinProblem };
+
+/** Joining a workspace from an invite link. The app holds the link's token and any sign-in. */
+export interface DesktopJoinBridge {
+  state(): Promise<DesktopJoinView>;
+  read(text: string): Promise<DesktopJoinView>;
+  connect(): Promise<DesktopJoinView>;
+  create(name: string, email: string, password: string): Promise<DesktopJoinView>;
+  signIn(email: string, password: string): Promise<DesktopJoinView>;
+  code(code: string): Promise<DesktopJoinView>;
+  restart(): Promise<DesktopJoinView>;
+  /** Saves what has been accepted, after that failed. */
+  save(): Promise<DesktopJoinView>;
+  accept(): Promise<DesktopJoinView>;
+  cancel(): Promise<DesktopJoinView>;
+  /** Loads the pages again so that they may connect. False, doing nothing, while anything is unsaved. */
+  reload(): Promise<boolean>;
+  /** A link was opened. */
+  onChange(cb: (view: DesktopJoinView) => void): () => void;
 }
 
 /** A card driver: one of the common install paths found here, or a file picked in a native dialog. */

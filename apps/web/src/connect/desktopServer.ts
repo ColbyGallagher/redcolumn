@@ -2,6 +2,7 @@ import { WS_SESSION_ENDED, type WebSocketLike } from '@nb/sync';
 import type { DesktopAccessTokenResult, DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
 import type { AppConfig, ServerModeConfig } from './config.ts';
 import { LOCAL_MODE_CONFIG } from './config.ts';
+import { parseHostBlock } from './hostBlock.ts';
 import { serverToken, type ServerAddress } from './serverAddress.ts';
 
 export type DesktopFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -207,11 +208,17 @@ export async function loadDesktopServerConfig(
         typeof data.auth === 'object' &&
         typeof (data.auth as Record<string, unknown>).local === 'boolean'
       ) {
+        const host = parseHostBlock(data.host, address.storageKey);
         return {
           mode: 'server',
           origin: base(),
           version: data.version,
-          auth: { local: (data.auth as { local: boolean }).local },
+          ...(host ? { host, ...(host.name ? { name: host.name } : {}) } : {}),
+          auth: {
+            local: (data.auth as { local: boolean }).local,
+            // Heeded from a hosted server only: any other signs in through the browser, whatever it says.
+            ...(address.relocate && (data.auth as { desktopDirect?: unknown }).desktopDirect === true ? { desktopDirect: true } : {}),
+          },
         };
       }
     }
@@ -224,6 +231,21 @@ export async function loadDesktopServerConfig(
     version: '',
     auth: { local: true },
   };
+}
+
+/**
+ * What `load` answers for the server the window is on now, or null if it is on another by then,
+ * whether it answered or failed.
+ */
+export async function unlessServerChanged<T>(workspace: { readonly storageKey: string }, load: () => Promise<T>): Promise<T | null> {
+  const server = workspace.storageKey;
+  try {
+    const value = await load();
+    return workspace.storageKey === server ? value : null;
+  } catch (err) {
+    if (workspace.storageKey === server) throw err;
+    return null;
+  }
 }
 
 /** Resolves the initial desktop `AppConfig` from the main process's selected server. */
