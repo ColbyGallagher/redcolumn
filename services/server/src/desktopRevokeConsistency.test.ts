@@ -155,7 +155,10 @@ describe('ending a desktop sign-in while it refreshes', { skip: !DATABASE_URL, t
     describe(`when ${name}`, () => {
       async function setUp() {
         const first = await signInDevice();
-        return { device: await rotated(first.refreshToken), used: first.refreshToken };
+        const device = await rotated(first.refreshToken);
+        // Used, so that sending the first token again is a replay and not a lost answer.
+        assert.ok(await lookupSession(admin.db, device.accessToken));
+        return { device, used: first.refreshToken };
       }
 
       it('ends what a refresh already being written issues', async () => {
@@ -278,7 +281,7 @@ describe('ending a desktop sign-in while it refreshes', { skip: !DATABASE_URL, t
     assert.ok((await rotate(device.refreshToken)).ok);
   });
 
-  it('ends the device when one refresh token is used twice at once', async () => {
+  it('replaces what was issued when one refresh token is used twice at once', async () => {
     const device = await signInDevice();
     const pause = paused.pause(REFRESH_WRITTEN);
     const first = Promise.resolve(refreshRequest(device.refreshToken));
@@ -288,8 +291,10 @@ describe('ending a desktop sign-in while it refreshes', { skip: !DATABASE_URL, t
     pause.release();
     const [one, two] = await Promise.all([first, second]);
     assert.equal(one.statusCode, 200, one.body);
-    assert.equal(two.statusCode, 401, two.body);
-    assert.deepEqual(two.json(), { error: 'token_reused' });
+    assert.equal(two.statusCode, 200, two.body);
+    assert.equal(await lookupSession(admin.db, one.json().access_token as string), null);
+    // Whoever holds the replaced token and sends it ends the device for both.
+    assert.equal((await refreshRequest(one.json().refresh_token as string)).statusCode, 401);
     assert.equal(await usable(device.familyId), 0);
   });
 
@@ -376,7 +381,9 @@ describe('ending a desktop sign-in while it refreshes', { skip: !DATABASE_URL, t
       const devices = await Promise.all(
         Array.from({ length: 6 }, async () => {
           const first = await signInDevice();
-          return { ...(await rotated(first.refreshToken)), used: first.refreshToken };
+          const next = await rotated(first.refreshToken);
+          assert.ok(await lookupSession(admin.db, next.accessToken));
+          return { ...next, used: first.refreshToken };
         }),
       );
       const [a, b, c, d, e] = devices;

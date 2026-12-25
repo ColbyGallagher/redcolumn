@@ -136,6 +136,8 @@ contextBridge.exposeInMainWorld('redcolumn', {
     remove: (server: string) => call('servers:remove', server),
     select: (server: string | null) => call('servers:select', server),
     signIn: (server: string) => call('servers:sign-in', server),
+    signInDirect: (server: string, email: string, password: string) => call('servers:sign-in-direct', server, email, password),
+    signInCode: (server: string, challengeToken: string, code: string) => call('servers:sign-in-code', server, challengeToken, code),
     signOut: (server: string) => call('servers:sign-out', server),
     locate: (server: string) => call('servers:locate', server),
     accessToken: (server: string, forceRefresh?: boolean) => call('servers:access-token', server, forceRefresh === true),

@@ -12,11 +12,14 @@ import {
   buildLoopbackRedirect,
   computePkceChallenge,
   DESKTOP_APP_ORIGIN,
+  exchangeDesktopAuthCode,
+  issueDesktopAuthCode,
   validateLoopbackRedirectUri,
   validatePkceChallenge,
   validateState,
   verifyPkceVerifier,
 } from './desktopAuth.ts';
+import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
 import { extractWsBearerToken, WS_DESKTOP_SUBPROTOCOL } from './ws.ts';
 import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
@@ -128,6 +131,32 @@ describe('desktopAuth Postgres integration', { skip: !DATABASE_URL }, () => {
 
   beforeEach(async () => {
     await dbHandle.pool.query('TRUNCATE desktop_auth_codes, desktop_refresh_tokens, sessions, users CASCADE');
+  });
+
+  it('logs a warning, with no token or address, when a reused refresh token ends a sign-in', async () => {
+    const user = await createLocalUser(dbHandle.db, { email: 'ada@northbridge.example', name: 'Ada Reviewer', password: 'fictional-password-123' });
+    const { verifier, challenge } = makePkce();
+    const redirect = 'http://127.0.0.1:54321/';
+    const { code } = await issueDesktopAuthCode(dbHandle.db, { userId: user.id, redirectUri: redirect, codeChallenge: challenge });
+    const first = await exchangeDesktopAuthCode(dbHandle.db, { code, codeVerifier: verifier, redirectUri: redirect });
+    assert.ok(first.ok);
+
+    const lines: string[] = [];
+    const config = loadConfig({ DATABASE_URL: DATABASE_URL!, COOKIE_SECURE: 'false', BLOB_DIR: blobDir, LOGIN_RATE_LIMIT_MAX: '100' });
+    const logged = buildServer({ config, db: dbHandle.db, pool: dbHandle.pool, logger: createLogger('warn', { write: (line) => void lines.push(line) }) });
+    try {
+      const refresh = (token: string) => logged.app.inject({ method: 'POST', url: '/api/auth/desktop/refresh', payload: { refresh_token: token } });
+      const next = (await refresh(first.tokens.refreshToken)).json() as { refresh_token: string };
+      await refresh(next.refresh_token);
+      assert.equal((await refresh(first.tokens.refreshToken)).statusCode, 401);
+      const warnings = lines.filter((line) => line.includes('desktop_refresh_token_reused'));
+      assert.equal(warnings.length, 1);
+      assert.equal((JSON.parse(warnings[0]!) as { level: number }).level, 40);
+      assert.doesNotMatch(warnings[0]!, /127\.0\.0\.1|remoteAddress|ada@/);
+      assert.ok(!warnings[0]!.includes(first.tokens.refreshToken));
+    } finally {
+      await logged.app.close();
+    }
   });
 
   it('completes PKCE authorize -> token -> CORS/Bearer API -> refresh rotation -> reuse detection -> WS + logout', async () => {
@@ -268,6 +297,11 @@ describe('desktopAuth Postgres integration', { skip: !DATABASE_URL }, () => {
     const refresh1 = refresh1Res.json() as { access_token: string; refresh_token: string };
     assert.notEqual(refresh1.refresh_token, tokenBody.refresh_token);
     assert.notEqual(refresh1.access_token, tokenBody.access_token);
+
+    const usedRes = await fetch(`${baseUrl}/auth/me`, {
+      headers: { authorization: `Bearer ${refresh1.access_token}` },
+    });
+    assert.equal(usedRes.status, 200);
 
     // 7. Replaying the already-rotated refresh token revokes the entire family and closes open WS!
     const closedPromise = new Promise<number>((resolve) => ws.once('close', (closeCode) => resolve(closeCode)));

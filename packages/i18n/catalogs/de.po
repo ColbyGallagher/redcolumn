@@ -1558,7 +1558,7 @@ msgstr "Vorherige Ansicht"
 msgid "Project changes are being sent"
 msgstr "Projektänderungen werden gesendet"
 
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx apps/web/src/review/ProjectsOverview.tsx
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectsOverview.tsx
 msgid "Projects"
 msgstr "Projekte"
 
@@ -22926,7 +22926,7 @@ msgstr ""
 msgid "Sign in with your existing password to accept this invitation."
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/SignInPrompt.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/authErrors.ts apps/web/src/review/SignInPrompt.tsx
 msgid "Sign-in failed."
 msgstr ""
 
@@ -22980,6 +22980,10 @@ msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
 msgid "Add server"
+msgstr ""
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Close Preferences, open the {projects} panel and choose {signIn}."
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
@@ -23094,6 +23098,14 @@ msgstr ""
 msgid "An account with this email already exists. Sign in to accept the invitation."
 msgstr ""
 
+#: apps/web/src/connect/authErrors.ts
+msgid "Another computer answered at this address, so nothing was sent to it. Ask the person hosting for a new link."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Could not reach that computer. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
+msgstr ""
+
 #: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
@@ -23123,6 +23135,10 @@ msgid "Request failed ({code})."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
+msgid "Sign-in could not be saved on this computer, so you are not signed in. Check that the disk is not full, then try again."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "Single sign-on could not be verified. Try again or ask an administrator."
 msgstr ""
 
@@ -23147,7 +23163,15 @@ msgid "That code was not accepted. Check the code and try again."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
+msgid "The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "The server did not confirm the sign-out, so this browser may still be signed in to it. When the server can be reached, choose Refresh and sign out again."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "The sign-in was interrupted. Try again."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts

@@ -36,6 +36,10 @@ export interface ProbeOptions {
   platform?: NodeJS.Platform;
 }
 
+/** Prints when a process was created, as Windows counts it. */
+export const processTimeScript = (pid: number) =>
+  `$p = try { [Diagnostics.Process]::GetProcessById(${pid}) } catch { Get-Process -Id ${pid} -ErrorAction Stop }; $p.StartTime.ToFileTimeUtc()`;
+
 /** `unknown` when it cannot be told: only our own record of the start may then stand in (postgres.ts). */
 export type ServerCheck = 'yes' | 'no' | 'unknown';
 
@@ -45,7 +49,9 @@ export async function isServerProcess({ pid, startedAt, pgdata }: ServerFile, { 
   try {
     if (platform === 'win32') {
       if (!Number.isSafeInteger(startedAt) || startedAt <= 0) return 'unknown';
-      const script = `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`;
+      // .NET first: for Get-Process, PowerShell searches every installed module, which can take longer
+      // than the limit. A PC that lets scripts use only core types refuses .NET here, but has Get-Process.
+      const script = processTimeScript(pid);
       const { code, stdout } = await run(windowsPowerShell(env), ['-NoProfile', '-NonInteractive', '-Command', script], options);
       if (code !== 0 || !/^\d+$/.test(stdout.trim())) return 'unknown';
       const created = Number(stdout.trim()) / 1e7 - EPOCH;
