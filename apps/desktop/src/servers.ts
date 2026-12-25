@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { writeAtomic } from './atomic';
 import { sendDirect, type DirectSignInResult, type DirectTokens } from './directSignIn';
+import { readJson } from './answer';
 import { parseHostBlock, shownHostName } from './hostBlock';
 import { listenForCode, SignInClosed } from './loopback';
 import { isHostId, normalizeHostName, parseHostAddress, pinnedAddressOrigin, PinStore, type HostAddress } from './pins';
@@ -682,7 +683,7 @@ export class DesktopServers {
     let block;
     try {
       const res = await this.fetchFor(origin)(new URL('/config.json', origin).href, { signal: AbortSignal.timeout(CONFIG_MS) });
-      const body = res.ok ? ((await res.json()) as { host?: unknown } | null) : null;
+      const body = res.ok ? ((await readJson(res)) as { host?: unknown } | null) : null;
       block = parseHostBlock(body?.host, hostId);
     } catch {
       return this.list();

@@ -720,6 +720,33 @@ test('identify ignores a block about another key, and a name that cannot be show
   assert.equal(again.list().servers[0]!.name, null);
 });
 
+test('identify stops reading an answer that is too long, and keeps nothing from it', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] });
+  const block = JSON.stringify({ host: { id: A, name: 'Studio PC', addresses: [] } });
+  let sent = 0;
+  let cancelled = false;
+  // A good block, then 16 MiB of spaces.
+  const endless: typeof fetch = async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent === 0) controller.enqueue(new TextEncoder().encode(block));
+          else if (sent > 256) return controller.close();
+          else controller.enqueue(new Uint8Array(64 * 1024).fill(32));
+          sent++;
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+    );
+  const { servers } = await open(p.dir, { probe: network({ 'office-pc:47321': A }).probe, hostedFetch: endless });
+  await servers.identify(KEY_A);
+  assert.equal(servers.list().servers[0]!.name, null);
+  assert.equal(cancelled, true);
+  assert.ok(sent < 16, `read ${sent} pieces`);
+});
+
 test('identify asks nothing of an ordinary server', async (t) => {
   const p = await profile(t, { servers: ['https://review.example.com'], selectedOrigin: null });
   const server = saying({ id: A, name: 'x', addresses: [] });
