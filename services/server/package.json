@@ -16,22 +16,22 @@
     "test": "node --test --test-concurrency=1 --experimental-strip-types src/*.test.ts"
   },
   "dependencies": {
-    "@fastify/rate-limit": "11.3.0",
+    "@fastify/rate-limit": "11.3.1",
     "@nb/ops": "workspace:*",
     "@nb/pdf-core": "workspace:*",
     "@nb/policy": "workspace:*",
     "@node-rs/argon2": "2.2.2",
-    "fastify": "5.12.8",
-    "kysely": "0.29.9",
+    "fastify": "5.12.10",
+    "kysely": "0.29.10",
     "pg": "8.23.1",
     "pino": "10.4.0",
-    "ws": "8.23.1"
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@nb/sync": "workspace:*",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
