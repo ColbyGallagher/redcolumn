@@ -5,6 +5,14 @@ import { ServerClientError } from './client.ts';
 export const describeSignOutFailure = (): string =>
   msg('The server did not confirm the sign-out, so this browser may still be signed in to it. When the server can be reached, choose Refresh and sign out again.');
 
+/** For a hosted server that does not take a password from the app, which the browser cannot reach. */
+export const describeNoAppSignIn = (): string =>
+  msg('The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here.');
+
+/** For a browser sign-in the desktop app could not write down (NOT_SAVED in its servers.ts). */
+export const describeSignInNotSaved = (): string =>
+  msg('Sign-in could not be saved on this computer, so you are not signed in. Check that the disk is not full, then try again.');
+
 /** Why signing in or accepting an invitation did not work, for the person trying. */
 export function describeAuthError(err: unknown): string {
   if (err instanceof ServerClientError) {
@@ -21,6 +29,16 @@ export function describeAuthError(err: unknown): string {
         return msg('Your sign-in expired. Enter your email address and password again.');
       case 'totp_unavailable':
         return msg('Two-factor sign-in is not available on this server. Ask an administrator.');
+      case 'server_unreachable':
+        return msg('Could not reach that computer. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections.');
+      case 'wrong_computer':
+        return msg('Another computer answered at this address, so nothing was sent to it. Ask the person hosting for a new link.');
+      case 'direct_sign_in_off':
+        return describeNoAppSignIn();
+      case 'sign_in_interrupted':
+        return msg('The sign-in was interrupted. Try again.');
+      case 'sign_in_failed':
+        return msg('Sign-in failed.');
       case 'totp_already_enabled':
         return msg('Two-factor authentication is already turned on.');
       case 'totp_not_started':

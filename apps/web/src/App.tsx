@@ -3,7 +3,7 @@ import { keyed } from './i18n/keyed';
 import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
-import { desktopServerConnection, loadDesktopServerConfig, onDesktopServerChanged, type ServerSelection } from './connect/desktopServer';
+import { desktopServerConnection, loadDesktopServerConfig, onDesktopServerChanged, unlessServerChanged, type ServerSelection } from './connect/desktopServer';
 import { serverAddress } from './connect/serverAddress';
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -1141,7 +1141,9 @@ export function App() {
         }
         const server = serverAddress(origin, servers.find((s) => s.origin === origin)?.hostId, desktopServers);
         serverWorkspace.configureDesktopServer(desktopServerConnection(server, desktopServers));
-        const cfg = await loadDesktopServerConfig(server);
+        // A slow server's answer must not undo a later choice of another.
+        const cfg = await unlessServerChanged(serverWorkspace, () => loadDesktopServerConfig(server));
+        if (!cfg) return;
         if (live) setAppConfig(cfg);
         void serverWorkspace.check();
       };
@@ -12263,6 +12265,8 @@ export function App() {
                     />
                   ) : appConfig.mode === 'server' ? (
                     <ConnectView
+                      // Nothing typed, waited for or refused on one server's screen carries to the next.
+                      key={serverWorkspace.storageKey}
                       config={appConfig}
                       initialInviteToken={initialInviteToken}
                       onOpenLocal={() => openFromDisk()}

@@ -117,3 +117,16 @@ test('loadDesktopServerConfig reads remote /config.json and falls back gracefull
     auth: { local: true },
   });
 });
+
+test('a token that could not be got is no answer from the server, never a 401', async () => {
+  const signedIn = { accessToken: 'tok-1', expiresAt: 0, user: { id: 'u1', email: 'alex@example.test', name: 'Alex', role: 'user' as const, isAdmin: false } };
+  const noAnswer = async (): Promise<never> => {
+    throw new Error("Error invoking remote method 'servers:access-token'");
+  };
+  const refused = async () => new Response(JSON.stringify({ error: 'unauthenticated' }), { status: 401 });
+
+  // For a request, and for the one more try after a 401.
+  await assert.rejects(createDesktopServerFetch('https://review.example.com', noAnswer, refused)('/auth/me'), TypeError);
+  const later = async (forceRefresh?: boolean) => (forceRefresh ? noAnswer() : signedIn);
+  await assert.rejects(createDesktopServerFetch('https://review.example.com', later, refused)('/auth/me'), TypeError);
+});

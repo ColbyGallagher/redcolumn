@@ -236,6 +236,24 @@ export interface DesktopServersState {
   };
 }
 
+/** As DirectSignInError in the desktop app's directSignIn.ts. */
+export type DesktopSignInError =
+  | 'credentials'
+  | 'code'
+  | 'expired'
+  | 'too-many'
+  | 'unreachable'
+  | 'wrong-computer'
+  | 'off'
+  | 'two-factor-unavailable'
+  | 'interrupted'
+  | 'failed';
+
+export type DesktopSignInResult =
+  | { user: DesktopServerUser }
+  | { mfaRequired: true; challengeToken: string }
+  | { error: DesktopSignInError };
+
 export interface DesktopAccessTokenResult {
   accessToken: string;
   expiresAt: number;
@@ -252,6 +270,10 @@ export interface DesktopServersBridge {
   remove(server: string): Promise<DesktopServersState>;
   select(server: string | null): Promise<DesktopServersState>;
   signIn(server: string): Promise<{ origin: string; user: DesktopServerUser }>;
+  /** Email and password typed into the app, for a hosted server. Others answer 'off'. */
+  signInDirect(server: string, email: string, password: string): Promise<DesktopSignInResult>;
+  /** The two-factor step that `signInDirect` asked for. */
+  signInCode(server: string, challengeToken: string, code: string): Promise<DesktopSignInResult>;
   signOut(server: string): Promise<void>;
   /** Where a hosted server is now, after a request to it got no answer. Null for other servers. */
   locate(server: string): Promise<{ origin: string } | null>;
