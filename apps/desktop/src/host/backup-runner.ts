@@ -40,6 +40,8 @@ export const BAD_FILES = 'bad-files.json';
 interface BadFile {
   path: string;
   sha256: string;
+  /** Another path has this content, good, so the backup is complete without looking further. */
+  goodCopy?: true;
 }
 
 export interface RunnerPaths {
@@ -122,7 +124,10 @@ export interface BackupStatus {
   checkFailures: number;
   /** Stored files that a backup needs, which a check found damaged or gone and no backup has put right. */
   damaged: number;
-  /** Stored files the last backup found missing or damaged: their content came from an earlier one. */
+  /**
+   * Stored files the last backup found missing or damaged, whether or not their content was to be had from
+   * another stored file or an earlier backup.
+   */
   badFiles: number;
   /** Of those, the ones with no good copy, for which it failed. */
   lostFiles: number;
@@ -196,7 +201,9 @@ async function badFilesIn(source: string): Promise<BadFile[]> {
   }
   try {
     const list = JSON.parse(text) as BadFile[];
-    if (list.every((file) => typeof file.path === 'string' && /^[0-9a-f]{64}$/.test(file.sha256))) return list;
+    const isBadFile = ({ path, sha256, goodCopy }: BadFile) =>
+      typeof path === 'string' && /^[0-9a-f]{64}$/.test(sha256) && (goodCopy === undefined || goodCopy === true);
+    if (list.every(isBadFile)) return list;
   } catch {
     // Reported below.
   }
@@ -534,8 +541,8 @@ export class BackupRunner {
   }
 
   /**
-   * For each stored file the dump found bad, the parts of an earlier backup of this host that hold its
-   * content and read back good. The new backup is then complete. If any has no good copy, it fails.
+   * For each stored file the dump found bad, and no good copy of, the parts of an earlier backup of this host
+   * that hold its content and read back good. The new backup is then complete. If any has no good copy, it fails.
    */
   private async copiesOfBadFiles(repo: BackupRepo, source: string, signal?: AbortSignal): Promise<Map<string, Part[]>> {
     const found = new Map<string, Part[]>();
@@ -545,7 +552,8 @@ export class BackupRunner {
       return found;
     }
     const manifest = manifestFiles(await readFile(join(source, MANIFEST_FILE), 'utf8'));
-    const wanted = wantedFiles(bad, manifest);
+    const sought = bad.filter((file) => !file.goodCopy);
+    const wanted = wantedFiles(sought, manifest);
     const damaged = new Set<string>();
     const tried = new Set<string>();
     const entries = new Set(await snapshotEntries(repo));
@@ -569,7 +577,7 @@ export class BackupRunner {
         await fileProblem(repo, err);
       }
     }
-    const lostFiles = bad.filter((file) => !found.has(file.sha256)).length;
+    const lostFiles = sought.filter((file) => !found.has(file.sha256)).length;
     await this.save({ badFiles: bad.length, lostFiles, damaged: union(this.state.damaged, [...damaged]) });
     if (lostFiles > 0) throw new RunnerError('files_missing', 'data');
     return found;

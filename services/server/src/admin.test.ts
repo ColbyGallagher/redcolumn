@@ -505,7 +505,7 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
     assert.deepEqual(ghostReport.nonMonotonicStreams, [ghostStreamId]);
   });
 
-  it('does not name as bad a file whose content is stored, good, under another path', async () => {
+  it('marks a bad file whose content is stored, good, under another path', async () => {
     const blobDir = join(tempRoot, `blobs-twice-${randomUUID()}`);
     const data = Buffer.from('%PDF-1.7 fictional sheet in two projects\n');
     const wsId = randomUUID();
@@ -536,7 +536,9 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
     });
     assert.deepEqual(manifest.blobs.map((blob) => blob.path), [...keys].sort());
     assert.deepEqual(manifest.blobs.map((blob) => blob.sha256), [sha256Hex(data), sha256Hex(data)]);
-    await assert.rejects(readFile(join(outDir, 'bad-files.json')), { code: 'ENOENT' });
+    assert.deepEqual(JSON.parse(await readFile(join(outDir, 'bad-files.json'), 'utf8')), [
+      { path: keys[0], sha256: sha256Hex(data), goodCopy: true },
+    ]);
   });
 
   it('counts a stored file that cannot be read as damaged, when the files are listed in place', async () => {

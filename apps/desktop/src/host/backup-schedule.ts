@@ -47,7 +47,7 @@ export type Warning =
   | 'upkeep_failing'
   /** Stored files are missing or damaged with no copy of them: no backup can be made. */
   | 'files_missing'
-  /** Stored files are bad, and the backups still hold their content: they could be repaired. */
+  /** Stored files are bad, and another stored file or the backups hold their content: they could be repaired. */
   | 'files_repairable'
   /** A check found stored files of the backups damaged or gone, which no backup has put right. */
   | 'damaged'

@@ -475,7 +475,7 @@ export async function runBackup(options: {
   /**
    * In place only: a listed file that is missing or damaged does not fail the backup. The manifest lists it
    * as the database does, and `bad-files.json` names it, for a caller that has another copy of its content.
-   * One whose content is stored, good, at another path is not named: the manifest says where to read it.
+   * One whose content is stored, good, at another path is marked `goodCopy`: the manifest says where.
    */
   listBadFiles?: boolean;
 }): Promise<BackupManifest> {
@@ -567,12 +567,12 @@ export async function runBackup(options: {
     for (const [path, row] of bad) found.set(path, { path, sha256: row.sha256, sizeBytes: Number(row.size_bytes) });
     // One project's copy of a file can go bad while another's is good: the caller reads that one.
     const good = new Set(blobs.filter((blob) => !bad.has(blob.path)).map((blob) => `${blob.sha256} ${blob.sizeBytes}`));
-    const listedBad = [...bad]
-      .filter(([, row]) => !good.has(`${row.sha256} ${Number(row.size_bytes)}`))
-      .map(([path, row]) => ({ path, sha256: row.sha256 }));
-    if (listedBad.length > 0) {
-      await writeFile(join(outDir, BAD_FILES_FILENAME), JSON.stringify(listedBad), { flag: 'wx', mode: 0o600 });
-    }
+    const listedBad = [...bad].map(([path, row]) => ({
+      path,
+      sha256: row.sha256,
+      ...(good.has(`${row.sha256} ${Number(row.size_bytes)}`) && { goodCopy: true }),
+    }));
+    await writeFile(join(outDir, BAD_FILES_FILENAME), JSON.stringify(listedBad), { flag: 'wx', mode: 0o600 });
   }
 
   const manifest: BackupManifest = {

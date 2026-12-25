@@ -547,6 +547,42 @@ test('clean-ups and checks that keep failing are counted', async (t) => {
 describe('a stored file that is damaged or gone', () => {
   const PLAN = 'projects/alpha/plan';
 
+  /** Two projects have the plan, and the first one's copy of it has gone bad. */
+  async function withTwin(t: Parameters<typeof ready>[0], alsoLost: boolean) {
+    const plan = 'Fictional plan A-101';
+    const twin = 'projects/beta/plan';
+    const blobs = { ...BLOBS, [twin]: plan };
+    const listed = [{ path: PLAN, sha256: sha(plan), goodCopy: true }];
+    if (alsoLost) listed.push({ path: 'projects/alpha/detail', sha256: sha(BLOBS['projects/alpha/detail']) } as never);
+    const set = await ready(t, {
+      dump: async ({ outDir, blobDir }) => {
+        await makeSource(outDir, 'a dump', blobs);
+        await mkdir(join(blobDir, 'projects', 'beta'), { recursive: true });
+        await writeFile(join(blobDir, twin), plan);
+        for (const { path } of listed) await writeFile(join(blobDir, path), 'Scribbled over');
+        await writeFile(join(outDir, 'bad-files.json'), JSON.stringify(listed));
+      },
+    });
+    return set;
+  }
+
+  test('is reported when another path has a good copy of it, which the backup reads', async (t) => {
+    const { runner, repoDir, root } = await withTwin(t, false);
+    const { name, status } = await runner.backUp(request());
+    assert.deepEqual([status.badFiles, status.lostFiles, status.lastError], [1, 0, null]);
+    assert.deepEqual(backupWarnings(status, new Date(Date.UTC(2030, 0, 1, 13))), ['files_repairable']);
+    const out = join(root, 'restored');
+    await restoreBackup(await open(repoDir), name, out);
+    assert.equal(await readFile(join(out, 'blobs', PLAN), 'utf8'), 'Fictional plan A-101');
+  });
+
+  test('is counted, not as lost, beside one that no path or backup has', async (t) => {
+    const { runner } = await withTwin(t, true);
+    await assert.rejects(runner.backUp(request()), reason('files_missing', 'data'));
+    const status = await runner.status();
+    assert.deepEqual([status.badFiles, status.lostFiles], [2, 1]);
+  });
+
   test('is found in the manifest without going through it once for each', () => {
     let looks = 0;
     const manifest = Array.from({ length: 200 }, (_, i) => ({
