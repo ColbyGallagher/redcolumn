@@ -164,6 +164,8 @@ const isStatus = shape({
   cleanupFailures: isNumber,
   checkFailures: isNumber,
   damaged: isNumber,
+  badFiles: isNumber,
+  lostFiles: isNumber,
   folderProblem: isReasonOrNull,
   unknown: listOf(isString),
   missing: listOf(isString),

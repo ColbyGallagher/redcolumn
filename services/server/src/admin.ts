@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, stat } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type pg from 'pg';
@@ -15,6 +15,8 @@ export const BACKUP_MANIFEST_VERSION = 1;
 export const DATABASE_DUMP_FILENAME = 'database.dump';
 export const MANIFEST_FILENAME = 'manifest.json';
 export const BLOBS_SUBDIR = 'blobs';
+/** Written beside an in-place manifest when files are bad and the caller asked for their names. */
+export const BAD_FILES_FILENAME = 'bad-files.json';
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
@@ -470,6 +472,11 @@ export async function runBackup(options: {
   copyBlobs?: boolean;
   /** How a file listed in place is read, so that a test can make one fail. */
   readStored?: typeof hashFileSha256;
+  /**
+   * In place only: a listed file that is missing or damaged does not fail the backup. The manifest lists it
+   * as the database does, and `bad-files.json` names it, for a caller that has another copy of its content.
+   */
+  listBadFiles?: boolean;
 }): Promise<BackupManifest> {
   const { databaseUrl, pool, blobDir, outDir, copyBlobs = true, readStored = hashFileSha256 } = options;
   const execPgDump = options.execPgDump ?? defaultExecPgDump;
@@ -551,7 +558,14 @@ export async function runBackup(options: {
     return blob?.sha256 !== row.sha256 || blob.sizeBytes !== Number(row.size_bytes);
   });
   if (missing.length > 0) {
-    throw new AdminError('files_missing', `${missing.length} file(s) the database lists are missing or damaged`);
+    const bad = new Map(missing.map((row) => [assetKey(row), row]));
+    // A path that is not one inside the folder could not be restored, whatever its content.
+    if (copyBlobs || !options.listBadFiles || ![...bad.keys()].every(isSafeRelativePath)) {
+      throw new AdminError('files_missing', `${missing.length} file(s) the database lists are missing or damaged`);
+    }
+    for (const [path, row] of bad) found.set(path, { path, sha256: row.sha256, sizeBytes: Number(row.size_bytes) });
+    const listedBad = [...bad].map(([path, row]) => ({ path, sha256: row.sha256 }));
+    await writeFile(join(outDir, BAD_FILES_FILENAME), JSON.stringify(listedBad), { flag: 'wx', mode: 0o600 });
   }
 
   const manifest: BackupManifest = {
@@ -565,7 +579,7 @@ export async function runBackup(options: {
       sha256: dumpHash.sha256,
       sizeBytes: dumpHash.sizeBytes,
     },
-    blobs,
+    blobs: missing.length > 0 ? [...found.values()].sort((a, b) => a.path.localeCompare(b.path)) : blobs,
   };
 
   const manifestPath = join(outDir, MANIFEST_FILENAME);

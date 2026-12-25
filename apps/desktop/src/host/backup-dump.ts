@@ -18,6 +18,11 @@ export interface DumpRequest {
   outDir: string;
   /** The `bin` folder of the unpacked PostgreSQL. */
   pgBinDir: string;
+  /**
+   * Name the files that are missing or damaged in `bad-files.json`, in place of failing: the caller
+   * may have their content from an earlier backup.
+   */
+  listBadFiles?: boolean;
 }
 
 export type Dump = (request: DumpRequest, signal?: AbortSignal) => Promise<void>;
@@ -56,7 +61,7 @@ const REASONS: Record<string, [ReasonCode, 'data']> = {
 const DUMP_LIMIT_MS = 6 * 60 * 60_000;
 
 export function adminDump(program: AdminProgram, { env = process.env, spell = toolPath, timeoutMs = DUMP_LIMIT_MS } = {}): Dump {
-  return async ({ databaseUrl, blobDir, outDir, pgBinDir }, signal) => {
+  return async ({ databaseUrl, blobDir, outDir, pgBinDir, listBadFiles }, signal) => {
     // pg_dump gets these two, so they are spelled as PostgreSQL's programs can read them.
     const [bin, out] = await Promise.all([spell(pgBinDir), spell(outDir)]).catch(() => {
       throw new RunnerError('tools_unavailable', 'data');
@@ -77,7 +82,8 @@ export function adminDump(program: AdminProgram, { env = process.env, spell = to
         // Only once it has ended is the folder no longer being written to.
         child.on('close', () => resolve(stdout));
         child.stdin.on('error', () => {});
-        child.stdin.end(JSON.stringify({ task: 'backupInPlace', databaseUrl, blobDir, outDir: out, pgBinDir: bin }));
+        const badFiles = listBadFiles ? 'list' : undefined;
+        child.stdin.end(JSON.stringify({ task: 'backupInPlace', databaseUrl, blobDir, outDir: out, pgBinDir: bin, badFiles }));
       } catch {
         failed();
       }

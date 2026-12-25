@@ -45,6 +45,10 @@ export type Warning =
   | 'clean_up_stopped'
   /** The clean-up or the daily check has not finished several times in a row. */
   | 'upkeep_failing'
+  /** Stored files are missing or damaged with no copy of them: no backup can be made. */
+  | 'files_missing'
+  /** Stored files are bad, and the backups still hold their content: they could be repaired. */
+  | 'files_repairable'
   /** A check found stored files of the backups damaged or gone, which no backup has put right. */
   | 'damaged'
   | 'incomplete'
@@ -61,6 +65,9 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
   const age = since ? now.getTime() - Date.parse(since) : 0;
   if (age > 7 * DAY) warnings.push('very_stale');
   else if (age > 2 * DAY || ahead) warnings.push('stale');
+  // At once: every backup from now fails.
+  if (status.lostFiles > 0 || status.lastError?.code === 'files_missing') warnings.push('files_missing');
+  else if (status.badFiles > 0) warnings.push('files_repairable');
   if (status.nearLimit) warnings.push('near_limit');
   if (status.unknown.length > 0 || status.missing.length > 0) warnings.push('clean_up_stopped');
   if (Math.max(status.cleanupFailures, status.checkFailures) >= UPKEEP_FAILURES) warnings.push('upkeep_failing');

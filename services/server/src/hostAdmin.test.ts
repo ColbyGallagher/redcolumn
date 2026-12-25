@@ -434,6 +434,26 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     }
   });
 
+  it('lists the files that are bad, in place of failing, when asked to', async () => {
+    for (const [name, changed] of [['gone', null], ['changed', Buffer.from('not what the database lists')]] as const) {
+      await (changed ? writeFile(join(blobDir, storageKey), changed) : rm(join(blobDir, storageKey)));
+      const outDir = join(root, `bad ${name}`);
+      const { result } = await call({ task: 'backupInPlace', blobDir, outDir, badFiles: 'list' });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.deepEqual(JSON.parse(await readFile(join(outDir, 'bad-files.json'), 'utf8')), [{ path: storageKey, sha256: sheetSha }]);
+      const manifest = JSON.parse(await readFile(join(outDir, 'manifest.json'), 'utf8'));
+      assert.deepEqual(manifest.blobs, [{ path: storageKey, sha256: sheetSha, sizeBytes: sheet.length }]);
+      await writeFile(join(blobDir, storageKey), sheet);
+    }
+    const outDir = join(root, 'nothing bad');
+    assert.equal((await call({ task: 'backupInPlace', blobDir, outDir, badFiles: 'list' })).result.ok, true);
+    assert.deepEqual((await readdir(outDir)).sort(), ['database.dump', 'manifest.json']);
+    // Only that one task, and only in so many words.
+    for (const request of [{ task: 'backup', badFiles: 'list' }, { task: 'backupInPlace', badFiles: 'yes' }]) {
+      expectFailure((await call({ ...request, blobDir, outDir: join(root, 'refused') })).result, 'invalid_request');
+    }
+  });
+
   it('gives a stable code for each bad folder and damaged or newer backup', async () => {
     const good = join(root, 'backup two');
     assert.equal((await call({ task: 'backup', blobDir, outDir: good })).result.ok, true);

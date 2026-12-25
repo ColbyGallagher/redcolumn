@@ -27,6 +27,11 @@ export interface WriteOptions {
   /** Objects a check found damaged. Each is read first, and written again only if it still is. */
   rewrite?: ReadonlySet<string>;
   /**
+   * Files, by SHA-256, whose content is not read from the source: these parts, already in the repository,
+   * hold it. The caller has just read them in full.
+   */
+  stored?: ReadonlyMap<string, readonly Part[]>;
+  /**
    * Awaited with the backup's name before its snapshot is written. The host saves it as pending, and at its
    * next start adds it to `known` if the file is there: a crash cannot then leave a backup it does not know.
    * A rejection fails the backup.
@@ -198,7 +203,14 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     const parts: Record<string, Part[]> = {};
     const wanted = new Map<string, PlannedPart & { fileSize: number }>();
     const files = manifestFiles(manifest);
+    const held: Part[] = [];
     for (const file of files) {
+      const kept = options.stored?.get(file.sha256);
+      if (kept) {
+        parts[file.sha256] = [...kept];
+        held.push(...kept);
+        continue;
+      }
       const path = file.path.startsWith(`${BLOBS}/`)
         ? join(blobsDir, ...file.path.split('/').slice(1))
         : join(source, file.path);
@@ -256,7 +268,7 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     );
     // Another writer, or someone tidying the drive, may have taken an object away meanwhile.
     try {
-      for (const part of wanted.values()) {
+      for (const part of [...wanted.values(), ...held]) {
         if (!(await alreadyStored(repo, part))) throw new BackupError('missing');
       }
     } catch (err) {

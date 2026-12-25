@@ -4,12 +4,13 @@ import { cp, mkdir, open as openFile, readdir, readFile, rm, stat, symlink, writ
 import { join } from 'node:path';
 import test, { describe } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { errno, faultyIo, makeSource, RECOVERY_KEY, sha } from '../../test/backup-helpers';
+import { BLOBS, errno, faultyIo, makeSource, RECOVERY_KEY, sha } from '../../test/backup-helpers';
 import { BACKUP_KEY, fakeDump, ready, request } from '../../test/backup-runner-helpers';
 import type { Job } from '../../test/backup-runner-killed';
 import { listBackups, restoreBackup, verifyBackups } from './backup-read';
 import { RunnerError } from './backup-reason';
 import { openRepository, openWithRecoveryKey } from './backup-repo';
+import { backupWarnings } from './backup-schedule';
 import { savedStatus, type BackupRunner, type Progress } from './backup-runner';
 import { stateStore } from './backup-state';
 import { writeBackup } from './backup-write';
@@ -541,4 +542,68 @@ test('clean-ups and checks that keep failing are counted', async (t) => {
   day(4);
   const { status } = await runner.backUp(request({ retention: oneADay }));
   assert.deepEqual([status.cleanupFailures, status.checkFailures, status.cleanupError], [0, 0, null]);
+});
+
+describe('a stored file that is damaged or gone', () => {
+  const PLAN = 'projects/alpha/plan';
+
+  /** As the admin task does when asked: the manifest keeps what the database lists, and the bad are named. */
+  async function withBadFiles(t: Parameters<typeof ready>[0]) {
+    const bad: string[] = [];
+    const asked: (boolean | undefined)[] = [];
+    let dumps = 0;
+    const set = await ready(t, {
+      dump: async (dumpRequest) => {
+        asked.push(dumpRequest.listBadFiles);
+        await fakeDump(() => `dump ${++dumps}`)(dumpRequest);
+        if (bad.length === 0) return;
+        const listed = bad.map((path) => ({ path, sha256: sha(BLOBS[path as keyof typeof BLOBS]) }));
+        await writeFile(join(dumpRequest.outDir, 'bad-files.json'), JSON.stringify(listed));
+      },
+    });
+    const harm = async (path: string) => {
+      bad.push(path);
+      await writeFile(join(set.paths.blobDir, path), 'Scribbled over');
+    };
+    return { ...set, harm, asked };
+  }
+
+  test('is taken from an earlier backup, and the new one is complete', async (t) => {
+    const { runner, repoDir, root, harm, asked, day } = await withBadFiles(t);
+    await runner.backUp(request({ kind: 'manual' }));
+    await harm(PLAN);
+    day(2);
+    const { name, status } = await runner.backUp(request({ kind: 'before-update' }));
+    assert.deepEqual(asked, [true, true]);
+    assert.deepEqual([status.badFiles, status.lostFiles, status.lastError], [1, 0, null]);
+    const out = join(root, 'restored');
+    await restoreBackup(await open(repoDir), name, out);
+    assert.equal(await readFile(join(out, 'blobs', PLAN), 'utf8'), 'Fictional plan A-101');
+    assert.deepEqual(backupWarnings(status, new Date(Date.UTC(2030, 0, 2, 13))), ['files_repairable']);
+  });
+
+  test('fails the backup when there is no good copy, and says how many at once', async (t) => {
+    const { runner, repoDir, harm, state } = await withBadFiles(t);
+    await harm(PLAN);
+    await assert.rejects(runner.backUp(request()), reason('files_missing', 'data'));
+    assert.deepEqual(await names(repoDir), []);
+    const status = await runner.status();
+    assert.deepEqual([status.badFiles, status.lostFiles], [1, 1]);
+    assert.deepEqual(backupWarnings(status, new Date(Date.UTC(2030, 0, 1, 13))), ['files_missing']);
+    assert.deepEqual((await state()).lastError, { code: 'files_missing', at: 'data' });
+  });
+
+  test('fails the backup when the earlier copy is damaged too', async (t) => {
+    const { runner, repoDir, harm, state } = await withBadFiles(t);
+    await runner.backUp(request({ kind: 'manual' }));
+    const object = (await open(repoDir)).keys.objectName(Buffer.from(sha('Fictional plan A-101'), 'hex'));
+    const path = join(repoDir, 'objects', object.slice(0, 2), object);
+    const bytes = await readFile(path);
+    bytes[bytes.length - 1]! ^= 1;
+    await writeFile(path, bytes);
+    await harm(PLAN);
+    await assert.rejects(runner.backUp(request()), reason('files_missing', 'data'));
+    assert.deepEqual((await state()).damaged, [object]);
+    assert.equal((await names(repoDir)).length, 1);
+  });
 });

@@ -46,6 +46,9 @@ export interface BackupState {
   /** How many clean-ups, and how many daily checks, in a row did not finish. */
   cleanupFailures: number;
   checkFailures: number;
+  /** Stored files the last backup found missing or damaged, and how many of them it had no copy of. */
+  badFiles: number;
+  lostFiles: number;
 }
 
 export const emptyState = (): BackupState => ({
@@ -70,6 +73,8 @@ export const emptyState = (): BackupState => ({
   cleanupError: null,
   cleanupFailures: 0,
   checkFailures: 0,
+  badFiles: 0,
+  lostFiles: 0,
 });
 
 const isText = (v: unknown) => typeof v === 'string';
@@ -102,6 +107,8 @@ const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => bool
   cleanupError: isReason,
   cleanupFailures: isCount,
   checkFailures: isCount,
+  badFiles: isCount,
+  lostFiles: isCount,
 };
 
 export function parseState(text: string): BackupState {

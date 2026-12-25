@@ -175,6 +175,20 @@ describe('a backup of a real database and its files', { skip, timeout: 900_000 }
     assert.deepEqual(await fs.readdir(paths.staging), []);
   });
 
+  test('is complete when a damaged file is in an earlier backup', async () => {
+    const data = randomBytes(700);
+    const hash = await store(data);
+    await client.backUp(request({ kind: 'manual' }));
+    const file = path.join(paths.blobs, 'projects', 'p1', hash);
+    await fs.writeFile(file, 'scribbled over');
+    const { name, status } = await client.backUp(request({ kind: 'manual' }));
+    assert.deepEqual([status.badFiles, status.lostFiles], [1, 0]);
+    const out = path.join(root, 'out-repaired');
+    await restoreBackup(await openRepository(status.folder!, KEY), name, out);
+    assert.equal(sha(await fs.readFile(path.join(out, 'blobs', 'projects', 'p1', hash))), hash);
+    await fs.writeFile(file, data);
+  });
+
   /** Programs of this test still running, by name. */
   const processes = () => {
     const script = "Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'pg_dump.exe' -or $_.CommandLine -like '*host-admin.mjs*') -and $_.CommandLine -like \"*$env:RC_ROOT*\" } | ForEach-Object Name";

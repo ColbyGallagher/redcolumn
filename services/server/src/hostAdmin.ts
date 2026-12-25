@@ -47,7 +47,7 @@ export type HostAdminRequest =
   | { task: 'createAdmin'; databaseUrl: string; email: string; name: string; password: string }
   | { task: 'backup'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string }
   /** `backup` without copying the stored files: the manifest lists them where they are. */
-  | { task: 'backupInPlace'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string }
+  | { task: 'backupInPlace'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string; badFiles?: 'list' }
   | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir: string }
   | { task: 'verify'; databaseUrl: string; blobDir: string }
   | { task: 'migrationStatus'; databaseUrl: string };
@@ -178,6 +178,11 @@ const FIELDS: Record<HostAdminTask, Record<string, FieldCheck>> = {
   migrationStatus: { databaseUrl: isDatabaseUrl },
 };
 
+/** Fields that may be left out. */
+const OPTIONAL: Partial<Record<HostAdminTask, Record<string, FieldCheck>>> = {
+  backupInPlace: { badFiles: (value) => value === 'list' },
+};
+
 export function parseHostAdminRequest(
   text: string,
 ): { ok: true; request: HostAdminRequest } | { ok: false; result: HostAdminFailure } {
@@ -197,12 +202,14 @@ export function parseHostAdminRequest(
   if (typeof body.task !== 'string' || !Object.hasOwn(FIELDS, body.task)) return refuse(null, 'task');
   const task = body.task as HostAdminTask;
   const fields = FIELDS[task];
+  const optional = OPTIONAL[task] ?? {};
 
   for (const key of Object.keys(body)) {
     // The unknown name is not repeated: a mistaken request may have a secret there.
-    if (key !== 'task' && !Object.hasOwn(fields, key)) return refuse(task);
+    if (key !== 'task' && !Object.hasOwn(fields, key) && !Object.hasOwn(optional, key)) return refuse(task);
   }
-  for (const [field, check] of Object.entries(fields)) {
+  const given = Object.entries(optional).filter(([field]) => Object.hasOwn(body, field));
+  for (const [field, check] of [...Object.entries(fields), ...given]) {
     const value = body[field];
     if (typeof value !== 'string' || value.includes('\0') || !check(value)) return refuse(task, field);
   }
@@ -304,6 +311,7 @@ async function runTask(
         pgBinDir,
         execPgDump: tools.execPgDump ?? execPgDump,
         copyBlobs: request.task === 'backup',
+        listBadFiles: request.task === 'backupInPlace' && request.badFiles === 'list',
       });
       return {
         ok: true,
