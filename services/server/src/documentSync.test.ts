@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { PROTOCOL_VERSION, type Operation } from '@nb/ops';
 import { DEFAULT_STATUSES } from '@nb/policy';
-import { MemorySyncPersistence, SyncDocument, WsSyncTransport, type PresenceUser, type SyncPersistence, type WebSocketLike } from '@nb/sync';
+import { MemorySyncPersistence, SyncDocument, WsSyncTransport, type PointerMove, type PresenceUser, type SyncPersistence, type WebSocketLike } from '@nb/sync';
 import { sql } from 'kysely';
 import WebSocket from 'ws';
 import { buildServer, type ServerInstance } from './app.ts';
@@ -17,6 +17,7 @@ import { runMigrations } from './migrate.ts';
 import type { OpPipelineHooks } from './pipeline.ts';
 import { HISTORY_PAGE } from './history.ts';
 import { CursorSealer, ensureReaderRole, MAX_CATCH_UP_EVENTS, MAX_CATCH_UP_SCAN, READER_ROLE, readFeed, type FeedPosition } from './syncFeed.ts';
+import { POINTER_FLUSH_MS } from './pointerRelay.ts';
 import { MAX_UNREPORTED_EVENTS } from './syncHub.ts';
 import { addMember, blankPdf, createDocumentFixture, FrameInbox, type DocumentFixture } from './testSupport.ts';
 import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
@@ -381,6 +382,101 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     await waitFor(() => others().length === 0, 'Ben to disappear');
     const events = await dbHandle.db.selectFrom('events').select('op_id').execute();
     assert.equal(events.length, 0);
+  });
+
+  /** A socket of its own, speaking frames: `features` as a newer client lists them, or none as an older one. */
+  async function rawViewer(who: Person, fixture: DocumentFixture, features?: string[]) {
+    const ws = new WebSocket(`${baseUrl.replace(/^http/, 'ws')}/ws`, { headers: { cookie: who.cookie, origin: baseUrl } });
+    const inbox = new FrameInbox(ws);
+    await new Promise((resolve) => ws.once('open', resolve));
+    const send = (frame: unknown) => ws.send(JSON.stringify(frame));
+    send({ type: 'hello', protocol: { min: 1, max: PROTOCOL_VERSION }, ...(features ? { features } : {}) });
+    const welcome = await inbox.next((f) => f.type === 'welcome', 'welcome');
+    send({ type: 'open', streamId: fixture.documentId, cursor: null, pendingOpIds: [] });
+    await inbox.next((f) => f.type === 'presence', 'presence');
+    const moves = () => inbox.frames.filter((f) => f.type === 'pointers').flatMap((f) => f.moves as PointerMove[]);
+    const point = (at: unknown, streamId = fixture.documentId) => send({ type: 'pointer', streamId, at });
+    return { ws, inbox, welcome, moves, point };
+  }
+
+  it('relays a pointer to others who take them, not to the sender or their other windows', async () => {
+    const { ada, ben, fixture } = await team();
+    const sender = await rawViewer(ada, fixture, ['pointers']);
+    const own = await rawViewer(ada, fixture, ['pointers']);
+    const other = await rawViewer(ben, fixture, ['pointers']);
+    const older = await rawViewer(ben, fixture);
+    assert.deepEqual(sender.welcome.features, ['pointers']);
+    const id = sender.welcome.connectionId;
+
+    sender.point({ pageIndex: 1, x: 120.5, y: 40, extra: 'not passed on' });
+    await waitFor(() => other.moves().length === 1, 'Ben to see the pointer');
+    assert.deepEqual(other.moves(), [{ connectionId: id, at: { pageIndex: 1, x: 120.5, y: 40 } }]);
+    await pause(POINTER_FLUSH_MS * 2);
+    sender.point(null);
+    await waitFor(() => other.moves().length === 2, 'Ben to see it go');
+    assert.deepEqual(other.moves()[1], { connectionId: id, at: null });
+
+    await pause(150);
+    assert.deepEqual([sender.moves(), own.moves(), older.moves()], [[], [], []]);
+    assert.equal(older.inbox.frames.some((f) => f.type === 'error'), false);
+    assert.equal(await eventCount(), 0);
+    for (const v of [sender, own, other, older]) v.ws.close();
+  });
+
+  it('ignores pointers that make no sense or are for a document that is not open, and keeps the connection', async () => {
+    const { ada, ben, fixture } = await team();
+    const elsewhere = await secondDocument(fixture, ada.user);
+    const sender = await rawViewer(ada, fixture, ['pointers']);
+    const same = await rawViewer(ben, fixture, ['pointers']);
+    const apart = await rawViewer(ben, elsewhere, ['pointers']);
+
+    sender.point({ pageIndex: -1, x: 1, y: 1 });
+    sender.point({ pageIndex: 0, x: 1e9, y: 1 });
+    sender.point({ pageIndex: 0, x: null, y: 1 });
+    sender.point('here');
+    sender.point({ pageIndex: 0, x: 1, y: 1 }, elsewhere.documentId);
+    sender.point({ pageIndex: 0, x: 7, y: 8 });
+    await waitFor(() => same.moves().length > 0, 'the good one to arrive');
+    await pause(150);
+    assert.deepEqual(same.moves().map((m) => m.at), [{ pageIndex: 0, x: 7, y: 8 }]);
+    assert.deepEqual(apart.moves(), []);
+    assert.equal(sender.inbox.frames.some((f) => f.type === 'error'), false);
+    assert.equal(sender.ws.readyState, WebSocket.OPEN);
+    for (const v of [sender, same, apart]) v.ws.close();
+  });
+
+  it('drops a flood of moves quietly, still says the pointer went, and still takes edits', async () => {
+    const { ada, ben, fixture } = await team();
+    const sender = await rawViewer(ada, fixture, ['pointers']);
+    const other = await rawViewer(ben, fixture, ['pointers']);
+    for (let x = 0; x < 2000; x++) sender.point({ pageIndex: 0, x, y: 0 });
+    sender.point(null);
+    await waitFor(() => other.moves().at(-1)?.at === null, 'the end of it');
+    // The burst allowed, plus what trickled back while the flood was read; far from all of them.
+    const newest = Math.max(...other.moves().map((m) => m.at?.x ?? 0));
+    assert.ok(newest < 200, `the newest move passed on was ${newest}`);
+    sender.ws.send(JSON.stringify({ type: 'send', streamId: fixture.documentId, ops: [markupCreate(fixture, randomUUID())] }));
+    await sender.inbox.sync('ack');
+    assert.equal(sender.ws.readyState, WebSocket.OPEN);
+    for (const v of [sender, other]) v.ws.close();
+  });
+
+  it('passes no pointer to or from a member who was removed', async () => {
+    const { ada, ben, fixture } = await team();
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    a.point({ pageIndex: 0, x: 1, y: 1 });
+    await waitFor(() => b.moves().length === 1, 'Ben to see Ada while a member');
+
+    const res = await api(ada, `/api/projects/${fixture.projectId}/members/${ben.user.id}`, { method: 'DELETE' });
+    assert.equal(res.status, 200);
+    await b.inbox.sync('revoked');
+    a.point({ pageIndex: 0, x: 2, y: 2 });
+    b.point({ pageIndex: 0, x: 3, y: 3 });
+    await pause(200);
+    assert.equal(b.moves().length, 1);
+    assert.deepEqual(a.moves(), []);
+    for (const v of [a, b]) v.ws.close();
   });
 
   it('lets reviewers change only their own markups, and viewers change nothing', async () => {

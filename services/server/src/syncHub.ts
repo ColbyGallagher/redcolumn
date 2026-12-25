@@ -1,5 +1,5 @@
 import { MAX_BATCH_SIZE, type Actor, type Operation, type ProtocolRange } from '@nb/ops';
-import type { PresenceUser, ServerFrame, ServerMessage, ServerRejection } from '@nb/sync';
+import type { PointerPlace, PresenceUser, ServerFrame, ServerMessage, ServerRejection } from '@nb/sync';
 import type { Kysely } from 'kysely';
 import type pg from 'pg';
 import type { Logger } from 'pino';
@@ -7,6 +7,7 @@ import type { Broadcaster } from './broadcaster.ts';
 import { resolveDocumentAccess, statusRules, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
 import type { OpPipeline, PipelineRejection } from './pipeline.ts';
+import { Allowance, parsePointer, PointerOutbox } from './pointerRelay.ts';
 import { CursorSealer, ensureReaderRole, eventsBetween, readFeed, type FeedPosition, type FeedUnit } from './syncFeed.ts';
 
 /*
@@ -40,6 +41,8 @@ export interface SyncConnection {
   send: (frame: ServerFrame) => void;
   /** Ends the connection in a way the client takes as "connect again". */
   close: () => void;
+  /** For a connection that can be sent pointers: what still waits to go out on it, in bytes. */
+  pointerBacklog?: () => number | null;
 }
 
 interface Subscription {
@@ -57,6 +60,13 @@ interface Subscription {
   closed: boolean;
   unsubscribe: () => void;
   pageIndex: number | null;
+  /** Others were last told of a pointer here, so they are to be told when it goes. */
+  pointing: boolean;
+}
+
+interface Watcher {
+  connection: SyncConnection;
+  pointers: PointerOutbox;
 }
 
 function toServerRejection(rejection: PipelineRejection, opId: string): ServerRejection {
@@ -74,8 +84,8 @@ function toServerRejection(rejection: PipelineRejection, opId: string): ServerRe
 export class SyncHub {
   private readonly options: SyncHubOptions;
   private readonly cursors: CursorSealer;
-  /** Open subscriptions by stream, for presence. */
-  private readonly watchers = new Map<string, Map<Subscription, SyncConnection>>();
+  /** Open subscriptions by stream, for presence and pointers. */
+  private readonly watchers = new Map<string, Map<Subscription, Watcher>>();
   private readonly sessions = new Set<SyncSession>();
   private roleReady: Promise<void> | null = null;
   /** Reads and writes still running, so shutdown can wait for them. */
@@ -131,19 +141,23 @@ export class SyncHub {
   }
 
   /** @internal */
-  watch(sub: Subscription, connection: SyncConnection): void {
+  watch(sub: Subscription, watcher: Watcher): void {
     let set = this.watchers.get(sub.streamId);
     if (!set) {
       set = new Map();
       this.watchers.set(sub.streamId, set);
     }
-    set.set(sub, connection);
+    set.set(sub, watcher);
   }
 
   /** @internal */
   unwatch(sub: Subscription): void {
     const set = this.watchers.get(sub.streamId);
-    if (!set?.delete(sub)) return;
+    const left = set?.get(sub);
+    if (!set || !left) return;
+    set.delete(sub);
+    left.pointers.forgetStream(sub.streamId);
+    for (const { pointers } of set.values()) pointers.forgetSender(sub.streamId, left.connection.id);
     if (!set.size) this.watchers.delete(sub.streamId);
     this.announcePresence(sub.streamId);
   }
@@ -152,9 +166,9 @@ export class SyncHub {
   announcePresence(streamId: string): void {
     const set = this.watchers.get(streamId);
     if (!set) return;
-    for (const [viewer, connection] of set) {
+    for (const [viewer, { connection }] of set) {
       const users: PresenceUser[] = [];
-      for (const [other, otherConnection] of set) {
+      for (const [other, { connection: otherConnection }] of set) {
         if (other.access.laneId !== viewer.access.laneId) continue;
         users.push({
           connectionId: otherConnection.id,
@@ -166,6 +180,20 @@ export class SyncHub {
       connection.send({ type: 'presence', streamId, users });
     }
   }
+
+  /**
+   * Passes a pointer on to those who see its owner in presence, other than the owner's own windows,
+   * which do not show it. @internal
+   */
+  relayPointer(sub: Subscription, from: SyncConnection, at: PointerPlace | null): void {
+    const set = this.watchers.get(sub.streamId);
+    if (!set?.has(sub)) return;
+    for (const [viewer, { connection, pointers }] of set) {
+      if (viewer.access.laneId !== sub.access.laneId || connection.user.id === from.user.id) continue;
+      if ((connection.pointerBacklog?.() ?? null) === null) continue;
+      pointers.put(sub.streamId, from.id, at);
+    }
+  }
 }
 
 export class SyncSession {
@@ -173,10 +201,14 @@ export class SyncSession {
   private readonly connection: SyncConnection;
   private readonly subscriptions = new Map<string, Subscription>();
   private disposed = false;
+  private readonly pointers: PointerOutbox;
+  /** This connection's own allowance for pointer moves, apart from everything else it sends. */
+  private readonly pointerAllowance = new Allowance();
 
   constructor(hub: SyncHub, connection: SyncConnection) {
     this.hub = hub;
     this.connection = connection;
+    this.pointers = new PointerOutbox({ send: connection.send, backlog: () => connection.pointerBacklog?.() ?? 0 });
   }
 
   /**
@@ -269,6 +301,7 @@ export class SyncSession {
       closed: false,
       unsubscribe: () => undefined,
       pageIndex: null,
+      pointing: false,
     };
     this.subscriptions.set(streamId, sub);
     // Listen before reading, so nothing committed in between is missed. Issues are on the project's
@@ -301,7 +334,7 @@ export class SyncSession {
         this.message(sub, { type: 'welcome', protocol: negotiated, events, cursor: this.cursor(sub, feed.head) });
       }
       this.connection.send({ type: 'access', streamId, role: sub.access.role, rules: statusRules(sub.access) });
-      this.hub.watch(sub, this.connection);
+      this.hub.watch(sub, { connection: this.connection, pointers: this.pointers });
       this.hub.announcePresence(streamId);
     });
   }
@@ -490,6 +523,20 @@ export class SyncSession {
     this.hub.announcePresence(streamId);
   }
 
+  /** Where this connection's pointer is on a stream it has open. Held nowhere once passed on. */
+  setPointer(streamId: string, value: unknown): void {
+    const sub = this.subscriptions.get(streamId);
+    if (!sub) return;
+    const at = parsePointer(value, MAX_PAGE_INDEX);
+    if (at === undefined) return;
+    if (at === null) {
+      // Never dropped, or the pointer would stay on the others' screens. It can only follow a move.
+      if (!sub.pointing) return;
+    } else if (!this.pointerAllowance.take()) return;
+    sub.pointing = at !== null;
+    this.hub.relayPointer(sub, this.connection, at);
+  }
+
   close(streamId: string): void {
     const sub = this.subscriptions.get(streamId);
     if (sub) this.drop(sub);
@@ -521,6 +568,7 @@ export class SyncSession {
   dispose(): void {
     this.disposed = true;
     for (const sub of [...this.subscriptions.values()]) this.drop(sub);
+    this.pointers.dispose();
     this.hub.forget(this);
   }
 }
