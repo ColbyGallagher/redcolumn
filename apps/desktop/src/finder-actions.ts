@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { bundlePath } from './mac-update';
@@ -28,8 +29,21 @@ export interface QuickAction {
   fileTypes: readonly string[];
 }
 
-/** PDFs, pictures (TIFF scans among them) and DWG/DXF drawings: what Combine and the Stapler take. */
-export const COMBINE_TYPES = ['com.adobe.pdf', 'public.image', 'com.autodesk.dwg', 'com.autodesk.dxf'] as const;
+/**
+ * PDFs, pictures (TIFF scans among them) and DWG/DXF drawings: what Combine and the Stapler take.
+ * Pictures are listed one by one: public.image would also offer HEIC, SVG and others they drop.
+ */
+export const COMBINE_TYPES = [
+  'com.adobe.pdf',
+  'public.png',
+  'public.jpeg',
+  'com.compuserve.gif',
+  'com.microsoft.bmp',
+  'org.webmproject.webp',
+  'public.tiff',
+  'com.autodesk.dwg',
+  'com.autodesk.dxf',
+] as const;
 export const OPEN_TYPES = ['com.adobe.pdf', 'public.tiff'] as const;
 
 /** The three actions; `t` gives each label in the interface language. */
@@ -59,8 +73,15 @@ export function quickActionCommand(kind: QuickActionKind, app: string, opener = 
 const NOT_XML = /[\u0000-\u001f\u007f\ufffe\uffff]+/g;
 const MAX_LABEL = 200;
 
-/** A menu item from the page's translations: one line, bounded, and never empty. */
-const menuLabel = (label: string, english: string) => label.replace(NOT_XML, ' ').slice(0, MAX_LABEL).trim() || english;
+/**
+ * Half of a surrogate pair on its own (the u flag keeps whole pairs out). It cannot be written as
+ * UTF-8, so the file would never read back the same and would be rewritten at every launch.
+ */
+const LONE_SURROGATE = /\p{Surrogate}/gu;
+
+/** A menu item from the page's translations: one line, bounded in code points, and never empty. */
+const menuLabel = (label: string, english: string) =>
+  Array.from(label.replace(NOT_XML, ' ').replace(LONE_SURROGATE, '')).slice(0, MAX_LABEL).join('').trim() || english;
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -172,13 +193,28 @@ async function ownFolder(dir: string): Promise<boolean> {
 }
 
 /**
+ * Whether `file` is a plain file holding exactly `text`. One handle for the check and the read, so
+ * the file cannot be swapped between them; a link is not followed, and a pipe is not waited on. The
+ * size is compared first, so a large file put there is never read.
+ */
+async function holds(file: string, text: string): Promise<boolean> {
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const handle = await fs.open(file, flags).catch(() => null);
+  if (!handle) return false;
+  try {
+    const stat = await handle.stat();
+    return stat.isFile() && stat.size === Buffer.byteLength(text) && (await handle.readFile('utf8')) === text;
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
  * Makes `file` hold `text`, replacing it in one step: a link at that name is replaced, never written
  * through. True when something was written.
  */
 async function writeIfChanged(file: string, text: string): Promise<boolean> {
-  const current = await fs.lstat(file).catch(() => null);
-  // The size is compared first, so a large file put there is never read.
-  if (current?.isFile() && current.size === Buffer.byteLength(text) && (await fs.readFile(file, 'utf8')) === text) return false;
+  if (await holds(file, text)) return false;
   const next = `${file}.${randomUUID()}.new`;
   try {
     await fs.writeFile(next, text, { flag: 'wx' });
@@ -192,25 +228,29 @@ async function writeIfChanged(file: string, text: string): Promise<boolean> {
 /**
  * Writes the three workflows into `servicesDir` (~/Library/Services) for the app at `app`, leaving
  * any whose files are already the same. A workflow whose folder is a link or a file is left alone,
- * so nothing is written outside `servicesDir`. True when something was written, so the caller can
+ * so nothing is written outside `servicesDir`. One that cannot be written does not stop the others. True when something was written, so the caller can
  * ask macOS to refresh its Services list.
  */
 export async function installQuickActions(servicesDir: string, app: string, t: (english: string) => string): Promise<boolean> {
   let changed = false;
   await fs.mkdir(servicesDir, { recursive: true });
   for (const action of quickActions(t)) {
-    const bundle = path.join(servicesDir, action.folder);
-    const contents = path.join(bundle, 'Contents');
-    if (!(await ownFolder(bundle)) || !(await ownFolder(contents))) {
-      console.warn(`Finder Quick Actions: ${action.folder} is not a plain folder, so it is left alone.`);
-      continue;
-    }
-    const files: [string, string][] = [
-      ['Info.plist', quickActionInfoPlist(action)],
-      ['document.wflow', quickActionWorkflow(action, app)],
-    ];
-    for (const [name, text] of files) {
-      if (await writeIfChanged(path.join(contents, name), text)) changed = true;
+    try {
+      const bundle = path.join(servicesDir, action.folder);
+      const contents = path.join(bundle, 'Contents');
+      if (!(await ownFolder(bundle)) || !(await ownFolder(contents))) {
+        console.warn(`Finder Quick Actions: ${action.folder} is not a plain folder, so it is left alone.`);
+        continue;
+      }
+      const files: [string, string][] = [
+        ['Info.plist', quickActionInfoPlist(action)],
+        ['document.wflow', quickActionWorkflow(action, app)],
+      ];
+      for (const [name, text] of files) {
+        if (await writeIfChanged(path.join(contents, name), text)) changed = true;
+      }
+    } catch (err) {
+      console.warn(`Finder Quick Actions: ${action.folder} could not be written:`, err);
     }
   }
   return changed;
@@ -235,7 +275,7 @@ let writing: Promise<void> = Promise.resolve();
 export function refreshQuickActions(home: string, app: string, t: (english: string) => string): Promise<void> {
   const next = writing.then(async () => {
     if (!(await installQuickActions(path.join(home, 'Library', 'Services'), app, t))) return;
-    const child = spawn('/System/Library/CoreServices/pbs', ['-update'], { stdio: 'ignore' });
+    const child = spawn('/System/Library/CoreServices/pbs', ['-update'], { stdio: 'ignore', timeout: 30_000 });
     child.on('error', () => undefined);
   });
   writing = next.catch(() => undefined);

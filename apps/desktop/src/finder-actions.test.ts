@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { COMBINE_TYPES, OPEN_TYPES, installQuickActions, quickActionCommand, quickActionInfoPlist, quickActions, quickActionWorkflow, quickActionsApp } from './finder-actions.ts';
+import { COMBINABLE_EXTENSIONS } from './allowlist.ts';
 import { staplerArguments } from './pdf-args.ts';
 import { escapeRegExp, makeTempDir, removeTempDir } from './safe.ts';
 
@@ -24,12 +25,53 @@ test('three actions: Combine and Convert for PDFs, pictures and drawings, Open f
     ['convert', 'Convert Files in redcolumn', 'Convert Files in redcolumn.workflow'],
     ['open', 'Open in redcolumn', 'Open in redcolumn.workflow'],
   ]);
-  assert.deepEqual([...COMBINE_TYPES], ['com.adobe.pdf', 'public.image', 'com.autodesk.dwg', 'com.autodesk.dxf']);
   assert.deepEqual([...OPEN_TYPES], ['com.adobe.pdf', 'public.tiff']);
   // The labels follow the interface language; the folders do not, so a later launch replaces them.
   const german = quickActions((s) => (s === 'Open in redcolumn' ? 'In redcolumn öffnen' : s));
   assert.equal(german[2]!.label, 'In redcolumn öffnen');
   assert.equal(german[2]!.folder, 'Open in redcolumn.workflow');
+});
+
+test('Combine and Convert list the types of the files the app combines, and no others', () => {
+  const extensions: Record<string, string[]> = {
+    'com.adobe.pdf': ['pdf'],
+    'public.png': ['png'],
+    'public.jpeg': ['jpg', 'jpeg'],
+    'com.compuserve.gif': ['gif'],
+    'com.microsoft.bmp': ['bmp'],
+    'org.webmproject.webp': ['webp'],
+    'public.tiff': ['tif', 'tiff'],
+    'com.autodesk.dwg': ['dwg'],
+    'com.autodesk.dxf': ['dxf'],
+  };
+  assert.deepEqual([...COMBINE_TYPES], Object.keys(extensions));
+  assert.deepEqual(Object.values(extensions).flat().sort(), [...COMBINABLE_EXTENSIONS].sort());
+});
+
+test('a long label is cut between characters, and half a surrogate pair is dropped', async () => {
+  // 199 letters, then characters of two UTF-16 units each: the 200th code point is the first of them.
+  const long = `${'y'.repeat(199)}\u{1F4D0}\u{1F4D0}`;
+  assert.equal(quickActions(() => long)[0]!.label, `${'y'.repeat(199)}\u{1F4D0}`);
+  const broken = () => 'a\ud83db\udcd0c \u{1F4D0}';
+  assert.equal(quickActions(broken)[0]!.label, 'abc \u{1F4D0}');
+  // So the file reads back as it was written, and the next launch leaves it alone.
+  const services = tmp();
+  assert.equal(await installQuickActions(services, APP, broken), true);
+  assert.equal(await installQuickActions(services, APP, broken), false);
+  removeTempDir(services);
+});
+
+test('an action that cannot be written does not stop the others', async () => {
+  const services = tmp();
+  // A folder where the first action's Info.plist goes: nothing can be renamed over it.
+  fs.mkdirSync(path.join(services, 'Combine Files in redcolumn.workflow', 'Contents', 'Info.plist'), { recursive: true });
+  assert.equal(await installQuickActions(services, APP, english), true);
+  for (const name of ['Convert Files in redcolumn.workflow', 'Open in redcolumn.workflow']) {
+    assert.deepEqual(fs.readdirSync(path.join(services, name, 'Contents')).sort(), ['Info.plist', 'document.wflow'], name);
+  }
+  // The temporary file of the failed write is gone.
+  assert.deepEqual(fs.readdirSync(path.join(services, 'Combine Files in redcolumn.workflow', 'Contents')), ['Info.plist']);
+  removeTempDir(services);
 });
 
 test('the drawing types the actions name are declared by the app', () => {

@@ -54,7 +54,7 @@ const noteArgv = (argv: readonly string[]) => {
     if (office.length) void openOfficeFiles(office);
   }
   // A Finder Quick Action while every window is closed (macOS keeps the app running) needs one.
-  if (appStarted && !quitting && !focusedLaunches() && staplerArguments(argv)) createWindow();
+  if (appStarted && !quitting && !focusedLaunches() && staplerArguments(argv)?.files.length) createWindow();
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
   else waitingArgv.push([...argv]);

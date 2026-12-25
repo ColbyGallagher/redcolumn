@@ -23,9 +23,9 @@ Windows may warn that the publisher is unknown, because the installer is not sig
 
 The app is not signed, so macOS blocks it the first time. Open it once, then go to **System Settings** › **Privacy & Security** and choose **Open Anyway**.
 
-Once it has started from Applications, the Mac app also adds **Combine Files in redcolumn**, **Convert Files in redcolumn** and **Open in redcolumn** to Finder's **Quick Actions** (see [Stapler](#stapler)).
-
 The button is not shown once you are using the desktop app. Other systems are not supported yet.
+
+Once it has been moved off the disk image, the Mac app also adds **Combine Files in redcolumn**, **Convert Files in redcolumn** and **Open in redcolumn** to Finder's **Quick Actions** (see [Stapler](#stapler)).
 
 ## Working offline
 
