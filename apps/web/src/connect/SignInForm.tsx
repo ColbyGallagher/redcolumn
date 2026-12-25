@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ServerWorkspace } from '../review/serverWorkspace';
 import { describeOidcError } from './authErrors';
 import {
@@ -57,6 +57,14 @@ export function SignInForm({
     clearOidcErrorFromUrl();
   }, []);
 
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const codeInput = useRef<HTMLInputElement>(null);
+  /** Counts the times the cursor has to be put back: the button that had it is disabled or gone. */
+  const [refocus, setRefocus] = useState(0);
+  useEffect(() => {
+    if (refocus) (codeInput.current ?? passwordInput.current)?.focus();
+  }, [refocus]);
+
   const oidcProviders = authProviders.filter((p) => p.kind === 'oidc');
 
   const startOidcSignIn = () => {
@@ -70,6 +78,7 @@ export function SignInForm({
     setCode('');
     setCodeMode('authenticator');
     setError(null);
+    setRefocus((n) => n + 1);
   };
 
   const finish = (user: Parameters<typeof workspace.signedIn>[0]) => {
@@ -99,6 +108,7 @@ export function SignInForm({
         setCode('');
       }
       onError?.(step.error);
+      setRefocus((n) => n + 1);
     }
     setSubmitting(false);
   };
@@ -107,7 +117,7 @@ export function SignInForm({
     return (
       <form className="connect-form" onSubmit={submit}>
         <p className="connect-muted">{msg('Two-factor authentication is on for this account.')}</p>
-        <MfaCodeField mode={codeMode} onModeChange={setCodeMode} value={code} onChange={setCode} />
+        <MfaCodeField inputRef={codeInput} mode={codeMode} onModeChange={setCodeMode} value={code} onChange={setCode} />
 
         {error && (
           <div className="connect-error" role="alert">
@@ -159,7 +169,7 @@ export function SignInForm({
           </label>
           <label className="connect-field">
             <span>{msg('Password')}</span>
-            <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input ref={passwordInput} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
 
           {error && (

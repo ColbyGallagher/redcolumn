@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DesktopSignInError, DesktopSignInResult } from '../desktop/host.ts';
-import type { ServerModeConfig } from './config.ts';
-import { loadDesktopServerConfig } from './desktopServer.ts';
-import { directSignInClient, usesDirectSignIn } from './directSignIn.ts';
+import { loadDesktopServerConfig, unlessServerChanged } from './desktopServer.ts';
+import { directSignInClient, signInMethod } from './directSignIn.ts';
 import type { ServerAddress } from './serverAddress.ts';
 import { submitSignIn, type SignInFields } from './signInStep.ts';
 
@@ -15,24 +14,39 @@ const code: SignInFields = { ...password, password: '', challengeToken: 'challen
 
 const served = (auth: object) => async () => new Response(JSON.stringify({ mode: 'server', version: '1.0.0', auth }), { headers: { 'content-type': 'application/json' } });
 
-test('the form is for a hosted server that takes it; an ordinary one that claims to keeps the browser', async () => {
+test('the form is for a hosted server that takes it, which is never offered the browser', async () => {
   const claims = served({ local: true, desktopDirect: true });
   const config = await loadDesktopServerConfig(ORDINARY, claims);
   assert.deepEqual(config.auth, { local: true });
-  assert.equal(usesDirectSignIn(config, ORDINARY), false);
+  assert.equal(signInMethod(config, ORDINARY), 'browser');
   // Even given a config that says so, as while the window is changing server.
-  assert.equal(usesDirectSignIn({ ...config, auth: { local: true, desktopDirect: true } }, ORDINARY), false);
+  assert.equal(signInMethod({ ...config, auth: { local: true, desktopDirect: true } }, ORDINARY), 'browser');
 
   const hosted = await loadDesktopServerConfig(HOSTED, claims);
-  assert.equal(usesDirectSignIn(hosted, HOSTED), true);
-  for (const auth of [{ local: true }, { local: true, desktopDirect: 'yes' }]) {
-    assert.equal(usesDirectSignIn(await loadDesktopServerConfig(HOSTED, served(auth)), HOSTED), false);
+  assert.equal(signInMethod(hosted, HOSTED), 'form');
+  // Its certificate is not one the browser takes, so there is no browser to fall back on.
+  for (const auth of [{ local: true }, { local: true, desktopDirect: 'yes' }, { local: false }]) {
+    assert.equal(signInMethod(await loadDesktopServerConfig(HOSTED, served(auth)), HOSTED), 'unsupported');
   }
-  // Not answering: the browser could not reach it either.
+  // The config of the server the window was on a moment ago says nothing about this one.
+  assert.equal(signInMethod(config, HOSTED), 'form');
+  // Not answering: the main process asks again when the form is sent.
   const silent = await loadDesktopServerConfig(HOSTED, async () => Promise.reject(new TypeError('no answer')));
-  assert.equal(usesDirectSignIn(silent, HOSTED), true);
-  assert.equal(usesDirectSignIn({ ...silent, auth: { local: false } } as ServerModeConfig, HOSTED), false);
-  assert.equal(usesDirectSignIn(silent, null), false);
+  assert.equal(signInMethod(silent, HOSTED), 'form');
+  assert.equal(signInMethod(silent, null), 'browser');
+});
+
+test('what is loaded for one server is dropped once the window is on another', async () => {
+  const workspace = { storageKey: HOSTED.storageKey };
+  assert.equal(await unlessServerChanged(workspace, async () => 'config'), 'config');
+  const move = () => {
+    workspace.storageKey = ORDINARY.storageKey;
+  };
+  assert.equal(await unlessServerChanged(workspace, async () => (move(), 'config')), null);
+  workspace.storageKey = HOSTED.storageKey;
+  assert.equal(await unlessServerChanged(workspace, async () => (move(), Promise.reject(new Error('late')))), null);
+  // Still on it: the failure is the caller's to show.
+  await assert.rejects(unlessServerChanged(workspace, async () => Promise.reject(new Error('refused'))), /refused/);
 });
 
 function bridge(...results: (DesktopSignInResult | Error)[]) {

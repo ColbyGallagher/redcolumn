@@ -230,6 +230,21 @@ export async function loadDesktopServerConfig(
   };
 }
 
+/**
+ * What `load` answers for the server the window is on now, or null if it is on another by then,
+ * whether it answered or failed.
+ */
+export async function unlessServerChanged<T>(workspace: { readonly storageKey: string }, load: () => Promise<T>): Promise<T | null> {
+  const server = workspace.storageKey;
+  try {
+    const value = await load();
+    return workspace.storageKey === server ? value : null;
+  } catch (err) {
+    if (workspace.storageKey === server) throw err;
+    return null;
+  }
+}
+
 /** Resolves the initial desktop `AppConfig` from the main process's selected server. */
 export async function resolveDesktopAppConfig(
   bridge: DesktopServersBridge,

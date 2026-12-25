@@ -297,6 +297,69 @@ async function turnOnTwoFactor(port: number, email: string): Promise<Buffer> {
   return key;
 }
 
+test('a hosted server that does not allow sign-in from the app is never offered the browser', async () => {
+  test.skip(test.info().project.name !== 'desktop', 'hosted servers belong to the desktop app');
+  test.skip(!DATABASE_URL, 'E2E_DATABASE_URL is not set');
+  test.setTimeout(120_000);
+  const key = createHostKey();
+  const email = `alex-${randomUUID().slice(0, 8)}@example.test`;
+  const profile = makeTempDir('rc-e2e-host-');
+  const blobDir = makeTempDir('rc-e2e-blobs-');
+  const server = await startRedcolumn(blobDir, email, {});
+  let host: Awaited<ReturnType<typeof listenAs>> | null = null;
+  let running: Awaited<ReturnType<typeof launch>> | null = null;
+  try {
+    const port = await freePort();
+    writeFileSync(
+      join(profile, 'servers.json'),
+      JSON.stringify({ servers: [], selectedOrigin: `https://127.0.0.1:${port}`, hosted: [{ hostId: hostIdOf(key), address: `127.0.0.1:${port}`, addresses: [`127.0.0.1:${port}`] }] }),
+    );
+    // Not listening yet: the app cannot ask what it takes, so it shows the form.
+    running = await launch(profile);
+    let page = running.page;
+    let card = page.locator('.connect-card');
+    await card.getByLabel('Email').fill(email);
+    await card.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    host = await listenAs(key, port, server.port);
+    await card.getByRole('button', { name: 'Sign in', exact: true }).click();
+    const refusal = "This computer's redcolumn does not allow sign-in from the app. Ask the person hosting it to update redcolumn.";
+    await expect(card.getByRole('alert')).toHaveText(refusal, { timeout: 30_000 });
+    await expect.soft(card.getByRole('alert')).toBeFocused({ timeout: 2000 });
+    await expect.soft(card.getByRole('button', { name: 'Sign in in browser' })).toHaveCount(0);
+
+    // Asked afresh, it says so before anything is typed.
+    await running.close();
+    running = await launch(profile);
+    page = running.page;
+    card = page.locator('.connect-card');
+    await expect(card.getByRole('heading', { name: 'Sign in to redcolumn' })).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByRole('alert')).toHaveText(refusal);
+    await expect(card.getByLabel('Email')).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Sign in in browser' })).toHaveCount(0);
+
+    await page.evaluate(() => window.__nb.commands().get('file.preferences')!.run());
+    await page.locator('.prefs-nav button', { hasText: /^Servers$/ }).click();
+    const prefs = page.locator('.servers-prefs');
+    await prefs.getByRole('button', { name: 'Sign in', exact: true }).click();
+    const note = prefs.locator('p[role="status"]');
+    await expect.soft(note).toHaveText('Close Preferences, open the Projects panel and choose Sign in.');
+    await prefs.getByRole('button', { name: 'Disconnect' }).click();
+    await expect(prefs.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
+    await expect.soft(note).toHaveCount(0);
+  } finally {
+    await running?.close();
+    await host?.close();
+    server.child.kill();
+    for (const dir of [profile, blobDir]) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
+      } catch (err) {
+        console.warn(`Could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+});
+
 test('a hosted server that takes a password: signed in on its own screen in the app, with two-factor', async () => {
   test.skip(test.info().project.name !== 'desktop', 'hosted servers belong to the desktop app');
   test.skip(!DATABASE_URL, 'E2E_DATABASE_URL is not set');
@@ -334,15 +397,22 @@ test('a hosted server that takes a password: signed in on its own screen in the 
     await signInWith('not the password');
     await expect(card.getByRole('alert')).toHaveText('Invalid email or password.');
     await expect(passwordField).toHaveValue('');
+    // The button that was pressed is disabled while it is sent, so the cursor is put back.
+    await expect.soft(passwordField).toBeFocused({ timeout: 2000 });
 
     await signInWith(PASSWORD);
     const codeField = card.getByLabel('Authentication code');
     await codeField.fill('000000');
     await card.getByRole('button', { name: 'Verify and sign in' }).click();
     await expect(card.getByRole('alert')).toHaveText('That code was not accepted. Check the code and try again.');
+    await expect.soft(codeField).toBeFocused({ timeout: 2000 });
+    await card.getByRole('button', { name: 'Start again' }).click();
+    await expect.soft(passwordField).toBeFocused({ timeout: 2000 });
+    await signInWith(PASSWORD);
     await codeField.fill(totpCode(secret, Date.now()));
     await card.getByRole('button', { name: 'Verify and sign in' }).click();
     await expect(card.getByText(`Signed in as Alex Example (${email})`)).toBeVisible({ timeout: 30_000 });
+    await expect.soft(card.getByRole('button', { name: 'Show projects' })).toBeFocused({ timeout: 2000 });
     const state = await page.evaluate(() => (window as unknown as Bridge).redcolumn.servers.list());
     expect(state.servers.map((s) => [s.hostId, s.user?.email])).toEqual([[hostIdOf(key), email]]);
     expect(await app.evaluate(() => (globalThis as { openedUrl?: string }).openedUrl ?? null)).toBeNull();
@@ -367,6 +437,7 @@ test('a hosted server that takes a password: signed in on its own screen in the 
     await prompt.getByLabel('Authentication code').fill(totpCode(secret, Date.now() + 30_000));
     await prompt.getByRole('button', { name: 'Verify and sign in' }).click();
     await expect(again.locator('.connect-card').getByText(`Signed in as Alex Example (${email})`)).toBeVisible({ timeout: 30_000 });
+    await expect.soft(again.locator('.server-overview-row')).toBeFocused({ timeout: 2000 });
   } finally {
     await running?.close();
     await host?.close();

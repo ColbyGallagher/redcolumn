@@ -1,7 +1,8 @@
-import { msg } from '@nb/i18n';
+import { msg, msgParts } from '@nb/i18n';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { desktop, type DesktopServerInfo, type DesktopServersState } from '../desktop/host';
 import { MANAGED_NOTE } from '../desktop/policy';
+import { keyed } from '../i18n/keyed';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { notifyDesktopServerChanged } from './desktopServer';
@@ -77,6 +78,7 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
       const next = await bridge.select(server && nameOf(server));
       setState(next);
@@ -94,7 +96,7 @@ export function ServersPrefs() {
     setError(null);
     setSignInElsewhere(false);
     try {
-      // A hosted server's certificate is one the browser refuses: connect, and sign in on the screen for it.
+      // A hosted server's certificate is one the browser refuses: it is chosen here, and signed in to on the screen for it.
       if (!server.hostId) await bridge.signIn(nameOf(server));
       const next = await bridge.select(nameOf(server));
       setState(next);
@@ -111,6 +113,7 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
       if (state.selectedOrigin === server.origin) {
         if (!(await settleDraftsBeforeSignOut(serverWorkspace))) return;
@@ -131,6 +134,7 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
       const wasSelected = state.selectedOrigin === origin;
       const next = await bridge.remove(nameOf(server));
@@ -173,7 +177,7 @@ export function ServersPrefs() {
 
       {signInElsewhere && (
         <p className="pref-note" role="status">
-          {msg('Connected. Close Preferences and sign in there.')}
+          {keyed(msgParts('Close Preferences, open the {projects} panel and choose {signIn}.', { projects: <strong>{msg('Projects')}</strong>, signIn: <strong>{msg('Sign in')}</strong> }))}
         </p>
       )}
 

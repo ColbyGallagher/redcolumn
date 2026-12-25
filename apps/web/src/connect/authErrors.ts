@@ -5,6 +5,10 @@ import { ServerClientError } from './client.ts';
 export const describeSignOutFailure = (): string =>
   msg('The server did not confirm the sign-out, so this browser may still be signed in to it. When the server can be reached, choose Refresh and sign out again.');
 
+/** For a hosted server that does not take a password from the app, which the browser cannot reach. */
+export const describeNoAppSignIn = (): string =>
+  msg("This computer's redcolumn does not allow sign-in from the app. Ask the person hosting it to update redcolumn.");
+
 /** Why signing in or accepting an invitation did not work, for the person trying. */
 export function describeAuthError(err: unknown): string {
   if (err instanceof ServerClientError) {
@@ -24,9 +28,9 @@ export function describeAuthError(err: unknown): string {
       case 'server_unreachable':
         return msg('Could not reach that computer. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections.');
       case 'wrong_computer':
-        return msg('Another computer answered at this address, so your password was not sent to it.');
+        return msg('Another computer answered at this address, so nothing was sent to it. Ask the person hosting for a new link.');
       case 'direct_sign_in_off':
-        return msg('This server does not take a password here. Sign in in your browser instead.');
+        return describeNoAppSignIn();
       case 'sign_in_interrupted':
         return msg('The sign-in was interrupted. Try again.');
       case 'sign_in_failed':

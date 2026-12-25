@@ -1,8 +1,8 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useRef, useState } from 'react';
-import { describeAuthError, describeSignOutFailure } from '../connect/authErrors';
+import { describeNoAppSignIn, describeSignOutFailure } from '../connect/authErrors';
 import type { ServerModeConfig } from '../connect/config';
-import { usesDirectSignIn } from '../connect/directSignIn';
+import { signInMethod } from '../connect/directSignIn';
 import { DirectSignInForm } from '../connect/DirectSignInForm';
 import { SignInForm } from '../connect/SignInForm';
 import '../connect/connect.css';
@@ -16,25 +16,31 @@ export interface SignInPromptProps {
   workspace: ServerWorkspace;
   /** Gives Sign in the focus as it appears, for when the button that had it has gone. */
   focusButton?: boolean;
+  /** Someone has signed in here, so this is about to be replaced. */
+  onSignedIn?: () => void;
 }
 
 /** What the Projects panel and the server's views show while nobody is signed in. */
-export function SignInPrompt({ config, workspace, focusButton = false }: SignInPromptProps) {
+export function SignInPrompt({ config, workspace, focusButton = false, onSignedIn }: SignInPromptProps) {
   const { signOutFailed, needsServer } = useServerWorkspace(workspace);
   const [signingIn, setSigningIn] = useState(false);
   const [desktopError, setDesktopError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const desktopServers = desktop()?.servers;
-  /** A server that turned out not to take a password here, by its key, and what was said. */
-  const [directOff, setDirectOff] = useState<{ server: string; message: string } | null>(null);
-  const off = directOff?.server === workspace.storageKey ? directOff : null;
-  const direct = !off && usesDirectSignIn(config, workspace.remoteServer);
+  /** The key of a server that turned out not to take a password here. */
+  const [directOff, setDirectOff] = useState<string | null>(null);
+  const method = directOff === workspace.storageKey ? 'unsupported' : signInMethod(config, workspace.remoteServer);
+  const refusal = useRef<HTMLDivElement>(null);
   // By server too, and apart from `signingIn`: an open form must not leave the next server's button waiting.
   const [formFor, setFormFor] = useState<string | null>(null);
 
   useEffect(() => {
-    if (focusButton) button.current?.focus();
+    if (focusButton) (button.current ?? refusal.current)?.focus();
   }, [focusButton]);
+  // It has taken the form's place.
+  useEffect(() => {
+    if (directOff) refusal.current?.focus();
+  }, [directOff]);
 
   const signInDesktop = async () => {
     if (!desktopServers || signingIn) return;
@@ -43,6 +49,7 @@ export function SignInPrompt({ config, workspace, focusButton = false }: SignInP
     try {
       // Named by its key, not `config.origin`: a hosted server may have left that address.
       const result = await desktopServers.signIn(workspace.storageKey);
+      onSignedIn?.();
       workspace.signedIn(result.user);
     } catch (err) {
       setDesktopError(err instanceof Error ? err.message : msg('Sign-in failed.'));
@@ -58,9 +65,9 @@ export function SignInPrompt({ config, workspace, focusButton = false }: SignInP
           {describeSignOutFailure()}
         </div>
       )}
-      {(desktopError ?? off?.message) && (
+      {desktopError && (
         <div className="connect-error" role="alert">
-          {desktopError ?? off?.message}
+          {desktopError}
         </div>
       )}
       {needsServer && (
@@ -69,22 +76,25 @@ export function SignInPrompt({ config, workspace, focusButton = false }: SignInP
         </div>
       )}
       <p>{msg('Sign in to see your server projects.')}</p>
-      {desktopServers && direct ? (
+      {desktopServers && method === 'form' ? (
         formFor === workspace.storageKey ? (
           <DirectSignInForm
             key={workspace.storageKey}
             workspace={workspace}
             bridge={desktopServers}
             autoFocus
-            onOff={(err) => {
-              setDirectOff({ server: workspace.storageKey, message: describeAuthError(err) });
-            }}
+            onSigningIn={onSignedIn}
+            onOff={() => setDirectOff(workspace.storageKey)}
           />
         ) : (
           <button ref={button} type="button" className="btn primary" onClick={() => setFormFor(workspace.storageKey)}>
             {msg('Sign in')}
           </button>
         )
+      ) : desktopServers && method === 'unsupported' ? (
+        <div ref={refusal} className="connect-error" role="alert" tabIndex={-1}>
+          {describeNoAppSignIn()}
+        </div>
       ) : desktopServers ? (
         <button ref={button} type="button" className="btn primary" disabled={signingIn} onClick={() => void signInDesktop()}>
           {signingIn ? msg('Waiting for browser sign-in…') : msg('Sign in in browser')}
@@ -97,6 +107,7 @@ export function SignInPrompt({ config, workspace, focusButton = false }: SignInP
             authProviders={config.authProviders}
             localAuth={config.auth.local}
             autoFocus
+            onSigningIn={onSignedIn}
           />
         ) : (
           <button ref={button} type="button" className="btn primary" onClick={() => setSigningIn(true)}>

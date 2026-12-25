@@ -7,10 +7,10 @@ import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { useServerWorkspace } from '../review/useServerWorkspace';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { normalizeMfaCode } from './accountSecurity';
-import { describeAuthError, describeSignOutFailure } from './authErrors';
+import { describeAuthError, describeNoAppSignIn, describeSignOutFailure } from './authErrors';
 import { MfaRequiredError, ServerClientError, type InvitePreview } from './client';
 import { clearInviteFromUrl, type ServerModeConfig } from './config';
-import { usesDirectSignIn } from './directSignIn';
+import { signInMethod } from './directSignIn';
 import { DirectSignInForm } from './DirectSignInForm';
 import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
 import { SignInForm } from './SignInForm';
@@ -69,8 +69,14 @@ export function ConnectView({
   const [inviteCode, setInviteCode] = useState('');
   const [inviteCodeMode, setInviteCodeMode] = useState<MfaCodeMode>('authenticator');
   const [showSecurity, setShowSecurity] = useState(false);
-  /** A server that turned out not to take a password here, by its key, and what was said. */
-  const [directOff, setDirectOff] = useState<{ server: string; message: string } | null>(null);
+  /** The key of a server that turned out not to take a password here. */
+  const [directOff, setDirectOff] = useState<string | null>(null);
+  // What takes the form's place takes its focus too.
+  const refusal = useRef<HTMLDivElement>(null);
+  const showProjectsButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (directOff) refusal.current?.focus();
+  }, [directOff]);
 
   // Check the current session each time this screen appears.
   useEffect(() => {
@@ -91,6 +97,7 @@ export function ConnectView({
   useEffect(() => {
     if (!showsProjects || !justSignedIn.current) return;
     justSignedIn.current = false;
+    showProjectsButton.current?.focus();
     signedInRef.current();
   }, [showsProjects]);
 
@@ -447,8 +454,7 @@ export function ConnectView({
 
   // 2. Sign-in view (when unauthenticated)
   if (!user) {
-    const off = directOff?.server === workspace.storageKey ? directOff : null;
-    const direct = !off && usesDirectSignIn(config, workspace.remoteServer);
+    const method = directOff === workspace.storageKey ? 'unsupported' : signInMethod(config, workspace.remoteServer);
     return (
       <div className="connect-screen">
         <div className="connect-card">
@@ -464,19 +470,23 @@ export function ConnectView({
             </div>
           )}
 
-          {desktopServers && direct ? (
+          {desktopServers && method === 'form' ? (
             <DirectSignInForm
               key={workspace.storageKey}
               workspace={workspace}
               bridge={desktopServers}
               onSigningIn={noteSignIn}
-              onOff={(err) => setDirectOff({ server: workspace.storageKey, message: describeAuthError(err) })}
+              onOff={() => setDirectOff(workspace.storageKey)}
             />
+          ) : desktopServers && method === 'unsupported' ? (
+            <div ref={refusal} className="connect-error" role="alert" tabIndex={-1}>
+              {describeNoAppSignIn()}
+            </div>
           ) : desktopServers ? (
             <div className="connect-stack">
-              {(formError ?? off?.message) && (
+              {formError && (
                 <div className="connect-error" role="alert">
-                  {formError ?? off?.message}
+                  {formError}
                 </div>
               )}
               <button
@@ -543,7 +553,7 @@ export function ConnectView({
           {msg('Your projects are listed in the Projects panel at the side, which stays there while a document is open. Open one to see its documents.')}
         </p>
         <div className="connect-actions">
-          <button type="button" className="btn primary" onClick={onShowProjects}>
+          <button ref={showProjectsButton} type="button" className="btn primary" onClick={onShowProjects}>
             {msg('Show projects')}
           </button>
           <button type="button" className="btn" onClick={() => setShowSecurity(true)}>

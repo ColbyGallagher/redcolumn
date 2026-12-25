@@ -12,11 +12,15 @@ import type { SignInClient } from './signInStep.ts';
  */
 
 /**
- * Whether to show the form rather than the browser button: only for a hosted server that says it
- * takes it, or that could not be asked (`version` is empty), as the browser cannot reach it either.
+ * How the desktop app signs in to `server`. A hosted one is never offered the browser, which does
+ * not take its certificate: it gets the form, or is `unsupported` when it has said it does not take
+ * that. One that has said nothing gets the form: it could not be asked (`version` is empty), or the
+ * config is still that of the server the window was on a moment ago.
  */
-export function usesDirectSignIn(config: ServerModeConfig, server: ServerAddress | null): boolean {
-  return !!server?.relocate && config.auth.local && (config.auth.desktopDirect === true || config.version === '');
+export function signInMethod(config: ServerModeConfig, server: ServerAddress | null): 'browser' | 'form' | 'unsupported' {
+  if (!server?.relocate) return 'browser';
+  const refused = config.origin === server.origin && config.version !== '' && !(config.auth.local && config.auth.desktopDirect);
+  return refused ? 'unsupported' : 'form';
 }
 
 const CODES: Record<DesktopSignInError, string> = {
