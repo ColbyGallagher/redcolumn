@@ -29,7 +29,7 @@ import { LocalDiskBlobStore, type BlobStore } from './blobStore.ts';
 import { InProcessBroadcaster, type Broadcaster } from './broadcaster.ts';
 import { isOriginAllowed, type ServerConfig } from './config.ts';
 import { deriveCursorKey } from './cursor.ts';
-import { checkDbConnection, type Database } from './db.ts';
+import { checkDbConnection, onConnectionLost, type Database } from './db.ts';
 import { registerDocumentRoutes } from './documentRoutes.ts';
 import { acceptInvite, listAccessibleSessions, previewInvite } from './invites.ts';
 import { beginPasswordSignIn } from './loginFlow.ts';
@@ -183,6 +183,11 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
   const attempts = new PdfAttemptLog(config.blobDir, logger);
   registerPdfJobs(jobRunner, { db, blobStore, logger, attempts, reading: options.pdfReading });
   registerReleaseJobs(jobRunner, { db, logger, notifications: notificationDeps, broadcaster });
+
+  // The message and code only: pg-pool hangs the client, and so its settings, on some of these.
+  const stopReporting = onConnectionLost(pool, (err) =>
+    logger.warn({ errorCode: (err as { code?: string }).code, reason: err.message }, 'Lost a database connection'),
+  );
 
   const app = Fastify({
     loggerInstance: logger,
@@ -576,6 +581,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
   });
   app.addHook('onClose', async () => {
     await jobRunner.close();
+    stopReporting();
   });
 
   return { app, broadcaster, pipeline, ws, blobStore, jobRunner, reviewStore };

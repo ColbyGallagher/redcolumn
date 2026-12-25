@@ -793,8 +793,10 @@ describe('recovery after an interrupted stop (Postgres 17)', { skip: !DATABASE_U
       const [pid] = await lockHolders();
       assert.ok(pid);
       await dbHandle.pool.query('SELECT pg_terminate_backend($1)', [pid]);
-      await until('the lock to be freed', async () => (await lockHolders()).length === 0);
-      await sleep(100);
+      await until('the lock to be taken again', async () => {
+        const holders = await lockHolders();
+        return holders.length === 1 && holders[0] !== pid;
+      });
       assert.equal((await fetch(`${running.address}/readyz`)).status, 200);
     } finally {
       await cleanUp();
