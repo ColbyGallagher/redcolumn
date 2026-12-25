@@ -283,6 +283,9 @@ test('a saved edit resent while its first sending commits does not take the next
   const inner = server.createTransport(BEN);
   const sent: (readonly Operation[])[] = [];
   const transport: SyncTransport = {
+    get state() {
+      return inner.state;
+    },
     connect: (handshake) => inner.connect(handshake),
     disconnect: () => inner.disconnect(),
     send: (ops) => void sent.push(structuredClone(ops)),
