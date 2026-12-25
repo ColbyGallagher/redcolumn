@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { readAnswer } from './answer';
 import { writeAtomic } from './atomic';
 import { sendDirect, type DirectSignInResult } from './directSignIn';
 import { listenForCode, SignInClosed } from './loopback';
@@ -674,7 +675,7 @@ export class DesktopServers {
         }),
       });
 
-      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      const body = await readAnswer(res);
       if (!res.ok || !body) {
         const errCode = typeof body?.error === 'string' ? body.error : `http_${res.status}`;
         throw new Error(`Sign-in failed (${errCode}).`);
@@ -884,7 +885,7 @@ export class DesktopServers {
       return noAnswer();
     }
 
-    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const body = await readAnswer(res);
     if (res.status === 401 || res.status === 400 || res.status === 403) {
       // A proxy or a network's sign-in page can answer with these too.
       if (typeof body?.error !== 'string' || !REFUSALS.has(body.error)) return noAnswer();

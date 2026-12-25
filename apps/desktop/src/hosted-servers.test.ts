@@ -648,6 +648,17 @@ test('a browser sign-in that cannot be saved is ended, and says so without a pat
   }
 });
 
+test('an answer far longer than any sign-in’s is not read in, at the token exchange or a refresh', async (t) => {
+  // Good tokens, padded out: what is refused is the size.
+  const long = () => new Response(JSON.stringify({ access_token: 'access', refresh_token: 'next', expires_in: 900, user, padding: 'x'.repeat(1_000_000) }), { status: 200 });
+  for (const name of [KEY_A, ordinary]) {
+    const { servers } = await moving(t, { hostedFetch: async () => long(), fetchImpl: async () => long(), listen });
+    await assert.rejects(servers.getAccessToken(name), /cannot be reached/, name);
+    assert.ok(servers.list().servers.every((s) => s.signedIn), name);
+    await assert.rejects(servers.signIn(name), /Sign-in failed/, name);
+  }
+});
+
 test('signing in and out after a move use the address in use', async (t) => {
   const sent: string[] = [];
   const browser: string[] = [];

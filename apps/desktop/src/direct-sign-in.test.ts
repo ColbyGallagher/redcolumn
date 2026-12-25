@@ -224,6 +224,13 @@ test('ending a session that is not kept does not hold up the answer', { timeout:
   assert.ok(logout.init.signal);
 });
 
+test('an answer far longer than any sign-in’s is not read in', async (t) => {
+  const host = server([200, { ...tokens(), padding: 'x'.repeat(1_000_000) }]);
+  const { servers, signedIn } = await open(t, { hostedFetch: host.fetch });
+  assert.deepEqual(await servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD), { error: 'failed' });
+  assert.equal(signedIn(), false);
+});
+
 test('tokens that come with no usable user are ended on the server', async (t) => {
   const host = server([200, { ...tokens(), user: { id: 'u1' } }]);
   const { servers, signedIn } = await open(t, { hostedFetch: host.fetch });
