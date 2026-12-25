@@ -9,6 +9,7 @@ import type { DrawingStandard } from '../sheets/standards';
 import { cleanCustomColors, cleanRecentColors, cleanSavedColors, savedSlots } from './customColors';
 import { legacyFields, migrateDock, parseDock, type DockLayout } from './dockLayout';
 import { LEFT_TABS } from './panels';
+import { cleanToolDetailColumns, type ToolDetailColumns } from '../toolchest/toolColumns';
 import type { RibbonLayout } from './toolbarLayout';
 
 /**
@@ -173,6 +174,8 @@ export interface WorkspaceState {
   hideQuickAccess?: boolean;
   /** The ribbon's arrangement: groups hidden or reordered, and commands added to a tab. Unset takes the groups Preferences hid. */
   ribbon?: RibbonLayout;
+  /** Tool Library detail view column visibility and widths. */
+  toolDetailColumns?: ToolDetailColumns;
 }
 
 export type ToolbarStyle = 'simplified' | 'ribbon';
@@ -270,6 +273,7 @@ function upgrade(state: Partial<WorkspaceState>): WorkspaceState {
   if ('savedColors' in state) next.savedColors = cleanSavedColors(state.savedColors);
   // The old Custom row becomes the first saved colours.
   else if (next.customColors?.length) next.savedColors = savedSlots(next.customColors);
+  if ('toolDetailColumns' in state) next.toolDetailColumns = cleanToolDetailColumns(state.toolDetailColumns);
   return next;
 }
 
