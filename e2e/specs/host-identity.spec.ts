@@ -7,6 +7,7 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { createHash, createPublicKey, randomUUID } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { connect, createServer as createNetServer, type AddressInfo, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createServer as createTlsServer } from 'node:tls';
@@ -297,6 +298,69 @@ async function turnOnTwoFactor(port: number, email: string): Promise<Buffer> {
   return key;
 }
 
+test('a browser sign-in left waiting does not leave the next server’s button waiting', async () => {
+  test.skip(test.info().project.name !== 'desktop', 'server switching belongs to the desktop app');
+  test.setTimeout(120_000);
+  const profile = makeTempDir('rc-e2e-host-');
+  // Two servers with nobody signed in. The browser never answers.
+  const nobody = () =>
+    createHttpServer((req, res) => {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' };
+      const config = req.url === '/config.json';
+      res.writeHead(req.method === 'OPTIONS' ? 204 : config ? 200 : 401, headers);
+      res.end(JSON.stringify(config ? { mode: 'server', version: '1.0.0', auth: { local: true } } : { error: 'unauthenticated' }));
+    });
+  const servers = [nobody(), nobody()];
+  const [first, second] = (await Promise.all(
+    servers.map(async (server) => {
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    }),
+  )) as [string, string];
+  writeFileSync(join(profile, 'servers.json'), JSON.stringify({ servers: [first, second], selectedOrigin: first }));
+  let running: Awaited<ReturnType<typeof launch>> | null = null;
+  try {
+    running = await launch(profile);
+    const { app, page } = running;
+    await app.evaluate(({ shell }) => {
+      shell.openExternal = async () => {};
+    });
+    const card = page.locator('.connect-card');
+    const prompt = page.locator('.server-projects-prompt').first();
+    await page.getByRole('button', { name: /^Projects/ }).first().click();
+    const waiting = { name: 'Waiting for browser sign-in…' };
+    const ready = { name: 'Sign in in browser' };
+    const switchTo = async (origin: string) => {
+      await page.evaluate(() => window.__nb.commands().get('file.preferences')!.run());
+      await page.locator('.prefs-nav button', { hasText: /^Servers$/ }).click();
+      await page.locator('.servers-prefs-item', { hasText: origin }).getByRole('button', { name: 'Connect', exact: true }).click();
+      await expect(page.locator('.servers-prefs-item.active')).toContainText(origin);
+      await page.getByRole('dialog', { name: 'Preferences' }).getByRole('button', { name: 'Cancel' }).click();
+      await expect(card.locator('.connect-badge')).toHaveText(new URL(origin).host, { timeout: 30_000 });
+    };
+    await card.getByRole('button', ready).click();
+    await expect(card.getByRole('button', waiting)).toBeDisabled();
+    await switchTo(second);
+    await expect.soft(card.getByRole('button', ready)).toBeEnabled({ timeout: 5000 });
+    await switchTo(first);
+    await prompt.getByRole('button', ready).click();
+    await expect(prompt.getByRole('button', waiting)).toBeDisabled();
+    await switchTo(second);
+    await expect.soft(prompt.getByRole('button', ready)).toBeEnabled({ timeout: 5000 });
+  } finally {
+    await running?.close();
+    for (const server of servers) {
+      server.closeAllConnections();
+      server.close();
+    }
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
+    } catch (err) {
+      console.warn(`Could not remove ${profile}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+});
+
 test('a hosted server that does not allow sign-in from the app is never offered the browser', async () => {
   test.skip(test.info().project.name !== 'desktop', 'hosted servers belong to the desktop app');
   test.skip(!DATABASE_URL, 'E2E_DATABASE_URL is not set');
@@ -393,6 +457,15 @@ test('a hosted server that takes a password: signed in on its own screen in the 
       await passwordField.fill(password);
       await card.getByRole('button', { name: 'Sign in', exact: true }).click();
     };
+
+    await card.getByLabel('Email').fill(email);
+    await page.evaluate(() => window.__nb.commands().get('file.preferences')!.run());
+    await page.locator('.prefs-nav button', { hasText: /^Servers$/ }).click();
+    await page.locator('.servers-prefs').getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.locator('.servers-prefs p[role="status"]')).toBeVisible();
+    await page.getByRole('dialog', { name: 'Preferences' }).getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.locator('.servers-prefs')).toHaveCount(0);
+    await expect(card.getByLabel('Email')).toHaveValue(email);
 
     await signInWith('not the password');
     await expect(card.getByRole('alert')).toHaveText('Invalid email or password.');

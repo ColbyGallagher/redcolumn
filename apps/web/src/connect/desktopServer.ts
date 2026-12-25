@@ -1,5 +1,6 @@
 import { WS_SESSION_ENDED, type WebSocketLike } from '@nb/sync';
 import type { DesktopAccessTokenResult, DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
+import { describeSignInNotSaved } from './authErrors.ts';
 import type { ServerUser } from './client.ts';
 import type { AppConfig, ServerModeConfig } from './config.ts';
 import { LOCAL_MODE_CONFIG } from './config.ts';
@@ -246,6 +247,17 @@ export async function unlessServerChanged<T>(workspace: { readonly storageKey: s
   }
 }
 
+/** The app's browser sign-in for `server`, with a failure to save it put into words. */
+export async function signInThroughBrowser(bridge: Pick<DesktopServersBridge, 'signIn'>, server: string) {
+  try {
+    return await bridge.signIn(server);
+  } catch (err) {
+    // Only the end is the app's: a rejection over IPC is prefixed with the channel.
+    if (err instanceof Error && err.message.endsWith('sign-in-not-saved')) throw new Error(describeSignInNotSaved());
+    throw err;
+  }
+}
+
 /**
  * Signs in through the system browser to the server the window is on now. Null once it is on
  * another: nobody is to be signed in to that one with this.
@@ -255,7 +267,7 @@ export async function browserSignIn(
   bridge: Pick<DesktopServersBridge, 'signIn'>,
 ): Promise<ServerUser | null> {
   const server = workspace.storageKey;
-  const result = await unlessServerChanged(workspace, () => bridge.signIn(server));
+  const result = await unlessServerChanged(workspace, () => signInThroughBrowser(bridge, server));
   return result && result.user;
 }
 

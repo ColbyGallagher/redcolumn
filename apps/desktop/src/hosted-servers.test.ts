@@ -632,6 +632,22 @@ test('signing out or removing while the browser is open ends the session it woul
   }
 });
 
+test('a browser sign-in that cannot be saved is ended, and says so without a path', async (t) => {
+  for (const name of [KEY_A, ordinary]) {
+    const calls: string[] = [];
+    const answer = signInFetch(calls);
+    const { servers, p } = await moving(t, { hostedFetch: answer, fetchImpl: answer, listen });
+    // Nothing to go back to.
+    await servers.signOut(name);
+    const rename = t.mock.method(fs, 'rename', async () => Promise.reject(new Error(`EACCES: ${p.dir}`)), { times: 1 });
+    await assert.rejects(servers.signIn(name), { message: 'sign-in-not-saved' });
+    rename.mock.restore();
+    assert.ok(calls.some((call) => call.endsWith('/api/auth/desktop/logout next')), calls.join(', '));
+    assert.equal(servers.list().servers.find((s) => (s.hostId ? KEY_A : s.origin) === name)!.user?.email ?? null, null);
+    assert.equal(await servers.getAccessToken(name), null);
+  }
+});
+
 test('signing in and out after a move use the address in use', async (t) => {
   const sent: string[] = [];
   const browser: string[] = [];

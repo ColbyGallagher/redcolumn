@@ -49,6 +49,14 @@ test('what is loaded for one server is dropped once the window is on another', a
   await assert.rejects(unlessServerChanged(workspace, async () => Promise.reject(new Error('refused'))), /refused/);
 });
 
+test('a browser sign-in that could not be saved is said in words, without the app’s own', async () => {
+  const fails = (text: string) => ({ signIn: async () => Promise.reject(new Error(`Error invoking remote method 'servers:sign-in': Error: ${text}`)) });
+  await assert.rejects(browserSignIn({ storageKey: ORDINARY.storageKey }, fails('sign-in-not-saved')), {
+    message: 'Sign-in could not be saved on this computer, so you are not signed in. Check that the disk is not full, then try again.',
+  });
+  await assert.rejects(browserSignIn({ storageKey: ORDINARY.storageKey }, fails('other')), /other/);
+});
+
 test('a browser sign-in signs nobody in once the window is on another server', async () => {
   const workspace = { storageKey: ORDINARY.storageKey };
   const asked: string[] = [];

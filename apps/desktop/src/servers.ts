@@ -118,6 +118,9 @@ const MAX_CODE = 64;
 /** How long ending a session that was not kept is tried for. Nothing waits for it. */
 const END_SESSION_MS = 10_000;
 
+/** The browser sign-in's failure when the token file cannot be written. The page words it (connect/desktopServer.ts). */
+const NOT_SAVED = 'sign-in-not-saved';
+
 /** How long after the addresses were last tried before they are tried again. */
 const PROBE_GAP_MS = 10_000;
 
@@ -239,6 +242,12 @@ export class DesktopServers {
   private activeFlow: { close: (reason?: Error) => void } | null = null;
   /** Counts, by key, each sign-in kept and each sign-out: a direct sign-in begun before the last one keeps nothing. */
   private signInTurns = new Map<string, number>();
+  /** Settles when every write of the token file asked for so far is over. */
+  private saving: Promise<unknown> = Promise.resolve();
+  /** How many of them succeeded. */
+  private saved = 0;
+  /** Refresh tokens that could not be saved, whose sessions have been ended: never to be put back. */
+  private readonly unsaved = new Set<string>();
 
   constructor(options: DesktopServersOptions) {
     this.configFile = path.join(options.dir, 'servers.json');
@@ -322,7 +331,26 @@ export class DesktopServers {
     }
   }
 
-  private async saveTokens(): Promise<void> {
+  /**
+   * Writes the token file after the writes asked for before, so an older one cannot land after a
+   * newer one. What is written is what is held when its turn comes. `failed` runs before the next
+   * one starts, so that one does not write what is about to be taken back.
+   */
+  private saveTokens(failed?: () => void): Promise<void> {
+    const write = this.saving
+      .then(() => this.writeTokens())
+      .then(
+        () => void this.saved++,
+        (err: unknown) => {
+          failed?.();
+          throw err;
+        },
+      );
+    this.saving = write.catch(() => undefined);
+    return write;
+  }
+
+  private async writeTokens(): Promise<void> {
     if (!this.cipher.isEncryptionAvailable()) {
       // Never write unencrypted refresh tokens to disk.
       return;
@@ -555,6 +583,8 @@ export class DesktopServers {
       throw new Error('This server is configured by your organisation and cannot be removed.');
     }
     await this.signOut(key).catch(() => undefined);
+    // A sign-in may have been kept while the server was being told.
+    while (this.refreshTokens.has(key) || this.accessTokens.has(key)) await this.signOut(key).catch(() => undefined);
     this.userServers = this.userServers.filter((item) => item !== key);
     this.hosted = this.hosted.filter((h) => hostKey(h.hostId) !== key);
     this.syncPins();
@@ -654,7 +684,8 @@ export class DesktopServers {
         this.endSession(send, current, refreshToken);
         throw new SignInClosed();
       }
-      await this.keepSignIn(key, { accessToken, refreshToken, expiresIn, user });
+      const kept = await this.keepSignIn(key, { accessToken, refreshToken, expiresIn, user }, send, current);
+      if (kept !== 'kept') throw kept === 'failed' ? new Error(NOT_SAVED) : new SignInClosed();
 
       return { origin: current, user };
     } finally {
@@ -663,15 +694,47 @@ export class DesktopServers {
     }
   }
 
+  /**
+   * Keeps a new sign-in, or nothing of it, ending its session on the server: `failed` when it cannot
+   * be saved, `superseded` when a sign-out, a removal or a later sign-in came while it was being saved.
+   */
   private async keepSignIn(
     key: string,
     tokens: { accessToken: string; refreshToken: string; expiresIn: number; user: DesktopServerUser },
-  ): Promise<void> {
+    send: typeof fetch,
+    origin: string,
+  ): Promise<'kept' | 'superseded' | 'failed'> {
     const { accessToken, refreshToken, expiresIn, user } = tokens;
+    const before = { refresh: this.refreshTokens.get(key), access: this.accessTokens.get(key) };
     this.endTurn(key);
+    const turn = this.signInTurns.get(key);
     this.refreshTokens.set(key, { refreshToken, user });
     this.accessTokens.set(key, { accessToken, expiresAt: this.now() + expiresIn * 1000, user });
-    await this.saveTokens();
+    const saved = this.saved;
+    /** Ours, or what a refresh has made of it since. */
+    let ended = refreshToken;
+    try {
+      await this.saveTokens(() => {
+        this.unsaved.add(refreshToken);
+        // Put back as it was, unless something else has changed it since.
+        const current = this.refreshTokens.get(key);
+        if (this.signInTurns.get(key) !== turn || !current) return;
+        ended = current.refreshToken;
+        const back = before.refresh && !this.unsaved.has(before.refresh.refreshToken) ? before : null;
+        if (back?.refresh) this.refreshTokens.set(key, back.refresh);
+        else this.refreshTokens.delete(key);
+        if (back?.access) this.accessTokens.set(key, back.access);
+        else this.accessTokens.delete(key);
+      });
+    } catch {
+      this.endSession(send, origin, ended);
+      // A write made meanwhile may have carried it to the file.
+      if (this.saved !== saved) await this.saveTokens().catch(() => undefined);
+      return 'failed';
+    }
+    if (this.signInTurns.get(key) === turn) return 'kept';
+    this.endSession(send, origin, refreshToken);
+    return 'superseded';
   }
 
   private endTurn(key: string): void {
@@ -719,20 +782,8 @@ export class DesktopServers {
     // Only these fields: whatever else the server put there does not reach the page.
     const { id, email, name: userName, role, isAdmin } = user;
     const kept = { id, email, name: userName, role, isAdmin };
-    const before = { refresh: this.refreshTokens.get(key), access: this.accessTokens.get(key) };
-    try {
-      await this.keepSignIn(key, { ...tokens, user: kept });
-    } catch {
-      // Put back as it was, unless something else has changed it since: the page is told nobody signed in.
-      if (this.refreshTokens.get(key)?.refreshToken === tokens.refreshToken) {
-        if (before.refresh) this.refreshTokens.set(key, before.refresh);
-        else this.refreshTokens.delete(key);
-        if (before.access) this.accessTokens.set(key, before.access);
-        else this.accessTokens.delete(key);
-      }
-      this.endSession(send, origin, tokens.refreshToken);
-      return { error: 'failed' };
-    }
+    const outcome = await this.keepSignIn(key, { ...tokens, user: kept }, send, origin);
+    if (outcome !== 'kept') return { error: outcome === 'failed' ? 'failed' : 'interrupted' };
     return { user: kept };
   }
 

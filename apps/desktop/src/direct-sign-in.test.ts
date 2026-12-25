@@ -242,3 +242,73 @@ test('a sign-in that cannot be saved is not kept in memory either, and is ended 
   assert.equal(await servers.getAccessToken(KEY_A), null);
   assert.deepEqual([host.calls.at(-1)!.url, host.calls.at(-1)!.body], [LOGOUT, { refresh_token: 'refresh-1' }]);
 });
+
+/** Holds the first write of the token file at its rename, until released or failed. */
+function holdFirstSave(t: TestContext) {
+  const real = fs.rename.bind(fs);
+  let settle = (_err?: Error) => {};
+  let asked = () => {};
+  const started = new Promise<void>((resolve) => (asked = resolve));
+  const gate = new Promise<void>((resolve, reject) => (settle = (err) => (err ? reject(err) : resolve())));
+  let held = false;
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (!held && to.endsWith('server-tokens.bin')) {
+      held = true;
+      asked();
+      await gate;
+    }
+    return real(from, to);
+  });
+  return { started, release: () => settle(), fail: () => settle(new Error('disk full')) };
+}
+
+/** Lets everything that does not wait on a held call run. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+test('a sign-out during a save is not undone by the older write landing after it', async (t) => {
+  const host = server([200, tokens()]);
+  const { servers, storedTokens, signedIn } = await open(t, { hostedFetch: host.fetch });
+  const save = holdFirstSave(t);
+  const signing = servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD);
+  await save.started;
+  const out = servers.signOut(KEY_A);
+  await settled();
+  save.release();
+  assert.deepEqual(await signing, { error: 'interrupted' });
+  await out;
+  assert.ok(!(await storedTokens()).includes('refresh-1'), await storedTokens());
+  assert.equal(signedIn(), false);
+  assert.ok(host.calls.some((c) => c.url === LOGOUT && c.body.refresh_token === 'refresh-1'));
+});
+
+test('a save that fails holds up none after it, and puts nothing back that was signed out meanwhile', async (t) => {
+  const host = server([200, tokens()], [200, tokens(2)], [200, {}], [200, {}], [200, tokens(3)]);
+  const { servers, storedTokens, signedIn } = await open(t, { hostedFetch: host.fetch });
+  assert.ok('user' in (await servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD)));
+  const save = holdFirstSave(t);
+  const signing = servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD);
+  await save.started;
+  const out = servers.signOut(KEY_A);
+  await settled();
+  save.fail();
+  assert.deepEqual(await signing, { error: 'failed' });
+  await out;
+  assert.equal(signedIn(), false);
+  assert.ok(!(await storedTokens()).includes('refresh-'), await storedTokens());
+  assert.ok('user' in (await servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD)));
+  assert.ok((await storedTokens()).includes('refresh-3'));
+});
+
+test('a sign-in made while removal waits for the server is not kept for the removed one', async (t) => {
+  const logout = held([200, {}]);
+  const host = server([200, tokens()], logout.give, [200, tokens(2)]);
+  const { servers, storedTokens } = await open(t, { hostedFetch: host.fetch });
+  await servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD);
+  const removing = servers.remove(KEY_A);
+  await logout.sent;
+  assert.ok('user' in (await servers.signInDirect(KEY_A, 'alex@example.test', PASSWORD)));
+  logout.release();
+  await removing;
+  assert.ok(!(await storedTokens()).includes('refresh-'), await storedTokens());
+  assert.ok(host.calls.some((c) => c.url === LOGOUT && c.body.refresh_token === 'refresh-2'));
+});
