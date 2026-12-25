@@ -18,7 +18,6 @@ import type { Logger } from 'pino';
 import {
   AdminError,
   defaultExecPgDump,
-  defaultExecPgRestore,
   runBackup,
   runRestore,
   runVerify,
@@ -32,6 +31,7 @@ import type { Database } from './schema.ts';
 import { createLogger } from './logger.ts';
 import { checkMigrations, MigrationRefusal, runMigrations } from './migrate.ts';
 import { scramClient, SIGN_IN_REFUSED } from './scramClient.ts';
+import { restoreUntrusted } from './untrustedRestore.ts';
 
 export const MAX_REQUEST_BYTES = 64 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -42,8 +42,6 @@ const TOOL_AUTH = 'scram-sha-256';
 
 const execPgDump: PgDumpExecutor = (databaseUrl, outFile, options) =>
   defaultExecPgDump(databaseUrl, outFile, { ...options, requireAuth: TOOL_AUTH });
-const execPgRestore: PgRestoreExecutor = (databaseUrl, dumpFile, options) =>
-  defaultExecPgRestore(databaseUrl, dumpFile, { ...options, requireAuth: TOOL_AUTH });
 
 export type HostAdminRequest =
   | {
@@ -101,6 +99,8 @@ export type HostAdminErrorCode =
   | 'output_not_empty'
   | 'backup_invalid'
   | 'backup_newer'
+  /** `restore`: the dump holds more than the migrations make, or asks for more than loading rows. */
+  | 'backup_not_trusted'
   | 'pg_tools_unavailable'
   | 'backup_failed'
   /** A file the database lists is missing from the blob folder, or is damaged. */
@@ -400,7 +400,10 @@ async function runTask(
     }
     case 'restore': {
       const { databaseUrl, blobDir, fromDir, pgBinDir } = request;
-      const restore = tools.execPgRestore ?? execPgRestore;
+      // The dump is not trusted: only its rows are taken (untrustedRestore.ts).
+      const restore: PgRestoreExecutor =
+        tools.execPgRestore ??
+        ((url, dumpFile, options) => restoreUntrusted(url, dumpFile, { ...options, pool, requireAuth: TOOL_AUTH }));
       const { manifest, verification } = await runRestore({
         databaseUrl,
         pool,

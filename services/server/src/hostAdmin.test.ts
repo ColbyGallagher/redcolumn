@@ -20,8 +20,9 @@ import {
   type HostAdminTools,
 } from './hostAdmin.ts';
 import { createLogger } from './logger.ts';
-import { listMigrationFiles } from './migrate.ts';
+import { listMigrationFiles, runMigrations } from './migrate.ts';
 import { databaseProxy, IMPOSTORS } from './testImpostor.ts';
+import { createRestoreRole } from './untrustedRestore.ts';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -668,6 +669,10 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     it(`lets neither pg_dump nor pg_restore answer "${asked}"`, async (t) => {
       if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
       const database = await databaseProxy(urlFor(names.main));
+      // A restore needs an empty database.
+      const empty = `rc_host_scram_${randomUUID().slice(0, 8)}`;
+      await admin.pool.query(`CREATE DATABASE ${empty}`);
+      const target = await databaseProxy(urlFor(empty));
       try {
         const fromDir = join(root, `for restore ${asked}`);
         assert.equal((await call({ task: 'backup', blobDir, outDir: fromDir })).result.ok, true);
@@ -679,15 +684,17 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
         expectFailure(backup, 'backup_failed');
         database.assertNothingGiven(asked);
 
-        database.become('real');
-        database.becomeAfter(GOODBYE, asked);
+        // pg_restore connects after its own role has been made.
+        target.becomeAfter('CREATE ROLE rc_restore_', asked);
         const restore = (
-          await call({ task: 'restore', databaseUrl: database.url, blobDir: join(root, 'not restored'), fromDir })
+          await call({ task: 'restore', databaseUrl: target.url, blobDir: join(root, 'not restored'), fromDir })
         ).result;
         assert.equal(expectFailure(restore, 'restore_failed').databaseChanged, false);
-        database.assertNothingGiven(asked);
+        target.assertNothingGiven(asked);
       } finally {
         database.close();
+        target.close();
+        await admin.pool.query(`DROP DATABASE IF EXISTS ${empty} WITH (FORCE)`);
       }
     });
   }
@@ -987,6 +994,109 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     } finally {
       await handle.pool.query('DROP VIEW rc_in_the_way');
       await handle.pool.query(`DELETE FROM users WHERE id = 'later'`);
+    }
+  });
+
+  /** A backup of a database of its own, made from ours with \`change\` applied, restored into another empty one. */
+  async function restoreChanged(change: string, migrations?: number) {
+    const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
+    const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${source}`);
+    await admin.pool.query(`CREATE DATABASE ${target}`);
+    const from = createDb(urlFor(source));
+    const to = createDb(urlFor(target));
+    try {
+      const only = migrations === undefined ? undefined : new Set(listMigrationFiles().slice(0, migrations).map((m) => m.version));
+      await runMigrations(from.pool, undefined, undefined, only);
+      if (change) await from.pool.query(change);
+      const fromDir = join(root, source);
+      const made = (await call({ task: 'backup', databaseUrl: urlFor(source), blobDir: join(root, `${source} blobs`), outDir: fromDir })).result;
+      assert.equal(made.ok, true, JSON.stringify(made));
+      const result = (await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: join(root, `${target} blobs`), fromDir })).result;
+      const found = async (query: string) => (await to.pool.query(query)).rows;
+      const objects = await found(
+        `SELECT proname AS name FROM pg_proc WHERE proname LIKE 'rc_%' UNION ALL SELECT relname FROM pg_class WHERE relname LIKE 'rc_%'
+         UNION ALL SELECT tgname FROM pg_trigger WHERE tgname LIKE 'rc_%'`,
+      );
+      const roles = await found(`SELECT 1 FROM pg_roles WHERE rolname LIKE 'rc_restore_%'`);
+      const users = await found(`SELECT to_regclass('public.users') IS NOT NULL AS there`);
+      const sessions = users[0].there ? await found('SELECT id FROM users') : [];
+      return { result, objects, roles, users: sessions };
+    } finally {
+      await from.close();
+      await to.close();
+      for (const name of [source, target]) await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    }
+  }
+
+  const PROGRAM = `CREATE FUNCTION rc_run() RETURNS integer LANGUAGE plpgsql AS 'BEGIN COPY (SELECT 1) TO PROGRAM ''exit 0''; RETURN 1; END';`;
+  const HOSTILE: [string, string][] = [
+    ['a materialized view that runs a program', `${PROGRAM} CREATE MATERIALIZED VIEW rc_view AS SELECT rc_run();`],
+    ['a function of its own', PROGRAM],
+    ['a view', 'CREATE VIEW rc_view AS SELECT id FROM users'],
+    ['a trigger on one of our tables', `CREATE FUNCTION rc_run() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+      CREATE TRIGGER rc_trigger BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION rc_run();`],
+    ['an index on an expression', `CREATE FUNCTION rc_run(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT $1';
+      CREATE INDEX rc_index ON users (rc_run(email));`],
+    ['an extension', 'CREATE EXTENSION pg_trgm'],
+    ['a large object', "SELECT lo_from_bytea(0, 'rc')"],
+  ];
+  for (const [what, change] of HOSTILE) {
+    it(`refuses to restore ${what}, and makes none of it`, async (t) => {
+      if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+      const { result, objects, roles } = await restoreChanged(change);
+      expectFailure(result, 'backup_not_trusted');
+      assert.deepEqual(objects, []);
+      assert.deepEqual(roles, []);
+    });
+  }
+
+  it('restores the rows of a backup into the schema of its own migrations', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    const account = `INSERT INTO users (id, email, email_lower, name, password_hash, role, is_admin)
+      VALUES ('one', 'ada@northbridge.example', 'ada@northbridge.example', 'Ada', 'fictional', 'admin', true)`;
+    const all = listMigrationFiles().length;
+    for (const count of [all, all - 2]) {
+      const { result, users, roles } = await restoreChanged(account, count);
+      assert.ok(result.ok && result.task === 'restore', JSON.stringify(result));
+      assert.equal(result.pendingMigrations.length, all - count);
+      assert.deepEqual(users, [{ id: 'one' }]);
+      assert.deepEqual(roles, []);
+    }
+  });
+
+  it('loads rows as a role that can run nothing on the computer and make nothing', async () => {
+    const name = `rc_host_role_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${name}`);
+    const db = createDb(urlFor(name));
+    try {
+      await runMigrations(db.pool);
+      const role = await createRestoreRole(db.pool, urlFor(name));
+      const as = createDb(role.databaseUrl);
+      try {
+        const [me] = (await as.pool.query(
+          `SELECT rolsuper, rolcreaterole, rolcreatedb, pg_has_role('pg_execute_server_program', 'MEMBER') AS run,
+             pg_has_role('pg_read_server_files', 'MEMBER') AS read, pg_has_role('pg_write_server_files', 'MEMBER') AS write
+           FROM pg_roles WHERE rolname = current_user`,
+        )).rows;
+        assert.deepEqual(me, { rolsuper: false, rolcreaterole: false, rolcreatedb: false, run: false, read: false, write: false });
+        for (const refused of [
+          "COPY (SELECT 1) TO PROGRAM 'exit 0'",
+          'CREATE FUNCTION public.rc_run() RETURNS integer LANGUAGE sql AS \'SELECT 1\'',
+          'CREATE TABLE public.rc_table (id integer)',
+          'ALTER TABLE users ADD COLUMN rc_column integer',
+          'SELECT value FROM app_secret',
+        ]) {
+          await assert.rejects(as.pool.query(refused), { code: '42501' }, refused);
+        }
+        await assert.rejects(as.pool.query('RESET ROLE; SET ROLE postgres'), { code: '42501' });
+      } finally {
+        await as.close();
+      }
+      await role.drop();
+    } finally {
+      await db.close();
+      await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     }
   });
 

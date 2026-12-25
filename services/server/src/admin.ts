@@ -22,7 +22,7 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 
 /** A refusal a caller can tell apart without reading the message. */
 export class AdminError extends Error {
-  readonly code: 'output_not_empty' | 'backup_invalid' | 'backup_newer' | 'verification_failed' | 'files_missing';
+  readonly code: 'output_not_empty' | 'backup_invalid' | 'backup_newer' | 'backup_not_trusted' | 'verification_failed' | 'files_missing';
   constructor(code: AdminError['code'], message: string) {
     super(message);
     this.name = 'AdminError';

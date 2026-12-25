@@ -159,8 +159,10 @@ export async function runMigrations(
   migrationsDir: string = DEFAULT_MIGRATIONS_DIR,
   /** Once aborted, the migration under way is finished and no other is started. */
   signal?: AbortSignal,
+  /** Only these versions, to make the schema a backup had. */
+  only?: ReadonlySet<string>,
 ): Promise<MigrationRunResult> {
-  const files = listMigrationFiles(migrationsDir);
+  const files = listMigrationFiles(migrationsDir).filter((file) => !only || only.has(file.version));
   return withMigrationLock(pool, async (client) => {
     await ensureMigrationsTable(client);
     const existingRes = await client.query<{ version: string; checksum: string }>(
