@@ -49,7 +49,8 @@ export interface HostParts {
   install(options: { full: boolean; signal: AbortSignal; onProgress: (progress: InstallProgress) => void }): Promise<string>;
   /** Its `bin` if it is installed and passes the check, without downloading anything. */
   installed(): Promise<string | null>;
-  database(binDir: string, password: string, port: number): Database;
+  /** `at`: of a workspace other than the live one, as a restore builds. */
+  database(binDir: string, password: string, port: number, at?: HostPaths): Database;
   readDatabasePort(): Promise<number | null>;
   writeDatabasePort(port: number): Promise<void>;
   chooseDatabasePort(): Promise<number>;

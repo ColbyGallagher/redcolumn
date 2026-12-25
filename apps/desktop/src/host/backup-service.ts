@@ -15,6 +15,7 @@ import { backupWarnings, BackupScheduler, type Warning } from './backup-schedule
 import { stateStore } from './backup-state';
 import { HostError, type HostConfig, type HostErrorCode, type SecretCipher } from './config';
 import { HostControlError, HostController, type HostAccess, type HostHooks, type HostParts, type HostState } from './controller';
+import { readRecord } from './restore-switch';
 import { isEmptyHost } from './empty-database';
 import { readPendingKey, removePendingKey, writePendingKey } from './pending-recovery-key';
 import { isLastGroup, makeRecoveryKey, parseRecoveryKey, recoveryKeyGroups } from './recovery-key';
@@ -67,6 +68,8 @@ export interface HostBackupStatus {
   /** The record of the backups cannot be used (`state_lost`, `folder_mismatch` and so on), or host.json cannot be read. */
   problem: ReasonCode | HostErrorCode | null;
   updateRefused: UpdateRefusal | null;
+  /** A restore was part way through its switch and could not be finished: hosting waits until it can. */
+  restoreUnfinished: boolean;
   warnings: (Warning | 'no_folder' | 'recovery_key_unconfirmed')[];
 }
 
@@ -108,6 +111,7 @@ export class HostBackups {
   private progress: Progress | null = null;
   private refused: UpdateRefusal | null = null;
   private closed = false;
+  private restoreUnfinished = false;
 
   constructor(options: HostBackupsOptions) {
     this.options = options;
@@ -143,11 +147,21 @@ export class HostBackups {
 
   /** For the start of the app. Starts no server. */
   async initialize(): Promise<HostState> {
+    // A crash during a restore's switch can have left no workspace in place: before anything is read.
+    await this.finishRestore();
     // Starts the backup process, which removes an unencrypted dump that a crash left.
     await this.client.status().catch((err) => this.options.log?.('backup_failed', reasonOf(err).code));
     const state = await this.controller.initialize();
     this.scheduler.start();
     return state;
+  }
+
+  /** Taking the lock does it (parts.ts). Nothing is made on a computer that was not restoring. */
+  private async finishRestore(): Promise<void> {
+    const { parts, log } = this.options;
+    if (!(await readRecord(parts.paths).then(Boolean, () => true))) return;
+    await parts.lock().then((lock) => lock.release(), (err) => log?.('restore_left', codeOf(err)));
+    this.restoreUnfinished = await readRecord(parts.paths).then((record) => record?.phase === 'switching', () => true);
   }
 
   /** When the computer wakes: a backup may be due. */
@@ -360,6 +374,7 @@ export class HostBackups {
       lastError: saved?.lastError?.code ?? null,
       problem,
       updateRefused: this.refused,
+      restoreUnfinished: this.restoreUnfinished,
       warnings,
     };
   }
