@@ -14,6 +14,8 @@ export interface ServerModeConfig {
   version: string;
   auth: {
     local: boolean;
+    /** Desktop app, hosted servers only: the server takes a password typed into the app. */
+    desktopDirect?: boolean;
   };
   authProviders?: AuthProviderInfo[];
 }

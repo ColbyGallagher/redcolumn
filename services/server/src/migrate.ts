@@ -157,6 +157,8 @@ export async function checkMigrations(
 export async function runMigrations(
   pool: pg.Pool,
   migrationsDir: string = DEFAULT_MIGRATIONS_DIR,
+  /** Once aborted, the migration under way is finished and no other is started. */
+  signal?: AbortSignal,
 ): Promise<MigrationRunResult> {
   const files = listMigrationFiles(migrationsDir);
   return withMigrationLock(pool, async (client) => {
@@ -190,6 +192,7 @@ export async function runMigrations(
         continue;
       }
 
+      signal?.throwIfAborted();
       await client.query('BEGIN');
       try {
         await client.query(file.sql);

@@ -1,6 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import {
   createSession,
   extractBearerToken,
@@ -9,8 +9,10 @@ import {
   generateSessionToken,
   hashSessionToken,
   lookupSession,
+  SESSION_NEVER_USED,
   withSignInAccount,
   type SessionInfo,
+  type SignInProof,
   type UserProfile,
 } from './auth.ts';
 import type { ServerConfig } from './config.ts';
@@ -27,6 +29,10 @@ export const DESKTOP_AUTH_CODE_TTL_MS = 60_000;
 export const DESKTOP_ACCESS_TTL_MS = 15 * 60 * 1000;
 /** Rotating refresh tokens for desktop device sessions (30 days). */
 export const DESKTOP_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+/** How long a used refresh token is still answered, for an app that never got the answer. */
+export const DESKTOP_REFRESH_RETRY_MS = 10 * 60 * 1000;
+/** How far back the clock may have been set since a token was used, for a retry of it to be answered. */
+const DESKTOP_REFRESH_CLOCK_SLACK_MS = 60 * 1000;
 
 export const DESKTOP_PUBLIC_AUTH_PATHS = new Set([
   '/api/auth/desktop/token',
@@ -107,7 +113,8 @@ export interface DesktopTokenPair {
 
 export type DesktopGrantResult =
   | { ok: true; tokens: DesktopTokenPair }
-  | { ok: false; error: 'invalid_grant' | 'token_reused' };
+  /** `try_again`: nothing was issued or ended. */
+  | { ok: false; error: 'invalid_grant' | 'token_reused' | 'try_again' };
 
 export async function issueDesktopAuthCode(
   db: Kysely<Database>,
@@ -147,6 +154,15 @@ export async function revokeRefreshFamily(
   familyId: string,
   now: Date,
 ): Promise<string[]> {
+  return (await endDevice(db, familyId, now)).sessionIds;
+}
+
+/** As revokeRefreshFamily, also saying whether the device still had a refresh token to end. */
+async function endDevice(
+  db: Kysely<Database>,
+  familyId: string,
+  now: Date,
+): Promise<{ sessionIds: string[]; wasSignedIn: boolean }> {
   return db.transaction().execute(async (trx) => {
     // Waits for a refresh that holds the account, and makes a later one wait: each statement
     // below then sees everything that was issued (lock order in auth.ts). NO KEY, so that a row
@@ -158,11 +174,12 @@ export async function revokeRefreshFamily(
       .forNoKeyUpdate()
       .execute();
 
-    await trx
+    const tokens = await trx
       .updateTable('desktop_refresh_tokens')
       .set({ revoked_at: now })
       .where('family_id', '=', familyId)
       .where('revoked_at', 'is', null)
+      .returning('id')
       .execute();
 
     const revokedSessions = await trx
@@ -173,8 +190,88 @@ export async function revokeRefreshFamily(
       .returning('id')
       .execute();
 
-    return revokedSessions.map((row) => row.id);
+    return { sessionIds: revokedSessions.map((row) => row.id), wasSignedIn: tokens.length > 0 };
   });
+}
+
+/**
+ * The account desktop tokens are about to be issued to, locked FOR SHARE so a concurrent
+ * revoke-all (FOR NO KEY UPDATE) cannot run between reading it and writing the new tokens. Call it in the
+ * transaction that then calls `issueDesktopTokens`, and issue nothing if it returns no row or a
+ * disabled one.
+ */
+export async function lockDesktopUser(trx: Transaction<Database>, userId: string) {
+  return trx
+    .selectFrom('users')
+    .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at'])
+    .where('id', '=', userId)
+    .forShare()
+    .executeTakeFirst();
+}
+
+/**
+ * Writes a new refresh token family and its first access session. The account must be locked in this
+ * transaction: as above, or by `withSignInAccount` in auth.ts.
+ */
+export async function issueDesktopTokens(
+  trx: Transaction<Database>,
+  userRow: NonNullable<Awaited<ReturnType<typeof lockDesktopUser>>>,
+  input: { deviceName?: string | null; accessTtlMs?: number; refreshTtlMs?: number; now?: Date } = {},
+): Promise<DesktopTokenPair> {
+  const now = input.now ?? new Date();
+  const accessTtlMs = input.accessTtlMs ?? DESKTOP_ACCESS_TTL_MS;
+  const refreshTtlMs = input.refreshTtlMs ?? DESKTOP_REFRESH_TTL_MS;
+  const familyId = randomUUID();
+  const refreshToken = generateSessionToken();
+  const deviceName =
+    typeof input.deviceName === 'string' && input.deviceName.trim().length > 0
+      ? input.deviceName.trim().slice(0, 128)
+      : null;
+
+  await trx
+    .insertInto('desktop_refresh_tokens')
+    .values({
+      id: randomUUID(),
+      family_id: familyId,
+      user_id: userRow.id,
+      token_hash: hashSessionToken(refreshToken),
+      device_name: deviceName,
+      created_at: now,
+      expires_at: new Date(now.getTime() + refreshTtlMs),
+      rotated_at: null,
+      revoked_at: null,
+      last_used_at: now,
+    })
+    .execute();
+
+  const accessSession = await createSession(trx, userRow.id, accessTtlMs, { refreshFamilyId: familyId });
+  return {
+    accessToken: accessSession.token,
+    expiresAt: accessSession.expiresAt,
+    expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
+    refreshToken,
+    sessionId: accessSession.sessionId,
+    familyId,
+    user: {
+      id: userRow.id,
+      email: userRow.email,
+      name: userRow.name,
+      role: userRow.role,
+      isAdmin: userRow.is_admin,
+    },
+  };
+}
+
+/** The JSON body of a response that hands a desktop client its tokens. */
+export function desktopTokenResponse(tokens: DesktopTokenPair) {
+  return {
+    access_token: tokens.accessToken,
+    token_type: 'Bearer' as const,
+    expires_in: tokens.expiresInSeconds,
+    expires_at: tokens.expiresAt.toISOString(),
+    refresh_token: tokens.refreshToken,
+    user: tokens.user,
+  };
 }
 
 export async function exchangeDesktopAuthCode(
@@ -195,16 +292,6 @@ export async function exchangeDesktopAuthCode(
 
   const now = new Date();
   const codeHash = hashSessionToken(input.code);
-  const accessTtlMs = input.accessTtlMs ?? DESKTOP_ACCESS_TTL_MS;
-  const refreshTtlMs = input.refreshTtlMs ?? DESKTOP_REFRESH_TTL_MS;
-  const familyId = randomUUID();
-  const refreshToken = generateSessionToken();
-  const refreshHash = hashSessionToken(refreshToken);
-  const refreshExpiresAt = new Date(now.getTime() + refreshTtlMs);
-  const deviceName =
-    typeof input.deviceName === 'string' && input.deviceName.trim().length > 0
-      ? input.deviceName.trim().slice(0, 128)
-      : null;
 
   return db.transaction().execute(async (trx): Promise<DesktopGrantResult> => {
     const lookup = await trx
@@ -219,14 +306,9 @@ export async function exchangeDesktopAuthCode(
       return { ok: false, error: 'invalid_grant' };
     }
 
-    // Lock the user row FOR SHARE so a concurrent revoke-all (FOR NO KEY UPDATE) cannot race with
-    // exchanging this code for a fresh refresh token + session.
-    const userRow = await trx
-      .selectFrom('users')
-      .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at'])
-      .where('id', '=', lookup.user_id)
-      .forShare()
-      .executeTakeFirst();
+    // Locked before the code is consumed, so a concurrent revoke-all cannot race with exchanging
+    // this code for a fresh refresh token + session.
+    const userRow = await lockDesktopUser(trx, lookup.user_id);
 
     const consumed = await trx
       .updateTable('desktop_auth_codes')
@@ -250,43 +332,56 @@ export async function exchangeDesktopAuthCode(
       return { ok: false, error: 'invalid_grant' };
     }
 
-    await trx
-      .insertInto('desktop_refresh_tokens')
-      .values({
-        id: randomUUID(),
-        family_id: familyId,
-        user_id: userRow.id,
-        token_hash: refreshHash,
-        device_name: deviceName,
-        expires_at: refreshExpiresAt,
-        rotated_at: null,
-        revoked_at: null,
-        last_used_at: now,
-      })
-      .execute();
-
-    const accessSession = await createSession(trx, userRow.id, accessTtlMs, { refreshFamilyId: familyId });
-    return {
-      ok: true,
-      tokens: {
-        accessToken: accessSession.token,
-        expiresAt: accessSession.expiresAt,
-        expiresInSeconds: Math.max(1, Math.floor(accessTtlMs / 1000)),
-        refreshToken,
-        sessionId: accessSession.sessionId,
-        familyId,
-        user: {
-          id: userRow.id,
-          email: userRow.email,
-          name: userRow.name,
-          role: userRow.role,
-          isAdmin: userRow.is_admin,
-        },
-      },
-    };
+    const tokens = await issueDesktopTokens(trx, userRow, {
+      deviceName: input.deviceName,
+      accessTtlMs: input.accessTtlMs,
+      refreshTtlMs: input.refreshTtlMs,
+      now,
+    });
+    return { ok: true, tokens };
   });
 }
 
+/**
+ * Takes back what was issued for `token` the last time, if none of it has been used: the app sending
+ * the token again never got it. False when the new refresh token or access token has been used, or
+ * there is nothing to take back. Both rows of one refresh carry the time the token was first used
+ * (`rotated_at`), which is how they are found.
+ */
+async function withdrawUnused(
+  trx: Transaction<Database>,
+  token: { family_id: string; rotated_at: Date },
+  now: Date,
+): Promise<boolean> {
+  const successor = await trx
+    .updateTable('desktop_refresh_tokens')
+    .set({ revoked_at: now })
+    .where('family_id', '=', token.family_id)
+    .where('created_at', '=', token.rotated_at)
+    .where('rotated_at', 'is', null)
+    .where('revoked_at', 'is', null)
+    .returning('id')
+    .execute();
+  if (successor.length !== 1) return false;
+  // Matches nothing if the access token has been used: a first use writes last_seen_at.
+  const session = await trx
+    .updateTable('sessions')
+    .set({ revoked_at: now })
+    .where('refresh_family_id', '=', token.family_id)
+    .where('created_at', '=', token.rotated_at)
+    .where('last_seen_at', '=', SESSION_NEVER_USED)
+    .where('revoked_at', 'is', null)
+    .returning('id')
+    .execute();
+  return session.length === 1;
+}
+
+/**
+ * Exchanges a refresh token for a new one and a new access token. A token works once. It is answered
+ * again within DESKTOP_REFRESH_RETRY_MS while nothing issued for it has been used, which replaces
+ * what was issued; sent at any other time after its use, it ends the device. A request that was
+ * overtaken by another with the same token gets `try_again`.
+ */
 export async function rotateDesktopRefreshToken(
   db: Kysely<Database>,
   input: {
@@ -294,6 +389,8 @@ export async function rotateDesktopRefreshToken(
     accessTtlMs?: number;
     refreshTtlMs?: number;
     onSessionsRevoked?: (sessionIds: string[]) => void;
+    /** A sign-in was ended because its token was used again. */
+    onTokenReused?: (userId: string) => void;
   },
 ): Promise<DesktopGrantResult> {
   if (!input.refreshToken) {
@@ -331,36 +428,52 @@ export async function rotateDesktopRefreshToken(
       .executeTakeFirst();
     const row = await trx
       .selectFrom('desktop_refresh_tokens')
-      .select(['id', 'family_id', 'device_name', 'expires_at', 'rotated_at', 'revoked_at'])
+      .select(['id', 'family_id', 'device_name', 'created_at', 'last_used_at', 'expires_at', 'rotated_at', 'revoked_at'])
       .where('token_hash', '=', tokenHash)
+      // Two requests with one token are answered one after the other.
+      .forUpdate()
       .executeTakeFirst();
 
     if (!account || !row) {
       return { refused: 'invalid_grant' as const };
     }
 
-    // Reuse or replay of an already-rotated or revoked refresh token revokes the entire family.
-    if (row.rotated_at !== null || row.revoked_at !== null) {
+    // A revoked token (its device ended, or it was itself replaced) revokes the entire family.
+    if (row.revoked_at !== null) {
       return { refused: 'token_reused' as const, endFamilyId: row.family_id };
     }
 
-    if (row.expires_at.getTime() <= now.getTime() || account.disabled_at !== null) {
+    // Read with the row locked, so it is not before a use that was waited for. A first use is
+    // later than the token itself, even within one millisecond: withdrawUnused tells the two apart
+    // by their times.
+    const usedAt = new Date(row.rotated_at === null ? Math.max(Date.now(), row.created_at.getTime() + 1) : Date.now());
+    if (row.rotated_at !== null) {
+      // Answered since this request arrived: what that answer holds may be on its way to the app,
+      // so it is not replaced.
+      const answeredAt = row.last_used_at ?? row.rotated_at;
+      if (now < answeredAt && usedAt >= answeredAt) {
+        return { refused: 'try_again' as const };
+      }
+      const since = usedAt.getTime() - row.rotated_at.getTime();
+      if (since < -DESKTOP_REFRESH_CLOCK_SLACK_MS || since >= DESKTOP_REFRESH_RETRY_MS) {
+        return { refused: 'token_reused' as const, endFamilyId: row.family_id };
+      }
+    }
+
+    if (row.expires_at.getTime() <= usedAt.getTime() || account.disabled_at !== null) {
       return { refused: 'invalid_grant' as const, endFamilyId: row.family_id };
     }
 
-    // Matches nothing if another use of this token got there first.
-    const claimed = await trx
-      .updateTable('desktop_refresh_tokens')
-      .set({ rotated_at: now, last_used_at: now })
-      .where('id', '=', row.id)
-      .where('rotated_at', 'is', null)
-      .where('revoked_at', 'is', null)
-      .returning('id')
-      .executeTakeFirst();
-
-    if (!claimed) {
+    if (row.rotated_at !== null && !(await withdrawUnused(trx, { family_id: row.family_id, rotated_at: row.rotated_at }, usedAt))) {
       return { refused: 'token_reused' as const, endFamilyId: row.family_id };
     }
+    // Kept from the first use, so that sending the token again does not lengthen the time allowed.
+    const issuedAt = row.rotated_at ?? usedAt;
+    await trx
+      .updateTable('desktop_refresh_tokens')
+      .set({ rotated_at: issuedAt, last_used_at: usedAt })
+      .where('id', '=', row.id)
+      .execute();
 
     await trx
       .insertInto('desktop_refresh_tokens')
@@ -370,22 +483,27 @@ export async function rotateDesktopRefreshToken(
         user_id: account.id,
         token_hash: newRefreshHash,
         device_name: row.device_name,
+        created_at: issuedAt,
         expires_at: newRefreshExpiresAt,
         rotated_at: null,
         revoked_at: null,
-        last_used_at: now,
+        last_used_at: usedAt,
       })
       .execute();
 
-    const session = await createSession(trx, account.id, accessTtlMs, { refreshFamilyId: row.family_id });
+    const session = await createSession(trx, account.id, accessTtlMs, {
+      refreshFamilyId: row.family_id,
+      unusedSince: issuedAt,
+    });
     return { session, account, familyId: row.family_id };
   });
 
   if (outcome.refused !== undefined) {
     // After the transaction above: FOR SHARE cannot safely be raised to FOR NO KEY UPDATE.
     if (outcome.endFamilyId) {
-      const revokedIds = await revokeRefreshFamily(db, outcome.endFamilyId, now);
-      if (revokedIds.length > 0) input.onSessionsRevoked?.(revokedIds);
+      const ended = await endDevice(db, outcome.endFamilyId, now);
+      if (ended.sessionIds.length > 0) input.onSessionsRevoked?.(ended.sessionIds);
+      if (outcome.refused === 'token_reused' && ended.wasSignedIn) input.onTokenReused?.(owner.user_id);
     }
     return { ok: false, error: outcome.refused };
   }
@@ -677,10 +795,10 @@ export function registerDesktopAuthRoutes(
       let code = existing ? (await codeForSession(existing, params))?.code : undefined;
 
       if (!code) {
-        // Who signed in, the password that rests on, and what to answer if it has changed since.
+        // Who signed in, what that rests on, and what to answer if it has changed since.
         let signIn: {
           userId: string;
-          passwordHash: string;
+          proof: SignInProof;
           /** No second factor was checked, so the account must still have none. */
           passwordOnly: boolean;
           refusal: { email?: string; error: string };
@@ -708,7 +826,7 @@ export function registerDesktopAuthRoutes(
           }
           signIn = {
             userId: checked.userId,
-            passwordHash: checked.passwordHash,
+            proof: checked.proof,
             passwordOnly: false,
             refusal: { error: 'Your sign-in expired. Enter your email address and password again.' },
           };
@@ -749,14 +867,14 @@ export function registerDesktopAuthRoutes(
           }
           signIn = {
             userId: step.user.id,
-            passwordHash: step.passwordHash,
+            proof: step.passwordHash,
             passwordOnly: true,
             refusal: { email, error: 'Invalid email or password.' },
           };
         }
 
-        const { userId, passwordHash, passwordOnly, refusal } = signIn;
-        const signedIn = await withSignInAccount(db, userId, passwordHash, async (trx) => {
+        const { userId, proof, passwordOnly, refusal } = signIn;
+        const signedIn = await withSignInAccount(db, userId, proof, async (trx) => {
           if (passwordOnly && (await isTotpEnabled(trx, userId))) return null;
           return {
             webSession: await createSession(trx, userId, config.sessionTtlMs, {
@@ -825,14 +943,7 @@ export function registerDesktopAuthRoutes(
         return reply.code(400).send({ error: result.error });
       }
 
-      return reply.code(200).send({
-        access_token: result.tokens.accessToken,
-        token_type: 'Bearer',
-        expires_in: result.tokens.expiresInSeconds,
-        expires_at: result.tokens.expiresAt.toISOString(),
-        refresh_token: result.tokens.refreshToken,
-        user: result.tokens.user,
-      });
+      return reply.code(200).send(desktopTokenResponse(result.tokens));
     },
   );
 
@@ -857,9 +968,13 @@ export function registerDesktopAuthRoutes(
       const result = await rotateDesktopRefreshToken(db, {
         refreshToken,
         onSessionsRevoked,
+        onTokenReused: (userId) =>
+          request.log.warn({ event: 'desktop_refresh_token_reused', userId }, 'Desktop sign-in ended: a refresh token was used again'),
       });
 
       if (!result.ok) {
+        // The app takes a 503 as no answer, keeps its token and sends it again.
+        if (result.error === 'try_again') return reply.code(503).send({ error: result.error });
         return reply.code(401).send({ error: result.error });
       }
 
