@@ -27,7 +27,7 @@ import { SOURCE_RANK, type SheetInfo } from '@nb/sheets';
 import { englishChangeLabel, type ChangeLabeller, type ChangeSummary } from './labels.ts';
 import { defaultSyncPersistence, type SyncPersistence } from './persistence.ts';
 import { diffMarkup, issuesByMarkup, projectMarkups, splitMarkup } from './project.ts';
-import { baseForGroup, buildRetryOps, groupPendingUnits, rebasePending, splitIntoBatches } from './rebase.ts';
+import { baseForGroup, buildRetryOps, groupPendingUnits, nameVersions, rebasePending, splitIntoBatches } from './rebase.ts';
 import type {
   ConnectionState,
   ForwardCheck,
@@ -337,7 +337,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       if (saved) {
         doc.confirmed = saved.confirmed;
         doc.cursor = saved.cursor;
-        doc.pending = saved.pending;
+        doc.pending = nameVersions(saved.pending, saved.confirmed);
         doc.inbox = saved.inbox;
         doc.undoStack = saved.undoStack;
         doc.redoStack = saved.redoStack;
@@ -898,7 +898,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         if (was.text === reply.text) continue;
         const viewRec = own(this.view.responses, reply.id);
         if (!viewRec) continue;
-        const base = baseForGroup(own(this.confirmed.responses, reply.id), viewRec, 'body');
+        const base = baseForGroup(viewRec, 'body');
         this.applyDraftOps(draft, [this.envelope('response.patch', reply.id, { body: reply.text }, { body: base })]);
         continue;
       }
@@ -935,7 +935,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       'issue.patch',
       issue.id,
       { checked },
-      { checked: baseForGroup(own(this.confirmed.issues, issue.id), issue, 'checked') },
+      { checked: baseForGroup(issue, 'checked') },
     );
     this.applyDraftOps(draft, [op]);
     this.recordGroupCheck(draft, { kind: 'issue', entityId: issue.id, group: 'checked', expectedOpId: op.opId, preOpId });
@@ -1063,7 +1063,6 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
         const viewRec = own(this.view.markups, id);
         if (!viewRec || viewRec.deleted) continue;
-        const confRec = own(this.confirmed.markups, id);
         const preOpId = versionOf(viewRec, group).op;
         const opId = this.newId();
         const op: Operation = {
@@ -1072,7 +1071,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
           streamId: this.streamId,
           type: 'markup.patch',
           entityId: id,
-          basedOn: { [group]: baseForGroup(confRec, viewRec, group) },
+          basedOn: { [group]: baseForGroup(viewRec, group) },
           payload: { fields: { [columnId]: next ?? null } },
           clientTime: now,
         };
@@ -1355,7 +1354,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     const entry = this.inbox.find((e) => e.id === id);
     if (!entry) return false;
     if (entry.ops.some((op) => op.type === 'response.create')) return this.retryReplies(entry);
-    const rebuilt = buildRetryOps(entry.ops, this.confirmed, this.view, this.newId, this.clock());
+    const rebuilt = buildRetryOps(entry.ops, this.view, this.newId, this.clock());
     if (!rebuilt) return false;
     // Re-chunk so an entry gathered from several batches still fits the batch size limit.
     const fresh = this.stampBatch(
@@ -1391,7 +1390,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (!markupId || !this.projectedMap.has(markupId)) return false;
     const others = entry.ops.filter((op) => op.type !== 'response.create' && op.type !== 'issue.create');
     if (raised && others.some((op) => op.entityId === raised.entityId)) return false;
-    const rebuilt = others.length ? buildRetryOps(others, this.confirmed, this.view, this.newId, this.clock()) : [];
+    const rebuilt = others.length ? buildRetryOps(others, this.view, this.newId, this.clock()) : [];
     if (!rebuilt) return false;
     const queued = this.pending.length;
     try {
@@ -1485,11 +1484,10 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (diff.contentGroups.length > 0) {
       const viewRec = own(this.view.markups, before.id);
       if (viewRec && !viewRec.deleted) {
-        const confRec = own(this.confirmed.markups, before.id);
         const basedOn: Record<string, number | string> = {};
         const preOps = new Map<string, string>();
         for (const g of diff.contentGroups) {
-          basedOn[g] = baseForGroup(confRec, viewRec, g);
+          basedOn[g] = baseForGroup(viewRec, g);
           preOps.set(g, versionOf(viewRec, g).op);
         }
         const opId = this.newId();
@@ -1613,7 +1611,6 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         { kind: 'placement', entityId: newPlacementId, group: 'deleted' },
       );
     } else if (diff.geometryChanged && oldPlacement && !oldPlacement.deleted) {
-      const confPlace = own(this.confirmed.placements, oldPlacement.id);
       const preOpId = versionOf(oldPlacement, 'geometry').op;
       const opId = this.newId();
       const payload = { geometry: diff.geometryPatch, ...(byHand ? { placed: byHand } : {}) };
@@ -1625,7 +1622,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         streamId: this.streamId,
         type: 'placement.patch',
         entityId: oldPlacement.id,
-        basedOn: Object.fromEntries(groups.map((g) => [g, baseForGroup(confPlace, oldPlacement, g)])),
+        basedOn: Object.fromEntries(groups.map((g) => [g, baseForGroup(oldPlacement, g)])),
         payload,
         clientTime: now,
       });
@@ -1920,21 +1917,18 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       if (spec.type === 'markup.patch') {
         const viewRec = own(simView.markups, spec.entityId);
         if (!viewRec || viewRec.deleted) return null;
-        const confRec = own(this.confirmed.markups, spec.entityId);
         basedOn = {};
-        for (const g of spec.groups) basedOn[g] = baseForGroup(confRec, viewRec, g);
+        for (const g of spec.groups) basedOn[g] = baseForGroup(viewRec, g);
       } else if (spec.type === 'placement.patch') {
         const viewRec = own(simView.placements, spec.entityId);
         if (!viewRec || viewRec.deleted) return null;
-        const confRec = own(this.confirmed.placements, spec.entityId);
         basedOn = {};
-        for (const g of spec.groups) basedOn[g] = baseForGroup(confRec, viewRec, g);
+        for (const g of spec.groups) basedOn[g] = baseForGroup(viewRec, g);
       } else if (spec.type === 'issue.patch') {
         const viewRec = own(simView.issues, spec.entityId);
         if (!viewRec || viewRec.deleted) return null;
-        const confRec = own(this.confirmed.issues, spec.entityId);
         basedOn = {};
-        for (const g of spec.groups) basedOn[g] = baseForGroup(confRec, viewRec, g);
+        for (const g of spec.groups) basedOn[g] = baseForGroup(viewRec, g);
       }
 
       const op = this.historyOp(spec, opId, basedOn, now);
@@ -2310,7 +2304,11 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       alreadyApplied.add(rec.createdBy);
       for (const v of Object.values(rec.versions)) alreadyApplied.add(v.op);
     }
-    for (const id of alreadyApplied) this.confirmedOpIds.add(id);
+    // What was known before is dropped: a server put back to a backup may be sent one of those
+    // operations again, and its event must then be applied. An undo or redo still waiting keeps its
+    // own, which later changes may have left nothing in the snapshot to show.
+    const awaited = this.pendingUndos.flatMap((d) => [...d.opIds]).filter((id) => this.confirmedOpIds.has(id));
+    this.confirmedOpIds = new Set([...alreadyApplied, ...awaited]);
     this.dropAppliedFromInbox();
 
     // Drop any pending ops that are already reflected in the snapshot.
@@ -2353,6 +2351,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   private handleReject(msg: Extract<ServerMessage, { type: 'reject' }>): void {
     const opIdSet = new Set(msg.opIds);
     for (const id of msg.opIds) this.inFlightOpIds.delete(id);
+    // A refusal of what is already saved says nothing about it, such as of a copy resent with
+    // different content while the first sending was still being committed. What was built on it stands.
+    if (msg.opIds.every((id) => this.confirmedOpIds.has(id))) {
+      void this.flush();
+      return;
+    }
 
     const matchingPending = this.pending.filter((o) => opIdSet.has(o.opId));
     this.pending = this.pending.filter((o) => !opIdSet.has(o.opId));

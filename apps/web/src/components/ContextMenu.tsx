@@ -28,6 +28,8 @@ export interface ContextMenuState {
   items: MenuEntry[];
   /** A long flat list (no submenus) that scrolls when taller than the window. */
   scroll?: boolean;
+  /** Element to return focus to when closed by Escape or choosing an item. */
+  returnFocus?: HTMLElement | null;
 }
 
 export const SEP: MenuEntry = { sep: true };
@@ -147,12 +149,18 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
     });
   }, [menu]);
 
+  const restore = () => {
+    const target = menu.returnFocus;
+    onClose();
+    if (target?.isConnected) requestAnimationFrame(() => { if (target.isConnected) target.focus(); });
+  };
+
   useEffect(() => {
     const away = (e: Event) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') restore();
     };
     const close = () => onClose();
     // The document and window the menu is shown in (a pop-out window has its own).
@@ -170,11 +178,11 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
       win.removeEventListener('resize', close);
       win.removeEventListener('blur', close);
     };
-  }, [onClose]);
+  }, [onClose, menu.returnFocus]);
 
   return (
     <div ref={ref} className="ctx-root" style={pos} onContextMenu={(e) => e.preventDefault()}>
-      <MenuList items={menu.items} onDone={onClose} scroll={menu.scroll} />
+      <MenuList items={menu.items} onDone={restore} scroll={menu.scroll} />
     </div>
   );
 }
