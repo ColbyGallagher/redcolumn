@@ -1,8 +1,7 @@
 import type { PointerPlace } from '@nb/sync';
 import { useEffect } from 'react';
-import type { AppDocument } from './facets';
 import { PointerSender, RemoteCursors, type DrawnCursor } from './cursors';
-import { ReviewDocument } from './ReviewDocument';
+import type { ReviewDocument } from './ReviewDocument';
 import { settings } from '../settings/settings';
 import type { TileViewer } from '../viewer/TileViewer';
 
@@ -171,10 +170,10 @@ export function attachLiveCursors(viewer: TileViewer, canvas: HTMLCanvasElement,
   };
 }
 
-/** Live cursors for a pane showing `store`, when that is a document on a server. */
-export function useLiveCursors(viewer: TileViewer | undefined, store: AppDocument | undefined): void {
+/** Live cursors for a pane, while it shows a document on a server. */
+export function useLiveCursors(viewer: TileViewer | undefined, doc: ReviewDocument | undefined): void {
   useEffect(() => {
-    if (!viewer || !(store instanceof ReviewDocument)) return;
-    return attachLiveCursors(viewer, viewer.element, store);
-  }, [viewer, store]);
+    if (!viewer || !doc) return;
+    return attachLiveCursors(viewer, viewer.element, doc);
+  }, [viewer, doc]);
 }
