@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import type { Readable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker, type ResourceLimits } from 'node:worker_threads';
@@ -10,6 +9,7 @@ import type { Logger } from 'pino';
 import type { BlobStore } from './blobStore.ts';
 import { isLostConnection } from './db.ts';
 import type { PdfWorkerData, PdfWorkerResult } from './pdfWorker.ts';
+import { installedPdfiumWasmPath } from './pdfiumInstalled.ts';
 import type { Database } from './schema.ts';
 
 export const PDF_INSPECT_JOB = 'revision.inspect_pdf';
@@ -163,14 +163,18 @@ export class InProcessJobRunner implements JobRunner {
 }
 
 let wasmBinaryPromise: Promise<ArrayBuffer> | null = null;
+let wasmPathOverride: string | null = null;
 
-/** Loads the PDFium wasm binary from `@nb/pdf-core`'s dependency tree once per process. */
+/** Names the PDFium wasm file, for a server that has no `@nb/pdf-core` dependency tree to find it in. */
+export function setPdfiumWasmPath(path: string): void {
+  wasmPathOverride = path;
+  wasmBinaryPromise = null;
+}
+
+/** Loads the PDFium wasm binary once per process. */
 export function loadPdfiumWasm(): Promise<ArrayBuffer> {
   wasmBinaryPromise ??= (async () => {
-    const pdfCoreUrl = import.meta.resolve('@nb/pdf-core/inspect');
-    const requireFromPdfCore = createRequire(pdfCoreUrl);
-    const wasmPath = requireFromPdfCore.resolve('@embedpdf/pdfium/pdfium.wasm');
-    const buf = await readFile(wasmPath);
+    const buf = await readFile(wasmPathOverride ?? installedPdfiumWasmPath());
     return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   })();
   return wasmBinaryPromise;

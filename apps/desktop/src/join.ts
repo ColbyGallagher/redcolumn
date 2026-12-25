@@ -8,7 +8,8 @@
  * tokens stay here: the page is given only a `JoinView`. Nothing here is logged, and no error
  * leaves here.
  */
-import { AnswerTooLong, readJson, ANSWER_BYTES } from './answer';
+import { readAnswer } from './answer';
+import { SignInClosed } from './loopback';
 import { sendDirect, type DirectTokens } from './directSignIn';
 import { parseHostBlock, shownText } from './hostBlock';
 import { parseJoinLink, type JoinLink, type JoinLinkResult } from './joinLink';
@@ -286,14 +287,12 @@ export class JoinFlow {
     }
   }
 
-  private async send(session: Session, path: string, init: RequestInit = {}, limit = ANSWER_BYTES): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
+  private async send(session: Session, path: string, init: RequestInit = {}, limit?: number): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
     try {
       const res = await session.trial!.send(path, { ...init, signal: AbortSignal.timeout(ANSWER_MS) });
-      const body = (await readJson(res, limit).catch((err: unknown) => {
-        if (err instanceof AnswerTooLong) throw err;
-        return null;
-      })) as Record<string, unknown> | null;
-      return { status: res.status, body };
+      let long = false;
+      const body = await readAnswer(res, limit, () => (long = true));
+      return long ? null : { status: res.status, body };
     } catch {
       return null;
     }
@@ -555,7 +554,9 @@ export class JoinFlow {
     let origin: string;
     try {
       ({ origin } = await session.trial!.keep({ name: session.name ?? null, ...(tokens ? { tokens } : {}) }));
-    } catch {
+    } catch (err) {
+      // Signed out or removed meanwhile, which ended the session: trying again saves no sign-in.
+      if (err instanceof SignInClosed) session.accepted = { projectId };
       this.view = { step: 'save', computer, project: invite!.project, problem: 'not-saved' };
       return;
     }

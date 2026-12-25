@@ -23255,6 +23255,10 @@ msgid "Request failed ({code})."
 msgstr "Falha no pedido ({code})."
 
 #: apps/web/src/connect/authErrors.ts
+msgid "Sign-in could not be saved on this computer, so you are not signed in. Check that the disk is not full, then try again."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "Single sign-on could not be verified. Try again or ask an administrator."
 msgstr ""
 

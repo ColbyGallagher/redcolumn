@@ -1,27 +1,31 @@
+/** Far longer than any answer to a sign-in or a refresh. */
+const MAX_ANSWER_BYTES = 64 * 1024;
+
 /**
- * Reading an answer from another computer. A time limit does not stop it from being enormous, so no
- * more than a stated number of bytes is ever taken in.
+ * The JSON object a server answered with, read no further than `max` bytes. Null for anything
+ * else: a longer answer, one cut off, or one that is not an object. `tooLong` is told of a longer
+ * one, for a caller that counts it as no answer at all.
  */
-
-/** Far more than a /config.json, an invite or a sign-in answer needs. */
-export const ANSWER_BYTES = 256 * 1024;
-
-export class AnswerTooLong extends Error {}
-
-/** The answer as JSON. Throws when it is longer than `max` bytes, dropping the connection, or is not JSON. */
-export async function readJson(res: Response, max = ANSWER_BYTES): Promise<unknown> {
-  const reader = res.body?.getReader();
-  const pieces: Uint8Array[] = [];
+export async function readAnswer(res: Response, max = MAX_ANSWER_BYTES, tooLong?: () => void): Promise<Record<string, unknown> | null> {
+  if (!res.body) return null;
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
   let length = 0;
-  for (;;) {
-    const piece = await reader?.read();
-    if (!piece || piece.done) break;
-    length += piece.value.byteLength;
-    if (length > max) {
-      void reader!.cancel().catch(() => undefined);
-      throw new AnswerTooLong('The answer is too long.');
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > max) {
+        void reader.cancel().catch(() => undefined);
+        tooLong?.();
+        return null;
+      }
+      chunks.push(value);
     }
-    pieces.push(piece.value);
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
   }
-  return JSON.parse(new TextDecoder().decode(Buffer.concat(pieces))) as unknown;
 }
