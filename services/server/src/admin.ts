@@ -20,7 +20,7 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 
 /** A refusal a caller can tell apart without reading the message. */
 export class AdminError extends Error {
-  readonly code: 'output_not_empty' | 'backup_invalid' | 'backup_newer' | 'verification_failed';
+  readonly code: 'output_not_empty' | 'backup_invalid' | 'backup_newer' | 'verification_failed' | 'files_missing';
   constructor(code: AdminError['code'], message: string) {
     super(message);
     this.name = 'AdminError';
@@ -444,6 +444,16 @@ async function collectRowCounts(db: Queryable): Promise<Record<string, number>> 
   return rowCounts;
 }
 
+interface AssetRow {
+  project_id: string;
+  sha256: string;
+  size_bytes: string;
+  storage_key: string;
+}
+const ASSETS_SQL = 'SELECT project_id, sha256, size_bytes::text, storage_key FROM assets ORDER BY project_id, sha256';
+/** Where an asset's file is, relative to the blob folder. */
+const assetKey = (row: AssetRow) => row.storage_key?.trim() || `projects/${row.project_id}/${row.sha256}`;
+
 export async function runBackup(options: {
   databaseUrl: string;
   pool: pg.Pool;
@@ -452,8 +462,14 @@ export async function runBackup(options: {
   /** Folder holding pg_dump and pg_restore. Without it they are found on `PATH`. */
   pgBinDir?: string;
   execPgDump?: PgDumpExecutor;
+  /**
+   * `false` lists and hashes the stored files where they are, for a caller that reads them from
+   * `blobDir` itself: they never change once written. Files still being uploaded are left out, and
+   * the backup is refused if a file the database lists is missing or is not what it lists.
+   */
+  copyBlobs?: boolean;
 }): Promise<BackupManifest> {
-  const { databaseUrl, pool, blobDir, outDir } = options;
+  const { databaseUrl, pool, blobDir, outDir, copyBlobs = true } = options;
   const execPgDump = options.execPgDump ?? defaultExecPgDump;
 
   await mkdir(outDir, { recursive: true, mode: 0o700 });
@@ -466,6 +482,7 @@ export async function runBackup(options: {
   // all observe the exact same point-in-time database state even under concurrent writes.
   const appliedMigrations: string[] = [];
   let rowCounts: Record<string, number> = {};
+  let listed: AssetRow[] = [];
   const dumpPath = join(outDir, DATABASE_DUMP_FILENAME);
   const client = await pool.connect();
   // A connection lost while pg_dump runs would otherwise be an uncaught error; the next query fails.
@@ -486,6 +503,7 @@ export async function runBackup(options: {
       for (const row of rows.rows) appliedMigrations.push(row.version);
     }
     rowCounts = await collectRowCounts(client);
+    if (!copyBlobs && rowCounts.assets !== undefined) listed = (await client.query<AssetRow>(ASSETS_SQL)).rows;
 
     // Keep the snapshot transaction open until pg_dump completes.
     await execPgDump(databaseUrl, dumpPath, { snapshotId, binDir: options.pgBinDir });
@@ -499,16 +517,31 @@ export async function runBackup(options: {
   }
   const dumpHash = await hashFileSha256(dumpPath);
 
-  const blobRelPaths = await collectBlobFiles(blobDir);
+  const stored = await collectBlobFiles(blobDir);
+  // `uploads/` holds files that are still arriving.
+  const blobRelPaths = copyBlobs ? stored : stored.filter((path) => !path.startsWith('uploads/'));
   const blobsRoot = join(outDir, BLOBS_SUBDIR);
   const blobs: BackupBlobEntry[] = [];
   for (const relPath of blobRelPaths) {
     const src = safeResolveUnder(blobDir, relPath);
-    const dst = safeResolveUnder(blobsRoot, relPath);
-    await mkdir(dirname(dst), { recursive: true, mode: 0o700 });
-    await copyFile(src, dst, fsConstants.COPYFILE_EXCL);
-    const digest = await hashFileSha256(dst);
+    let read = src;
+    if (copyBlobs) {
+      read = safeResolveUnder(blobsRoot, relPath);
+      await mkdir(dirname(read), { recursive: true, mode: 0o700 });
+      await copyFile(src, read, fsConstants.COPYFILE_EXCL);
+    }
+    const digest = await hashFileSha256(read);
     blobs.push({ path: relPath, sha256: digest.sha256, sizeBytes: digest.sizeBytes });
+  }
+
+  // A backup that `runRestore` would refuse must not be taken for one.
+  const found = new Map(blobs.map((blob) => [blob.path, blob]));
+  const missing = listed.filter((row) => {
+    const blob = found.get(assetKey(row));
+    return blob?.sha256 !== row.sha256 || blob.sizeBytes !== Number(row.size_bytes);
+  });
+  if (missing.length > 0) {
+    throw new AdminError('files_missing', `${missing.length} file(s) the database lists are missing or damaged`);
   }
 
   const manifest: BackupManifest = {
@@ -668,16 +701,11 @@ export async function runVerify(options: {
 
   let assetsChecked = 0;
   if (rowCounts.assets !== undefined) {
-    const assetRows = await pool.query<{
-      project_id: string;
-      sha256: string;
-      size_bytes: string;
-      storage_key: string;
-    }>('SELECT project_id, sha256, size_bytes::text, storage_key FROM assets ORDER BY project_id, sha256');
+    const assetRows = await pool.query<AssetRow>(ASSETS_SQL);
 
     for (const row of assetRows.rows) {
       assetsChecked += 1;
-      const relKey = row.storage_key?.trim() || `projects/${row.project_id}/${row.sha256}`;
+      const relKey = assetKey(row);
       let fullPath: string;
       try {
         fullPath = safeResolveUnder(blobDir, relKey);

@@ -140,6 +140,8 @@ export interface PruneOptions {
    * them; after a crash, those of them no longer in the folder are not `gone` but its own removals.
    */
   onRemove?: (names: string[]) => Promise<void>;
+  /** Reads and reports, and removes nothing: for when a person has to decide something first. */
+  reportOnly?: boolean;
 }
 
 /**
@@ -222,7 +224,7 @@ export function pruneBackups(repo: BackupRepo, options: PruneOptions): Promise<P
     // after writing finds one gone by then; later it is `incomplete`, and its next backup writes it again.
     const unknown = entries.filter((entry) => isSnapshotName(entry) && !known.has(entry));
     const result = { snapshotsRemoved: [] as string[], objectsRemoved: 0, objectsKept: true, unreadable, gone, unknown, incomplete };
-    if (strangeFolder || unknown.length > 0) return result;
+    if (options.reportOnly || strangeFolder || unknown.length > 0) return result;
 
     const keep = backupsToKeep(restorable, retention);
     // By the order they were made: a clock that was wrong and is right again would else remove all but one.

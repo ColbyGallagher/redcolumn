@@ -99,7 +99,10 @@ export async function ensureFolder(io: BackupIo, path: string) {
   } catch (err) {
     if (errno(err) !== 'EEXIST') throw toBackupError(err);
   }
-  if (!(await lstatOrNull(io, path))?.isDirectory()) throw new BackupError('folder_not_ours');
+  const info = await lstatOrNull(io, path);
+  // Gone again at once: the drive, not something in the way.
+  if (!info) throw new BackupError('folder_unreachable');
+  if (!info.isDirectory()) throw new BackupError('folder_not_ours');
 }
 
 /**

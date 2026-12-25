@@ -34,6 +34,8 @@ export interface WriteOptions {
   beforeSnapshot?: (name: string) => Promise<void>;
   partBytes?: number;
   snapshotMaxBytes?: number;
+  /** Told how many of the new objects are written. */
+  onProgress?: (done: number, total: number) => void;
 }
 
 export interface WriteResult {
@@ -143,13 +145,23 @@ async function writeObject(repo: BackupRepo, part: PlannedPart, fileSize: number
 /** Each object is flushed, which one at a time is slow for many small files. */
 const WRITES_AT_ONCE = 4;
 
-async function writeObjects(repo: BackupRepo, parts: (PlannedPart & { fileSize: number })[], signal?: AbortSignal) {
+async function writeObjects(
+  repo: BackupRepo,
+  parts: (PlannedPart & { fileSize: number })[],
+  signal?: AbortSignal,
+  onProgress?: WriteOptions['onProgress'],
+) {
   let next = 0;
+  let done = 0;
+  onProgress?.(0, parts.length);
   let failure: unknown;
   const worker = async () => {
     while (next < parts.length && failure === undefined) {
       const part = parts[next++]!;
-      await writeObject(repo, part, part.fileSize, signal).catch((err) => (failure ??= err));
+      await writeObject(repo, part, part.fileSize, signal).then(
+        () => onProgress?.(++done, parts.length),
+        (err) => (failure ??= err),
+      );
     }
   };
   // All have ended before this returns or throws: none goes on writing after the lock is given up.
@@ -220,7 +232,7 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     const bytesWritten = missing.reduce((sum, part) => sum + sealedSize(part.size), sealedSize(content.length));
     await checkSpace(repo, bytesWritten);
 
-    await writeObjects(repo, missing, signal);
+    await writeObjects(repo, missing, signal, options.onProgress);
 
     const name = `${stamp(now)}-${randomBytes(8).toString('hex')}`;
     const folder = join(repo.dir, SNAPSHOTS);

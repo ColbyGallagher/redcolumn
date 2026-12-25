@@ -183,13 +183,15 @@ const writeRepoFile = (io: BackupIo, folder: string, text: string) =>
  * `dir` and `repoFile`. A host restored from a backup calls this too, with the recovery key just typed,
  * and leaves the old repository as it is, since another computer may still be writing to it.
  */
-export async function createRepository({ parent, recoveryKey, io = defaultIo }: {
+export async function createRepository({ parent, recoveryKey, backupKey: hostKey, io = defaultIo }: {
   parent: string;
   recoveryKey: Buffer;
+  /** The key the host already keeps (plan 4.4). Without it a new one is made. */
+  backupKey?: Buffer;
   io?: BackupIo;
 }): Promise<BackupRepo> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const backupKey = randomBytes(KEY_BYTES);
+    const backupKey = hostKey ?? randomBytes(KEY_BYTES);
     const repoId = randomBytes(REPO_ID_BYTES);
     // Refuses a recovery key that is not one before anything is made.
     const text = buildRepoFile(backupKey, recoveryKey, repoId, randomBytes);
