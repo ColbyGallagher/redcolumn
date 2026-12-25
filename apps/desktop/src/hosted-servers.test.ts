@@ -747,6 +747,18 @@ test('identify stops reading an answer that is too long, and keeps nothing from 
   assert.ok(sent < 16, `read ${sent} pieces`);
 });
 
+test('identify adds no address that managed policy does not allow', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] });
+  const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A });
+  const server = saying({ id: A, name: 'PC', addresses: ['192.168.20.5:47321'] });
+  const policy = { presetServers: [], allowedServers: ['https://office-pc:47321'] };
+  const { servers, pinned } = await open(p.dir, { probe: net.probe, hostedFetch: server.fetch, policy });
+  await servers.identify(KEY_A);
+  assert.equal(servers.list().servers[0]!.name, 'PC');
+  assert.deepEqual(((await p.stored()).hosted as { addresses: string[] }[])[0]!.addresses, ['office-pc:47321']);
+  assert.deepEqual(pinned('192.168.20.5'), []);
+});
+
 test('identify asks nothing of an ordinary server', async (t) => {
   const p = await profile(t, { servers: ['https://review.example.com'], selectedOrigin: null });
   const server = saying({ id: A, name: 'x', addresses: [] });
