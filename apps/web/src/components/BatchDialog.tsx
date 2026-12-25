@@ -11,7 +11,7 @@ import type { SavedSignature } from '../signatures/signatures';
 import type { StampDef } from '@nb/markup';
 import { PAGE_SIZES } from '../documents/pageSizes';
 import { HeaderFooterDialog } from './HeaderFooterDialog';
-import { LtvOption, savedLtv, saveLtv, savedTsa, saveTsa, TimestampOption, tsaUrl } from './DigitalSignatures';
+import { canTimestamp, LtvOption, savedLtv, saveLtv, savedTsa, saveTsa, TimestampOption, tsaUrl } from './DigitalSignatures';
 import { recalledPassword } from '../documents/idPasswords';
 import type { SplitSpec } from '../documents/pageTools';
 import { DEFAULT_SPLIT, SplitOptions } from './SplitOptions';
@@ -95,7 +95,8 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
   const [dpi, setDpi] = useState(from?.kind === 'ocr' ? from.dpi : 200);
   const [printContent, setPrintContent] = useState<'all' | 'document' | 'markups'>(from?.kind === 'print' ? from.content : 'all');
   const [format, setFormat] = useState<'csv' | 'xml' | 'pdf'>(from?.kind === 'summary' ? from.format : 'csv');
-  const [stamp, setStamp] = useState(from?.kind === 'stamp' ? { stampId: from.stampId, position: from.position, pages: from.pages, width: from.width } : { stampId: stamps[0]?.id ?? '', position: 'topRight' as Corner | 'center', pages: 'first' as 'all' | 'first' | 'last', width: 180 });
+  // A step imported from elsewhere may name a stamp or Digital ID this device does not have: the user picks one.
+  const [stamp, setStamp] = useState(from?.kind === 'stamp' ? { stampId: stamps.some((s) => s.id === from.stampId) ? from.stampId : '', position: from.position, pages: from.pages, width: from.width } : { stampId: stamps[0]?.id ?? '', position: 'topRight' as Corner | 'center', pages: 'first' as 'all' | 'first' | 'last', width: 180 });
   const [hf, setHf] = useState<HeaderFooterSpec | null>(from?.kind === 'headerFooter' ? from.spec : null);
   const [hfOpen, setHfOpen] = useState(false);
   const [margins, setMargins] = useState(from?.kind === 'crop' ? { top: from.margins.top / 72, right: from.margins.right / 72, bottom: from.margins.bottom / 72, left: from.margins.left / 72 } : { top: 0.5, right: 0.5, bottom: 0.5, left: 0.5 });
@@ -106,11 +107,12 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
     if (from?.kind === 'sign') {
       const { timestampUrl: _, ltv: __, ...rest } = from.sign;
       const id = ids.find((i) => i.id === rest.idId);
-      return { ...rest, password: rest.password || (id && !id.token && recalledPassword(id.id)) || '' };
+      if (!id) return { ...rest, idId: '', password: '' };
+      return { ...rest, password: rest.password || (!id.token && recalledPassword(id.id)) || '' };
     }
     return { idId: ids[0]?.id ?? '', password: (ids[0] && !ids[0].token && recalledPassword(ids[0].id)) || '', reason: msg('I am approving this document'), location: '', certify: 0, imageId: null, placement: 'bottomRight', page: 'first' };
   });
-  const [tsa, setTsa] = useState(() => (from?.kind === 'sign' ? { on: !!from.sign.timestampUrl, url: from.sign.timestampUrl ?? savedTsa().url } : savedTsa()));
+  const [tsa, setTsa] = useState(() => (from?.kind === 'sign' ? { on: canTimestamp() && !!from.sign.timestampUrl, url: from.sign.timestampUrl ?? savedTsa().url } : savedTsa()));
   const [ltv, setLtv] = useState(() => (from?.kind === 'sign' ? from.sign.ltv : savedLtv()));
   const [script, setScript] = useState(() => (from?.kind === 'script' ? { name: from.name, source: from.source } : scripts[0] ? { name: scripts[0].name, source: scripts[0].source } : { name: SCRIPT_EXAMPLES[0]!.name, source: SCRIPT_EXAMPLES[0]!.source }));
   const [keepRevisions, setKeepRevisions] = useState(true);
@@ -155,8 +157,11 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
   const ordered = files.filter((f) => chosen.includes(f.id)).map((f) => f.id);
   const card = ids.find((i) => i.id === sign.idId)?.token;
   const scriptError = kind === 'script' ? parseScript(script.source).errors[0] : undefined;
+  const knownStamp = stamps.some((s) => s.id === stamp.stampId);
+  const knownId = ids.some((i) => i.id === sign.idId);
+  const missingPicture = !!sign.imageId && !pictures.some((p) => p.id === sign.imageId);
   // A step's Sign & Seal password is asked for when the sequence runs (it is never saved).
-  const ready = kind === 'stamp' ? !!stamp.stampId : kind === 'headerFooter' ? !!hf : kind === 'sign' ? !!sign.idId && (!!step || !!card?.pinPad || !!sign.password) : kind === 'script' ? !!script.source.trim() && !scriptError : true;
+  const ready = kind === 'stamp' ? knownStamp : kind === 'headerFooter' ? !!hf : kind === 'sign' ? knownId && !missingPicture && (!!step || !!card?.pinPad || !!sign.password) : kind === 'script' ? !!script.source.trim() && !scriptError : true;
   const enough = step ? ready : (kind === 'link' ? ordered.length >= 2 : ordered.length >= 1) && ready;
 
   if (hfOpen)
@@ -188,13 +193,8 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
         onSubmit={(e) => {
           e.preventDefault();
           if (!enough || running) return;
-          if (step) {
-            if (kind === 'sign') {
-              saveTsa(tsa);
-              saveLtv(ltv);
-            }
-            return step.onPick(command());
-          }
+          // A step's time stamp server stays with the step: it does not become the one signing starts from.
+          if (step) return step.onPick(command());
           // The Command select offers every Bulk kind, so Run is where the kinds a host refuses are stopped.
           const refused = commandPolicy(`batch.${kind}`).disabledReason;
           if (refused) return void alert(refused);
@@ -295,6 +295,11 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                 <label className="row">
                   {msg('Stamp')}
                   <select value={stamp.stampId} onChange={(e) => setStamp({ ...stamp, stampId: e.target.value })}>
+                    {!knownStamp && (
+                      <option value="" disabled>
+                        {msg('Choose a stamp…')}
+                      </option>
+                    )}
                     {stamps.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
@@ -381,6 +386,11 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                     setSign({ ...sign, idId: e.target.value, password: (next && !next.token && recalledPassword(next.id)) || '' });
                   }}
                 >
+                    {!knownId && ids.length > 0 && (
+                      <option value="" disabled>
+                        {msg('Choose a Digital ID…')}
+                      </option>
+                    )}
                     {ids.map((id) => (
                       <option key={id.id} value={id.id}>
                         {id.name}
@@ -410,6 +420,11 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                   {msg('Seal')}
                   <select value={sign.imageId ?? ''} onChange={(e) => setSign({ ...sign, imageId: e.target.value || null })}>
                     <option value="">{msg('None (name and date)')}</option>
+                    {missingPicture && (
+                      <option value={sign.imageId!} disabled>
+                        {msg('Not on this device: choose another')}
+                      </option>
+                    )}
                     {pictures.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name || (p.kind === 'initials' ? msg('Initials') : msg('Signature'))}

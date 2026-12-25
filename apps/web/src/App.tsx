@@ -4375,6 +4375,12 @@ export function App() {
               fail(id, err);
             }
           }
+          // With one file (the others failed, here or at an earlier step) there is nothing to link to:
+          // going on would only remove the links an earlier run made.
+          if (files.length < 2) {
+            for (const f of files) onResult({ fileId: f.fileId, name: f.name, ok: false, message: msg('Auto-Link Sheets needs at least two files: no links were changed.') });
+            return;
+          }
           progress(spec.fileIds.length, spec.fileIds.length, 'Finding references');
           const links = crossFileLinks(files);
           const now = Date.now();

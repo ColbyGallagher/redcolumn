@@ -16,6 +16,8 @@ Every Bulk command can be a step, including:
 
 A **Sign & Seal** step keeps the Digital ID and the signature's options, but never its password: you type it each time you run the sequence.
 
+**Run** stays off, with the reason beside it, when a step needs something this device does not have (a Digital ID, stamp or seal picture, or the desktop app for a time stamp): open the step with **Change…** and choose again. A step that uses a time stamp server shows its host name in the list of steps.
+
 ## Run it
 
 1. Tick the files, or use **Choose…** for all files, a [Set](#sets) or a File Access group. The document in front is ticked to start with.

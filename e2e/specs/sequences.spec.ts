@@ -149,6 +149,79 @@ test.describe('bulk scripts, copies and sequences', () => {
     await expect(s.locator('.sequence-step-name')).toHaveText(['OCR · 150 dpi', 'Flatten']);
   });
 
+  test('a Sign & Seal step starts with a blank password, even after one was just used', async ({ app }) => {
+    await app.cmd('tools.digitalIds');
+    const ids = app.page.locator('.modal.digital-ids');
+    await ids.getByLabel('Name').fill('E2E Signer');
+    await ids.getByLabel('Password').fill('e2e-password');
+    await ids.getByLabel('Again').fill('e2e-password');
+    await ids.getByRole('button', { name: 'Create' }).click();
+    await expect(ids.locator('.id-list li')).toHaveCount(1, { timeout: 30_000 });
+    await ids.getByRole('button', { name: 'Close' }).click();
+
+    await app.cmd('batch.sequences');
+    const s = sequences(app);
+    await s.getByRole('button', { name: 'New', exact: true }).click();
+    await s.getByLabel('Add a step').selectOption({ label: 'Sign & Seal' });
+    await bulkDialog(app).getByRole('button', { name: 'Add step' }).click();
+    const password = s.getByLabel('Password for E2E Signer');
+    const run = s.getByRole('button', { name: 'Run on 1 file' });
+    await expect(password).toHaveValue('');
+    await expect(run).toBeDisabled();
+    await expect(s.locator('.sequence-run-hint')).toHaveText('Type each password or PIN to run.');
+    // Used once, the password is remembered for signing by hand, but not filled in here.
+    await password.fill('e2e-password');
+    await run.click();
+    await expect(s.locator('.sequence-log > p')).toHaveText('Done: 1 succeeded.', { timeout: 60_000 });
+    await s.getByRole('button', { name: 'Back' }).click();
+    await expect(password).toHaveValue('');
+    await expect(run).toBeDisabled();
+  });
+
+  test('a step naming a Digital ID and a stamp this device does not have cannot be run or saved until others are chosen', async ({ app }) => {
+    await app.cmd('batch.sequences');
+    const s = sequences(app);
+    const importSteps = (name: string, steps: unknown[]) => s.getByLabel('Import sequences').setInputFiles({ name: 'sequences.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ name, steps })) });
+    await importSteps('Stamped elsewhere', [{ kind: 'stamp', stampId: 'someone-elses-stamp' }]);
+    const run = s.getByRole('button', { name: 'Run on 1 file' });
+    await expect(run).toBeDisabled();
+    await expect(s.locator('.print-error')).toHaveText('A stamp step uses a stamp that is not in your library: change the step.');
+    await s.getByRole('button', { name: 'Change Apply Stamp' }).click();
+    const d = bulkDialog(app);
+    await expect(d.getByRole('button', { name: 'Save step' })).toBeDisabled();
+    await d.getByLabel(/^Stamp/).selectOption({ index: 1 });
+    await d.getByRole('button', { name: 'Save step' }).click();
+    await expect(s.locator('.print-error')).toHaveCount(0);
+    await expect(run).toBeEnabled();
+
+    await importSteps('Signed elsewhere', [{ kind: 'sign', sign: { idId: 'someone-elses-id', timestampUrl: 'https://tsa.example/ts' } }]);
+    await expect(s.locator('.sequence-step-name')).toHaveText(['Sign & Seal · time stamp from tsa.example']);
+    await expect(run).toBeDisabled();
+    await expect(s.locator('.print-error')).toHaveText('A Sign & Seal step uses a Digital ID that is no longer on this device: change the step.');
+    await s.getByRole('button', { name: /^Change Sign & Seal/ }).click();
+    await expect(d.getByRole('button', { name: 'Save step' })).toBeDisabled();
+    // A browser cannot reach time stamp servers: the box is off, not stuck on.
+    await expect(d.getByRole('checkbox', { name: 'Trusted time stamp from' })).not.toBeChecked();
+  });
+
+  test('a sequence does not Auto-Link when an earlier step leaves only one file', async ({ app }) => {
+    // forms.pdf is 612 pt wide: 360 pt off each side leaves nothing of it, but 504 x 72 pt of plan.pdf.
+    await app.open('forms.pdf');
+    await app.cmd('batch.sequences');
+    const s = sequences(app);
+    const margins = { top: 360, right: 360, bottom: 360, left: 360 };
+    await s.getByLabel('Import sequences').setInputFiles({ name: 'sequences.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ name: 'Crop and link', steps: [{ kind: 'crop', margins }, { kind: 'link' }] })) });
+    await s.getByLabel('Choose the files of a set or group').selectOption('none:');
+    await expect(s.locator('.sequence-run-hint')).toHaveText('Tick the files to run on.');
+    await s.getByLabel('plan.pdf').check();
+    await expect(s.locator('.sequence-run-hint')).toHaveText('Auto-Link Sheets needs at least two files.');
+    await s.getByLabel('forms.pdf').check();
+    await s.getByRole('button', { name: 'Run on 2 files' }).click();
+    await expect(s.locator('.sequence-log > p')).toHaveText('Done: 0 succeeded, 2 failed.', { timeout: 60_000 });
+    const plan = s.locator('.sequence-log .batch-results > li').filter({ hasText: 'plan.pdf' });
+    await expect(plan.locator('.sequence-steps-log > li').last()).toHaveText('✗ Auto-Link Sheets: Auto-Link Sheets needs at least two files: no links were changed.');
+  });
+
   test.afterEach(async ({ app }) => {
     expect(app.errors).toEqual([]);
   });

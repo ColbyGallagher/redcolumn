@@ -11,6 +11,7 @@ import { updateWorkspace, useWorkspace, type SavedScript } from '../workspace/pr
 import { BATCH_KINDS, batchLabel, WRITES, type BatchCommand, type BatchKind } from '../batch/commands';
 import { describeStep, forSaving, readSavedSequences, readSequencesFile, sequencesFile, type Sequence, type SequenceLog } from '../batch/sequence';
 import { BatchDialog, BatchFiles } from './BatchDialog';
+import { canTimestamp } from './DigitalSignatures';
 import { commandPolicy } from '../commands/commandPolicy';
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `q${Date.now()}${Math.random()}`);
@@ -61,7 +62,25 @@ export function SequencesDialog({ files, sets, groups, selected, stamps, ids, pi
   const needPassword = signIds.filter((x) => x.record && !x.record.token?.pinPad);
   const missingId = signIds.some((x) => !x.record);
   const refused = editing.steps.map((s) => commandPolicy(`batch.${s.kind}`).disabledReason).find(Boolean);
-  const canRun = editing.steps.length > 0 && ordered.length > 0 && !missingId && needPassword.every((x) => passwords[x.id]) && !refused && (!editing.steps.some((s) => s.kind === 'link') || ordered.length >= 2);
+  // What a step needs and this device does not have (an imported sequence, or one saved before it was removed).
+  const problem = missingId
+    ? msg('A Sign & Seal step uses a Digital ID that is no longer on this device: change the step.')
+    : editing.steps.some((s) => s.kind === 'stamp' && !stamps.some((x) => x.id === s.stampId))
+      ? msg('A stamp step uses a stamp that is not in your library: change the step.')
+      : editing.steps.some((s) => s.kind === 'sign' && s.sign.imageId && !pictures.some((p) => p.id === s.sign.imageId))
+        ? msg('A Sign & Seal step uses a seal picture that is not on this device: change the step.')
+        : !canTimestamp() && editing.steps.some((s) => s.kind === 'sign' && s.sign.timestampUrl)
+          ? msg('A Sign & Seal step asks for a time stamp, which needs the desktop app: change the step.')
+          : refused;
+  // What is left to do before Run.
+  const hint = !ordered.length
+    ? msg('Tick the files to run on.')
+    : ordered.length < 2 && editing.steps.some((s) => s.kind === 'link')
+      ? msg('Auto-Link Sheets needs at least two files.')
+      : needPassword.some((x) => !passwords[x.id])
+        ? msg('Type each password or PIN to run.')
+        : null;
+  const canRun = editing.steps.length > 0 && !problem && !hint;
 
   const writeAll = (list: Sequence[]) => updateWorkspace((w) => ({ ...w, sequences: list.map(forSaving).sort((a, b) => a.name.localeCompare(b.name)) }));
   const save = () => writeAll([...saved.filter((s) => s.id !== editing.id), editing]);
@@ -280,8 +299,8 @@ export function SequencesDialog({ files, sets, groups, selected, stamps, ids, pi
                   <input type="password" autoComplete="off" value={passwords[id] ?? ''} onChange={(e) => setPasswords({ ...passwords, [id]: e.target.value })} />
                 </label>
               ))}
-              {missingId && <p className="print-error">{msg('A Sign & Seal step uses a Digital ID that is no longer on this device: change the step.')}</p>}
-              {refused && <p className="print-error">{refused}</p>}
+              {problem && <p className="print-error">{problem}</p>}
+              {!problem && hint && editing.steps.length > 0 && <p className="print-hint sequence-run-hint">{hint}</p>}
               <div className="actions">
                 <span className="spacer" />
                 <button type="button" className="btn" onClick={onClose}>

@@ -257,6 +257,10 @@ msgstr "Appliquer aux pages…"
 msgid "Arc (3-point)"
 msgstr "Arc (3 points)"
 
+#: apps/web/src/App.tsx
+msgid "Auto-Link Sheets needs at least two files: no links were changed."
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts
 msgid "Auto-size Text Box"
 msgstr "Ajuster automatiquement la zone de texte"
@@ -3112,6 +3116,10 @@ msgid "recoverable"
 msgstr ""
 
 #: apps/web/src/batch/sequence.ts
+msgid "time stamp from {host}"
+msgstr ""
+
+#: apps/web/src/batch/sequence.ts
 msgid "{dpi} dpi"
 msgstr ""
 
@@ -5212,6 +5220,14 @@ msgid "Change…"
 msgstr "Modifier…"
 
 #: apps/web/src/components/BatchDialog.tsx
+msgid "Choose a Digital ID…"
+msgstr ""
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Choose a stamp…"
+msgstr ""
+
+#: apps/web/src/components/BatchDialog.tsx
 msgid "Choose the files of a set or group"
 msgstr "Choisir les fichiers d’un jeu ou d’un groupe"
 
@@ -5310,6 +5326,10 @@ msgstr "Marquages uniquement"
 #: apps/web/src/components/BatchDialog.tsx
 msgid "None (name and date)"
 msgstr "Aucun (nom et date)"
+
+#: apps/web/src/components/BatchDialog.tsx
+msgid "Not on this device: choose another"
+msgstr ""
 
 #: apps/web/src/components/BatchDialog.tsx
 msgid "One report of every markup in the files, with the file each is in: a CSV table, XML, or a PDF summary."
@@ -17957,11 +17977,27 @@ msgid "; left out {dropped, plural, one {# step} other {# steps}} that could not
 msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx
+msgid "A Sign & Seal step asks for a time stamp, which needs the desktop app: change the step."
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
 msgid "A Sign & Seal step uses a Digital ID that is no longer on this device: change the step."
 msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx
+msgid "A Sign & Seal step uses a seal picture that is not on this device: change the step."
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "A stamp step uses a stamp that is not in your library: change the step."
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
 msgid "Add a step"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Auto-Link Sheets needs at least two files."
 msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx
@@ -18034,6 +18070,14 @@ msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx apps/web/src/review/releaseWorkflow.ts
 msgid "Stopped"
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Tick the files to run on."
+msgstr ""
+
+#: apps/web/src/components/SequencesDialog.tsx
+msgid "Type each password or PIN to run."
 msgstr ""
 
 #: apps/web/src/components/SequencesDialog.tsx

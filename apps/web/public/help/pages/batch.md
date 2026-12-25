@@ -43,10 +43,10 @@ To run several of these one after another, and save the list to run again, use {
 
 ## Long jobs
 
-OCR, Compare and Overlay, the Bulk commands, sequences, Flatten and the other Document processing commands run as **jobs**. You can keep working while they run.
+OCR, Compare and Overlay, the Bulk commands, sequences, Flatten and the other Document processing commands run as **jobs**. You can keep working while they run, except during a sequence: its window stays open over the drawing until it ends or you click **Cancel**.
 
 - The jobs bar, at the bottom left, shows each job: what it is doing, how many of how many are done, and about how long is left.
 - Long jobs run **one at a time**. A job started while another runs shows **Waiting…** and starts when the one before it ends.
 - **Cancel** on a job stops it. A job still waiting is removed and does nothing. A running bulk job or sequence stops at the next file and keeps the files it already finished. **Cancel all** stops every job.
 
-> **Tip:** You can keep working while a batch runs. Progress shows at the bottom of the screen.
+> **Tip:** Progress shows at the bottom of the screen while a job runs.
