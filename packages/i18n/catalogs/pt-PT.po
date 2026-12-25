@@ -23395,6 +23395,10 @@ msgid "Choose the client’s register file"
 msgstr "Escolher o ficheiro de registo do cliente"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Choose the workbook to link"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Choose where the Excel workbook goes"
 msgstr "Escolher onde fica o livro do Excel"
 
@@ -29112,6 +29116,14 @@ msgstr "Guarde o registo com outro nome: o ficheiro em branco do cliente é mant
 #: apps/web/src/sheetsync/fillCopy.ts
 msgid "The client’s file is protected, so rows cannot be written into it. Unprotect the sheet and the workbook in Excel, save it, and export again."
 msgstr "O ficheiro do cliente está protegido, pelo que não é possível escrever linhas nele. Desproteja a folha e o livro no Excel, guarde-o e exporte novamente."
+
+#: apps/web/src/sheetsync/targets.ts
+msgid "The workbook changed while it was being updated. It is tried again shortly."
+msgstr ""
+
+#: apps/web/src/sheetsync/targets.ts
+msgid "The workbook could not be read, so your own sheets in it could not be kept. Try again."
+msgstr ""
 
 #: apps/web/src/sheetsync/useSheetSync.ts
 msgid "Could not create the workbook."
