@@ -14,11 +14,11 @@ import { defaultIo, lstatOrNull, type BackupIo } from './backup-io';
 import { isSnapshotName, manifestFiles, MANIFEST_FILE, type BackupKind, type ManifestFile, type Part } from './backup-manifest';
 import { DEFAULT_RETENTION, neededObjects, pruneBackups, removeLeftovers, removeSnapshot } from './backup-prune';
 import {
-  fileProblem, isWithin, listBackups, readFileParts, readSnapshot, snapshotEntries, verifyBackups,
+  fileProblem, isWithin, listBackups, readFileParts, readSnapshot, restoreBackup, snapshotEntries, verifyBackups,
   type BackupInfo, type VerifyResult,
 } from './backup-read';
 import { explainReason, reasonOf, RunnerError, type Reason } from './backup-reason';
-import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, type BackupRepo } from './backup-repo';
+import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, openWithRecoveryKey, type BackupRepo } from './backup-repo';
 import { verifyShare } from './backup-rotate';
 import { emptyState, reconcile, stateStore, type BackupState, type StateStore } from './backup-state';
 import { writeBackup, type WriteOptions } from './backup-write';
@@ -96,6 +96,39 @@ export type SetUpResult = BackupStatus & {
    */
   otherStores: string[];
 };
+
+/** To restore from: the folder a person chose, and the recovery key they typed. Nothing in it is changed. */
+export interface RestoreSource {
+  folder: string;
+  recoveryKey: Buffer;
+}
+
+/** One host's backups among those in the chosen folder, known by its folder's name. */
+export interface RestorableStore {
+  id: string;
+  backups: BackupInfo[];
+}
+
+export interface ExtractRequest extends RestoreSource {
+  store: string;
+  /** The backup's name. */
+  name: string;
+  /** A new folder, which gets what `runRestore` takes. */
+  outDir: string;
+}
+
+export interface Extracted {
+  createdAt: string;
+  settings: Record<string, string>;
+}
+
+export interface NewStoreRequest extends RestoreSource {
+  /** The one restored from: the new one goes beside it. */
+  store: string;
+  backupKey: Buffer;
+  /** The record of backups of the restored host, which is not yet the one in use. */
+  stateFile: string;
+}
 
 export type Step = 'preparing' | 'dumping' | 'encrypting' | 'cleaning' | 'checking';
 
@@ -361,6 +394,81 @@ export class BackupRunner {
       }
       return statusOfState(this.state, problem);
     });
+  }
+
+  /** A failure as a reason, about the folder the person chose. */
+  private async fromFolder<T>(folder: string, action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (err) {
+      let reason = reasonOf(err);
+      // A folder that is not there, or a drive pulled out, is not one that holds no backups.
+      if (reason.code === 'missing' && !(await lstatOrNull(this.io, folder).catch(() => null))) reason = { code: 'folder_unreachable', at: 'backup' };
+      const { code, at } = await this.explain(reason.at === 'data' ? new RunnerError(reason.code, 'data') : new RunnerError(reason.code), folder);
+      throw new RunnerError(code, err instanceof BackupError && err.at === 'destination' ? 'data' : at);
+    }
+  }
+
+  private async openStore({ folder, recoveryKey }: RestoreSource, store: string): Promise<BackupRepo> {
+    // Found by name among what the folder holds: the name is never made into a path.
+    const dir = (await findRepositories(folder, this.io)).find((found) => basename(found) === store);
+    if (!dir) throw new BackupError('missing');
+    return openWithRecoveryKey(dir, recoveryKey, this.io);
+  }
+
+  /** The backups in the folder that the recovery key opens. */
+  restorable({ folder, recoveryKey }: RestoreSource): Promise<{ stores: RestorableStore[] }> {
+    return this.exclusive(
+      () =>
+        this.fromFolder(folder, async () => {
+          const stores: RestorableStore[] = [];
+          const problems: unknown[] = [];
+          for (const dir of await findRepositories(folder, this.io)) {
+            try {
+              const repo = await openWithRecoveryKey(dir, recoveryKey, this.io);
+              stores.push({ id: basename(dir), backups: await listBackups(repo) });
+            } catch (err) {
+              problems.push(err);
+            }
+          }
+          // Another host's backups in the same folder are locked with its own key.
+          if (stores.length === 0) throw problems.find((err) => reasonOf(err).code !== 'wrong_recovery_key') ?? problems[0] ?? new BackupError('missing');
+          return { stores };
+        }),
+      async () => emptyState(),
+    );
+  }
+
+  /** Writes one backup out, checking every byte of it. On a failure nothing is left of it. */
+  extract(request: ExtractRequest, { signal }: Controls = {}): Promise<Extracted> {
+    return this.exclusive(
+      () =>
+        this.fromFolder(request.folder, async () => {
+          const repo = await this.openStore(request, request.store);
+          const { createdAt, settings } = await restoreBackup(repo, request.name, request.outDir, signal);
+          return { createdAt, settings };
+        }),
+      async () => emptyState(),
+    );
+  }
+
+  /**
+   * The store a restored host writes to (plan 7.3): a new one, never the one it came from, which the
+   * old computer may still be writing to. Its record goes where the restored host will look for it.
+   */
+  newStore({ folder, store, recoveryKey, backupKey, stateFile }: NewStoreRequest): Promise<{ folder: string }> {
+    return this.exclusive(
+      () =>
+        this.fromFolder(folder, async () => {
+          const parent = dirname((await this.openStore({ folder, recoveryKey }, store)).dir);
+          await this.refuseDataFolder(parent);
+          const repo = await createRepository({ parent, recoveryKey, backupKey, io: this.io, writer: this.writer });
+          const createdAt = this.now().toISOString();
+          await stateStore(stateFile).save({ ...emptyState(), repo: { dir: repo.dir, repoFile: repo.repoFile, createdAt } });
+          return { folder: repo.dir };
+        }),
+      async () => emptyState(),
+    );
   }
 
   /** A folder in the host's data would be lost with it, and one that holds the data would back it up beside it. */

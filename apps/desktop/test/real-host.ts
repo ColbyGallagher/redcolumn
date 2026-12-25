@@ -129,7 +129,7 @@ export async function realWorld(firstPort: number) {
       return { id, hashes };
     }
 
-    return { localAppData, paths, parts, bundle, open, sql, request, signIn, addWork };
+    return { localAppData, paths, parts, bundle, open, startProcess, sql, request, signIn, addWork };
   }
 
   async function close() {

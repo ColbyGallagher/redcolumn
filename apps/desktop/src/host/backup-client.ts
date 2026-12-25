@@ -6,7 +6,9 @@ import type { Child } from '../token-ipc';
 import type { BackupInfo, VerifyResult } from './backup-read';
 import { isResult, parseReply, type Call, type Hello, type Op } from './backup-protocol';
 import { RunnerError, type ReasonCode } from './backup-reason';
-import type { BackupStatus, Controls, Progress, RunRequest, SetUpRequest, SetUpResult } from './backup-runner';
+import type {
+  BackupStatus, Controls, Extracted, ExtractRequest, NewStoreRequest, Progress, RestorableStore, RestoreSource, RunRequest, SetUpRequest, SetUpResult,
+} from './backup-runner';
 
 /** How long a cancelled call may take to end before the process is ended: a hung share cannot be stopped otherwise. */
 export const CANCEL_GRACE_MS = 30_000;
@@ -268,6 +270,18 @@ export class BackupClient {
 
   remove(backupKey: Buffer, name: string): Promise<BackupStatus> {
     return this.call({ op: 'remove', backupKey, name });
+  }
+
+  restorable(source: RestoreSource, controls?: Controls): Promise<{ stores: RestorableStore[] }> {
+    return this.call({ op: 'restorable', ...source }, controls);
+  }
+
+  extract(request: ExtractRequest, controls?: Controls): Promise<Extracted> {
+    return this.call({ op: 'extract', ...request }, controls);
+  }
+
+  newStore(request: NewStoreRequest, controls?: Controls): Promise<{ folder: string }> {
+    return this.call({ op: 'newStore', ...request }, controls);
   }
 
   /** Ends the process if nothing is waiting for it: after a large backup it holds much memory. */
