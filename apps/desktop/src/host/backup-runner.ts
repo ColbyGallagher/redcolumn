@@ -203,6 +203,12 @@ async function badFilesIn(source: string): Promise<BadFile[]> {
   throw new RunnerError('dump_failed', 'data');
 }
 
+/** The manifest's entry for the content of each bad file. */
+export function wantedFiles(bad: BadFile[], manifest: ManifestFile[]): Map<string, ManifestFile | undefined> {
+  const listed = new Map(manifest.map((entry) => [entry.path, entry]));
+  return new Map(bad.map((file) => [file.sha256, listed.get(`blobs/${file.path}`)]));
+}
+
 /** Whether these parts read back now as the file the manifest lists. Objects that do not are noted. */
 async function readsAs(repo: BackupRepo, file: ManifestFile, parts: Part[], damaged: Set<string>, signal?: AbortSignal) {
   if (parts.reduce((sum, part) => sum + part.size, 0) !== file.sizeBytes) return false;
@@ -539,7 +545,7 @@ export class BackupRunner {
       return found;
     }
     const manifest = manifestFiles(await readFile(join(source, MANIFEST_FILE), 'utf8'));
-    const wanted = new Map(bad.map((file) => [file.sha256, manifest.find((entry) => entry.path === `blobs/${file.path}`)]));
+    const wanted = wantedFiles(bad, manifest);
     const damaged = new Set<string>();
     const tried = new Set<string>();
     const entries = new Set(await snapshotEntries(repo));

@@ -505,6 +505,40 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
     assert.deepEqual(ghostReport.nonMonotonicStreams, [ghostStreamId]);
   });
 
+  it('does not name as bad a file whose content is stored, good, under another path', async () => {
+    const blobDir = join(tempRoot, `blobs-twice-${randomUUID()}`);
+    const data = Buffer.from('%PDF-1.7 fictional sheet in two projects\n');
+    const wsId = randomUUID();
+    await handle.pool.query('INSERT INTO workspaces (id, name) VALUES ($1, $2)', [wsId, 'Northbridge']);
+    const keys: string[] = [];
+    for (const name of ['Kestrel Road', 'Heron Yard']) {
+      const projId = randomUUID();
+      const storageKey = `projects/${projId}/${sha256Hex(data)}`;
+      keys.push(storageKey);
+      await mkdir(dirname(join(blobDir, storageKey)), { recursive: true });
+      await writeFile(join(blobDir, storageKey), data);
+      await handle.pool.query('INSERT INTO projects (id, workspace_id, name) VALUES ($1, $2, $3)', [projId, wsId, name]);
+      await handle.pool.query(
+        'INSERT INTO assets (project_id, sha256, size_bytes, media_type, storage_key) VALUES ($1, $2, $3, $4, $5)',
+        [projId, sha256Hex(data), data.length, 'application/pdf', storageKey],
+      );
+    }
+    await writeFile(join(blobDir, keys[0]!), 'scribbled over');
+    const outDir = join(tempRoot, `out-${randomUUID()}`);
+    const manifest = await runBackup({
+      databaseUrl: DATABASE_URL!,
+      pool: handle.pool,
+      blobDir,
+      outDir,
+      copyBlobs: false,
+      listBadFiles: true,
+      execPgDump: async (_url, outFile) => void (await writeFile(outFile, 'PGDMP-fictional')),
+    });
+    assert.deepEqual(manifest.blobs.map((blob) => blob.path), [...keys].sort());
+    assert.deepEqual(manifest.blobs.map((blob) => blob.sha256), [sha256Hex(data), sha256Hex(data)]);
+    await assert.rejects(readFile(join(outDir, 'bad-files.json')), { code: 'ENOENT' });
+  });
+
   it('counts a stored file that cannot be read as damaged, when the files are listed in place', async () => {
     const blobDir = join(tempRoot, `blobs-unreadable-${randomUUID()}`);
     const data = Buffer.from('%PDF-1.7 fictional unreadable sheet\n');

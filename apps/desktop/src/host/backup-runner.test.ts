@@ -11,7 +11,7 @@ import { listBackups, restoreBackup, verifyBackups } from './backup-read';
 import { RunnerError } from './backup-reason';
 import { openRepository, openWithRecoveryKey } from './backup-repo';
 import { backupWarnings } from './backup-schedule';
-import { savedStatus, type BackupRunner, type Progress } from './backup-runner';
+import { savedStatus, wantedFiles, type BackupRunner, type Progress } from './backup-runner';
 import { stateStore } from './backup-state';
 import { writeBackup } from './backup-write';
 
@@ -546,6 +546,23 @@ test('clean-ups and checks that keep failing are counted', async (t) => {
 
 describe('a stored file that is damaged or gone', () => {
   const PLAN = 'projects/alpha/plan';
+
+  test('is found in the manifest without going through it once for each', () => {
+    let looks = 0;
+    const manifest = Array.from({ length: 200 }, (_, i) => ({
+      get path() {
+        looks++;
+        return `blobs/projects/alpha/${i}`;
+      },
+      sha256: sha(`file ${i}`),
+      sizeBytes: 1,
+    }));
+    const bad = manifest.map((_, i) => ({ path: `projects/alpha/${i}`, sha256: sha(`file ${i}`) }));
+    looks = 0;
+    const wanted = wantedFiles(bad, manifest);
+    assert.equal(wanted.get(sha('file 199')), manifest[199]);
+    assert.ok(looks <= 2 * manifest.length, `${looks} looks`);
+  });
 
   /** As the admin task does when asked: the manifest keeps what the database lists, and the bad are named. */
   async function withBadFiles(t: Parameters<typeof ready>[0]) {

@@ -7,6 +7,7 @@ import { BLOBS, content, errno, faultyIo, files, makeSource, setUp, sha, snapsho
 import { BackupError, type BackupErrorCode } from './backup-error';
 import { sealedSize } from './backup-format';
 import { limitUsed, MANIFEST_MAX_BYTES } from './backup-manifest';
+import { restoreBackup } from './backup-read';
 import { withRepoLock } from './backup-repo';
 import { writeBackup } from './backup-write';
 
@@ -482,4 +483,29 @@ test('a few objects are written at once, all before the snapshot, and none after
   const snapshotAt = log.findIndex((line) => line.startsWith('create') && line.includes('snapshots'));
   const renamed = log.findLastIndex((line) => line.startsWith('rename') && line.includes('objects'));
   assert.ok(renamed > 0 && renamed < snapshotAt);
+});
+
+test('content kept under two paths is read from the one that still has it', async (t) => {
+  const text = 'Fictional plan A-101, kept in two projects';
+  const paths = ['projects/alpha/plan', 'projects/beta/plan'] as const;
+  const harms = {
+    changed: (path: string) => writeFile(path, text.toUpperCase()),
+    cut: (path: string) => truncate(path, 3),
+    gone: (path: string) => rm(path),
+  };
+  for (const [label, harm] of Object.entries(harms)) {
+    for (const bad of paths) {
+      // Whole, and in parts.
+      for (const partBytes of [undefined, 16]) {
+        const where = `${label} ${bad} ${partBytes}`;
+        const { root, source, repo } = await setUp(t);
+        await makeSource(source, 'dump', Object.fromEntries(paths.map((path) => [path, text])));
+        await harm(join(source, 'blobs', bad));
+        const { name } = await writeBackup(repo, { ...options(source), partBytes });
+        const out = join(root, 'restored');
+        await restoreBackup(repo, name, out);
+        for (const path of paths) assert.equal(await readFile(join(out, 'blobs', path), 'utf8'), text, where);
+      }
+    }
+  }
 });
