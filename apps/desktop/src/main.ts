@@ -514,11 +514,13 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   // Review servers (servers.ts): refresh tokens stay encrypted in main process via safeStorage.
   handle('servers:list', () => servers.list());
   handle('servers:add', (origin) => servers.add(str(origin)));
-  handle('servers:remove', (origin) => servers.remove(str(origin)));
-  handle('servers:select', (origin) => servers.select(origin === null || origin === undefined ? null : str(origin)));
-  handle('servers:sign-in', (origin) => servers.signIn(str(origin)));
-  handle('servers:sign-out', (origin) => servers.signOut(str(origin)));
-  handle('servers:access-token', (origin, forceRefresh) => servers.getAccessToken(str(origin), { forceRefresh: forceRefresh === true }));
+  // `server` names one: an ordinary server by its origin, a hosted one by `host:<hostId>` (DesktopServers checks).
+  handle('servers:remove', (server) => servers.remove(str(server)));
+  handle('servers:select', (server) => servers.select(server === null || server === undefined ? null : str(server)));
+  handle('servers:sign-in', (server) => servers.signIn(str(server)));
+  handle('servers:sign-out', (server) => servers.signOut(str(server)));
+  handle('servers:locate', (server) => servers.locate(str(server)));
+  handle('servers:access-token', (server, forceRefresh) => servers.getAccessToken(str(server), { forceRefresh: forceRefresh === true }));
   ipcMain.handle('servers:reload', (event) => {
     if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
     for (const win of BrowserWindow.getAllWindows()) {

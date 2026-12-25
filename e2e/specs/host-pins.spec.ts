@@ -166,11 +166,11 @@ test('a pinned host is reached with its key only, and other certificates are che
       };
     });
     const signedIn = await page.evaluate(
-      (origin) =>
-        (window as unknown as { redcolumn: { servers: { signIn(o: string): Promise<{ user: { name: string } }> } } }).redcolumn.servers
-          .signIn(origin)
+      (server) =>
+        (window as unknown as { redcolumn: { servers: { signIn(server: string): Promise<{ user: { name: string } }> } } }).redcolumn.servers
+          .signIn(server)
           .then((r) => r.user.name),
-      `https://${address('right-app')}`,
+      `host:${hostId}`,
     );
     expect(signedIn).toBe('Alex');
 
