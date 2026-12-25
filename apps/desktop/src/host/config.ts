@@ -61,6 +61,8 @@ export interface HostPaths {
   instance: string;
   hostJson: string;
   secrets: string;
+  /** Present from before setup makes anything until host.json is written. */
+  setupJson: string;
   pgdata: string;
   blobs: string;
   logs: string;
@@ -81,6 +83,7 @@ export function hostPaths(localAppData: string): HostPaths {
     instance,
     hostJson: path.join(instance, 'host.json'),
     secrets: path.join(instance, 'secrets.bin'),
+    setupJson: path.join(instance, 'setup.json'),
     pgdata: path.join(instance, 'pgdata'),
     blobs: path.join(instance, 'blobs'),
     logs,
@@ -195,6 +198,42 @@ export async function writeHostConfig(paths: HostPaths, config: HostConfig): Pro
   try {
     await fs.mkdir(paths.instance, { recursive: true });
     await writeAtomic(paths.hostJson, JSON.stringify(checked, null, 2), { mode: 0o600, flush: true });
+  } catch (err) {
+    throw new HostError('config_write_failed', errorCode(err));
+  }
+}
+
+// ---- setup.json ----
+//
+// "Setup in progress". While it is there the server has never run, so setup may carry on with what
+// it finds. A database or stored files without it, and without host.json, is a finished instance
+// that lost its host.json: it is never set up again.
+
+/** Only that it is there counts, so a damaged one is as good as a whole one. */
+export async function setupPending(paths: HostPaths): Promise<boolean> {
+  try {
+    await fs.lstat(paths.setupJson);
+    return true;
+  } catch (err) {
+    if (errorCode(err) === 'ENOENT') return false;
+    throw new HostError('instance_unreadable', errorCode(err));
+  }
+}
+
+/** Flushed, so that no database can outlast it in a power cut. Hold the instance lock. */
+export async function writeSetupRecord(paths: HostPaths): Promise<void> {
+  try {
+    await fs.mkdir(paths.instance, { recursive: true });
+    await writeAtomic(paths.setupJson, JSON.stringify({ version: 1 }), { mode: 0o600, flush: true });
+  } catch (err) {
+    throw new HostError('config_write_failed', errorCode(err));
+  }
+}
+
+/** Throws unless it is gone: the server must not run while it is there. */
+export async function removeSetupRecord(paths: HostPaths): Promise<void> {
+  try {
+    await fs.rm(paths.setupJson, { force: true });
   } catch (err) {
     throw new HostError('config_write_failed', errorCode(err));
   }

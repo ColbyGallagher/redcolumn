@@ -61,6 +61,17 @@ export class FakeHost {
   database: { port: number } | null = null;
   installedBin: string | null = null;
   account: string | null = null;
+  /** setup.json, and stored files. */
+  record = false;
+  files = false;
+  /** The `bin` each database was made with. */
+  binDirs: string[] = [];
+  /** A process that is not ours, under the number in postmaster.pid. */
+  pid: number | null = null;
+  /** The `bin` folders whose pg_ctl cannot be run. */
+  brokenBins: string[] = [];
+  /** `installed()` finds nothing, as with a damaged package or one antivirus holds. */
+  damaged = false;
   /** The processes. */
   postgresRunning = false;
   lockHeld = false;
@@ -104,7 +115,7 @@ export class FakeHost {
 
   readonly parts: HostParts = {
     clock: this.clock,
-    paths: { blobs: '/host/blobs' } as HostParts['paths'],
+    paths: { blobs: '/host/blobs', postgresBuild: (build: string) => `/postgres/${build}` } as HostParts['paths'],
     build: '17.12-1',
     lock: async () => {
       await this.step('lock');
@@ -124,6 +135,16 @@ export class FakeHost {
       await this.step('writeConfig');
       this.config = structuredClone(config);
     },
+    instanceExists: async () => Boolean(this.config || this.database || this.files),
+    setupPending: async () => this.record,
+    beginSetup: async () => {
+      await this.step('beginSetup');
+      this.record = true;
+    },
+    endSetup: async () => {
+      await this.step('endSetup');
+      this.record = false;
+    },
     loadOrCreateSecrets: async () => {
       await this.step('loadOrCreateSecrets');
       return (this.secrets ??= SECRETS);
@@ -140,8 +161,8 @@ export class FakeHost {
       await this.step('install', signal);
       return (this.installedBin = '/pg/bin');
     },
-    installed: async () => this.installedBin,
-    database: (_binDir, password, port) => ({
+    installed: async () => (this.damaged ? null : this.installedBin),
+    database: (binDir, password, port) => (this.binDirs.push(binDir), {
       inspect: async () => (this.database ? 'ready' : 'missing'),
       init: async () => {
         await this.step('init');
@@ -158,6 +179,7 @@ export class FakeHost {
         if (password !== this.secrets?.postgresPassword || port !== this.database?.port) throw new Error('wrong settings');
       },
       stop: async () => {
+        if (this.brokenBins.includes(binDir)) throw new HostError('status_failed');
         await this.step('postgres.stop');
         this.postgresRunning = false;
       },
@@ -169,8 +191,8 @@ export class FakeHost {
     },
     chooseDatabasePort: async () => (this.database ? 5002 : 5001),
     serverPortFree: async (port) => !this.busyPorts.has(port),
-    postmasterPid: async () => 42,
-    processAlive: () => this.postgresRunning,
+    postmasterPid: async () => this.pid ?? 42,
+    processAlive: () => this.pid !== null || this.postgresRunning,
     startServer: async (_binDir, settings, tls) => {
       await this.step('startServer');
       const server = new FakeServer(this, settings, tls, this.behaviours.shift() ?? 'ready');

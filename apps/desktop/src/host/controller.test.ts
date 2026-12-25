@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 import { FakeHost, SECRETS } from '../../test/fake-host';
 import { spkiPin } from './certificate';
@@ -73,7 +74,7 @@ describe('first setup', () => {
     assert.equal(world.config!.port, 47323);
   });
 
-  const steps = ['lock', 'checkFolders', 'loadOrCreateSecrets', 'install', 'init', 'postgres.start', 'admin.createAdmin', 'writeConfig'];
+  const steps = ['lock', 'checkFolders', 'beginSetup', 'loadOrCreateSecrets', 'install', 'init', 'postgres.start', 'admin.createAdmin', 'writeConfig'];
   for (const step of steps) {
     test(`a failure at ${step} leaves no process, and setup can be run again`, async () => {
       const { world, controller } = host();
@@ -339,6 +340,141 @@ describe('starting and stopping', () => {
     assert.equal((await controller.stop()).phase, 'stopped');
     assert.equal(world.lockHeld, false);
   });
+});
+
+describe('a lost host.json', () => {
+  for (const files of [false, true]) {
+    test(`never sets up again over a finished host, ${files ? 'with' : 'without'} stored files`, async () => {
+      const { world, controller, open } = host();
+      await controller.setUp(INPUT);
+      assert.equal(world.record, false, 'the record goes once host.json is written');
+      world.config = null;
+      world.files = files;
+      world.log.length = 0;
+      const next = open().controller;
+      for (const state of [await next.initialize(), await next.setUp({ ...INPUT, email: 'other@example.com' }), await next.start(), await next.stop()]) {
+        assert.deepEqual(state.failure, { code: 'instance_exists', canRetry: false });
+      }
+      // A controller that was not initialized says the same.
+      assert.equal(failure(await open().controller.start()), 'instance_exists');
+      assert.equal(failure(await open().controller.stop()), 'instance_exists');
+      for (const step of ['beginSetup', 'loadOrCreateSecrets', 'init', 'admin.createAdmin', 'writeConfig', 'startServer']) {
+        assert.ok(!world.log.includes(step), step);
+      }
+      assert.equal(world.account, INPUT.email);
+      assert.equal(world.processes, 0);
+      assert.equal(world.lockHeld, false);
+    });
+  }
+
+  test('a record left by a crash after host.json was written goes before the server starts', async () => {
+    const { world, controller, open } = host();
+    world.holding('endSetup');
+    void controller.setUp(INPUT);
+    await until(world, () => world.log.includes('endSetup'));
+    killApp(world);
+    assert.ok(world.config && world.record);
+    const next = open().controller;
+    assert.equal((await next.initialize()).phase, 'stopped');
+    world.log.length = 0;
+    assert.equal((await next.start()).phase, 'running');
+    assert.equal(world.record, false);
+    assert.ok(world.log.indexOf('endSetup') < world.log.indexOf('startServer'));
+  });
+
+  test('the server does not start while the record cannot be deleted', async () => {
+    const { world, controller } = host();
+    world.failing('endSetup', new HostError('config_write_failed'), 2);
+    assert.equal((await controller.setUp(INPUT)).phase, 'stopped');
+    assert.equal(failure(await controller.start()), 'config_write_failed');
+    assert.equal(world.servers.length, 0);
+    assert.equal(world.processes, 0);
+    assert.equal((await controller.start()).phase, 'running');
+    assert.equal(world.record, false);
+  });
+});
+
+describe('stopping with a damaged package', () => {
+  const bin = (build: string) => path.join(`/postgres/${build}`, 'bin');
+
+  /** The app ended and left PostgreSQL; the package of this build then fails its check. */
+  async function leftover(change: (world: FakeHost) => void = () => {}) {
+    const h = await running();
+    killApp(h.world);
+    h.world.damaged = true;
+    h.world.binDirs.length = 0;
+    change(h.world);
+    return { ...h, next: h.open().controller };
+  }
+
+  for (const end of ['stop', 'shutdown'] as const) {
+    test(`${end} uses the pg_ctl of the build host.json names`, async () => {
+      const { world, next } = await leftover((w) => (w.config!.postgres.build = '17.11-1'));
+      assert.equal((await next[end]()).phase, 'stopped');
+      assert.equal(world.postgresRunning, false);
+      assert.deepEqual(world.binDirs, [bin('17.11-1')]);
+      assert.equal(world.lockHeld, false);
+    });
+  }
+
+  test("tries the current build's next", async () => {
+    const { world, next } = await leftover((w) => {
+      w.config!.postgres.build = '17.11-1';
+      w.brokenBins = [bin('17.11-1')];
+    });
+    assert.equal((await next.stop()).phase, 'stopped');
+    assert.equal(world.postgresRunning, false);
+    assert.deepEqual(world.binDirs, [bin('17.11-1'), bin('17.12-1')]);
+  });
+
+  test('says failed, not stopped, while the process is alive', async () => {
+    const { world, next } = await leftover((w) => (w.brokenBins = [bin('17.12-1')]));
+    assert.equal(failure(await next.stop()), 'status_failed');
+    assert.equal(world.postgresRunning, true);
+    assert.equal(failure(await next.shutdown()), 'status_failed');
+  });
+
+  test('says stopped when no process has the number', async () => {
+    const { world, next } = await leftover((w) => {
+      w.brokenBins = [bin('17.12-1')];
+      w.postgresRunning = false;
+    });
+    assert.equal((await next.stop()).phase, 'stopped');
+    assert.equal(world.lockHeld, false);
+  });
+});
+
+test('a late initialize() leaves newer state alone', async () => {
+  for (const then of ['setUp', 'start'] as const) {
+    const { world, controller } = host();
+    if (then === 'start') await controller.setUp(INPUT);
+    const release = world.holding('readConfig');
+    const late = controller.initialize();
+    await until(world, () => world.log.includes('readConfig'));
+    if (then === 'setUp') await controller.setUp(INPUT);
+    else await controller.start();
+    release();
+    const phase = then === 'setUp' ? 'stopped' : 'running';
+    assert.equal((await late).phase, phase);
+    assert.equal(controller.state().phase, phase);
+  }
+});
+
+test('what is done to a running database may back up, verify and ask about migrations only', async () => {
+  let seen: (HostAccess & { pending: number }) | undefined;
+  const h = host({ beforeMigrate: async (access) => void (seen = access) });
+  await h.controller.setUp(INPUT);
+  h.world.behaviours = [{ kind: 'migrations-pending', count: 1 }];
+  await h.controller.start();
+  h.world.log.length = 0;
+  for (const task of ['createAdmin', 'restore'] as const) {
+    const result = await seen!.runAdmin({ task } as never, 1000);
+    assert.deepEqual(result, { ok: false, error: { code: 'invalid_request' } });
+  }
+  for (const task of ['backup', 'verify', 'migrationStatus'] as const) {
+    assert.equal((await seen!.runAdmin({ task } as never, 1000)).ok, true);
+  }
+  assert.deepEqual(h.world.log, ['admin.backup', 'admin.verify', 'admin.migrationStatus']);
 });
 
 describe('pending migrations', () => {

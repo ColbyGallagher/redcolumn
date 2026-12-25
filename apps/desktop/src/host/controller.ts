@@ -5,6 +5,7 @@
 // One transition runs at a time. A second request for the same one joins it, another is refused
 // with `busy`, and stop() and shutdown() call off what is under way. State holds codes only; no
 // error or log line holds a password, a key or a path.
+import path from 'node:path';
 import type { Clock } from './clock';
 import { issueCertificate, spkiPin } from './certificate';
 import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type HostSecrets, type InstanceLock } from './config';
@@ -26,6 +27,13 @@ export interface HostParts {
   lock(): Promise<InstanceLock>;
   readConfig(): Promise<HostConfig | null>;
   writeConfig(config: HostConfig): Promise<void>;
+  /** host.json, a database or stored files. */
+  instanceExists(): Promise<boolean>;
+  /** Whether setup.json is there: setup was begun, and the server has never run. */
+  setupPending(): Promise<boolean>;
+  beginSetup(): Promise<void>;
+  /** Rejects unless the record is gone. */
+  endSetup(): Promise<void>;
   loadOrCreateSecrets(): Promise<HostSecrets>;
   readSecrets(): Promise<HostSecrets>;
   /** `unsupported_path` for a folder PostgreSQL cannot work in. Creates nothing. */
@@ -100,6 +108,10 @@ class Failure extends Error {
   }
 }
 
+/** Making accounts and restoring are not for code that works on a running or migrating database. */
+export type HostAccessRequest = Extract<AdminRequest, { task: 'backup' | 'verify' | 'migrationStatus' }>;
+const ACCESS_TASKS: ReadonlySet<string> = new Set<HostAccessRequest['task']>(['backup', 'verify', 'migrationStatus']);
+
 /** What a backup, or anything else done to the running database, is given. Holds secrets: never log it. */
 export interface HostAccess {
   databaseUrl: string;
@@ -108,13 +120,14 @@ export interface HostAccess {
   hostId: string;
   secrets: HostSecrets;
   signal: AbortSignal;
-  runAdmin(request: AdminRequest, timeoutMs: number): Promise<AdminResult>;
+  runAdmin(request: HostAccessRequest, timeoutMs: number): Promise<AdminResult>;
 }
 
 export interface HostHooks {
   /**
    * Called when the database needs migrating, before anything is changed: the server has not
-   * listened. It is migrated only if this resolves, so this is where the backup goes (H4.4).
+   * listened. It is migrated only if this resolves, so this is where the backup goes (H4.4). It must end when `access.signal` aborts, which stop() and
+   * shutdown() do: they wait for it.
    */
   beforeMigrate(access: HostAccess & { pending: number }): Promise<void>;
   /** A code and nothing else. */
@@ -136,7 +149,7 @@ const MIGRATE_LIMIT_MS = 10 * 60_000;
 const ADMIN_LIMIT_MS = 5 * 60_000;
 
 /** Not even by hand, without something changing outside this app. */
-const NO_RETRY = new Set<HostFailureCode>(['config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path']);
+const NO_RETRY = new Set<HostFailureCode>(['instance_exists', 'config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path']);
 
 const codeOf = (err: unknown): HostFailureCode =>
   err instanceof Failure || err instanceof HostError ? err.code : (err as Error | null)?.name === 'ComponentError' ? (err as { code: ComponentErrorCode }).code : 'unexpected';
@@ -236,12 +249,28 @@ export class HostController {
   async initialize(): Promise<HostState> {
     this.refuseIfClosed();
     if (this.operation || this.running) return this.current;
+    const before = this.current;
+    // Whatever began or happened while the files were read knows more than they did.
+    const late = () => this.operation !== null || this.running !== null || this.current !== before;
     try {
-      this.set({ phase: (await this.parts.readConfig()) ? 'stopped' : 'not-set-up' });
+      const phase = await this.phaseOnDisk();
+      if (!late()) this.set({ phase });
     } catch (err) {
-      this.fail(codeOf(err));
+      if (!late()) this.fail(codeOf(err));
     }
     return this.current;
+  }
+
+  /** A database or stored files that neither host.json nor an unfinished setup accounts for. */
+  private async orphaned(): Promise<boolean> {
+    return !(await this.parts.setupPending()) && (await this.parts.instanceExists());
+  }
+
+  /** What the files say when nothing is running. Throws `instance_exists` for a lost host.json. */
+  private async phaseOnDisk(): Promise<'stopped' | 'not-set-up'> {
+    if (await this.parts.readConfig()) return 'stopped';
+    if (await this.orphaned()) throw new Failure('instance_exists');
+    return 'not-set-up';
   }
 
   async config(): Promise<HostConfig | null> {
@@ -303,7 +332,10 @@ export class HostController {
       return result;
     };
     await step(() => this.takeLock());
+    // Before anything is made: what no record accounts for is never set up again.
+    if (await step(() => this.orphaned())) throw new Failure('instance_exists');
     await step(() => parts.checkFolders());
+    await step(() => parts.beginSetup());
     const secrets = await step(() => parts.loadOrCreateSecrets());
     const binDir = await this.install(signal);
     this.set({ phase: 'setting-up', step: 'database' });
@@ -342,6 +374,8 @@ export class HostController {
         backup: { folder: null, time: '12:30', keepDaily: 7, keepWeekly: 4, lastSuccess: null, lastError: null, recoveryKeyConfirmed: false },
       }),
     );
+    // Setup has finished whether or not this works; the next start tries again before the server runs.
+    await step(() => parts.endSetup().catch((err: unknown) => this.hooks.log?.('setup_record_left', codeOf(err))));
     return !made.ok;
   }
 
@@ -353,7 +387,6 @@ export class HostController {
       throw new HostControlError('busy');
     }
     if (this.running) return this.current;
-    if (this.current.phase === 'not-set-up') throw new HostControlError('not_set_up');
     return this.begin('start', async (signal) => {
       try {
         await this.bringUp(signal);
@@ -432,10 +465,13 @@ export class HostController {
   private async bringUp(signal: AbortSignal): Promise<void> {
     const { parts } = this;
     const check = () => signal.throwIfAborted();
-    this.set({ phase: 'starting', step: 'installing' });
     let config = await parts.readConfig();
-    if (!config) throw new HostControlError('not_set_up');
+    if (!config) {
+      if (await this.orphaned()) throw new Failure('instance_exists');
+      throw new HostControlError('not_set_up');
+    }
     check();
+    this.set({ phase: 'starting', step: 'installing' });
     await this.takeLock();
     check();
     const secrets = await parts.readSecrets();
@@ -454,6 +490,9 @@ export class HostController {
     }
 
     this.set({ phase: 'starting', step: 'server' });
+    // A crash can have left it after host.json was written. The server never runs beside it.
+    await parts.endSetup();
+    check();
     const { certificate, candidates, listen } = await this.certificate(secrets);
     check();
     if (spkiPin(certificate) !== config.hostId) throw new Failure('identity_mismatch');
@@ -524,7 +563,8 @@ export class HostController {
       hostId: config.hostId,
       secrets,
       signal,
-      runAdmin: (request, timeoutMs) => this.parts.runAdmin(binDir, request, { signal, timeoutMs }),
+      runAdmin: async (request, timeoutMs) =>
+        ACCESS_TASKS.has(request.task) ? this.parts.runAdmin(binDir, request, { signal, timeoutMs }) : { ok: false, error: { code: 'invalid_request' } },
     };
   }
 
@@ -549,11 +589,33 @@ export class HostController {
    * after a setup that a crash cut off, which has no host.json yet.
    */
   private async stopLeftover(): Promise<void> {
-    const binDir = await this.parts.installed();
-    const port = binDir && (await this.parts.readDatabasePort());
-    if (!binDir || !port) return;
-    await this.takeLock();
-    this.database = this.parts.database(binDir, (await this.parts.readSecrets()).postgresPassword, port);
+    const { parts } = this;
+    let binDirs: string[];
+    const installed = await parts.installed();
+    if (installed) binDirs = [installed];
+    else {
+      // The package fails its check, but its pg_ctl may still run: of the build that was last
+      // started, then of this one. The database proves the server is ours before it stops it.
+      const named = await parts.readConfig().then((config) => config?.postgres.build, () => undefined);
+      const builds = new Set([named ?? parts.build, parts.build]);
+      binDirs = [...builds].map((build) => path.join(parts.paths.postgresBuild(build), 'bin'));
+    }
+    let failure: { error: unknown } | undefined;
+    for (const binDir of binDirs) {
+      try {
+        const port = await parts.readDatabasePort();
+        if (!port) return;
+        await this.takeLock();
+        const database = parts.database(binDir, (await parts.readSecrets()).postgresPassword, port);
+        await database.stop();
+        return;
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    // Not stopped while something may still be running. It is never ended by its number alone.
+    const pid = await parts.postmasterPid();
+    if (failure && pid !== null && parts.processAlive(pid)) throw failure.error;
   }
 
   async stop(): Promise<HostState> {
@@ -572,7 +634,7 @@ export class HostController {
       try {
         if (!this.database) await this.stopLeftover();
         await this.tearDown();
-        this.set({ phase: (await this.parts.readConfig()) ? 'stopped' : 'not-set-up' });
+        this.set({ phase: await this.phaseOnDisk() });
       } catch (err) {
         this.fail(codeOf(err));
       }

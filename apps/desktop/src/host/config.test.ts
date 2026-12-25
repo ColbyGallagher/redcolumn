@@ -13,7 +13,10 @@ import {
   loadOrCreateSecrets,
   readHostConfig,
   readSecrets,
+  removeSetupRecord,
+  setupPending,
   writeHostConfig,
+  writeSetupRecord,
   type HostConfig,
   type HostPaths,
   type SecretCipher,
@@ -55,6 +58,23 @@ async function put(file: string, text: string | Buffer) {
 }
 
 const exists = (file: string) => fs.stat(file).then(() => true, () => false);
+
+test('the setup record is there from the time it is written until it is removed', () =>
+  within(async (paths) => {
+    assert.equal(await setupPending(paths), false);
+    await writeSetupRecord(paths);
+    assert.equal(await setupPending(paths), true);
+    assert.equal(await instanceExists(paths), false, 'it is not data');
+    // Whatever is in it.
+    await fs.writeFile(paths.setupJson, '');
+    assert.equal(await setupPending(paths), true);
+    await removeSetupRecord(paths);
+    assert.equal(await setupPending(paths), false);
+    await removeSetupRecord(paths);
+    // Something that cannot be removed is said, not passed over.
+    await fs.mkdir(path.join(paths.setupJson, 'held'), { recursive: true });
+    await assert.rejects(removeSetupRecord(paths), { code: 'config_write_failed' });
+  }));
 
 test('the folders are those of the plan', () => {
   const base = path.resolve('local');
