@@ -1,5 +1,5 @@
-// Runs hosting in the main process (plan 3.3): first setup, start, stop and the state the screens
-// and the tray show. No Electron imports: everything it uses is in `HostParts`
+// Runs hosting in the main process (plan 3.3): first setup, start, stop, restart after a crash and
+// the state the screens and the tray show. No Electron imports: everything it uses is in `HostParts`
 // (parts.ts has the real ones), so it runs under node --test.
 //
 // One transition runs at a time. A second request for the same one joins it, another is refused
@@ -7,7 +7,7 @@
 // error or log line holds a password, a key or a path.
 import path from 'node:path';
 import type { Clock } from './clock';
-import { issueCertificate, spkiPin } from './certificate';
+import { issueCertificate, needsReissue, spkiPin } from './certificate';
 import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type HostSecrets, type InstanceLock } from './config';
 import type { ComponentErrorCode, InstallProgress } from './component';
 import { DATABASE_USER } from './pgClient';
@@ -77,6 +77,7 @@ export type HostFailureCode =
   | 'server_exited'
   | 'server_timeout'
   | 'server_unreachable'
+  | 'database_stopped'
   | 'identity_mismatch'
   | 'update_backup_failed'
   | 'admin_failed'
@@ -148,13 +149,25 @@ export interface SetUpInput {
   password: string;
 }
 
+/** Waits before the first, second and third try after a crash; one more failure in the window gives up. */
+export const RESTART_DELAYS_MS = [1000, 5000, 15_000];
+export const RESTART_WINDOW_MS = 10 * 60_000;
 export const SERVER_PORT = 47321;
 const SERVER_PORTS_TRIED = 21;
 /** Another process holding the migration lock keeps a start waiting in silence. */
 const START_LIMIT_MS = 2 * 60_000;
 const MIGRATE_LIMIT_MS = 10 * 60_000;
 const ADMIN_LIMIT_MS = 5 * 60_000;
+const DATABASE_WATCH_MS = 1000;
+const STATUS_EVERY_MS = 5000;
+const ADDRESSES_EVERY_MS = 60_000;
 
+/** Trying again would only find the same. */
+const NO_RESTART = new Set<HostFailureCode>([
+  'instance_exists', 'server_port_in_use', 'newer_database', 'config', 'database_sign_in_refused', 'identity_mismatch', 'update_backup_failed',
+  'config_damaged', 'config_unknown_version', 'secrets_missing', 'secrets_damaged', 'secrets_unknown_version', 'secrets_undecryptable',
+  'encryption_unavailable', 'unsupported_path', 'instance_locked', 'version_mismatch', 'pgdata_unknown', 'not_initialized',
+]);
 /** Not even by hand, without something changing outside this app. */
 const NO_RETRY = new Set<HostFailureCode>(['instance_exists', 'config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path']);
 
@@ -162,7 +175,7 @@ const codeOf = (err: unknown): HostFailureCode =>
   err instanceof Failure || err instanceof HostError ? err.code : (err as Error | null)?.name === 'ComponentError' ? (err as { code: ComponentErrorCode }).code : 'unexpected';
 
 interface Operation {
-  kind: 'setup' | 'start' | 'stop';
+  kind: 'setup' | 'start' | 'restart' | 'stop';
   abort: AbortController;
   done: Promise<HostState>;
 }
@@ -187,6 +200,8 @@ export class HostController {
   private database: Database | null = null;
   private server: ServerHandle | null = null;
   private running: Running | null = null;
+  private backup: { abort: AbortController; done: Promise<unknown> } | null = null;
+  private failures: number[] = [];
   /** Set by any failure: the next install check reads every file (plan 4.6). */
   private fullCheck = false;
   private closed = false;
@@ -244,6 +259,8 @@ export class HostController {
   private finished(operation: Operation): HostState {
     if (this.operation === operation) {
       this.operation = null;
+      // Only now, so that a server that has already gone is not missed.
+      if (this.current.phase === 'running') this.watch();
     }
     return this.current;
   }
@@ -411,10 +428,11 @@ export class HostController {
     this.refuseIfClosed();
     const { operation } = this;
     if (operation) {
-      if (operation.kind === 'start') return operation.done;
+      if (operation.kind === 'start' || operation.kind === 'restart') return operation.done;
       throw new HostControlError('busy');
     }
     if (this.running) return this.current;
+    this.failures = [];
     return this.begin('start', async (signal) => {
       try {
         await this.bringUp(signal);
@@ -583,6 +601,98 @@ export class HostController {
     throw new Failure('server_exited');
   }
 
+  /** Watches a running host: the server ending, PostgreSQL ending, the people and the addresses. */
+  private watch(): void {
+    const running = this.running;
+    if (!running || running.watch.signal.aborted) return;
+    const { parts } = this;
+    const { signal } = running.watch;
+    const live = () => !signal.aborted && this.running === running;
+    void running.server.ended.then((end) => {
+      if (!live()) return;
+      // A failed server ends by itself; this is how it says why.
+      const code = end.kind === 'failed' ? (end.code === 'port_in_use' ? 'server_port_in_use' : end.code) : 'server_exited';
+      this.crashed(code, code === 'database');
+    });
+    const every = async (ms: number, work: () => Promise<void>) => {
+      for (;;) {
+        await parts.clock.sleep(ms, signal);
+        if (!live()) return;
+        await work().catch((err: unknown) => this.hooks.log?.('watch_failed', codeOf(err)));
+      }
+    };
+    void (async () => {
+      const pid = await parts.postmasterPid().catch(() => null);
+      if (pid === null || !live()) return;
+      // As soon as it ends, the server goes: another program could take the port (plan 3.3).
+      await every(DATABASE_WATCH_MS, async () => {
+        if (!parts.processAlive(pid)) this.crashed('database_stopped', true);
+      });
+    })();
+    void every(STATUS_EVERY_MS, async () => {
+      const status = await running.server.status();
+      if (!status || !live()) return;
+      if (status.people !== this.current.people || status.connections !== this.current.connections) this.set({ ...this.current, ...status });
+    });
+    void every(ADDRESSES_EVERY_MS, () => this.refreshAddresses());
+  }
+
+  /** Reissues the certificate, without a restart, when the addresses change or it nears its end. */
+  async refreshAddresses(): Promise<void> {
+    const running = this.running;
+    if (!running) return;
+    const { candidates } = await this.parts.network();
+    const { names, addresses } = certificateHosts(candidates);
+    if (this.running !== running || !needsReissue(running.tls.cert, running.config.hostId, names, addresses, new Date(this.parts.clock.now()))) return;
+    const { certificate } = await this.certificate(running.secrets);
+    if (this.running !== running) return;
+    running.tls = { key: running.tls.key, cert: certificate };
+    running.server.setTls(running.tls);
+    this.hooks.log?.('certificate_reissued');
+  }
+
+  private crashed(code: HostFailureCode, databaseLost: boolean): void {
+    if (this.closed || this.operation || !this.running) return;
+    this.running.watch.abort();
+    this.running = null;
+    this.fullCheck = true;
+    this.hooks.log?.('crashed', code);
+    this.backup?.abort.abort();
+    void this.begin('restart', (signal) => this.restart(code, databaseLost, signal));
+  }
+
+  /** Tries again after 1, 5 and 15 seconds; three failed tries within ten minutes are enough. */
+  private async restart(code: HostFailureCode, databaseLost: boolean, signal: AbortSignal): Promise<void> {
+    const { clock } = this.parts;
+    for (;;) {
+      this.failures = this.failures.filter((at) => clock.now() - at < RESTART_WINDOW_MS);
+      this.failures.push(clock.now());
+      const delay = RESTART_DELAYS_MS[this.failures.length - 1];
+      const giveUp = NO_RESTART.has(code) || delay === undefined;
+      if (!giveUp) this.set({ phase: 'starting', step: 'waiting' });
+      try {
+        await this.backup?.done.catch(() => undefined);
+        await this.stopServer();
+        // A database that was lost, or a start that failed, is stopped too: start() takes over a good one.
+        if (databaseLost || giveUp) await this.tearDown();
+      } catch (err) {
+        this.hooks.log?.('stop_failed', codeOf(err));
+      }
+      if (signal.aborted) return;
+      if (giveUp) return this.fail(code);
+      await clock.sleep(delay, signal);
+      if (signal.aborted) return;
+      try {
+        return await this.bringUp(signal);
+      } catch (err) {
+        if (signal.aborted) return;
+        code = codeOf(err);
+        databaseLost = true;
+        this.hooks.log?.('restart_failed', code);
+      }
+    }
+  }
+
   private access(binDir: string, secrets: HostSecrets, config: HostConfig, databasePort: number, signal: AbortSignal): HostAccess {
     return {
       databaseUrl: this.databaseUrl(secrets, databasePort),
@@ -594,6 +704,28 @@ export class HostController {
       runAdmin: async (request, timeoutMs) =>
         ACCESS_TASKS.has(request.task) ? this.parts.runAdmin(binDir, request, { signal, timeoutMs }) : { ok: false, error: { code: 'invalid_request' } },
     };
+  }
+
+  /**
+   * `running → backing-up → running`, still serving. `work` must end when its signal aborts, which
+   * stop(), shutdown() and a crash do. Its own result and errors are the caller's.
+   */
+  async backUp<T>(work: (access: HostAccess) => Promise<T>): Promise<T> {
+    this.refuseIfClosed();
+    if (this.backup || this.operation) throw new HostControlError('busy');
+    const running = this.running;
+    if (!running || this.current.phase !== 'running') throw new HostControlError('not_running');
+    const abort = new AbortController();
+    const access = this.access(running.binDir, running.secrets, running.config, running.config.postgres.port, abort.signal);
+    this.set({ ...this.current, phase: 'backing-up' });
+    const done = Promise.resolve().then(() => work(access));
+    this.backup = { abort, done };
+    try {
+      return await done;
+    } finally {
+      this.backup = null;
+      if (this.running === running && this.state().phase === 'backing-up') this.set({ ...this.current, phase: 'running' });
+    }
   }
 
   private async stopServer(): Promise<void> {
@@ -673,10 +805,12 @@ export class HostController {
     const previous = this.operation;
     if (previous?.kind === 'stop') return previous.done;
     previous?.abort.abort();
+    this.backup?.abort.abort();
     this.running?.watch.abort();
     return this.begin('stop', async () => {
       await previous?.done.catch(() => undefined);
       if (this.current.phase !== 'not-set-up') this.set({ phase: 'stopping' });
+      await this.backup?.done.catch(() => undefined);
       try {
         if (!this.database) await this.stopLeftover();
         await this.tearDown();

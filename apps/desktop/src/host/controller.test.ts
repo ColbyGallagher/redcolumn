@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { X509Certificate } from 'node:crypto';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { FakeHost, SECRETS } from '../../test/fake-host';
@@ -26,6 +27,7 @@ async function running(hooks: Partial<HostHooks> = {}) {
   const h = host(hooks);
   await h.controller.setUp(INPUT);
   await h.controller.start();
+  await h.world.clock.settle();
   h.phases.length = 0;
   h.world.log.length = 0;
   return h;
@@ -663,6 +665,193 @@ describe('pending migrations', () => {
       assert.equal(h.world.processes, 0);
     }
   });
+});
+
+describe('a crash while running', () => {
+  test('restarts after 1, 5 and 15 seconds, and gives up on the fourth within ten minutes', async () => {
+    const { world, controller } = await running();
+    for (const delay of [1000, 5000, 15_000]) {
+      world.server.end();
+      await world.clock.settle();
+      assert.deepEqual(controller.state(), { phase: 'starting', step: 'waiting' });
+      const before = world.servers.length;
+      await world.clock.advance(delay - 1);
+      assert.equal(world.servers.length, before);
+      await world.clock.advance(1);
+      await until(world, () => controller.state().phase === 'running');
+      await world.clock.settle();
+    }
+    world.server.end();
+    await until(world, () => controller.state().phase === 'failed');
+    assert.equal(failure(controller.state()), 'server_exited');
+    assert.equal(world.processes, 0);
+    assert.equal(world.lockHeld, false);
+    // By hand, it starts again with a new count.
+    assert.equal((await controller.retry()).phase, 'running');
+  });
+
+  test('counts only the last ten minutes', async () => {
+    const { world, controller } = await running();
+    for (let i = 0; i < 5; i++) {
+      world.server.end();
+      await world.clock.advance(1000);
+      await until(world, () => controller.state().phase === 'running');
+      await world.clock.advance(11 * 60_000);
+    }
+    assert.equal(controller.state().phase, 'running');
+  });
+
+  test('a restart that keeps failing gives up the same way', async () => {
+    const { world, controller } = await running();
+    world.behaviours = [{ kind: 'exited' }, { kind: 'exited' }, { kind: 'failed', code: 'database' }];
+    world.server.end();
+    await world.clock.advance(21_000);
+    await until(world, () => controller.state().phase === 'failed');
+    assert.equal(failure(controller.state()), 'database');
+    assert.equal(world.servers.length, 4);
+    assert.equal(world.processes, 0);
+  });
+
+  test('does not try again what would only fail again', async () => {
+    const { world, controller } = await running();
+    world.server.end({ kind: 'failed', code: 'database_sign_in_refused' });
+    await until(world, () => controller.state().phase === 'failed');
+    assert.equal(world.servers.length, 1);
+    assert.equal(world.processes, 0);
+  });
+
+  test('when PostgreSQL ends, the server is stopped at once and both are started again', async () => {
+    const { world, controller } = await running();
+    world.postgresRunning = false;
+    await world.clock.advance(1000);
+    assert.equal(world.servers[0]!.alive, false);
+    assert.equal(controller.state().step, 'waiting');
+    await world.clock.advance(1000);
+    await until(world, () => controller.state().phase === 'running');
+    assert.equal(world.postgresRunning, true);
+    assert.ok(world.log.includes('install.full'), 'the package is read in full after a failure');
+  });
+
+  test('a server that lost its database restarts PostgreSQL too', async () => {
+    const { world, controller } = await running();
+    world.server.end({ kind: 'failed', code: 'database' });
+    await world.clock.advance(1000);
+    await until(world, () => controller.state().phase === 'running');
+    assert.ok(world.log.indexOf('postgres.stop') < world.log.indexOf('postgres.start'));
+  });
+
+  test('that happens as soon as it is ready is not missed', async () => {
+    const { world, controller } = host();
+    await controller.setUp(INPUT);
+    const release = world.holding('probe');
+    const start = controller.start();
+    await until(world, () => world.log.includes('probe'));
+    world.server.end();
+    release();
+    await start;
+    await world.clock.advance(1000);
+    await until(world, () => world.servers.length === 2 && controller.state().phase === 'running');
+  });
+
+  for (const when of ['waiting', 'starting'] as const) {
+    test(`stop or quit while ${when} to restart ends stopped`, async () => {
+      for (const end of ['stop', 'shutdown'] as const) {
+        const { world, controller } = await running();
+        if (when === 'starting') world.behaviours = ['hang'];
+        world.server.end();
+        await world.clock.advance(when === 'starting' ? 1000 : 500);
+        assert.equal((await controller[end]()).phase, 'stopped');
+        await world.clock.advance(60_000);
+        assert.equal(world.processes, 0);
+        assert.equal(world.lockHeld, false);
+      }
+    });
+  }
+
+  test('start during a restart joins it', async () => {
+    const { world, controller } = await running();
+    world.server.end();
+    await world.clock.settle();
+    const joined = controller.start();
+    await world.clock.advance(1000);
+    assert.equal((await joined).phase, 'running');
+    assert.equal(world.servers.length, 2);
+  });
+});
+
+describe('while running', () => {
+  test('counts the people connected', async () => {
+    const { world, controller } = await running();
+    world.server.people = { people: 3, connections: 4 };
+    await world.clock.advance(5000);
+    assert.equal(controller.state().people, 3);
+    assert.equal(controller.state().connections, 4);
+  });
+
+  test('reissues the certificate when an address changes or it nears its end, keeping the key', async () => {
+    const { world } = await running();
+    const first = world.server.tls.cert;
+    await world.clock.advance(60_000);
+    assert.equal(world.server.tls.cert, first);
+    world.candidates = ['studio-pc', '10.0.0.7'];
+    await world.clock.advance(60_000);
+    const second = new X509Certificate(world.server.tls.cert);
+    assert.match(second.subjectAltName!, /10\.0\.0\.7/);
+    assert.equal(spkiPin(world.server.tls.cert), world.config!.hostId);
+    const held = world.server.tls.cert;
+    world.clock.time += 370 * 24 * 60 * 60_000;
+    await world.clock.advance(60_000);
+    assert.notEqual(world.server.tls.cert, held);
+    assert.equal(world.servers.length, 1, 'without a restart');
+  });
+
+  test('backs up while still serving, one at a time', async () => {
+    const { world, controller, phases } = await running();
+    let finish!: (value: string) => void;
+    let access: HostAccess | undefined;
+    const backup = controller.backUp((a) => ((access = a), new Promise<string>((resolve) => (finish = resolve))));
+    await until(world, () => Boolean(access));
+    assert.equal(controller.state().phase, 'backing-up');
+    assert.equal(world.server.alive, true);
+    assert.equal(access!.secrets.backupKey, SECRETS.backupKey);
+    await assert.rejects(controller.backUp(async () => 1), { code: 'busy' });
+    assert.equal((await controller.start()).phase, 'backing-up');
+    finish('done');
+    assert.equal(await backup, 'done');
+    assert.deepEqual(phases, ['backing-up', 'running']);
+    await assert.rejects(controller.backUp(() => Promise.reject(new Error('full disk'))), /full disk/);
+    assert.equal(controller.state().phase, 'running');
+    await controller.stop();
+    await assert.rejects(controller.backUp(async () => 1), { code: 'not_running' });
+  });
+
+  for (const event of ['stop', 'shutdown', 'server crash', 'database crash'] as const) {
+    test(`a ${event} during a backup calls it off and waits for it`, async () => {
+      const { world, controller } = await running();
+      let signal: AbortSignal | undefined;
+      let finish!: () => void;
+      const backup = controller.backUp((access) => ((signal = access.signal), new Promise<void>((resolve) => (finish = resolve))));
+      await until(world, () => Boolean(signal));
+      let stopped: Promise<HostState> | undefined;
+      if (event === 'server crash') world.server.end();
+      else if (event === 'database crash') {
+        world.postgresRunning = false;
+        await world.clock.advance(1000);
+      } else stopped = controller[event]();
+      await world.clock.settle();
+      assert.equal(signal!.aborted, true);
+      assert.ok(!world.log.includes('postgres.stop'), 'PostgreSQL waits for the backup');
+      finish();
+      await backup;
+      if (stopped) {
+        assert.equal((await stopped).phase, 'stopped');
+        assert.equal(world.processes, 0);
+      } else {
+        await world.clock.advance(1000);
+        await until(world, () => controller.state().phase === 'running');
+      }
+    });
+  }
 });
 
 test('two changes to host.json do not lose one another', async () => {
