@@ -5,7 +5,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
-import { lockSignInAccount, withSignInAccount } from './auth.ts';
+import { lockSignInAccount, withSignInAccount, type SignInProof } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { desktopTokenResponse, issueDesktopTokens, type DesktopTokenPair } from './desktopAuth.ts';
@@ -73,11 +73,11 @@ export function registerDesktopDirectRoutes(app: FastifyInstance, options: Deskt
    */
   const signIn = (
     userId: string,
-    passwordHash: string,
+    proof: SignInProof,
     passwordOnly: boolean,
     deviceName: string,
   ): Promise<DesktopTokenPair | null> =>
-    withSignInAccount(db, userId, passwordHash, async (trx, account) => {
+    withSignInAccount(db, userId, proof, async (trx, account) => {
       if (passwordOnly && (await isTotpEnabled(trx, userId))) return null;
       return issueDesktopTokens(trx, account, { deviceName });
     });
@@ -116,7 +116,7 @@ export function registerDesktopDirectRoutes(app: FastifyInstance, options: Deskt
 
     const checked = await verifyMfaChallenge(db, totpKeys, lockoutPolicyOf(config), challengeToken, code);
     if (!checked.ok) return reply.code(401).send({ error: checked.reason });
-    const tokens = await signIn(checked.userId, checked.passwordHash, false, deviceName);
+    const tokens = await signIn(checked.userId, checked.proof, false, deviceName);
     if (!tokens) return reply.code(401).send({ error: 'invalid_challenge' });
     return reply.code(200).send(desktopTokenResponse(tokens));
   });

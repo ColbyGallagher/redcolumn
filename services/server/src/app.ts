@@ -120,7 +120,25 @@ export interface BuildServerOptions {
    * change while the server runs.
    */
   hostIdentity?: () => HostIdentity | null;
+  /** PEM key and certificate. With them the server speaks HTTPS and wss, TLS 1.2 or later. */
+  tls?: { key: string; cert: string };
+  /** The time a client has to send a whole request, body and all. Without it there is no limit. */
+  requestTimeoutMs?: number;
+  /** Connections held at once, WebSockets among them; more are closed at once. No limit without it. */
+  maxConnections?: number;
+  /** Answers `GET /` with a page that sends people to the desktop app, for a server with no web app. */
+  frontPage?: boolean;
 }
+
+// It has no script and loads nothing, so the policy allows nothing.
+const FRONT_PAGE = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>redcolumn</title>
+<p>Open this workspace in the redcolumn desktop app.</p>
+</html>
+`;
 
 export interface ServerInstance {
   app: FastifyInstance<HttpServer, IncomingMessage, ServerResponse, Logger>;
@@ -196,11 +214,28 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     logger.warn({ errorCode: (err as { code?: string }).code, reason: err.message }, 'Lost a database connection'),
   );
 
-  const app = Fastify({
+  const appOptions = {
     loggerInstance: logger,
     genReqId: () => randomUUID(),
     trustProxy: fastifyTrustProxy(config.trustProxy),
+  };
+  // With TLS the server is node:https's, which is used in all that follows as node:http's is.
+  const { requestTimeoutMs, maxConnections } = options;
+  const https = options.tls && {
+    ...options.tls,
+    minVersion: 'TLSv1.2' as const,
+    ALPNProtocols: ['http/1.1'],
+    // How often Node looks for requests over their time: every 30 s unless told otherwise.
+    ...(requestTimeoutMs && { connectionsCheckingInterval: Math.min(requestTimeoutMs, 30_000) }),
+  };
+  const app = Fastify<HttpServer, IncomingMessage, ServerResponse, Logger>({
+    ...appOptions,
+    ...(https && { https }),
+    ...(requestTimeoutMs && { requestTimeout: requestTimeoutMs }),
   });
+  // Node swaps the two limits when the one for the headers is the longer.
+  if (requestTimeoutMs) app.server.headersTimeout = Math.min(app.server.headersTimeout, requestTimeoutMs);
+  if (maxConnections) app.server.maxConnections = maxConnections;
 
   // Support HTML form submissions (e.g. POST /auth/desktop/authorize) without extra dependencies.
   app.addContentTypeParser(
@@ -278,6 +313,14 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
   });
 
   app.get('/healthz', async () => ({ ok: true }));
+
+  if (options.frontPage) {
+    app.get('/', async (_request, reply) => {
+      reply.header('Content-Type', 'text/html; charset=utf-8');
+      reply.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+      return FRONT_PAGE;
+    });
+  }
 
   app.get('/readyz', async (_request, reply) => {
     const ok = await checkDbConnection(pool);
