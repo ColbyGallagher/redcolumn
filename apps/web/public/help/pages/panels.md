@@ -46,7 +46,7 @@ A panel can also sit below a side's open panel, so you see both at once. Choose 
 
 ## The Move button
 
-A panel's title has a **Move** button (four arrows), as do the tabs of a stack and of the bottom panel. Click it to dock the panel on the left, on the right or at the bottom, or to stack it below a side panel. Right-clicking the title, a tab or the panel's rail button offers the same places. From the keyboard, Tab to the button and press Enter, then Tab to a choice and press Enter.
+A panel's title has a **Move** button (four arrows), as do the tabs of a stack and of the bottom panel. Click it to dock the panel on the left, on the right or at the bottom, or to stack it below a side panel. Right-clicking the title, a tab or the panel's rail button offers the same places. From the keyboard, Tab to the button and press Enter, then Tab to a choice and press Enter. Narrow screens do not show the panel title's Move button.
 
 Layers, Sessions and Projects have their own headings without a Move button as the open side panel: use their rail button. **Dock All Panels on the Left** (right-click the rail) also ends every stack, and {{Window > Reset Layout}} puts stacked panels back on their side.
 

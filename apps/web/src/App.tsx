@@ -9337,6 +9337,8 @@ export function App() {
   const visibleRail = orderedRail.filter(({ id }) => !ws.hiddenPanels.includes(id) && !panelUnavailable(id, activeOpen?.store));
   const leftRail = visibleRail.filter(({ id }) => onSide(id, 'left'));
   const rightRail = visibleRail.filter(({ id }) => onSide(id, 'right'));
+  const mainLeft: LeftTab | null = leftRail.some((r) => r.id === leftTab) ? leftTab : null;
+  const mainRight: LeftTab | null = rightRail.some((r) => r.id === rightTab) ? rightTab : null;
   /** The stacks below a side's main panel, with the tabs each can show now. */
   const stacksBelow = (side: DockSide) =>
     narrow
@@ -9355,7 +9357,7 @@ export function App() {
   const signaturesStacked = stackedShown.includes('signatures');
   /** There is something to show on the right: a panel on its rail, or a stack. */
   const rightHas = rightRail.length > 0 || stacksBelow('right').length > 0;
-  const rightShown = rightOpen && (rightRail.some(({ id }) => id === rightTab) || stacksBelow('right').length > 0);
+  const rightShown = rightOpen && (!!mainRight || stacksBelow('right').length > 0);
   // The bottom dock's tabs: its panels that apply now, then Links (a document without sheet links has none).
   const bottomPanels = zonePanels(dock, 'bottom').filter((id) => {
     const entry = RAIL().find((r) => r.id === id);
@@ -9370,7 +9372,7 @@ export function App() {
   // showing, with whether it holds active content (JavaScript, Launch actions) to warn about.
   useEffect(() => {
     const o = split && activePane === 'b' ? openB : open;
-    if (!o || (leftTab !== 'signatures' && rightTab !== 'signatures' && dockTab !== 'signatures' && !signaturesStacked && !signFor) || sigChecks[o.file.hash] || checkingSigs.current.has(o.file.hash)) return;
+    if (!o || (mainLeft !== 'signatures' && mainRight !== 'signatures' && dockTab !== 'signatures' && !signaturesStacked && !signFor) || sigChecks[o.file.hash] || checkingSigs.current.has(o.file.hash)) return;
     const hash = o.file.hash;
     checkingSigs.current.add(hash);
     void (async () => {
@@ -9387,8 +9389,8 @@ export function App() {
       setSigChecks((cur) => ({ ...cur, [hash]: checks }));
       checkingSigs.current.delete(hash);
     })();
-  }, [open, openB, split, activePane, leftTab, rightTab, dockTab, signaturesStacked, sigChecks, signFor]);
-  const stitchPanelShown = (leftOpen && leftTab === 'stitching') || (rightShown && rightTab === 'stitching') || (bottomOpen && dockTab === 'stitching') || stackedShown.includes('stitching');
+  }, [open, openB, split, activePane, mainLeft, mainRight, dockTab, signaturesStacked, sigChecks, signFor]);
+  const stitchPanelShown = (leftOpen && mainLeft === 'stitching') || (rightShown && mainRight === 'stitching') || (bottomOpen && dockTab === 'stitching') || stackedShown.includes('stitching');
   // Hand-placed match lines and regions show on the sheets while the Stitching panel is open.
   useEffect(() => {
     const panes = [
@@ -9416,16 +9418,22 @@ export function App() {
     if (!railDrag || (e.target as HTMLElement).closest('[data-panel]')) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    // Over the lower part of a side panel, the dragged panel would be stacked below it.
+    // Over a stack or the lower part of a side panel, the dragged panel would be stacked below it.
     const box = (e.target as HTMLElement).closest('aside.panel.side')?.getBoundingClientRect();
-    const below = !!box && !narrow && e.clientY > box.top + box.height * 0.7;
+    const below = !!box && !narrow && (!!(e.target as Element | null)?.closest('.dock-stack') || e.clientY > box.top + box.height * 0.7);
     if (railDrag.over || railDrag.side !== side || !!railDrag.below !== below) setRailDrag({ ...railDrag, over: null, after: false, side, below });
   };
   const dropOnSide = (e: ReactDragEvent, side: DockSide) => {
     if (!railDrag || (e.target as HTMLElement).closest('[data-panel]')) return;
     e.preventDefault();
-    if (railDrag.below) dockPanel(railDrag.id, side, undefined, false, belowStack(dock, side));
-    else if (!onSide(railDrag.id, side)) dockPanel(railDrag.id, side);
+    const below = !!railDrag.below || (!narrow && !!(e.target as Element | null)?.closest('.dock-stack'));
+    if (below) {
+      const target = belowStack(dock, side);
+      const place = findPanel(dock, railDrag.id);
+      if (!(place?.zone === side && place.stack === target)) dockPanel(railDrag.id, side, undefined, false, target);
+    } else if (!onSide(railDrag.id, side)) {
+      dockPanel(railDrag.id, side);
+    }
     setRailDrag(null);
   };
 
@@ -9544,8 +9552,8 @@ export function App() {
       onClick: () => {
         const hide = !ws.hiddenPanels.includes(id);
         updateWorkspace((w) => ({ ...w, hiddenPanels: hide ? [...w.hiddenPanels, id] : w.hiddenPanels.filter((x) => x !== id) }));
-        if (hide && leftTab === id) setLeftOpen(false);
-        if (hide && rightTab === id) setRightOpen(false);
+        if (hide && mainLeft === id) setLeftOpen(false);
+        if (hide && mainRight === id) setRightOpen(false);
       },
     })),
     SEP,
@@ -10979,8 +10987,8 @@ export function App() {
     settings: prefs,
     openTabCount: tabPaneOf(pane) === 'b' ? tabsB.length : serverViews.tabs.length + tabsA.length,
     hasClosedTabs: closedTabs.length > 0,
-    leftTab,
-    rightTab,
+    leftTab: mainLeft,
+    rightTab: mainRight,
     bottomTab: dockTab,
     stackedTabs: stackedShown,
     flowShape: toolsState.flowShape,
@@ -11744,7 +11752,7 @@ export function App() {
   /** Opens a panel's Move menu under its button, with the first choice focused for the keyboard. */
   const openMoveMenu = (button: HTMLElement, id: LeftTab) => {
     const r = button.getBoundingClientRect();
-    setCtxMenu({ x: r.left, y: r.bottom, items: moveEntries(id) });
+    setCtxMenu({ x: r.left, y: r.bottom, items: moveEntries(id), returnFocus: button });
     const doc = button.ownerDocument;
     requestAnimationFrame(() => doc.querySelector<HTMLElement>('.ctx-menu [role="menuitem"]')?.focus());
   };
@@ -11785,7 +11793,7 @@ export function App() {
   };
 
   /** A stack below a side's main panel: its own tabs, Move and collapse buttons, and the panel shown. */
-  const stackSection = (side: DockSide, { stack, index, tabs, active }: ReturnType<typeof stacksBelow>[number]) => {
+  const stackSection = (side: DockSide, { stack, index, tabs, active }: ReturnType<typeof stacksBelow>[number], hasMain: boolean) => {
     const size = stackSize?.side === side && stackSize.index === index ? stackSize.size : (stack.size ?? STACK_SIZE.initial);
     const collapsed = !!stack.collapsed;
     const name = side === 'left' ? msg('Panels stacked below the left panel') : msg('Panels stacked below the right panel');
@@ -11796,7 +11804,7 @@ export function App() {
         style={collapsed ? undefined : { flexBasis: `${Math.round(size * 1000) / 10}%` }}
         aria-label={name}
       >
-        {!collapsed && (
+        {!collapsed && hasMain && (
           <div
             className="dock-stack-split"
             role="separator"
@@ -11871,10 +11879,9 @@ export function App() {
 
   /** One side of the window: the panel picked on its rail, and any stacks below it. */
   const sidePanel = (side: DockSide) => {
-    const tab = side === 'left' ? leftTab : rightTab;
     if (!(side === 'left' ? leftOpen : rightOpen)) return null;
     // Only panels on this side's rail and belonging to the active mode (PDF vs 3D) show as its main panel.
-    const main = (side === 'left' ? leftRail : rightRail).some((r) => r.id === tab);
+    const main = side === 'left' ? mainLeft : mainRight;
     const below = stacksBelow(side);
     if (!main && !below.length) return null;
     const dropping = railDrag?.side === side && !railDrag.over;
@@ -11882,7 +11889,7 @@ export function App() {
     const close = () => (side === 'left' ? setLeftOpen(false) : setRightOpen(false));
     return (
       <aside
-        className={`panel side ${side}${main && (tab === 'sessions' || tab === 'projects') ? ' rc-chrome' : ''}${dropping ? (railDrag.below ? ' drop-below' : ' drop-target') : ''}`}
+        className={`panel side ${side}${main && (main === 'sessions' || main === 'projects') ? ' rc-chrome' : ''}${dropping ? (railDrag.below ? ' drop-below' : ' drop-target') : ''}`}
         style={{ width }}
         onDragOver={(e) => dragOverSide(e, side)}
         onDrop={(e) => dropOnSide(e, side)}
@@ -11890,30 +11897,30 @@ export function App() {
         {main && (
           <>
             <h2
-              style={tab === 'layers' ? { display: 'none' } : undefined}
-              data-panel-head={tab}
+              style={main === 'layers' ? { display: 'none' } : undefined}
+              data-panel-head={main}
               draggable
               title={msg('Drag to a side of the window, the bottom, or below a panel to dock it there')}
-              onDragStart={(e) => startPanelDrag(e, tab)}
+              onDragStart={(e) => startPanelDrag(e, main)}
               onDragEnd={() => setRailDrag(null)}
             >
-              {leftTitles()[tab]}
-              {tab === 'markups' && (
+              {leftTitles()[main]}
+              {main === 'markups' && (
                 <button className="drawer-popout" aria-label={msg('Dock the Markups list at the bottom')} title={msg('Dock at the bottom of the window')} draggable={false} onClick={() => dockPanel('markups', 'bottom')}>
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                     <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M2 2.5h12v11H2zM2 10h12" />
                   </svg>
                 </button>
               )}
-              {moveButton(tab)}
+              {moveButton(main)}
               <button className="drawer-close" aria-label={msg('Close the panel')} title={msg('Close')} draggable={false} onClick={close}>
                 ×
               </button>
             </h2>
-            {panelBody(tab)}
+            {panelBody(main)}
           </>
         )}
-        {below.map((b) => stackSection(side, b))}
+        {below.map((b) => stackSection(side, b, !!main))}
         <div className="panel-split" role="separator" aria-orientation="vertical" aria-label={msg('Resize side panel')} title={msg('Drag to resize, click to collapse')} onPointerDown={(e) => onSideResize(side, e)} />
       </aside>
     );

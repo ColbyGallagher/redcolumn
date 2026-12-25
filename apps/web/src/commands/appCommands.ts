@@ -381,8 +381,8 @@ export interface CommandState {
   openTabCount: number;
   /** Whether there is a recently closed tab that can be reopened. */
   hasClosedTabs?: boolean;
-  leftTab: string;
-  rightTab: string;
+  leftTab: string | null;
+  rightTab: string | null;
   bottomTab: string;
   /** Panels drawn in a stack below a side's main panel. */
   stackedTabs?: readonly string[];
