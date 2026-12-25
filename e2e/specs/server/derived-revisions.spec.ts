@@ -44,7 +44,7 @@ function structureOf(pdf: PDFDocument) {
 /** The link is still the page's only annotation, beside its scale and the bookmark. */
 const KEPT = { annotations: ['/Link'], scales: 1, bookmark: 'Slab plan' };
 
-const issuedNotice = (page: Page) => page.getByText(/Issued as revision 2 of .*The working copy was deleted from this device\./);
+const issuedNotice = (page: Page) => page.getByText(/Issued as revision 2 of .*The draft was deleted from this device\./);
 
 const draftDatabases = (page: Page) =>
   page.evaluate(async () => (await indexedDB.databases()).filter((d) => d.name?.startsWith('nb-markups-derived-draft:')).length);
@@ -110,9 +110,9 @@ test('a project admin rotates a working copy and issues it as a new revision', a
   const errors: string[] = [];
   const { context, page, projectId, documents, original } = await projectWithDrawing(browser, errors);
 
-  await documents.getByRole('button', { name: /^Make a derived revision… \(.*, revision 1\)$/ }).click();
-  const draft = page.getByRole('region', { name: 'Derived revision draft' });
-  await expect(draft).toContainText('Unissued draft of revision 1 of');
+  await documents.getByRole('button', { name: /^Edit as new revision… \(.*, revision 1\)$/ }).click();
+  const draft = page.getByRole('region', { name: 'Draft of a new revision' });
+  await expect(draft).toContainText('made from revision 1. Not issued yet.');
   // The working copy is a local document: its pages can be changed.
   await expect.poll(() => commandEnabled(page, 'document.rotatePages')).toBe(true);
   await page.evaluate(() => window.__nb.commands().get('document.rotatePages')!.run());
@@ -131,7 +131,7 @@ test('a project admin rotates a working copy and issues it as a new revision', a
   await expect(draft).toHaveCount(0);
   await expect.poll(() => draftDatabases(page)).toBe(0);
 
-  await expect(documents).toContainText('Derived from revision 1 by');
+  await expect(documents).toContainText('Made from revision 1 by');
   await expect(documents).toContainText('Turned the sheet to portrait');
   await expect(documents.getByRole('button', { name: 'Open', exact: true })).toHaveCount(2, { timeout: 30_000 });
   await expect(documents.getByText('Sheets not confirmed')).toBeVisible();
@@ -161,8 +161,8 @@ test('redaction and flatten go into the issued file, and a draft can be thrown a
   test.setTimeout(120_000);
   const errors: string[] = [];
   const { context, page, projectId, documents, original } = await projectWithDrawing(browser, errors);
-  const derive = documents.getByRole('button', { name: /^Make a derived revision… \(.*, revision 1\)$/ });
-  const draft = page.getByRole('region', { name: 'Derived revision draft' });
+  const derive = documents.getByRole('button', { name: /^Edit as new revision… \(.*, revision 1\)$/ });
+  const draft = page.getByRole('region', { name: 'Draft of a new revision' });
 
   await derive.click();
   await expect.poll(() => commandEnabled(page, 'document.flatten')).toBe(true);
@@ -197,7 +197,7 @@ test('redaction and flatten go into the issued file, and a draft can be thrown a
 
   // A second draft of revision 1, thrown away.
   await derive.click();
-  await expect(draft).toContainText('Unissued draft of revision 1 of');
+  await expect(draft).toContainText('made from revision 1. Not issued yet.');
   page.once('dialog', (dialog) => void dialog.accept());
   await draft.getByRole('button', { name: 'Discard draft' }).click();
   await expect(draft).toHaveCount(0);
@@ -222,10 +222,10 @@ test('signing out asks whether to keep or discard an unissued draft', async ({ b
   test.setTimeout(120_000);
   const errors: string[] = [];
   const { context, page, project, documents } = await projectWithDrawing(browser, errors);
-  const derive = documents.getByRole('button', { name: /^Make a derived revision… \(.*, revision 1\)$/ });
-  const draft = page.getByRole('region', { name: 'Derived revision draft' });
+  const derive = documents.getByRole('button', { name: /^Edit as new revision… \(.*, revision 1\)$/ });
+  const draft = page.getByRole('region', { name: 'Draft of a new revision' });
   const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
-  const question = page.getByRole('dialog').filter({ hasText: '1 draft of a derived revision is on this device' });
+  const question = page.getByRole('dialog').filter({ hasText: '1 draft of a new revision is on this device' });
   const signIn = async () => {
     await page.getByLabel('Email').fill(EMAIL);
     await page.getByLabel('Password').fill(PASSWORD);
@@ -233,7 +233,7 @@ test('signing out asks whether to keep or discard an unissued draft', async ({ b
   };
 
   await derive.click();
-  await expect(draft).toContainText('Unissued draft of revision 1 of');
+  await expect(draft).toContainText('made from revision 1. Not issued yet.');
   await expect.poll(() => commandEnabled(page, 'document.rotatePages')).toBe(true);
   await addMarkup(page, { id: 'kept-note', type: 'rect', points: [[100, 100], [200, 160]] });
 
@@ -252,7 +252,7 @@ test('signing out asks whether to keep or discard an unissued draft', async ({ b
   // Asking for a derived revision again carries on with the copy that was kept.
   await page.locator('.server-project-row', { hasText: project }).click();
   await derive.click();
-  await expect(draft).toContainText('Unissued draft of revision 1 of');
+  await expect(draft).toContainText('made from revision 1. Not issued yet.');
   await expect.poll(() => markupTypes(page)).toEqual(['rect']);
   await signOut.click();
   await question.getByRole('button', { name: 'Discard' }).click();
@@ -268,8 +268,8 @@ test('a draft changed while it is being issued is kept', async ({ browser }) => 
   test.setTimeout(120_000);
   const errors: string[] = [];
   const { context, page, projectId, documents } = await projectWithDrawing(browser, errors);
-  const draft = page.getByRole('region', { name: 'Derived revision draft' });
-  await documents.getByRole('button', { name: /^Make a derived revision… \(.*, revision 1\)$/ }).click();
+  const draft = page.getByRole('region', { name: 'Draft of a new revision' });
+  await documents.getByRole('button', { name: /^Edit as new revision… \(.*, revision 1\)$/ }).click();
   await expect.poll(() => commandEnabled(page, 'document.rotatePages')).toBe(true);
 
   // The upload's last request waits, so that the draft can be changed while it is under way.

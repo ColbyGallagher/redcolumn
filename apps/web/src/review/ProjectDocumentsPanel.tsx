@@ -92,8 +92,8 @@ interface RevisionRowProps {
 /** Where a derived revision came from, in a sentence. */
 function derivedText({ label, by }: NonNullable<RevisionSummary['derivedFrom']>): string {
   return by
-    ? msg('Derived from revision {label} by {name}', { label, name: by })
-    : msg('Derived from revision {label}', { label });
+    ? msg('Made from revision {label} by {name}', { label, name: by })
+    : msg('Made from revision {label}', { label });
 }
 
 function RevisionRow({
@@ -169,11 +169,11 @@ function RevisionRow({
               type="button"
               className="btn small"
               disabled={offline}
-              aria-label={msg('Make a derived revision… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
+              aria-label={msg('Edit as new revision… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
               title={msg('Change a copy of this file and issue it as a new revision')}
               onClick={onDerive}
             >
-              {msg('Derive…')}
+              {msg('Edit as new revision…')}
             </button>
           )}
           <button
@@ -306,7 +306,7 @@ export function ProjectDocumentsPanel({
       await onMakeDerivedRevision?.(target);
     } catch (err) {
       if (!mounted.current) return;
-      if (err instanceof ServerClientError && err.status === 403) setError(msg('Only a project admin can issue a derived revision.'));
+      if (err instanceof ServerClientError && err.status === 403) setError(msg('Only a project admin can issue a new revision.'));
       else if (err instanceof ServerClientError || isUnreachable(err)) setError(describeDocumentsError(err));
       else setError(msg('Could not open the document: {value}', { value: err instanceof Error ? err.message : String(err) }));
     }
