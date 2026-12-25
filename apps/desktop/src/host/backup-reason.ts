@@ -25,6 +25,8 @@ export type ReasonCode =
   | 'state_write_failed'
   /** A folder was set up, and the record of it is gone. */
   | 'state_lost'
+  /** The host's settings name a backup folder other than the one in the record. */
+  | 'folder_mismatch'
   /** The backup folder chosen is inside the host's own data, or holds it. */
   | 'folder_in_data'
   /** The backup process ended part way. */

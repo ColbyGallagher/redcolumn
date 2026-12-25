@@ -241,7 +241,7 @@ describe('a clean-up', () => {
     assert.deepEqual((await state()).known.slice(1, 4), made);
   });
 
-  test('stops for a backup that has gone, until a person decides', async (t) => {
+  test('stops while a backup is gone, until it is back or a person decides', async (t) => {
     const { runner, repoDir, state, made, day } = await days(t);
     const saved = await readFile(join(repoDir, 'snapshots', made[0]!));
     await rm(join(repoDir, 'snapshots', made[0]!));
@@ -250,10 +250,9 @@ describe('a clean-up', () => {
     assert.ok((await state()).known.includes(made[0]!));
     assert.equal((await names(repoDir)).length, 3);
 
-    // Back again: it is for the person to say so.
+    // Back again, it is not missing any more.
     await writeFile(join(repoDir, 'snapshots', made[0]!), saved);
-    assert.deepEqual((await runner.backUp(request({ retention: oneADay }))).status.missing, [made[0]]);
-    assert.equal((await names(repoDir)).length, 5);
+    assert.deepEqual((await runner.status(BACKUP_KEY)).missing, []);
     await rm(join(repoDir, 'snapshots', made[0]!));
     await runner.decide(BACKUP_KEY, [made[0]!]);
     assert.ok(!(await state()).known.includes(made[0]!));
@@ -458,7 +457,8 @@ describe('a backup that ends the process', () => {
     let shown: unknown;
     const set = await ready(t, {
       dump: async (dumpRequest) => {
-        during = (await set.state()).lastError;
+        // As read by one who finds no run going on: what is left if the process ends here.
+        during = (await savedStatus(stateStore(set.paths.stateFile))).lastError;
         shown = (await set.runner.status()).lastError;
         await fakeDump(() => 'a dump')(dumpRequest);
       },

@@ -37,6 +37,8 @@ export interface BackupState {
   failures: number;
   lastSuccess: string | null;
   lastError: Reason | null;
+  /** A backup was started and has not ended. When none is running, its process ended part way. */
+  running: boolean;
   /** Why the last clean-up or check, after a backup that was made, did not finish. */
   cleanupError: Reason | null;
   /** How many clean-ups, and how many daily checks, in a row did not finish. */
@@ -61,6 +63,7 @@ export const emptyState = (): BackupState => ({
   failures: 0,
   lastSuccess: null,
   lastError: null,
+  running: false,
   cleanupError: null,
   cleanupFailures: 0,
   checkFailures: 0,
@@ -89,6 +92,8 @@ const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => bool
   failures: isCount,
   lastSuccess: isTextOrNull,
   lastError: isReason,
+  // Absent in a file from before it.
+  running: (v) => v === undefined || typeof v === 'boolean',
   cleanupError: isReason,
   cleanupFailures: isCount,
   checkFailures: isCount,
@@ -104,7 +109,7 @@ export function parseState(text: string): BackupState {
   if (!isRecord(raw) || raw.version !== 1) throw new RunnerError('state_unreadable', 'data');
   const state = raw as Record<string, unknown>;
   if (!Object.entries(CHECKS).every(([name, check]) => check(state[name]))) throw new RunnerError('state_unreadable', 'data');
-  return state as unknown as BackupState;
+  return { running: false, ...state } as unknown as BackupState;
 }
 
 export interface StateStore {

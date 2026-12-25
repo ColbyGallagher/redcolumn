@@ -3,18 +3,19 @@
  * check, listing and a person's decisions. It runs in the backup process (backup-process.ts), never in
  * Electron's main process. Every step that a later one relies on is saved first (backup-state.ts).
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rm } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Dump } from './backup-dump';
 import { BackupError } from './backup-error';
 import { parseRepoFile, unwrapBackupKey } from './backup-format';
 import { defaultIo, type BackupIo } from './backup-io';
 import { isSnapshotName, type BackupKind } from './backup-manifest';
-import { DEFAULT_RETENTION, pruneBackups, removeSnapshot } from './backup-prune';
+import { DEFAULT_RETENTION, pruneBackups, removeLeftovers, removeSnapshot } from './backup-prune';
 import { isWithin, listBackups, snapshotEntries, verifyBackups, type BackupInfo, type VerifyResult } from './backup-read';
 import { explainReason, reasonOf, RunnerError, type Reason } from './backup-reason';
-import { checkRepo, createRepository, openRepository, type BackupRepo } from './backup-repo';
+import { checkRepo, createRepository, findRepositories, openRepository, type BackupRepo } from './backup-repo';
 import { verifyShare } from './backup-rotate';
 import { emptyState, reconcile, stateStore, type BackupState, type StateStore } from './backup-state';
 import { writeBackup, type WriteOptions } from './backup-write';
@@ -24,6 +25,12 @@ export const LIMIT_WARNING = 0.8;
 
 /** Left free on the data disk beside the dump, which the database itself is on. */
 export const SPACE_RESERVE = 1024 * 1024 * 1024;
+
+/** How long a temporary file of this host's must have been left alone before it is taken as left over. */
+const LEFTOVER_AGE_MS = 60 * 60_000;
+const STARTED_MS = Date.now() - process.uptime() * 1000;
+
+const CRASHED: Reason = { code: 'process_crashed', at: 'data' };
 
 export interface RunnerPaths {
   /** The whole of the host's data: no backup folder may be in it or hold it. */
@@ -66,7 +73,17 @@ export interface SetUpRequest {
   recoveryKey: Buffer;
   /** The person asked to start again because the record of the backups cannot be read. */
   replaceDamagedState?: boolean;
+  /** The backup folder the host's settings name, if any: what is there is reported if the record lost it. */
+  expectedFolder?: string;
 }
+
+export type SetUpResult = BackupStatus & {
+  /**
+   * Other stores of backups where the person chose, or where the settings said they were: older backups
+   * may be in them. For the main process only, as `folder` is.
+   */
+  otherStores: string[];
+};
 
 export type Step = 'preparing' | 'dumping' | 'encrypting' | 'cleaning' | 'checking';
 
@@ -93,6 +110,8 @@ export interface BackupStatus {
   cleanupError: Reason | null;
   cleanupFailures: number;
   checkFailures: number;
+  /** Stored files of the backup folder that a check found damaged or gone, and no backup has put right. */
+  damaged: number;
   /** Why the folder could not be read just now. */
   folderProblem: Reason | null;
   /** While either has a name in it, nothing is cleaned up until `decide`. */
@@ -104,16 +123,19 @@ export interface BackupStatus {
   nearLimit: boolean;
 }
 
-export const statusOfState = (state: BackupState, folderProblem: Reason | null = null): BackupStatus => ({
+/** `active`: a backup is running now, so that the one marked as running has not crashed. */
+export const statusOfState = (state: BackupState, folderProblem: Reason | null = null, active = false): BackupStatus => ({
   folder: state.repo?.dir ?? null,
   since: state.repo?.createdAt ?? null,
   lastAttempt: state.lastAttempt,
-  failures: state.failures,
+  // The one that is running has been counted, and has not failed.
+  failures: state.failures - (state.running && active ? 1 : 0),
   lastSuccess: state.lastSuccess,
-  lastError: state.lastError,
+  lastError: state.running && !active ? CRASHED : state.lastError,
   cleanupError: state.cleanupError,
   cleanupFailures: state.cleanupFailures,
   checkFailures: state.checkFailures,
+  damaged: state.damaged.length,
   folderProblem,
   unknown: state.unknown,
   missing: state.missing,
@@ -123,15 +145,26 @@ export const statusOfState = (state: BackupState, folderProblem: Reason | null =
   nearLimit: state.limitUsed >= LIMIT_WARNING,
 });
 
+const samePath = (a: string, b: string) => {
+  const form = (path: string) => (process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path));
+  return form(a) === form(b);
+};
+
+/** The folder the host's settings name has to be the one in the record. */
 function expectState(state: BackupState, expectedFolder?: string) {
-  if (expectedFolder && !state.repo) throw new RunnerError('state_lost', 'data');
+  if (!expectedFolder) return;
+  if (!state.repo) throw new RunnerError('state_lost', 'data');
+  if (!samePath(expectedFolder, state.repo.dir)) throw new RunnerError('folder_mismatch', 'data');
 }
 
-/** What is saved, without looking at the backup folder. Small enough to read in the main process. */
-export async function savedStatus(store: StateStore, expectedFolder?: string): Promise<BackupStatus> {
+/**
+ * What is saved, without looking at the backup folder. Small enough to read in the main process, which
+ * says with `active` whether it has a backup running: without one, a backup marked as running crashed.
+ */
+export async function savedStatus(store: StateStore, expectedFolder?: string, active = false): Promise<BackupStatus> {
   const state = await store.load();
   expectState(state, expectedFolder);
-  return statusOfState(state);
+  return statusOfState(state, null, active);
 }
 
 const union = (a: readonly string[], b: readonly string[]) => [...new Set([...a, ...b])];
@@ -145,14 +178,17 @@ export class BackupRunner {
   private state: BackupState = emptyState();
   private busy = false;
   private swept: Promise<void> = Promise.resolve();
-  /** While a backup runs: how the one before it ended. What is saved says that this one crashed. */
-  private errorBefore: Reason | null | undefined;
+  /** A backup is running. */
+  private active = false;
+  private readonly writer: string;
 
   constructor(deps: RunnerDeps) {
     this.deps = deps;
     this.io = deps.io ?? defaultIo;
     this.store = deps.store ?? stateStore(deps.paths.stateFile);
     this.now = deps.now ?? (() => new Date());
+    // Which computer and which data: a copy of the data on another computer is another writer.
+    this.writer = createHash('sha256').update(JSON.stringify([hostname(), resolve(deps.paths.dataDir)])).digest('hex').slice(0, 16);
   }
 
   /** For when the process starts: a run that ended it can have left a dump, which is not encrypted. */
@@ -191,15 +227,25 @@ export class BackupRunner {
   private async open(backupKey: Buffer): Promise<BackupRepo> {
     const { repo } = this.state;
     if (!repo) throw new RunnerError('not_set_up');
-    return openRepository(repo.dir, backupKey, { hostCopy: repo.repoFile, io: this.io });
+    return openRepository(repo.dir, backupKey, { hostCopy: repo.repoFile, io: this.io, writer: this.writer });
   }
 
   /** Opens the repository and settles what a crash left. If it cannot be read, nothing changes. */
   private async openAndSettle(backupKey: Buffer) {
     const repo = await this.open(backupKey);
     const entries = await snapshotEntries(repo);
-    await this.save(reconcile(this.state, entries));
+    const settled = reconcile(this.state, entries);
+    await this.save({ ...settled, ...this.compared(settled, entries) });
     return { repo, entries };
+  }
+
+  /**
+   * Which backups in the folder are not this host's, which stay so until a person decides, and which of
+   * its own are not there now.
+   */
+  private compared({ known, unknown }: BackupState, entries: readonly string[]) {
+    const names = entries.filter(isSnapshotName);
+    return { unknown: union(unknown, without(names, known)), missing: without(known, names) };
   }
 
   /** Does something with the repository, and reports a failure as a reason. */
@@ -216,10 +262,7 @@ export class BackupRunner {
 
   /** What is saved, also while something is running; with the key, after looking at the folder. */
   async status(backupKey?: Buffer, expectedFolder?: string): Promise<BackupStatus> {
-    if (!backupKey) {
-      const saved = await savedStatus(this.store, expectedFolder);
-      return this.errorBefore === undefined ? saved : { ...saved, lastError: this.errorBefore };
-    }
+    if (!backupKey) return savedStatus(this.store, expectedFolder, this.active);
     return this.exclusive(async () => {
       expectState(this.state, expectedFolder);
       let problem: Reason | null = null;
@@ -262,11 +305,22 @@ export class BackupRunner {
     }
   }
 
+  /** The stores of backups in these folders, apart from the one in use. */
+  private async otherStores(folders: (string | undefined)[], inUse: string): Promise<string[]> {
+    const found = new Set<string>();
+    for (const folder of folders) {
+      // Only a report: a folder that cannot be looked at has nothing to add to it.
+      if (folder) for (const dir of await findRepositories(folder, this.io).catch(() => [])) found.add(dir);
+    }
+    return [...found].filter((dir) => !samePath(dir, inUse)).sort();
+  }
+
   /**
-   * Starts using a folder the person chose: the repository already there for this host, or a new one.
-   * What was known of an earlier folder is forgotten.
+   * Starts using a folder the person chose. The repository in use stays if it is in that folder and both
+   * keys open it; otherwise a new one is made, even if the folder has one from earlier, and what was known
+   * of the earlier one is forgotten. Nothing is deleted, and `otherStores` names what else is there.
    */
-  setUp({ parent, backupKey, recoveryKey, replaceDamagedState }: SetUpRequest): Promise<BackupStatus> {
+  setUp({ parent, backupKey, recoveryKey, replaceDamagedState, expectedFolder }: SetUpRequest): Promise<SetUpResult> {
     let damaged = false;
     const load = () =>
       this.store.load().catch((err) => {
@@ -274,18 +328,22 @@ export class BackupRunner {
         damaged = true;
         return emptyState();
       });
+    const result = async () => ({
+      ...statusOfState(this.state),
+      otherStores: await this.otherStores([parent, expectedFolder], this.state.repo!.dir),
+    });
     return this.exclusive(async () => {
       try {
         await this.refuseDataFolder(parent);
         const current = this.state.repo;
         if (current && resolve(dirname(current.dir)) === resolve(parent) && (await this.reusable(parent, backupKey, recoveryKey))) {
-          return statusOfState(this.state);
+          return await result();
         }
-        const repo = await createRepository({ parent, recoveryKey, backupKey, io: this.io });
+        const repo = await createRepository({ parent, recoveryKey, backupKey, io: this.io, writer: this.writer });
         // Only once there is something to put in its place.
         if (damaged) await this.store.putAside();
         await this.save({ ...emptyState(), repo: { dir: repo.dir, repoFile: repo.repoFile, createdAt: this.now().toISOString() } });
-        return statusOfState(this.state);
+        return await result();
       } catch (err) {
         const { code, at } = await this.explain(err, parent);
         throw new RunnerError(code, at);
@@ -307,12 +365,13 @@ export class BackupRunner {
       expectState(this.state, request.expectedFolder);
       if (!this.state.repo) throw new RunnerError('not_set_up');
       const folder = this.state.repo.dir;
-      this.errorBefore = this.state.lastError;
+      this.active = true;
       // Saved first, so that a backup which ends the process counts as a failure, says so and waits its turn.
       await this.save({
         lastAttempt: this.now().toISOString(),
         failures: this.state.failures + 1,
-        lastError: { code: 'process_crashed', at: 'data' },
+        lastError: this.state.running ? CRASHED : this.state.lastError,
+        running: true,
       });
       let opened: BackupRepo | undefined;
       try {
@@ -320,19 +379,23 @@ export class BackupRunner {
         await this.removeStaging();
         const { repo } = await this.openAndSettle(request.backupKey);
         opened = repo;
+        // Before the drive is written to, as these may be what fills it. One that stays does no harm.
+        await removeLeftovers(repo, Math.min(STARTED_MS, Date.now() - LEFTOVER_AGE_MS)).catch(() => undefined);
         const { name, dumpedAt } = await this.write(repo, request, { signal, onProgress });
         if (request.kind === 'before-update') await this.readInFull(repo, name, signal);
         // What a restore of it gets is the data as it was then.
-        await this.save({ lastSuccess: dumpedAt, failures: 0, lastError: null });
+        await this.save({ lastSuccess: dumpedAt, failures: 0, lastError: null, running: false });
         await this.afterBackup(repo, request, { signal, onProgress });
         return { name, status: statusOfState(this.state) };
       } catch (err) {
         const reason = await this.explain(err, folder, opened);
         // If even this cannot be saved, the reason the backup failed is what matters.
-        await this.save({ lastError: reason }).catch(() => undefined);
+        await this.save({ lastError: reason, running: false }).catch(() => undefined);
         throw new RunnerError(reason.code, reason.at);
+      } finally {
+        this.active = false;
       }
-    }).finally(() => (this.errorBefore = undefined));
+    });
   }
 
   private async checkRoom(databaseUrl: string, staging: string) {
@@ -414,9 +477,8 @@ export class BackupRunner {
 
   private async cleanUp(repo: BackupRepo, retention: RunRequest['retention']) {
     const names = (await snapshotEntries(repo)).filter(isSnapshotName);
-    // Saved before anything is removed, and kept until a person decides, even if the folder changes back.
-    const unknown = union(this.state.unknown, without(names, this.state.known));
-    const missing = union(this.state.missing, without(this.state.known, names));
+    // Saved before anything is removed.
+    const { unknown, missing } = this.compared(this.state, names);
     await this.save({ unknown, missing });
     const result = await pruneBackups(repo, {
       known: this.state.known,
@@ -437,15 +499,16 @@ export class BackupRunner {
   }
 
   list(backupKey: Buffer): Promise<BackupInfo[]> {
-    return this.exclusive(() => this.withRepo(backupKey, (repo) => listBackups(repo)));
+    return this.exclusive(() => this.withRepo(backupKey, (repo) => listBackups(repo, new Set(this.state.damaged))));
   }
 
   /** Reads everything that every backup needs. */
   verify(backupKey: Buffer, { signal }: Controls = {}): Promise<VerifyResult> {
     return this.exclusive(() =>
       this.withRepo(backupKey, async (repo) => {
-        const result = await verifyBackups(repo, undefined, signal);
-        await this.save({ damaged: union(this.state.damaged, result.damaged) });
+        const good = new Set<string>();
+        const result = await verifyBackups(repo, undefined, signal, (object) => good.add(object));
+        await this.save({ damaged: union(without(this.state.damaged, [...good]), [...result.damaged, ...result.missing]) });
         return result;
       }),
     );
