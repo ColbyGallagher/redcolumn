@@ -285,7 +285,7 @@ test('a new person joins from a pasted link: nothing is sent before Join, Cancel
     const members = page.getByRole('dialog', { name: 'Members' });
     await members.getByRole('button', { name: 'Create invite link' }).click();
     const shared = members.getByLabel('Shareable single-use invite link');
-    await expect(shared).toHaveValue(new RegExp(`^redcolumn://join/\\?v=1&k=${escapeRegExp(hostIdOf(key))}&a=${HOST}:${relayPort}&t=[A-Za-z0-9_-]+$`));
+    await expect(shared).toHaveValue(new RegExp(`^redcolumn://join/\\?v=1&k=${escapeRegExp(hostIdOf(key))}&a=${escapeRegExp(HOST)}:${escapeRegExp(String(relayPort))}&t=[A-Za-z0-9_-]+$`));
     await expect(members.getByText(/must be on the same network/)).toBeVisible();
     const made = await shared.inputValue();
     await shot(page, 'join-7-members');
