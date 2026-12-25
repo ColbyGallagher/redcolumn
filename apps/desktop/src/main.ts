@@ -18,7 +18,8 @@ import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOu
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
 import { DEV_ORIGIN, isDev } from './dev';
 import { openIntoWindow } from './open-file';
-import { captureOpenFiles, LaunchQueue, type LaunchItem } from './launch';
+import { captureOpenFiles, joinLinks, LaunchQueue, type LaunchItem } from './launch';
+import { isJoinLink, redactJoinLinks } from './joinLink';
 import { LINK_SCHEME } from './links';
 import { createCertificateVerifier, PinStore } from './pins';
 import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowlist, restoreLastDir, startDir } from './paths';
@@ -53,7 +54,8 @@ const noteArgv = (argv: readonly string[]) => {
   }
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
-  else waitingArgv.push([...argv]);
+  // Without its join links, which hold a token and already wait in `joinLinks`.
+  else waitingArgv.push(argv.filter((a) => !isJoinLink(a)));
 };
 /** True once the first window has been made: from then on a file goes to a window, or to a new one when all were closed. */
 let appStarted = false;
@@ -141,7 +143,10 @@ if (!app.requestSingleInstanceLock()) {
     app.exit(1);
   } else app.quit();
 } else {
+  // The start command line's join link first: one a listener below brings is newer and replaces it.
+  joinLinks.receive(process.argv);
   app.on('second-instance', (_event, argv) => {
+    joinLinks.receive(argv);
     noteArgv(argv);
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -152,6 +157,7 @@ if (!app.requestSingleInstanceLock()) {
   // macOS hands a clicked comment link to the running app (or the starting one) as an event.
   app.on('open-url', (event, url) => {
     event.preventDefault();
+    joinLinks.receive([url]);
     noteArgv([url]);
   });
   // Managed policy (policy.ts) is read while Electron starts, and everything below waits for it.
@@ -795,11 +801,11 @@ function smokeTest(win: BrowserWindow) {
         poll();
       })`)
       .then((info: { rendered: boolean }) => {
-        console.log(JSON.stringify({ ...info, errors }));
+        console.log(JSON.stringify({ ...info, errors: errors.map(redactJoinLinks) }));
         app.exit(info.rendered && !errors.length ? 0 : 1);
       })
       .catch((err) => {
-        console.error(err);
+        console.error(redactJoinLinks(String(err instanceof Error ? err.stack : err)));
         app.exit(1);
       });
   });
