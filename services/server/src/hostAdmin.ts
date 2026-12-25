@@ -92,7 +92,7 @@ export type HostAdminErrorCode =
   | 'database_newer'
   | 'migration_mismatch'
   | 'user_exists'
-  /** `createAdmin` with `setupUnfinished`: more is there than one account nobody has signed in to. */
+  /** `createAdmin` with `setupUnfinished`: more is there than one account nobody has tried to sign in to. */
   | 'account_in_use'
   | 'folder_unusable'
   | 'disk_full'
@@ -289,10 +289,30 @@ async function isFileInPlaceOfFolder(dir: string): Promise<boolean> {
 }
 
 /**
+ * Whether there is more than an unfinished setup's own account, untouched: a second account, anyone
+ * who has signed in or tried to, a second factor or a project. It runs before the migrations too, so
+ * a table or a column may not be there yet.
+ */
+async function isInUse(db: Kysely<Database>): Promise<boolean> {
+  const rows = async (table: string) => {
+    const { rows: found } = await sql<{ there: boolean }>`SELECT to_regclass(${`public.${table}`}) IS NOT NULL AS there`.execute(db);
+    if (!found[0]!.there) return [];
+    // As JSON, so that a column a later migration adds can be asked about without naming it in SQL.
+    const result = await sql<{ row: Record<string, unknown> }>`SELECT to_jsonb(t) AS row FROM ${sql.table(table)} AS t LIMIT 2`.execute(db);
+    return result.rows.map((r) => r.row);
+  };
+  const users = await rows('users');
+  if (users.length > 1 || users.some((u) => Number(u.failed_login_attempts ?? 0) > 0 || (u.locked_until ?? null) !== null)) return true;
+  for (const table of ['sessions', 'desktop_refresh_tokens', 'user_totp', 'projects']) {
+    if ((await rows(table)).length > 0) return true;
+  }
+  return false;
+}
+
+/**
  * The first account of a setup that has not finished: made if there is none, and otherwise the one
  * an earlier try made takes the new address, name and password, so that a mistyped address does not
- * stay as a second admin. `null`, with nothing changed, if there is more than one account, anyone
- * has signed in, or there is a project.
+ * stay as a second admin. `null`, with nothing changed, if the database is in use.
  */
 async function createSetupAccount(
   db: Kysely<Database>,
@@ -303,15 +323,9 @@ async function createSetupAccount(
   return db.transaction().execute(async (trx) => {
     // No account can be added, and nobody can sign in, between the look and the change.
     await sql`LOCK TABLE users IN EXCLUSIVE MODE`.execute(trx);
-    const users = await trx.selectFrom('users').select('id').limit(2).execute();
-    if (users.length === 0) return createLocalUser(trx, { ...input, role: 'admin' });
-    const inUse =
-      users.length > 1 ||
-      (await trx.selectFrom('sessions').select('id').limit(1).executeTakeFirst()) ||
-      (await trx.selectFrom('desktop_refresh_tokens').select('id').limit(1).executeTakeFirst()) ||
-      (await trx.selectFrom('projects').select('id').limit(1).executeTakeFirst());
-    if (inUse) return null;
-    const { id } = users[0]!;
+    if (await isInUse(trx)) return null;
+    const user = await trx.selectFrom('users').select('id').executeTakeFirst();
+    if (!user) return createLocalUser(trx, { ...input, role: 'admin' });
     await trx
       .updateTable('users')
       .set({
@@ -322,10 +336,11 @@ async function createSetupAccount(
         role: 'admin',
         is_admin: true,
         disabled_at: null,
+        updated_at: sql<Date>`NOW()`,
       })
-      .where('id', '=', id)
+      .where('id', '=', user.id)
       .execute();
-    return { id, email };
+    return { id: user.id, email };
   });
 }
 
@@ -341,6 +356,8 @@ async function runTask(
 
   switch (request.task) {
     case 'createAdmin': {
+      // Looked at before migrating as well: a database in use is not changed at all.
+      if (request.setupUnfinished && (await isInUse(db))) return failure(request.task, 'account_in_use');
       await runMigrations(pool);
       const { email, name, password } = request;
       const user = request.setupUnfinished

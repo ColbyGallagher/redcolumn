@@ -396,6 +396,8 @@ export class HostController {
       parts.runAdmin(binDir, { task: 'createAdmin', databaseUrl, email, name, password, setupUnfinished: true }, { signal, timeoutMs: ADMIN_LIMIT_MS }),
     );
     if (!made.ok) {
+      // Someone's database after all: trying again would only be refused again.
+      if (made.error.code === 'account_in_use') throw new Failure('instance_exists');
       throw new Failure(made.error.code === 'database_sign_in_refused' ? 'database_sign_in_refused' : 'admin_failed');
     }
 

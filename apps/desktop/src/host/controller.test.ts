@@ -581,6 +581,14 @@ test('a setup another copy of the app finished while the lock was waited for is 
   assert.ok(!world.log.includes('beginSetup'));
 });
 
+test('a database already in use is reported as an instance that exists, with nothing to try again', async () => {
+  const { world, controller } = host();
+  world.accountInUse = true;
+  assert.deepEqual((await controller.setUp(INPUT)).failure, { code: 'instance_exists', canRetry: false });
+  assert.equal(world.config, null);
+  assert.equal(world.processes, 0);
+});
+
 test('a late initialize() leaves newer state alone', async () => {
   for (const then of ['setUp', 'start'] as const) {
     const { world, controller } = host();

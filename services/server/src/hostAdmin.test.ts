@@ -324,6 +324,38 @@ describe('the account of an unfinished setup (Postgres)', { skip: !DATABASE_URL 
     await handle.pool.query('DELETE FROM workspaces');
   });
 
+  it('refuses once the account has a failed sign-in, a lock or a second factor', async () => {
+    const [account] = await accounts();
+    for (const [change, undo] of [
+      ['UPDATE users SET failed_login_attempts = 1', 'UPDATE users SET failed_login_attempts = 0'],
+      [`UPDATE users SET locked_until = NOW() - INTERVAL '1 day'`, 'UPDATE users SET locked_until = NULL'],
+      [`INSERT INTO user_totp (user_id, secret_ciphertext) VALUES ('${account.id}', 'x')`, 'DELETE FROM user_totp'],
+    ] as const) {
+      await handle.pool.query(change);
+      await refused();
+      await handle.pool.query(undo);
+    }
+  });
+
+  it('notes when the account was changed', async () => {
+    await handle.pool.query(`UPDATE users SET updated_at = '2020-01-01'`);
+    assert.ok((await setUp('ada@northbridge.example', 'Ada', CORRECTED)).result.ok);
+    const { rows } = await handle.pool.query(`SELECT updated_at > '2021-01-01' AS changed FROM users`);
+    assert.equal(rows[0].changed, true);
+  });
+
+  it('looks before it migrates, and changes nothing in a database that is in use', async () => {
+    const { rows: [last] } = await handle.pool.query('SELECT * FROM schema_migrations ORDER BY version DESC LIMIT 1');
+    await handle.pool.query(`INSERT INTO workspaces (id, name) VALUES ('w', 'Northbridge')`);
+    await handle.pool.query(`INSERT INTO projects (id, workspace_id, name) VALUES ('p', 'w', 'Harbour Street Depot')`);
+    await handle.pool.query('DELETE FROM schema_migrations WHERE version = $1', [last.version]);
+    await refused();
+    const applied = await handle.pool.query('SELECT 1 FROM schema_migrations WHERE version = $1', [last.version]);
+    assert.equal(applied.rowCount, 0);
+    await handle.pool.query('DELETE FROM workspaces');
+    await handle.pool.query('INSERT INTO schema_migrations (version, name, checksum) VALUES ($1, $2, $3)', [last.version, last.name, last.checksum]);
+  });
+
   it('refuses beside a second account', async () => {
     await createLocalUser(handle.db, { email: 'ben@northbridge.example', name: 'Ben', password: ADMIN_PASSWORD });
     await refused();
