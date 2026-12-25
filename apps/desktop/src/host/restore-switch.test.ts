@@ -110,6 +110,24 @@ describe('a restore record that cannot be read', () => {
     });
   }
 
+  test('a choice cut off after the record is put aside can be made again', async (t) => {
+    const { paths, record, aside } = await ready(t);
+    // Between the two moves: nothing is live, so without a record this looks like a computer never set up.
+    await fs.rename(paths.instance, aside.instance);
+    await spoil(paths);
+    const { rename } = fs;
+    const cut = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+      if (path.basename(to) === 'restore.json') throw fault();
+      await rename(from, to);
+    });
+    await assert.rejects(chooseRestore(paths, record.aside, { stopStaging }), { code: 'files_failed' });
+    cut.mock.restore();
+    assert.equal(await restoreUnfinished(paths), true);
+    assert.equal(await finishRestore(paths, { stopStaging }), 'choose');
+    await chooseRestore(paths, record.aside, { stopStaging });
+    assert.equal(await holds(paths), 'old');
+  });
+
   test('between the two moves, offers the new one and the one set aside', async (t) => {
     const { paths, record, aside } = await ready(t);
     await fs.rename(paths.instance, aside.instance);

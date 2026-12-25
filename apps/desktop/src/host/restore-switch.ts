@@ -312,6 +312,14 @@ async function putRecordBy(paths: HostPaths): Promise<void> {
   });
 }
 
+/** The same, leaving restore.json there to be replaced: a crash between never leaves no record. */
+async function copyRecordBy(paths: HostPaths): Promise<void> {
+  const to = `${recordFile(paths)}.unread-${randomBytes(4).toString('hex')}`;
+  await fs.copyFile(recordFile(paths), to).catch((err) => {
+    throw new HostError('files_failed', errorCode(err));
+  });
+}
+
 /** With more than one workspace it could mean, nothing moves until the person chooses. */
 async function finishUnreadable(paths: HostPaths, options: SwitchOptions): Promise<'discarded' | 'switched' | 'choose'> {
   const found = await candidates(paths);
@@ -335,8 +343,8 @@ export async function restoreChoices(paths: HostPaths): Promise<RestoreChoice[]>
 /** Hosts the chosen one of `restoreChoices` from here on. Under the instance lock. */
 export async function chooseRestore(paths: HostPaths, id: string, options: SwitchOptions): Promise<void> {
   if (!(await candidates(paths)).some((c) => c.id === id)) throw new HostError('files_failed', 'restore');
-  await putRecordBy(paths);
-  if (id === LIVE) return;
+  await copyRecordBy(paths);
+  if (id === LIVE) return fs.rm(recordFile(paths), { force: true });
   const record: RestoreRecord = { ...newRecord(new Date()), staging: id, phase: 'switching' };
   await writeRecord(paths, record);
   await switchWorkspaces(paths, record, options);
