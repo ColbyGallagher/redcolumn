@@ -58,6 +58,7 @@ import { canHaveCutout } from '../markup/cutoutTarget';
 import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
+import { MarkupPhotos, type PhotoActions } from './MarkupPhotos';
 
 interface Props {
   markups: Markup[];
@@ -69,6 +70,8 @@ interface Props {
   readOnly: boolean;
   /** The document's columns and statuses, with what cells need to work out values. */
   cellContext: CellContext;
+  /** Capture: adding and opening the selected markup's photos. */
+  photoActions?: PhotoActions;
 }
 
 /**
@@ -76,7 +79,7 @@ interface Props {
  * appearance option that applies to their type. With nothing selected and a drawing tool active,
  * it edits that tool's defaults instead.
  */
-export function PropertiesPanel({ markups, selected, store, scales, tools, toolsState, readOnly, cellContext }: Props) {
+export function PropertiesPanel({ markups, selected, store, scales, tools, toolsState, readOnly, cellContext, photoActions }: Props) {
   const chosen = markups.filter((m) => selected.has(m.id));
   const toolType = isMarkupTool(toolsState.tool) ? toolsState.tool : null;
 
@@ -347,6 +350,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
           </dl>
         </Section>
       )}
+      {chosen.length === 1 && photoActions && <MarkupPhotos markup={m} readOnly={readOnly || !!m.locked} actions={photoActions} />}
       {cellContext.columns.length > 0 && <CustomFields markup={m} ids={ids} store={store} readOnly={readOnly} cellContext={cellContext} />}
       {cellSel && tools && (
         <Section title={msg('Cells')}>
