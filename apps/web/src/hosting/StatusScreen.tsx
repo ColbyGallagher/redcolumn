@@ -1,6 +1,6 @@
 // What hosting is doing, with Start and Stop (plan 6.3). A failure has its own screen (Failed.tsx).
 import { msg } from '@nb/i18n';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { DesktopHostState } from '../desktop/host';
 import { canStop, statusKind } from './model';
 
@@ -38,7 +38,7 @@ export function signedOutText(ownHost: DesktopHostState['ownHost']): string {
   }
 }
 
-export function Status({ state, busy, onStart, onStop, onConnect, onClose }: { state: DesktopHostState; busy: boolean; onStart: () => void; onStop: () => void; onConnect: () => void; onClose: () => void }) {
+export function Status({ state, busy, onStart, onStop, onConnect, onClose, children }: { state: DesktopHostState; busy: boolean; onStart: () => void; onStop: () => void; onConnect: () => void; onClose: () => void; children?: ReactNode }) {
   const signedOut = state.phase === 'running' && !!state.ownHost && state.ownHost !== 'connected' && state.ownHost !== 'connecting';
   return (
     <>
@@ -56,6 +56,7 @@ export function Status({ state, busy, onStart, onStop, onConnect, onClose }: { s
       )}
       <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
       <p>{msg('Hosting works on this computer only for now. Quitting redcolumn or closing its last window stops it.')}</p>
+      {children}
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>
           {msg('Close')}

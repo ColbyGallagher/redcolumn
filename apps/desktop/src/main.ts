@@ -13,6 +13,7 @@ import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
+import { hostLifecycle } from './host/lifecycleGlue';
 import { FolderStore } from './folderDrive';
 import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
@@ -133,6 +134,8 @@ const anyUnsaved = () => [...windows.values()].some((w) => w.unsaved);
 /** A quit is under way, so confirming the close quits rather than only closing the window. */
 let quitting = false;
 let windowStateStore: WindowStateStore | null = null;
+/** Set where hosting is offered (host/lifecycleGlue.ts); everywhere else closing and quitting are untouched. */
+let lifecycle: ReturnType<typeof hostLifecycle> | null = null;
 
 // Certificate pinning (pins.ts) depends on these two, so they stay, and they must come before the app
 // is ready. Over HTTP/2 Chromium reuses an open connection for another host name with the same address
@@ -224,6 +227,17 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
 
   // Hosting a server on this computer (host/ipc.ts). Off in released builds.
   const hosting = registerHostIpc({ smoke, servers, windows: () => windows.keys() });
+  if (hosting)
+    lifecycle = hostLifecycle(hosting, {
+      pending: () => [...windows.values()].some((w) => w.unsaved && !w.confirmed),
+      front: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+      cancelled: () => {
+        quitting = false;
+        // The next close asks about unsaved changes again.
+        for (const state of windows.values()) state.confirmed = false;
+        if (!windows.size) createWindow();
+      },
+    });
   ipcMain.on('desktop:info', (event) => {
     event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });
@@ -774,6 +788,7 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
     },
   });
   mainWindow = win;
+  lifecycle?.watch(win);
   // Each window has its own queue; files opened from outside go to the one in front.
   const queue = new LaunchQueue(allowlist);
   const state: WindowState = { win, unsaved: false, holdsOnlyCopy: false, confirmed: false, launches: queue };

@@ -41,6 +41,7 @@ function fake(initial: HostState['phase'] = 'not-set-up') {
     retry: () => to('retry', { phase: 'running' }),
     shutdown: async () => ({ ...(await to('shutdown', { phase: 'stopped' })), mayStillRun: false }),
     config: async () => controller.saved as never,
+    updateConfig: async (change: (config: never) => unknown) => (controller.saved = change(controller.saved as never) as never) as never,
   };
   return controller;
 }
@@ -384,4 +385,18 @@ test('says whether other computers can reach it, only while it runs', async () =
   assert.equal((await made.start()).reachable, false);
   controller.reach = true;
   assert.equal((await made.state()).reachable, true);
+});
+
+test('keeping the computer awake is on until it is turned off, and only a yes or no is taken', async () => {
+  const controller = fake('stopped');
+  controller.saved = { ...config, keepAwake: true } as never;
+  const made = bridge(controller);
+  const seen: string[] = [];
+  made.onChange((view) => seen.push(view.phase));
+  assert.deepEqual(await made.settings(), { keepAwake: true });
+  assert.deepEqual(await made.setKeepAwake('no'), { keepAwake: true });
+  assert.deepEqual(seen, []);
+  assert.deepEqual(await made.setKeepAwake(false), { keepAwake: false });
+  // Told, so that the hold on the computer's sleep is let go at once.
+  assert.deepEqual(seen, ['stopped']);
 });

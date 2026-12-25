@@ -33,6 +33,11 @@ export type HostView = Pick<HostState, 'phase' | 'progress' | 'step' | 'people' 
   reachable?: boolean;
 };
 
+/** What the hosting window lets the person choose. */
+export interface HostSettings {
+  keepAwake: boolean;
+}
+
 export interface HostCheck {
   freeBytes: number | null;
   requiredBytes: number;
@@ -50,7 +55,7 @@ export interface OwnHost {
 }
 
 export interface HostBridgeOptions {
-  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'reachable'>;
+  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'updateConfig' | 'reachable'>;
   checkFolder: () => Promise<FolderCheck>;
   openLogs: () => Promise<void>;
   /** Rejects with `unsupported_path` where the database programs cannot use the folders' names. */
@@ -142,6 +147,27 @@ export class HostBridge {
     // Not after a failure: the sign-in kept here may be one that could not be checked.
     if (signedIn()) return tried === 'needs_sign_in' ? 'connected' : tried;
     return tried === 'connected' ? 'needs_sign_in' : tried;
+  }
+
+  /** The state as it is, without waiting. */
+  current(): HostView {
+    return this.view(this.options.controller.state());
+  }
+
+  /** As host.json has it; on where there is none yet, which is what setup writes. */
+  async settings(): Promise<HostSettings> {
+    await this.ready;
+    const config = await this.options.controller.config().catch(() => null);
+    return { keepAwake: config?.keepAwake ?? true };
+  }
+
+  async setKeepAwake(value: unknown): Promise<HostSettings> {
+    await this.ready;
+    if (typeof value === 'boolean') {
+      await this.options.controller.updateConfig((config) => ({ ...config, keepAwake: value })).catch(() => this.options.log?.('setting_not_saved'));
+      this.changed();
+    }
+    return this.settings();
   }
 
   async state(): Promise<HostView> {

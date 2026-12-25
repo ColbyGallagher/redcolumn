@@ -161,6 +161,8 @@ contextBridge.exposeInMainWorld('redcolumn', {
           retry: () => call('host:retry'),
           openLogs: () => call('host:open-logs'),
           connect: () => call('host:connect'),
+          settings: () => call('host:settings'),
+          setKeepAwake: (on: boolean) => call('host:set-keep-awake', on),
         },
       }
     : {}),

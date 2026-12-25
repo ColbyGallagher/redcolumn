@@ -6,6 +6,7 @@ import { Failed } from './Failed';
 import { canStop, screenFor, type Details, type Flow, type Screen } from './model';
 import type { HostNext } from './ownServer';
 import { DetailsForm, Done, Intro, Progress, refusalText } from './SetupScreens';
+import { HostOptions } from './HostOptions';
 import { ConfirmStop, Status } from './StatusScreen';
 import { useHostState } from './useHostState';
 
@@ -183,7 +184,9 @@ export function HostDialog({ bridge, onGo, onClose }: Props) {
             // Where it is for the person to sign in (two-factor, say), to the screen that takes it.
             onConnect={() => (state.ownHost === 'needs_sign_in' && go ? go('sign-in') : void request(() => bridge.connect()))}
             onClose={onClose}
-          />
+          >
+            <HostOptions bridge={bridge} />
+          </Status>
         )}
         {askingToStop && (
           <ConfirmStop
