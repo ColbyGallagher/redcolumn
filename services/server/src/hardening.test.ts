@@ -830,6 +830,7 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
       assert.equal(await runCli(['reset-mfa', '--email', 'nobody@northbridge.example'], io({ DATABASE_URL: DATABASE_URL! })), 1);
       assert.equal(await runCli(['reset-mfa', '--email', user.email], io({ DATABASE_URL: DATABASE_URL! })), 0, lines.stderr.join(' | '));
       assert.match(lines.stdout.join(' | '), /Turned off two-factor sign-in/);
+      assert.match(lines.stdout.join(' | '), /sessions stay signed in.*reset-password/);
 
       const signedIn = await env.login(user.email, PASSWORD);
       assert.equal(signedIn.statusCode, 200);

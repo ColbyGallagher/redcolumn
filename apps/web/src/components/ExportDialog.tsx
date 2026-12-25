@@ -647,6 +647,11 @@ export function MarkupSummaryDialog(props: Props) {
                 </label>
               </>
             )}
+            {(config.ExportFormat === EXPORT_FORMAT.PDF || config.ExportFormat === EXPORT_FORMAT.Print) && (
+              <label className="ms-check" title={msg('Each markup\'s photos (Capture), with their marks, under its row')}>
+                {keyed(msgParts('{input}Include Capture Media (Photos)', { input: <input type="checkbox" checked={config.IncludeMedia} onChange={(e) => setConfig((c) => ({ ...c, IncludeMedia: e.target.checked }))} /> }))}
+              </label>
+            )}
             {config.ExportFormat === EXPORT_FORMAT.PDF && (
               <label className="ms-check">
                 {keyed(msgParts('{input}Append to Current PDF', { input: <input type="checkbox" checked={config.AppendToCurrentPDF} onChange={(e) => setConfig((c) => ({ ...c, AppendToCurrentPDF: e.target.checked }))} /> }))}
