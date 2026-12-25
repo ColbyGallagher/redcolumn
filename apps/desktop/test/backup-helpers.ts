@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
-import { defaultIo, type BackupIo } from '../src/host/backup-io';
-import { createRepository } from '../src/host/backup-repo';
+import { defaultIo, readSealed, type BackupIo } from '../src/host/backup-io';
+import type { Snapshot } from '../src/host/backup-manifest';
+import { createRepository, type BackupRepo } from '../src/host/backup-repo';
 import { makeTempDir, removeTempDir } from '../src/safe';
 
 export const RECOVERY_KEY = Buffer.alloc(20, 3);
@@ -59,6 +60,15 @@ export async function files(dir: string): Promise<Record<string, string>> {
   }
   return out;
 }
+
+export async function content(repo: BackupRepo, type: 'object' | 'snapshot', name: string): Promise<Buffer> {
+  const path = type === 'object' ? join(repo.dir, 'objects', name.slice(0, 2), name) : join(repo.dir, 'snapshots', name);
+  const chunks: Buffer[] = [];
+  for await (const chunk of readSealed(repo.io, repo.keys, type, name, path, 2 ** 31)) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+export const snapshotOf = async (repo: BackupRepo, name: string) => JSON.parse((await content(repo, 'snapshot', name)).toString()) as Snapshot;
 
 export const errno = (code: string) => Object.assign(new Error(`${code}: /somewhere/private/Plan A-101.pdf`), { code });
 
