@@ -8,7 +8,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { defaultExecPgDump, pgToolPath } from './admin.ts';
+import { AdminError, defaultExecPgDump, pgToolPath } from './admin.ts';
 import { authenticateLocalUser, createLocalUser, createSession } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import {
@@ -22,7 +22,7 @@ import {
 import { createLogger } from './logger.ts';
 import { listMigrationFiles, runMigrations } from './migrate.ts';
 import { databaseProxy, IMPOSTORS } from './testImpostor.ts';
-import { createRestoreRole, ENDED_BY_RESTORE, KEPT_BY_RESTORE } from './untrustedRestore.ts';
+import { createRestoreRole, ENDED_BY_RESTORE, KEPT_BY_RESTORE, restoreUntrusted } from './untrustedRestore.ts';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -1143,6 +1143,83 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     }
   });
+
+  /** A backup of a database of its own with `change` applied, and an empty database to load it into. */
+  async function dumped(change: string, migrations: number | undefined, check: (made: {
+    fromDir: string;
+    dump: string;
+    source: ReturnType<typeof createDb>;
+    target: ReturnType<typeof createDb>;
+    url: string;
+    blobDir: string;
+  }) => Promise<void>) {
+    const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
+    const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${source}`);
+    await admin.pool.query(`CREATE DATABASE ${target}`);
+    const from = createDb(urlFor(source));
+    const to = createDb(urlFor(target));
+    try {
+      const only = migrations === undefined ? undefined : new Set(listMigrationFiles().slice(0, migrations).map((m) => m.version));
+      await runMigrations(from.pool, undefined, undefined, only);
+      if (change) await from.pool.query(change);
+      const fromDir = join(root, source);
+      const blobDir = join(root, `${source} blobs`);
+      const made = (await call({ task: 'backup', databaseUrl: urlFor(source), blobDir, outDir: fromDir })).result;
+      assert.equal(made.ok, true, JSON.stringify(made));
+      await check({ fromDir, dump: join(fromDir, 'database.dump'), source: from, target: to, url: urlFor(target), blobDir });
+    } finally {
+      await from.close();
+      await to.close();
+      for (const name of [source, target]) await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    }
+  }
+
+  /**
+   * Writes `text` in place of the statement in the archive that starts and ends as given, padded to the
+   * same length: every string there has a length prefix, and the data is found by its offset.
+   */
+  async function rewriteStatement(dump: string, start: string, end: string, text: string) {
+    const archive = await readFile(dump);
+    const from = archive.indexOf(start);
+    assert.ok(from > 0, `the archive has no ${start}`);
+    const length = archive.indexOf(end, from) + end.length - from;
+    assert.ok(text.length + 1 <= length, `${text} does not fit in ${length}`);
+    archive.write(`${text.padEnd(length - 1)}\n`, from, 'latin1');
+    await writeFile(dump, archive);
+  }
+  const users = (dump: string, text: string) => rewriteStatement(dump, 'COPY public.users (', ') FROM stdin;\n', text);
+  const ACCOUNT = `INSERT INTO users (id, email, email_lower, name, password_hash, role, is_admin)
+    VALUES ('one', 'ada@northbridge.example', 'ada@northbridge.example', 'Ada', 'fictional', 'admin', true)`;
+  const notTrusted = (err: unknown) => err instanceof AdminError && err.code === 'backup_not_trusted';
+
+  it('runs what slips into the archive as the limited role, which can run no program', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    await dumped(ACCOUNT, undefined, async ({ dump, target, url }) => {
+      // Relative to the server's data folder.
+      const marker = `rc-${randomUUID().slice(0, 6)}`;
+      await users(dump, `COPY (SELECT 1) TO PROGRAM 'echo x>${marker}';COPY public.users FROM stdin;`);
+      // Without the look at the text, so that it is the role that has to hold.
+      await assert.rejects(restoreUntrusted(url, dump, { pool: target.pool, checkText: async () => {} }), notTrusted);
+      const { rows } = await target.pool.query('SELECT pg_stat_file($1, true)::text AS found', [marker]);
+      assert.deepEqual(rows, [{ found: null }]);
+    });
+  });
+
+  for (const [what, edit] of [
+    ['a second statement before its COPY', (dump: string) => users(dump, 'SELECT 1;COPY public.users FROM stdin;')],
+    ['a search path of its own', (dump: string) => rewriteStatement(dump, "SELECT pg_catalog.set_config('search_path'", ');\n', "SELECT pg_catalog.set_config('search_path', '', true );")],
+  ] as const) {
+    it(`refuses an archive with ${what}, before loading anything`, async (t) => {
+      if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+      await dumped(ACCOUNT, undefined, async ({ dump, target, url }) => {
+        await edit(dump);
+        await assert.rejects(restoreUntrusted(url, dump, { pool: target.pool }), notTrusted);
+        const { rows } = await target.pool.query(`SELECT to_regclass('public.users') AS users`);
+        assert.deepEqual(rows, [{ users: null }]);
+      });
+    });
+  }
 
   // Last: it leaves the database looking as a newer version would.
   it('reports a database from a newer version and leaves it alone', async () => {

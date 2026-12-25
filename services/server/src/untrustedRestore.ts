@@ -1,10 +1,12 @@
 // Loads a backup's database for hosting on a person's own computer, where the database is the
 // superuser's and the backup may come from anywhere.
 //
-// Nothing the dump defines is run. The schema is made by this build's own migrations, up to those the
-// backup had applied, and only the rows come from the dump, loaded by a role made for this one load:
-// not a superuser, no program or file access on the computer, and no right to make or change any
-// object. A dump that lists anything our migrations do not make is refused outright.
+// None of the dump's objects is made. The schema comes from this build's own migrations, up to those the
+// backup had applied, and only the rows come from the dump. A load of rows still runs some SQL of the
+// dump's (its COPY statements, search path and sequence settings), so it runs as a role made for this one
+// load: not a superuser, no program or file access on the computer, and no right to make or change any
+// object. A dump that lists anything our migrations do not make, or whose text for those is not as
+// pg_dump writes it, is refused outright.
 //
 // `redcolumn-admin restore` does not come through here (admin.ts).
 import { execFile } from 'node:child_process';
@@ -14,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type pg from 'pg';
 import { AdminError, buildPgToolEnv, MANIFEST_FILENAME, pgToolPath, validateBackupManifest } from './admin.ts';
+import { readArchiveEntries, UnreadableArchive, writtenByPgDump } from './archiveText.ts';
 import { runMigrations } from './migrate.ts';
 
 const execFileAsync = promisify(execFile);
@@ -24,6 +27,8 @@ export interface UntrustedRestoreOptions {
   pool: pg.Pool;
   binDir?: string;
   requireAuth?: string;
+  /** For the test that the role holds without it. */
+  checkText?: (dumpFile: string) => Promise<void>;
 }
 
 const notTrusted = (why: string) => new AdminError('backup_not_trusted', why);
@@ -45,6 +50,13 @@ async function listArchive(file: string, binDir: string | undefined): Promise<st
     entries.push(entry[1]!);
   }
   return entries;
+}
+
+async function checkArchiveText(dumpFile: string): Promise<void> {
+  const entries = await readArchiveEntries(dumpFile).catch((err) => {
+    throw err instanceof UnreadableArchive ? notTrusted('the archive cannot be read') : err;
+  });
+  if (!writtenByPgDump(entries)) throw notTrusted('the archive holds a statement pg_dump does not write');
 }
 
 /** Everything a dump of this database may list: its own objects, and rows for its tables and sequences. */
@@ -115,6 +127,7 @@ export async function restoreUntrusted(databaseUrl: string, dumpFile: string, op
   const { pool, binDir } = options;
   const manifest = validateBackupManifest(JSON.parse(await readFile(join(dirname(dumpFile), MANIFEST_FILENAME), 'utf8')));
   const listed = await listArchive(dumpFile, binDir);
+  await (options.checkText ?? checkArchiveText)(dumpFile);
 
   const { rows: present } = await pool.query(
     `SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace
