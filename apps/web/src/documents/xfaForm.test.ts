@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_FORM_NODES,
+  MAX_FORM_TEXT,
   SOM_MAX_LENGTH,
   XfaForm,
   allText,
@@ -82,6 +83,13 @@ test('parseXml: refuses input past its limits, cleanly', () => {
   refuses('x<!---->'.repeat(XML_MAX_NODES + 1), /too many elements/);
   refuses(`<a${' b=""'.repeat(XML_MAX_ATTRS + 1)}/>`, /too many attributes/);
   refuses(`<${'a'.repeat(XML_MAX_NAME + 1)}/>`, /name in the XML is too long/);
+});
+
+test('parseXml: input exactly at its limits is read', () => {
+  assert.equal(quickly(() => parseXml(' '.repeat(XML_MAX_LENGTH))).text.length, XML_MAX_LENGTH);
+  assert.equal(quickly(() => parseXml('<a/>'.repeat(XML_MAX_NODES))).children.length, XML_MAX_NODES);
+  assert.equal(quickly(() => parseXml(`<a${' b=""'.repeat(XML_MAX_ATTRS)}/>`)).children[0]!.attrs.b, '');
+  assert.equal(parseXml(`<${'a'.repeat(XML_MAX_NAME)}/>`).children[0]!.name.length, XML_MAX_NAME);
 });
 
 test('parseXml: the depth limit itself is allowed, and the form code can walk it', () => {
@@ -205,8 +213,11 @@ test('numeric fields, valueText and allText', () => {
   assert.equal(valueText(null), '');
   assert.equal(valueText(0.1 + 0.2), '0.3');
   assert.equal(valueText(12), '12');
-  // A paragraph's runs are on lines of their own.
-  assert.equal(allText(parseXml('<p><s>one</s><s>two</s></p>').children[0]), 'one\ntwo');
+  const textOf = (xml: string) => allText(parseXml(xml).children[0]);
+  // Runs stay in document order; only paragraphs and line breaks end a line.
+  assert.equal(textOf('<p>a <span>b</span> c</p>'), 'a b c');
+  assert.equal(textOf('<p><s>one</s> <s>two</s></p>'), 'one two');
+  assert.equal(textOf('<body>\n  <p>one</p>\n  <p>two<br/>three</p>\n</body>'), 'one\ntwo\nthree\n');
 });
 
 test('presence: hidden and inactive are not laid out; read-only access', () => {
@@ -243,6 +254,64 @@ test('addInstance and removeInstance keep to occur, in template order', () => {
   assert.equal(f.removeInstance(f.root, row, 5), false);
   assert.equal(f.removeInstance(f.root, row, 0), true);
   assert.equal(f.instancesOf(f.root, row).length, 1);
+  // Refused by occur, not by a limit.
+  assert.equal(f.truncated, false);
+});
+
+test('removeInstance and addInstance take only whole-number indices', () => {
+  const f = form(`<subform name="Row"><occur min="0" max="-1"/></subform>${text('footer')}`);
+  const row = f.template.root.children[0]!;
+  f.addInstance(f.root, row);
+  const before = [...f.root.children];
+  for (const index of [NaN, 0.5, 1.5, -1, -0.5, Infinity]) assert.equal(f.removeInstance(f.root, row, index), false, String(index));
+  assert.deepEqual(f.root.children, before);
+  // Not a place: added at the end of the run, as with no index. A negative one is the start.
+  for (const at of [NaN, 0.5, -0.5]) {
+    const added = f.addInstance(f.root, row, at)!;
+    assert.equal(f.instancesOf(f.root, row).at(-1), added, String(at));
+    assert.equal(f.root.children.at(-1)!.name, 'footer');
+  }
+  const first = f.addInstance(f.root, row, -3)!;
+  assert.equal(f.root.children[0], first);
+});
+
+test('parseXml: namespace declarations are not attributes', () => {
+  const a = parseXml('<a name="kept" xmlns="urn:a" xmlns:name="urn:n" xmlns:id="urn:i"/>').children[0]!;
+  assert.deepEqual(a.attrs, { name: 'kept' });
+});
+
+test('SOM indices stay right as instances are added and removed, also through nameless subforms', () => {
+  const f = form(`<subform><subform name="Row"><occur min="0" max="-1"/></subform></subform><subform name="Row"/>`);
+  const holder = f.root.children[0]!;
+  const row = f.template.root.children[0]!.children[0]!;
+  const last = f.root.children[1]!;
+  const check = () => {
+    const rows = sameName(f.root, 'Row');
+    assert.deepEqual(rows.map((r) => f.indexOf(r)), rows.map((_, i) => i));
+    assert.equal(f.indexOf(holder), 0);
+  };
+  check();
+  assert.equal(f.indexOf(last), 0);
+  // Added under the nameless subform: the index of its parent's other Row moves.
+  const added = f.addInstance(holder, row)!;
+  check();
+  assert.equal(f.indexOf(last), 1);
+  f.addInstance(holder, row, 0);
+  check();
+  assert.equal(f.indexOf(added), 1);
+  assert.ok(f.removeInstance(holder, row, 0));
+  check();
+  assert.equal(f.indexOf(added), 0);
+  assert.equal(f.indexOf(last), 1);
+  assert.ok(f.removeInstance(holder, row, 0));
+  assert.equal(f.indexOf(added), -1);
+  assert.equal(f.indexOf(last), 0);
+});
+
+test('SOM indices of many siblings do not search the list for each', () => {
+  const n = MAX_FORM_NODES - 1;
+  const f = form(`<subform name="Row"><occur min="${n}"/></subform>`);
+  quickly(() => f.root.children.forEach((r, i) => assert.equal(f.indexOf(r), i)));
 });
 
 // --- Hostile forms ----------------------------------------------------------------------------
@@ -254,7 +323,57 @@ test('a huge or nested occur stops at the node limit', () => {
   const nested = repeat('1000', repeat('1000', repeat('1000', text('a'))));
   assert.equal(nodeCount(quickly(() => form(nested))), MAX_FORM_NODES);
   const f = form(repeat('1000000000', ''));
-  assert.equal(f.addInstance(f.root, f.template.root.children[0]!), null);
+  assert.equal(f.truncated, true);
+  // ok, not equal: printing a node of so large a form on failure runs out of memory.
+  assert.ok(f.addInstance(f.root, f.template.root.children[0]!) === null, 'no more nodes');
+});
+
+test('exactly the node limit is a whole form; one node more is not', () => {
+  // The root is one of the nodes.
+  const atLimit = form(repeat(String(MAX_FORM_NODES - 1), ''));
+  assert.equal(nodeCount(atLimit), MAX_FORM_NODES);
+  assert.equal(atLimit.truncated, false);
+  assert.ok(atLimit.addInstance(atLimit.root, atLimit.template.root.children[0]!) === null, 'no more nodes');
+  assert.equal(atLimit.truncated, true);
+  const over = form(repeat(String(MAX_FORM_NODES), ''));
+  assert.equal(nodeCount(over), MAX_FORM_NODES);
+  assert.equal(over.truncated, true);
+});
+
+test('adding one instance at a time stops at the work limit', () => {
+  const f = form('<subform name="Row"><occur min="0" max="-1"/></subform>');
+  const row = f.template.root.children[0]!;
+  let added = 0;
+  quickly(() => {
+    while (added < 10_000 && f.addInstance(f.root, row)) added++;
+  });
+  // 10 steps to build, then k for the call that finds k rows: 10 + k(k+1)/2 <= 10,000,000 up to k = 4471.
+  assert.equal(added, 4472);
+  assert.equal(f.truncated, true);
+});
+
+test('choice lists past the work limit are left empty and reported', () => {
+  const list = `<field name="c"><items>${'<text>i</text>'.repeat(20_000)}</items></field>`;
+  const f = quickly(() => form(`<subform name="s"><occur min="1000"/>${list}</subform>`));
+  assert.equal(f.truncated, true);
+  assert.ok(f.root.children.length < 1000);
+});
+
+test('fields take successive values without rereading the ones already taken', () => {
+  const n = 2_000;
+  const has = Set.prototype.has;
+  let asked = 0;
+  Set.prototype.has = function (this: Set<unknown>, v: unknown) {
+    asked++;
+    return has.call(this, v);
+  };
+  try {
+    assert.equal(form(text('a').repeat(n), '<a>1</a>'.repeat(n)).root.children.at(-1)!.value, '1');
+  } finally {
+    Set.prototype.has = has;
+  }
+  // A few per field; without skipping the taken ones it is about n * n / 2.
+  assert.ok(asked < 10 * n, `${asked} lookups`);
 });
 
 test('repeats do not multiply the cost of a large template element', () => {
@@ -275,13 +394,46 @@ test('large data does not make binding quadratic', () => {
   const rows = '<Row><Amount>1</Amount></Row>'.repeat(n);
   const f = quickly(() => form(`<subform name="Row"><occur max="-1"/>${num('Amount')}</subform>`, rows));
   assert.equal(f.root.children.length, n);
+  assert.equal(f.truncated, false);
   // Many fields, each missing from its group and searched for through all the data.
   quickly(() => form(Array.from({ length: n }, (_, i) => text(`m${i % 7}`)).join(''), rows));
   // Many single subforms taking same-named groups one after another.
   quickly(() => form('<subform name="Row"/>'.repeat(n), rows));
-  // Data references that each name everything.
-  quickly(() => form('<field name="n"><bind match="dataRef" ref="$.Row[*].Amount"/></field>'.repeat(n), rows));
-  quickly(() => form('<field name="n"><bind match="dataRef" ref="$.Row[*].none"/></field>'.repeat(n), rows));
+});
+
+test('data references that each name everything stop at the work limit', () => {
+  const rows = (n: number) => '<Row><Amount>1</Amount></Row>'.repeat(n);
+  const refs = (n: number, last: string) => `<field name="n"><bind match="dataRef" ref="$.Row[*].${last}"/></field>`.repeat(n);
+  // Each passes over all 20,000 rows: 20,018 steps a field that finds a value, 40,015 one that does not.
+  for (const [last, fields, value] of [
+    ['Amount', 500, '1'],
+    ['none', 250, null],
+  ] as const) {
+    const f = quickly(() => form(refs(20_000, last), rows(20_000)));
+    assert.equal(f.root.children.length, fields);
+    assert.equal(f.root.children[0]!.value, value);
+    assert.equal(f.truncated, true);
+  }
+  // About a million steps: every field is built and bound.
+  const f = quickly(() => form(refs(1_000, 'Amount'), rows(1_000)));
+  assert.deepEqual(values(f.root.children), Array(1_000).fill('1'));
+  assert.equal(f.truncated, false);
+});
+
+test('length caps: exactly the limit is read, one past it is not', () => {
+  assert.equal(xfaLength(`${'0'.repeat(63)}1`, 7), 1);
+  assert.equal(xfaLength(`${'0'.repeat(64)}1`, 7), 7);
+  const f = form(num('n'));
+  f.setValue(f.root.children[0]!, `${'0'.repeat(999)}1`);
+  assert.equal(f.root.children[0]!.value, 1);
+  f.setValue(f.root.children[0]!, `${'0'.repeat(1_000)}1`);
+  assert.equal(f.root.children[0]!.value, null);
+  // Spaces pad the reference: trimmed, it would still name the value.
+  const ref = (length: number) => form(`<field name="n"><bind match="dataRef" ref="${'$.a'.padEnd(length)}"/></field>`, '<a>1</a>');
+  assert.equal(ref(SOM_MAX_LENGTH).root.children[0]!.value, '1');
+  assert.equal(ref(SOM_MAX_LENGTH).truncated, false);
+  assert.equal(ref(SOM_MAX_LENGTH + 1).root.children[0]!.value, null);
+  assert.equal(ref(SOM_MAX_LENGTH + 1).truncated, true);
 });
 
 test('over-long and self-multiplying SOM expressions are bounded', () => {
@@ -289,4 +441,15 @@ test('over-long and self-multiplying SOM expressions are bounded', () => {
   quickly(() => splitSom(`a[${' '.repeat(SOM_MAX_LENGTH - 10)}x`));
   const f = form(repeat('1000', ''));
   assert.equal(quickly(() => f.resolve(f.root, `$${'.s[*].parent'.repeat(100)}.s[*]`)).length, 1000);
+});
+
+test('nested data cannot multiply the text a form keeps', () => {
+  // One field per level, each bound to an element whose text includes everything below it: 100 x 1 MB.
+  const depth = 100;
+  const nested = `${'<a>y'.repeat(depth)}${'x'.repeat(1_000_000)}${'</a>'.repeat(depth)}`;
+  const fields = Array.from({ length: depth }, (_, i) => `<field name="n"><bind match="dataRef" ref="$${'.a'.repeat(i + 1)}"/></field>`).join('');
+  const f = quickly(() => form(fields, nested));
+  const kept = f.root.children.reduce((s, c) => s + String(c.value ?? '').length, 0);
+  assert.ok(kept <= MAX_FORM_TEXT, `kept ${kept} characters`);
+  assert.equal(f.truncated, true);
 });

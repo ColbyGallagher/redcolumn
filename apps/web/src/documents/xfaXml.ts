@@ -151,7 +151,10 @@ export function parseXml(xml: string): XNode {
     count();
     attributes += tag.attrs.length;
     const attrs: Record<string, string> = {};
-    for (const [k, v] of tag.attrs) attrs[local(k)] = unxml(v);
+    for (const [k, v] of tag.attrs) {
+      // A namespace declaration is no attribute: xmlns:name="..." must not stand in for name.
+      if (k !== 'xmlns' && !k.startsWith('xmlns:')) attrs[local(k)] = unxml(v);
+    }
     const node: XNode = { name: local(tag.name), attrs, children: [], text: '', content: [] };
     const top = stack.at(-1)!;
     top.children.push(node);

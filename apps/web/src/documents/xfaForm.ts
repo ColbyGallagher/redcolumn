@@ -6,8 +6,9 @@
  * `$.presence`, `_Row.addInstance()`), and the layout (xfaLayout.ts) draws what is left visible.
  *
  * The template and data come from files that may be hostile. The XML reader bounds their size and
- * nesting; MAX_FORM_NODES and MAX_FORM_WORK bound what a small file can make of them. Lookups are
- * remembered per XML element, so the trees must not be changed once read.
+ * nesting; MAX_FORM_NODES, MAX_FORM_WORK and MAX_FORM_TEXT bound what a small file can make of
+ * them, and `truncated` says when one of them left something out. Lookups are remembered per XML
+ * element, so the trees must not be changed once read.
  */
 
 import type { FcValue } from './formCalc';
@@ -63,8 +64,23 @@ const childMap = memo((n) => byName(n.children));
 const child = (n: XNode | undefined, name: string) => (n ? childMap(n).get(name)?.[0] : undefined);
 export const xchild = child;
 
-/** All the text in an element (paragraphs and line breaks as new lines). */
-export const allText = (n: XNode | undefined): string => (n ? n.text + n.children.map(allText).join(n.name === 'p' || n.name === 'br' ? '\n' : '') : '');
+const breaksLine = (n: XNode) => n.name === 'p' || n.name === 'br';
+
+/** All the text in an element, in document order, with a new line after each paragraph and line break. */
+export function allText(n: XNode | undefined): string {
+  if (!n) return '';
+  // Spaces between paragraphs are the file's indentation, not text.
+  const paragraphs = n.children.some((c) => c.name === 'p');
+  let out = '';
+  for (const c of n.content ?? [n.text, ...n.children]) {
+    if (typeof c !== 'string') out += breaksLine(c) ? `${allText(c)}\n` : allText(c);
+    else if (!paragraphs || c.trim()) out += c;
+  }
+  return out;
+}
+
+/** The most characters allText can give for an element, worked out without building the string. */
+const textLength: (n: XNode) => number = memo((n) => n.children.reduce((sum, c) => sum + textLength(c) + (breaksLine(c) ? 1 : 0), n.text.length));
 
 export interface Occur {
   min: number;
@@ -84,6 +100,12 @@ export const MAX_FORM_NODES = 100_000;
  * followed, choice items copied, template children visited). Past it, no more nodes are made.
  */
 export const MAX_FORM_WORK = 10_000_000;
+
+/**
+ * The most characters of data values and template defaults a form keeps. An element's text takes in
+ * everything below it, so binding nested elements would otherwise multiply a large value by the depth.
+ */
+export const MAX_FORM_TEXT = 50_000_000;
 
 /** The longest SOM expression (and data reference) that is read. */
 export const SOM_MAX_LENGTH = 4_000;
@@ -185,9 +207,6 @@ const containersOf = memo((tpl) => ({
   order: new Map(tpl.children.map((c, i) => [c, i])),
 }));
 
-/** A data value's or a template default's text, read once however many instances show it. */
-const trimmedText = memo((n) => allText(n).trim());
-
 /**
  * The form: the template merged with its data. Built once; scripts change it (values, presence,
  * instances) through its methods.
@@ -200,6 +219,14 @@ export class XfaForm {
   private made = 0;
   /** Lookup steps taken so far, against MAX_FORM_WORK. */
   private work = 0;
+  /** A data value's or template default's text, read once however many nodes show it. */
+  private readonly texts = new Map<XNode, string>();
+  /** Characters read into `texts`, against MAX_FORM_TEXT. */
+  private textUsed = 0;
+  /** Set once a limit has left something out. */
+  private cut = false;
+  /** Each parent's children's [n] indices, worked out on first use (see indexOf). */
+  private readonly siblingIndexes = new WeakMap<FormNode, Map<FormNode, number>>();
   /** How many of a same-named data list's first values are known to be taken. */
   private readonly passed = new WeakMap<XNode[], number>();
   /** Every data element below the root by name, in document order: all of them, and those without children. */
@@ -212,14 +239,41 @@ export class XfaForm {
     this.root = this.instance(template.root, null, dataRoot, false);
   }
 
+  /**
+   * Whether the node, work or text limit has left something out: nodes, bound values, choice items or
+   * added instances. A form like this is incomplete, so warn rather than save it as if it were whole.
+   */
+  get truncated(): boolean {
+    return this.cut;
+  }
+
   /** Counts lookup steps; false once the form has spent them all. */
   private spend(steps: number): boolean {
     this.work += steps;
-    return this.work <= MAX_FORM_WORK;
+    if (this.work <= MAX_FORM_WORK) return true;
+    this.cut = true;
+    return false;
   }
 
-  private get full(): boolean {
-    return this.made >= MAX_FORM_NODES || this.work >= MAX_FORM_WORK;
+  /** Asked before making a node: true when no more can be made. */
+  private full(): boolean {
+    if (this.made < MAX_FORM_NODES && this.work < MAX_FORM_WORK) return false;
+    this.cut = true;
+    return true;
+  }
+
+  /** An element's trimmed text, or "" once it would take the form past MAX_FORM_TEXT. */
+  private textOf(n: XNode): string {
+    let text = this.texts.get(n);
+    if (text !== undefined) return text;
+    const length = textLength(n);
+    if (this.textUsed + length > MAX_FORM_TEXT) {
+      this.cut = true;
+      return '';
+    }
+    this.textUsed += length;
+    this.texts.set(n, (text = allText(n).trim()));
+    return text;
   }
 
   private dataIndex() {
@@ -256,13 +310,13 @@ export class XfaForm {
     if (tag === 'field' || tag === 'draw') {
       node.data = tag === 'field' ? this.bindField(tpl, group, repeated) : null;
       const fromTemplate = this.templateValue(tpl);
-      node.value = storeValue(tpl, node.data ? trimmedText(node.data) : fromTemplate);
+      node.value = storeValue(tpl, node.data ? this.textOf(node.data) : fromTemplate);
       return node;
     }
     if (tag === 'exclGroup') {
       node.data = this.bindField(tpl, group, repeated);
       this.children(node, group, repeated);
-      if (node.data) this.setExclValue(node, storeValue(tpl, trimmedText(node.data)));
+      if (node.data) this.setExclValue(node, storeValue(tpl, this.textOf(node.data)));
       else node.value = node.children.find((k) => k.value !== null && k.value === onValue(k))?.value ?? null;
       return node;
     }
@@ -281,7 +335,7 @@ export class XfaForm {
   private templateValue(tpl: XNode): FcValue {
     const v = child(tpl, 'value')?.children[0];
     if (!v || v.name === 'exData' || v.name === 'image' || v.name === 'rectangle' || v.name === 'line' || v.name === 'arc') return null;
-    const t = trimmedText(v);
+    const t = this.textOf(v);
     return t === '' ? null : t;
   }
 
@@ -290,7 +344,7 @@ export class XfaForm {
     for (const c of containersOf(node.tpl).list) {
       const repeats = c.name === 'subform' || c.name === 'subformSet';
       // Working out a subform's instances costs more than making one other node, even when there are none.
-      if (this.full || !this.spend(repeats ? 10 : 1)) return;
+      if (this.full() || !this.spend(repeats ? 10 : 1)) return;
       // One at a time: spreading a very long array into push() overflows the stack.
       if (repeats) for (const k of this.subformInstances(c, node, group, repeated)) node.children.push(k);
       else node.children.push(this.instance(c, node, group, repeated));
@@ -316,13 +370,13 @@ export class XfaForm {
     }
     if (transparent) {
       const out: FormNode[] = [];
-      for (let i = 0; i < occur.initial && !this.full; i++) out.push(this.instance(tpl, parent, group, many));
+      for (let i = 0; i < occur.initial && !this.full(); i++) out.push(this.instance(tpl, parent, group, many));
       return out;
     }
     const limit = occur.max === -1 ? groups.length : Math.min(groups.length, occur.max);
     const count = groups.length ? Math.max(occur.min, limit) : occur.initial;
     const out: FormNode[] = [];
-    for (let i = 0; i < count && !this.full; i++) {
+    for (let i = 0; i < count && !this.full(); i++) {
       const g = groups[i] ?? null;
       if (g) this.taken.add(g);
       out.push(this.instance(tpl, parent, g, many));
@@ -351,7 +405,11 @@ export class XfaForm {
 
   /** A data reference: `$.a.b`, `$record.a`, `$data.root.a`, `a[*]` relative to the group. At most `want` of what it names. */
   private dataRef(ref: string, group: XNode, want: number): XNode[] {
-    if (ref.length > SOM_MAX_LENGTH || !this.spend(ref.length)) return [];
+    if (ref.length > SOM_MAX_LENGTH) {
+      this.cut = true;
+      return [];
+    }
+    if (!this.spend(ref.length)) return [];
     const parts = splitSom(ref.trim());
     if (!parts.length) return [];
     let cur: XNode[] = [group];
@@ -417,16 +475,23 @@ export class XfaForm {
     return parent.children.filter((c) => c.tpl === tpl);
   }
 
-  /** Adds an instance of a subform at the end of its run (or where its template puts it). */
+  /**
+   * Adds an instance of a subform at the end of its run (or where its template puts it), or before
+   * instance `at`; an `at` that is not a whole number is ignored.
+   *
+   * Each call spends one work step per child the parent already has, as it looks through them all. So
+   * MAX_FORM_WORK ends adding one at a time well before MAX_FORM_NODES: an otherwise empty parent
+   * takes 4,472 rows with no fields.
+   */
   addInstance(parent: FormNode, tpl: XNode, at?: number): FormNode | null {
     const occur = occurOf(tpl);
     // Looking through the parent's children is work too: a script may add instances in a loop.
-    if (this.full || !this.spend(parent.children.length)) return null;
+    if (this.full() || !this.spend(parent.children.length)) return null;
     const existing = this.instancesOf(parent, tpl);
     if (occur.max !== -1 && existing.length >= occur.max) return null;
     const node = this.instance(tpl, parent, null, true);
     let pos: number;
-    if (at !== undefined && at < existing.length) pos = parent.children.indexOf(existing[Math.max(0, at)]!);
+    if (at !== undefined && Number.isInteger(at) && at < existing.length) pos = parent.children.indexOf(existing[Math.max(0, at)]!);
     else if (existing.length) pos = parent.children.indexOf(existing.at(-1)!) + 1;
     else {
       // None yet: after the siblings whose template elements come before this one.
@@ -436,14 +501,17 @@ export class XfaForm {
       if (pos < 0) pos = parent.children.length;
     }
     parent.children.splice(pos, 0, node);
+    this.forgetIndexes(parent);
     return node;
   }
 
   removeInstance(parent: FormNode, tpl: XNode, index: number): boolean {
     if (!this.spend(parent.children.length)) return false;
     const existing = this.instancesOf(parent, tpl);
-    if (index < 0 || index >= existing.length || existing.length <= occurOf(tpl).min) return false;
+    // A fraction or NaN names no instance (and would splice out whatever is last).
+    if (!Number.isInteger(index) || index < 0 || index >= existing.length || existing.length <= occurOf(tpl).min) return false;
     parent.children.splice(parent.children.indexOf(existing[index]!), 1);
+    this.forgetIndexes(parent);
     return true;
   }
 
@@ -455,10 +523,17 @@ export class XfaForm {
 
   // --- SOM references -----------------------------------------------------------------------
 
-  /** A node's index among its siblings of the same name (what [n] picks). */
+  /** A node's index among its siblings of the same name (what [n] picks); -1 once removed. */
   indexOf(n: FormNode): number {
     if (!n.parent) return 0;
-    return sameName(n.parent, n.name).indexOf(n);
+    let indexes = this.siblingIndexes.get(n.parent);
+    if (!indexes) this.siblingIndexes.set(n.parent, (indexes = siblingIndexes(n.parent)));
+    return indexes.get(n) ?? -1;
+  }
+
+  /** After a change to a parent's children. Ancestors count through nameless subforms, so theirs go too. */
+  private forgetIndexes(parent: FormNode) {
+    for (let n: FormNode | null = parent; n; n = n.parent) this.siblingIndexes.delete(n);
   }
 
   /** The node's SOM name: `form1[0].Table[0].Row[1].Amount[0]`, as Acrobat writes it. */
@@ -523,12 +598,38 @@ export class XfaForm {
   }
 }
 
+/** Whether sameName looks through a node for its parent's children. */
+const seeThrough = (n: FormNode) => !n.name && (n.tag === 'subform' || n.tag === 'subformSet' || n.tag === 'area');
+
+/** Each child's place in sameName(parent, its name), for all of them in one pass. */
+function siblingIndexes(parent: FormNode): Map<FormNode, number> {
+  const out = new Map<FormNode, number>();
+  const counts = new Map<string, number>();
+  const add = (c: FormNode) => {
+    const i = counts.get(c.name) ?? 0;
+    counts.set(c.name, i + 1);
+    out.set(c, i);
+  };
+  const visit = (n: FormNode) => {
+    for (const c of n.children) {
+      if (c.name) add(c);
+      else {
+        // A nameless child is asked for by "" only directly under the parent.
+        if (n === parent) add(c);
+        if (seeThrough(c)) visit(c);
+      }
+    }
+  };
+  visit(parent);
+  return out;
+}
+
 /** The members of a named child: children by name, looking through nameless subforms. */
 export function sameName(n: FormNode, name: string): FormNode[] {
   const out: FormNode[] = [];
   for (const c of n.children) {
     if (c.name === name) out.push(c);
-    else if (!c.name && (c.tag === 'subform' || c.tag === 'subformSet' || c.tag === 'area')) for (const k of sameName(c, name)) out.push(k);
+    else if (seeThrough(c)) for (const k of sameName(c, name)) out.push(k);
   }
   return out;
 }
