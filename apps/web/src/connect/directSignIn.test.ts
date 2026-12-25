@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DesktopSignInError, DesktopSignInResult } from '../desktop/host.ts';
-import { loadDesktopServerConfig, unlessServerChanged } from './desktopServer.ts';
+import { browserSignIn, loadDesktopServerConfig, unlessServerChanged } from './desktopServer.ts';
 import { directSignInClient, signInMethod } from './directSignIn.ts';
 import type { ServerAddress } from './serverAddress.ts';
 import { submitSignIn, type SignInFields } from './signInStep.ts';
@@ -47,6 +47,29 @@ test('what is loaded for one server is dropped once the window is on another', a
   assert.equal(await unlessServerChanged(workspace, async () => (move(), Promise.reject(new Error('late')))), null);
   // Still on it: the failure is the caller's to show.
   await assert.rejects(unlessServerChanged(workspace, async () => Promise.reject(new Error('refused'))), /refused/);
+});
+
+test('a browser sign-in that could not be saved is said in words, without the app’s own', async () => {
+  const fails = (text: string) => ({ signIn: async () => Promise.reject(new Error(`Error invoking remote method 'servers:sign-in': Error: ${text}`)) });
+  await assert.rejects(browserSignIn({ storageKey: ORDINARY.storageKey }, fails('sign-in-not-saved')), {
+    message: 'Sign-in could not be saved on this computer, so you are not signed in. Check that the disk is not full, then try again.',
+  });
+  await assert.rejects(browserSignIn({ storageKey: ORDINARY.storageKey }, fails('other')), /other/);
+});
+
+test('a browser sign-in signs nobody in once the window is on another server', async () => {
+  const workspace = { storageKey: ORDINARY.storageKey };
+  const asked: string[] = [];
+  const answer = (move: boolean) => ({
+    signIn: async (server: string) => {
+      asked.push(server);
+      if (move) workspace.storageKey = HOSTED.storageKey;
+      return { origin: server, user };
+    },
+  });
+  assert.deepEqual(await browserSignIn(workspace, answer(false)), user);
+  assert.equal(await browserSignIn(workspace, answer(true)), null);
+  assert.deepEqual(asked, [ORDINARY.storageKey, ORDINARY.storageKey]);
 });
 
 function bridge(...results: (DesktopSignInResult | Error)[]) {

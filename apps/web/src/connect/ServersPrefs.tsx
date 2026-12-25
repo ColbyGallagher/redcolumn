@@ -5,7 +5,7 @@ import { MANAGED_NOTE } from '../desktop/policy';
 import { keyed } from '../i18n/keyed';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
-import { notifyDesktopServerChanged } from './desktopServer';
+import { notifyDesktopServerChanged, signInThroughBrowser } from './desktopServer';
 import { storageKeyOf } from './serverAddress';
 import { removeServer, signOutServer } from './signOutServer';
 import './connect.css';
@@ -100,7 +100,7 @@ export function ServersPrefs() {
     setSignInElsewhere(false);
     try {
       // A hosted server's certificate is one the browser refuses: it is chosen here, and signed in to on the screen for it.
-      if (!server.hostId) await bridge.signIn(nameOf(server));
+      if (!server.hostId) await signInThroughBrowser(bridge, nameOf(server));
       const next = await bridge.select(nameOf(server));
       setState(next);
       notifyDesktopServerChanged(next);

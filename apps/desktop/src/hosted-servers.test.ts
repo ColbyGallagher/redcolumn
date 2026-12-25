@@ -603,6 +603,62 @@ test('a sign-in is finished where the server is when the browser answers', async
   assert.deepEqual(sent, [`${NEW}/api/auth/desktop/token`]);
 });
 
+test('signing out or removing while the browser is open ends the session it would have made', async (t) => {
+  for (const name of [KEY_A, ordinary]) {
+    for (const undo of ['signOut', 'remove'] as const) {
+      // Removal before the token request leaves nothing to ask with, so that one is made while it is out.
+      const calls: string[] = [];
+      let release = () => {};
+      let asked = () => {};
+      const sent = new Promise<void>((resolve) => (asked = resolve));
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const answer: typeof fetch = async (input, init) => {
+        if (String(input).endsWith('/token')) {
+          asked();
+          await gate;
+        }
+        return signInFetch(calls)(input, init);
+      };
+      const { servers } = await moving(t, { hostedFetch: answer, fetchImpl: answer, listen });
+      const signing = servers.signIn(name);
+      await sent;
+      await servers[undo](name);
+      release();
+      await assert.rejects(signing, `${name} ${undo}`);
+      const logout = calls.filter((call) => call.endsWith('/api/auth/desktop/logout next'));
+      assert.equal(logout.length, 1, `${name} ${undo}: ${calls.join(', ')}`);
+      assert.ok(servers.list().servers.every((s) => !s.signedIn || (s.hostId ? KEY_A : s.origin) !== name), `${name} ${undo}`);
+    }
+  }
+});
+
+test('a browser sign-in that cannot be saved is ended, and says so without a path', async (t) => {
+  for (const name of [KEY_A, ordinary]) {
+    const calls: string[] = [];
+    const answer = signInFetch(calls);
+    const { servers, p } = await moving(t, { hostedFetch: answer, fetchImpl: answer, listen });
+    // Nothing to go back to.
+    await servers.signOut(name);
+    const rename = t.mock.method(fs, 'rename', async () => Promise.reject(new Error(`EACCES: ${p.dir}`)), { times: 1 });
+    await assert.rejects(servers.signIn(name), { message: 'sign-in-not-saved' });
+    rename.mock.restore();
+    assert.ok(calls.some((call) => call.endsWith('/api/auth/desktop/logout next')), calls.join(', '));
+    assert.equal(servers.list().servers.find((s) => (s.hostId ? KEY_A : s.origin) === name)!.user?.email ?? null, null);
+    assert.equal(await servers.getAccessToken(name), null);
+  }
+});
+
+test('an answer far longer than any sign-in’s is not read in, at the token exchange or a refresh', async (t) => {
+  // Good tokens, padded out: what is refused is the size.
+  const long = () => new Response(JSON.stringify({ access_token: 'access', refresh_token: 'next', expires_in: 900, user, padding: 'x'.repeat(1_000_000) }), { status: 200 });
+  for (const name of [KEY_A, ordinary]) {
+    const { servers } = await moving(t, { hostedFetch: async () => long(), fetchImpl: async () => long(), listen });
+    await assert.rejects(servers.getAccessToken(name), /cannot be reached/, name);
+    assert.ok(servers.list().servers.every((s) => s.signedIn), name);
+    await assert.rejects(servers.signIn(name), /Sign-in failed/, name);
+  }
+});
+
 test('signing in and out after a move use the address in use', async (t) => {
   const sent: string[] = [];
   const browser: string[] = [];
