@@ -671,8 +671,9 @@ export class HostController {
       const giveUp = NO_RESTART.has(code) || delay === undefined;
       if (!giveUp) this.set({ phase: 'starting', step: 'waiting' });
       try {
-        await this.backup?.done.catch(() => undefined);
+        // First: with PostgreSQL gone, another program could take its port while a backup ends.
         await this.stopServer();
+        await this.backup?.done.catch(() => undefined);
         // A database that was lost, or a start that failed, is stopped too: start() takes over a good one.
         if (databaseLost || giveUp) await this.tearDown();
       } catch (err) {

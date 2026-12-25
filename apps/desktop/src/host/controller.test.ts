@@ -841,6 +841,8 @@ describe('while running', () => {
       await world.clock.settle();
       assert.equal(signal!.aborted, true);
       assert.ok(!world.log.includes('postgres.stop'), 'PostgreSQL waits for the backup');
+      // Another program could take its port: the server goes at once, however long the backup takes.
+      if (event === 'database crash') assert.equal(world.server.alive, false, 'the server waited for the backup');
       finish();
       await backup;
       if (stopped) {
