@@ -276,6 +276,7 @@ window.HELP_TOC = [
       { id: 'batch-page-labels', title: 'Bulk Page Labels (AutoMark)' },
       { id: 'batch-sign', title: 'Bulk Sign & Seal' },
       { id: 'batch-summary-print', title: 'Bulk Summary and Print' },
+      { id: 'sequences', title: 'Bulk Sequences' },
     ],
   },
   {
