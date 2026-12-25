@@ -94,8 +94,10 @@ export const NO_EXCEL = /Excel was not found on this computer/;
  * the copy itself and gives back its bytes, for the caller to save. Null when the person cancels.
  */
 export async function fillRegister(excel: Pick<DesktopExcel, 'fill'>, sourceId: string, name: string, source: Uint8Array, fill: ExcelFill): Promise<{ name: string; bytes?: Uint8Array } | null> {
+  // No `fill` at all: the desktop app on a Mac or Linux.
+  if (!excel.fill) return { name: `${name}.xlsx`, bytes: await fillCopy(source, fill) };
   try {
-    return await excel.fill!(sourceId, name, fill);
+    return await excel.fill(sourceId, name, fill);
   } catch (err) {
     if (!(err instanceof Error) || !NO_EXCEL.test(err.message)) throw err;
     return { name: `${name}.xlsx`, bytes: await fillCopy(source, fill) };

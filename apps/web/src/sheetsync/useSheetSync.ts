@@ -1,8 +1,8 @@
 import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LocalExcelTarget, localExcel, SyncStoppedError, targetFor, type SyncLink, type SyncTarget } from './targets';
+import { LocalExcelTarget, localExcel, SyncStoppedError, targetFor, writeLocal, type SyncLink, type SyncTarget } from './targets';
 import { tableKey, type TableCell } from './table';
-import { buildWorkbook, uniqueNames, type SheetSpec } from './xlsx';
+import type { SheetSpec } from './xlsx';
 import type { SyncTable } from './keyed';
 import type { CellChange } from './merge';
 import { bookFromRead, changeId, liveOptions, planCycle, type ExcelCell, type SyncIssue } from './liveSync';
@@ -169,16 +169,7 @@ export function useSheetSync(docKey: string | null) {
           }
           setStatus({ kind: 'syncing' });
           const [visible, hidden] = plan.sheets as [SheetSpec, SheetSpec];
-          const all = [visible, hidden, ...extras];
-          const names = uniqueNames(all.map((s) => s.name));
-          const copy = (t: readonly (readonly TableCell[])[]) => t.map((row) => [...row]);
-          const answer = await excel.write(
-            current.id,
-            buildWorkbook(all),
-            copy(visible.table),
-            all.slice(1).map((s, i) => ({ name: names[i + 1]!, table: copy(s.table) })),
-            liveOptions(visible, read.kind === 'live' ? read.stamp : undefined, plan.layout),
-          );
+          const answer = await writeLocal(excel, current.id, [visible, hidden, ...extras], liveOptions(visible, read.kind === 'live' ? read.stamp : undefined, plan.layout));
           if (gen !== generation.current) return;
           if (answer === 'changed') {
             // Someone typed in Excel between the read and the write: nothing was written, so read again.

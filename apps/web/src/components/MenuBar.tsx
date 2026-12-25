@@ -647,6 +647,11 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             <Cmd id="tools.lineStyles" />
             <Cmd id="tools.sketchToScale" />
             <Cmd id="tools.scripts" />
+            <Submenu label={msg('Capture')}>
+              <Cmd id="capture.addPhotos" />
+              <Cmd id="capture.takePhoto" />
+              <Cmd id="capture.viewPhotos" />
+            </Submenu>
             <Submenu label={msg('Sign & Certify')}>
               <Cmd id="tools.sign" />
               <Cmd id="tools.digitalIds" />

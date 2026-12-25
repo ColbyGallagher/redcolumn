@@ -344,14 +344,26 @@ export { clearFailedLogins };
 // A transaction holding FOR SHARE must not go on to update the users row or lock it FOR NO KEY
 // UPDATE, or two sign-ins of one account would deadlock.
 
+/** What a sign-in finished with a second factor rests on: see `verifyMfaChallenge`. */
+export interface SecondFactorProof {
+  passwordHash: string;
+  challengeId: string;
+}
+
+/**
+ * What a sign-in rests on: the password hash that was checked, that and the second step's challenge,
+ * or null for neither (single sign-on, an existing session, which the caller checks itself).
+ */
+export type SignInProof = string | SecondFactorProof | null;
+
 /**
  * Locks the account FOR SHARE and returns it, or null if nothing may be created for it: it is gone
- * or disabled, or its password hash is no longer `passwordHash`, the one that was checked. Pass
- * null for a sign-in that does not rest on a password (single sign-on, an existing session, which
- * the caller checks itself). A change that rehashes a password during sign-in has to hand the new
- * hash on to here.
+ * or disabled, its password hash is no longer the one that was checked, or two-factor has been
+ * turned off since its code was, which drops the challenge. A change that rehashes a password during
+ * sign-in has to hand the new hash on to here.
  */
-export async function lockSignInAccount(trx: Transaction<Database>, userId: string, passwordHash: string | null) {
+export async function lockSignInAccount(trx: Transaction<Database>, userId: string, proof: SignInProof) {
+  const passwordHash = typeof proof === 'string' ? proof : (proof?.passwordHash ?? null);
   const row = await trx
     .selectFrom('users')
     .select(['id', 'email', 'name', 'role', 'is_admin', 'disabled_at', 'password_hash'])
@@ -361,6 +373,16 @@ export async function lockSignInAccount(trx: Transaction<Database>, userId: stri
   if (!row || row.disabled_at !== null) return null;
   const { password_hash: currentHash, ...account } = row;
   if (passwordHash !== null && currentHash !== passwordHash) return null;
+  if (proof !== null && typeof proof !== 'string') {
+    // Looked for with the account locked, so a change that drops it has committed or waits for this.
+    const challenge = await trx
+      .selectFrom('totp_challenges')
+      .select('id')
+      .where('id', '=', proof.challengeId)
+      .where('user_id', '=', userId)
+      .executeTakeFirst();
+    if (!challenge) return null;
+  }
   return account;
 }
 
@@ -368,20 +390,30 @@ export async function lockSignInAccount(trx: Transaction<Database>, userId: stri
 export async function withSignInAccount<T>(
   db: Kysely<Database>,
   userId: string,
-  passwordHash: string | null,
+  proof: SignInProof,
   create: (trx: Transaction<Database>, account: NonNullable<Awaited<ReturnType<typeof lockSignInAccount>>>) => Promise<T>,
 ): Promise<T | null> {
   return db.transaction().execute(async (trx) => {
-    const account = await lockSignInAccount(trx, userId, passwordHash);
+    const account = await lockSignInAccount(trx, userId, proof);
     return account ? create(trx, account) : null;
   });
 }
+
+/**
+ * The last_seen_at of an access session nothing has used yet. A desktop refresh needs to know: see
+ * desktopAuth.ts.
+ */
+export const SESSION_NEVER_USED = new Date(0);
 
 export async function createSession(
   db: Kysely<Database>,
   userId: string,
   ttlMs: number,
-  options: { refreshFamilyId?: string | null } & SessionClientInfo = {},
+  options: {
+    refreshFamilyId?: string | null;
+    /** Marks the session as not yet used, and gives it this creation time. */
+    unusedSince?: Date;
+  } & SessionClientInfo = {},
 ): Promise<{ sessionId: string; token: string; expiresAt: Date }> {
   const sessionId = randomUUID();
   const token = generateSessionToken();
@@ -399,6 +431,7 @@ export async function createSession(
       ip_address: typeof options.ipAddress === 'string' && options.ipAddress ? options.ipAddress.slice(0, 64) : null,
       expires_at: expiresAt,
       revoked_at: null,
+      ...(options.unusedSince ? { created_at: options.unusedSince, last_seen_at: SESSION_NEVER_USED } : {}),
     })
     .execute();
 
@@ -415,6 +448,7 @@ export async function lookupSession(db: Kysely<Database>, token: string): Promis
       'sessions.id as session_id',
       'sessions.expires_at as expires_at',
       'sessions.revoked_at as revoked_at',
+      'sessions.last_seen_at as last_seen_at',
       'users.id as user_id',
       'users.email as email',
       'users.name as name',
@@ -430,12 +464,24 @@ export async function lookupSession(db: Kysely<Database>, token: string): Promis
   if (row.disabled_at !== null) return null;
   if (row.expires_at.getTime() <= now.getTime()) return null;
 
-  await db
-    .updateTable('sessions')
-    .set({ last_seen_at: now })
-    .where('id', '=', row.session_id)
-    .where('last_seen_at', '<', new Date(now.getTime() - LAST_SEEN_RESOLUTION_MS))
-    .execute();
+  if (row.last_seen_at.getTime() === SESSION_NEVER_USED.getTime()) {
+    // A first use and the session being taken back are decided by whichever writes first.
+    const first = await db
+      .updateTable('sessions')
+      .set({ last_seen_at: now })
+      .where('id', '=', row.session_id)
+      .where('revoked_at', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+    if (!first) return null;
+  } else {
+    await db
+      .updateTable('sessions')
+      .set({ last_seen_at: now })
+      .where('id', '=', row.session_id)
+      .where('last_seen_at', '<', new Date(now.getTime() - LAST_SEEN_RESOLUTION_MS))
+      .execute();
+  }
 
   return {
     sessionId: row.session_id,
