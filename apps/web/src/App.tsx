@@ -997,6 +997,18 @@ async function projectCopyBytes(libraryId: string): Promise<ArrayBuffer> {
   return readFile(file.hash);
 }
 
+/** Pages `pages` of `bytes` as a PDF of their own, their layers listed. `bytes` is transferred. */
+async function pagesOf(engine: PdfEngine, bytes: ArrayBuffer, pages: number[]): Promise<ArrayBuffer> {
+  // The engine takes ownership of the buffer it is given, so the layers are read from a copy.
+  return keepExtractedLayers(bytes.slice(0), await engine.extractPages(bytes, pages), pages);
+}
+
+/** The file name for some pages of `name`: "plan (page 2).pdf", "plan (3 pages).pdf". */
+function pagesFileName(name: string, pages: readonly number[]): string {
+  const label = pages.length === 1 ? `page ${pages[0]! + 1}` : `${pages.length} pages`;
+  return `${name.replace(/\.pdf$/i, '')} (${label}).pdf`;
+}
+
 type Pane = 'a' | 'b';
 
 const TABS_KEY = 'nb.tabs';
@@ -5022,10 +5034,8 @@ export function App() {
     if (!cur || !ctl) return;
     const job = startJob(`Extract · ${cur.file.name}`, PAGES_JOB);
     try {
-      const whole = await readFile(cur.file.hash);
-      const out = await keepExtractedLayers(whole.slice(0), await ctl.engine.extractPages(whole, pages), pages);
-      const label = pages.length === 1 ? `page ${pages[0]! + 1}` : `${pages.length} pages`;
-      download(`${cur.file.name.replace(/\.pdf$/i, '')} (${label}).pdf`, new Blob([out], { type: 'application/pdf' }));
+      const out = await pagesOf(ctl.engine, await readFile(cur.file.hash), pages);
+      download(pagesFileName(cur.file.name, pages), new Blob([out], { type: 'application/pdf' }));
     } catch (err) {
       setError(msg('Extract failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
     } finally {
@@ -9531,8 +9541,7 @@ export function App() {
     if (!cur || !ctl || !pages.length || !hasFacet(cur.store, 'fileSteps')) return false;
     try {
       const clips = cur.store.copyPages(pages);
-      const whole = await readFile(cur.file.hash);
-      pageClipboard.current = { bytes: await keepExtractedLayers(whole.slice(0), await ctl.engine.extractPages(whole, pages), pages), clips };
+      pageClipboard.current = { bytes: await pagesOf(ctl.engine, await readFile(cur.file.hash), pages), clips };
       setNotice(msg('{value} copied. Paste ({combo}) inserts {value2} after the selected page.', { value: pages.length === 1 ? msg('Page') : msg('{count} pages', { count: pages.length }), combo: formatCombo('Ctrl+V'), value2: pages.length === 1 ? msg('it') : msg('them') }));
       return true;
     } catch (err) {
@@ -9627,7 +9636,7 @@ export function App() {
         label: msg('Export Pages'),
         items: [run('file.exportImages', 'Page Images…'), { label: msg('PDF…'), disabled: none || !cmds.get('document.extractPages')?.enabled, onClick: () => void extractPages(pages) }],
       },
-      run('file.share', 'Email Pages…'),
+      { label: msg('Email Pages…'), disabled: none || !cmds.get('file.share')?.enabled, onClick: () => void shareDocument(pages) },
       run('file.print', 'Print Pages…', MENU_ICONS.print),
       SEP,
       run('document.repair', 'Repair PDF'),
@@ -10567,13 +10576,17 @@ export function App() {
     }
   };
 
-  /** File › Share / Email: the PDF with markups to the system share sheet (mail, messages…), else a download and a new mail. */
-  const shareDocument = async () => {
+  /**
+   * File › Share / Email: the PDF with markups to the system share sheet (mail, messages…), else a
+   * download and a new mail. With `pages` (the thumbnails' Email Pages…), only those pages.
+   */
+  const shareDocument = async (pages?: number[]) => {
     const cur = activeOpen;
-    if (!cur) return;
+    if (!cur || !ctl) return;
     try {
-      const out = await annotatedBytes(cur);
-      const name = cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf';
+      let out = await annotatedBytes(cur);
+      if (pages) out = new Uint8Array(await pagesOf(ctl.engine, out.slice().buffer, pages));
+      const name = pages ? pagesFileName(cur.file.name, pages) : cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf';
       const file = new File([out as BlobPart], name, { type: 'application/pdf' });
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file], title: cur.file.name, text: msg('{name}, with markups', { name: cur.file.name }) });
