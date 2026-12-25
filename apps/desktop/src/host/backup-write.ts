@@ -139,6 +139,7 @@ async function writeObject(repo: BackupRepo, part: PlannedPart, fileSize: number
         if (repo.keys.objectName(hash.digest()) !== part.object) throw new BackupError('source_invalid');
       }),
     (path) => checkObject(repo, path, part, signal),
+    repo.writer,
   );
 }
 
@@ -221,7 +222,8 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     for (const object of rewrite ?? []) {
       if (wanted.has(object)) continue;
       const there = await lstatOrNull(repo.io, join(objectFolder(repo, object), object));
-      if (!there || (await isGood(repo, { object, size: PART_BYTES }, signal))) cleared.push(object);
+      // One that has gone may still be needed by an earlier backup, which the host finds out.
+      if (there && (await isGood(repo, { object, size: PART_BYTES }, signal))) cleared.push(object);
     }
 
     const now = options.now?.() ?? new Date();
@@ -250,6 +252,7 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
         // Every chunk must authenticate, which only what was sealed here does.
         for await (const _ of readSealed(repo.io, repo.keys, 'snapshot', name, path, content.length));
       },
+      repo.writer,
     );
     // Another writer, or someone tidying the drive, may have taken an object away meanwhile.
     try {

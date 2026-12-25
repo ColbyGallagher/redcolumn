@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import { delimiter } from 'node:path';
 import { RunnerError, type ReasonCode } from './backup-reason';
+import { openSession } from './pgClient';
 import { childEnv } from './postgres';
 import { toolPath } from './toolPath';
 
@@ -20,6 +21,20 @@ export interface DumpRequest {
 }
 
 export type Dump = (request: DumpRequest, signal?: AbortSignal) => Promise<void>;
+
+/** How many bytes the database takes, which its dump is no larger than. */
+export async function databaseSize(databaseUrl: string): Promise<number> {
+  const url = new URL(databaseUrl);
+  const session = await openSession(Number(url.port), decodeURIComponent(url.password), decodeURIComponent(url.pathname.slice(1)));
+  try {
+    const [row] = await session.query('SELECT pg_database_size(current_database())');
+    const size = Number(row?.[0]);
+    if (!Number.isSafeInteger(size)) throw new RunnerError('database_unavailable', 'data');
+    return size;
+  } finally {
+    session.close();
+  }
+}
 
 export interface AdminProgram {
   /** The bundled Node. */

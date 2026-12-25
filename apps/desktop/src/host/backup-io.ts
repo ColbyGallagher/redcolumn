@@ -107,7 +107,8 @@ export async function ensureFolder(io: BackupIo, path: string) {
 
 /**
  * Writes `name` in `folder`, complete or not at all. `verify` reads the temporary file back; only
- * then does the name appear.
+ * then does the name appear. `writer` begins the temporary file's name, and says who is writing it: up to
+ * 16 hex digits of the 32.
  */
 export async function writeNewFile(
   io: BackupIo,
@@ -115,8 +116,9 @@ export async function writeNewFile(
   name: string,
   write: (handle: FileHandle) => Promise<void>,
   verify?: (path: string) => Promise<void>,
+  writer = '',
 ) {
-  const temporary = join(folder, `.rcbk-tmp-${randomBytes(16).toString('hex')}`);
+  const temporary = join(folder, `.rcbk-tmp-${writer}${randomBytes(16 - writer.length / 2).toString('hex')}`);
   let handle: FileHandle | undefined;
   try {
     handle = await io.open(temporary, 'wx', 0o600);
