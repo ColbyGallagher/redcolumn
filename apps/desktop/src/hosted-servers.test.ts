@@ -485,7 +485,7 @@ test('two windows asking at once share one refresh', async (t) => {
   assert.equal(chromium.calls.length, 1);
 });
 
-test('a hosted server that cannot be asked is not a sign-out; an ordinary one is as before', async (t) => {
+test('a server that cannot be asked is not a sign-out, hosted or not', async (t) => {
   const down: typeof fetch = async () => {
     throw new TypeError('fetch failed');
   };
@@ -493,7 +493,7 @@ test('a hosted server that cannot be asked is not a sign-out; an ordinary one is
   for (const hostedFetch of [down, busy]) {
     const { servers } = await moving(t, { hostedFetch, fetchImpl: hostedFetch });
     await assert.rejects(servers.getAccessToken(KEY_A), /cannot be reached/);
-    assert.equal(await servers.getAccessToken(ordinary), null);
+    await assert.rejects(servers.getAccessToken(ordinary), /cannot be reached/);
     assert.equal(servers.list().servers.every((s) => s.signedIn), true);
   }
 });
@@ -619,13 +619,12 @@ test('signing in and out after a move use the address in use', async (t) => {
   assert.deepEqual(sent, [`${NEW}/api/auth/desktop/token`, `${NEW}/api/auth/desktop/logout next`]);
 });
 
-test('a refresh answered with a cut-off or wrong body is not a sign-out of a hosted server', async (t) => {
+test('a refresh answered with a cut-off or wrong body is not a sign-out', async (t) => {
   for (const body of ['{"access_token":"ac', '', 'null', '{}', '{"access_token":"a"}']) {
     const answer: typeof fetch = async () => new Response(body, { status: 200 });
     const { servers } = await moving(t, { hostedFetch: answer, fetchImpl: answer });
     await assert.rejects(servers.getAccessToken(KEY_A), /cannot be reached/, body);
-    // As before for an ordinary one.
-    assert.equal(await servers.getAccessToken(ordinary), null, body);
+    await assert.rejects(servers.getAccessToken(ordinary), /cannot be reached/, body);
     assert.equal(servers.list().servers.every((s) => s.signedIn), true);
   }
 });
@@ -676,4 +675,77 @@ test('asking where a server not in use is starts no search, then or later', asyn
   net.tried.length = 0;
   await servers.locate(KEY_A);
   assert.deepEqual(net.tried, ['office-pc:47321']);
+});
+
+/** An ordinary server signed in to, whose refresh is answered by `answer`. */
+async function refreshing(t: TestContext, answer: typeof fetch, options: Partial<DesktopServersOptions> = {}) {
+  const p = await profile(t, { servers: [ordinary] }, { [ordinary]: 'kept-refresh' });
+  const sent: string[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    sent.push((JSON.parse(String(init?.body)) as { refresh_token: string }).refresh_token);
+    return answer(input, init);
+  };
+  const { servers } = await open(p.dir, { fetchImpl, ...options });
+  const signedIn = () => servers.list().servers[0]!.signedIn;
+  return { servers, sent, signedIn };
+}
+
+const reply = (status: number, body: string): typeof fetch => async () => new Response(body, { status });
+
+test('only the server refusing the token signs out; anything else is no answer, and the same token is sent again', async (t) => {
+  const none: [string, typeof fetch][] = [
+    ['no connection', async () => Promise.reject(new TypeError('fetch failed'))],
+    ['server error', reply(500, '{"error":"internal_error"}')],
+    ['gateway error', reply(502, '<html>Bad gateway</html>')],
+    ['unavailable', reply(503, '')],
+    ['too many requests', reply(429, '{"error":"rate_limited"}')],
+    ['a sign-in page in the way', reply(401, '<html>Sign in to the network</html>')],
+    ['a refusal by something else', reply(403, '{"error":"blocked"}')],
+    ['a cut-off body', reply(200, '{"access_token":"ac')],
+    ['a wrong body', reply(200, '{}')],
+  ];
+  for (const [name, answer] of none) {
+    const { servers, sent, signedIn } = await refreshing(t, answer);
+    for (let i = 0; i < 2; i++) await assert.rejects(servers.getAccessToken(ordinary), /cannot be reached/, name);
+    assert.deepEqual([sent, signedIn()], [['kept-refresh', 'kept-refresh'], true], name);
+  }
+  for (const [status, error] of [[401, 'invalid_grant'], [401, 'token_reused'], [400, 'invalid_grant']] as const) {
+    const { servers, signedIn } = await refreshing(t, reply(status, JSON.stringify({ error })));
+    assert.equal(await servers.getAccessToken(ordinary), null, error);
+    assert.equal(signedIn(), false, error);
+  }
+});
+
+test('a refresh that gets no answer in time is given up, and can be tried again', async (t) => {
+  let asked = 0;
+  const silent: typeof fetch = async (_input, init) => {
+    asked += 1;
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+    });
+  };
+  const { servers, signedIn } = await refreshing(t, silent, { refreshTimeoutMs: 20 });
+  // Node does not wait for an AbortSignal's own timer.
+  const awake = setInterval(() => undefined, 1000);
+  t.after(() => clearInterval(awake));
+  for (let i = 0; i < 2; i++) await assert.rejects(servers.getAccessToken(ordinary), /cannot be reached/);
+  assert.deepEqual([asked, signedIn()], [2, true]);
+});
+
+test('a sign-out that gets no answer in time is given up, with the device signed out here', async (t) => {
+  let aborted = false;
+  const silent: typeof fetch = async (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+        reject(init.signal!.reason as Error);
+      });
+    });
+  const { servers, signedIn } = await refreshing(t, silent, { refreshTimeoutMs: 20 });
+  const gaveUp = new Promise((_resolve, reject) => setTimeout(() => reject(new Error('still waiting')), 5_000).unref());
+  // Node does not wait for an AbortSignal's own timer.
+  const awake = setInterval(() => undefined, 1000);
+  t.after(() => clearInterval(awake));
+  await Promise.race([servers.signOut(ordinary), gaveUp]);
+  assert.deepEqual([aborted, signedIn()], [true, false]);
 });

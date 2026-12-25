@@ -7,7 +7,7 @@ import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser, type UserProfile } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
-import { exchangeDesktopAuthCode, issueDesktopAuthCode, lockDesktopUser } from './desktopAuth.ts';
+import { exchangeDesktopAuthCode, issueDesktopAuthCode, issueDesktopTokens, lockDesktopUser } from './desktopAuth.ts';
 import { createInvite } from './invites.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
@@ -219,6 +219,15 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
       assertAbout(tokens.rows[0].expires_at, 30 * DAY);
       const webSessions = await dbHandle.pool.query('SELECT 1 FROM sessions WHERE refresh_family_id IS NULL');
       assert.equal(webSessions.rowCount, 0);
+    });
+
+    // A retried refresh is matched by these times, which all have to come from one clock.
+    it('dates a new refresh token by the time it is issued at, not by the database', async () => {
+      const user = await makeUser();
+      const now = new Date(Date.now() - 5 * MINUTE);
+      await dbHandle.db.transaction().execute(async (trx) => issueDesktopTokens(trx, (await lockDesktopUser(trx, user.id))!, { now }));
+      const row = await dbHandle.db.selectFrom('desktop_refresh_tokens').select('created_at').executeTakeFirstOrThrow();
+      assert.equal(row.created_at.toISOString(), now.toISOString());
     });
 
     it('gives tokens that rotate, and ends the family when a spent one comes back', async () => {
