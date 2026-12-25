@@ -38,6 +38,7 @@ const AFTER_SESSION_LOOKUP = /^update "sessions" set "last_seen_at"/;
 const SESSION_WRITTEN = /^insert into "sessions"/;
 const CHALLENGE_WRITTEN = /^insert into "totp_challenges"/;
 const DESKTOP_CODE_WRITTEN = /^insert into "desktop_auth_codes"/;
+const DEVICE_WRITTEN = /^insert into "desktop_refresh_tokens"/;
 
 type Response = Awaited<ReturnType<ServerInstance['app']['inject']>>;
 
@@ -64,6 +65,7 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
       BLOB_DIR: blobDir,
       LOGIN_RATE_LIMIT_MAX: '1000',
       TOTP_ENCRYPTION_KEY: TOTP_KEY,
+      DESKTOP_DIRECT_AUTH: 'true',
     });
     server = buildServer({ config, db: paused.db, pool: admin.pool });
     await server.app.ready();
@@ -108,6 +110,18 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
 
   const refresh = (token: string) =>
     server.app.inject({ method: 'POST', url: '/api/auth/desktop/refresh', payload: { refresh_token: token } });
+
+  const directSignIn = (password = OLD_PASSWORD) =>
+    server.app.inject({ method: 'POST', url: '/api/auth/desktop/password', payload: { email: EMAIL, password } });
+
+  const directVerify = (challengeToken: string, code: string) =>
+    server.app.inject({ method: 'POST', url: '/api/auth/desktop/mfa', payload: { challenge_token: challengeToken, code } });
+
+  async function directChallenge(): Promise<string> {
+    const response = await directSignIn();
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json().challenge_token as string;
+  }
 
   const codeOf = (response: Response) => {
     assert.equal(response.statusCode, 302, response.body);
@@ -240,6 +254,33 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
         assert.deepEqual(await granted(), before);
       });
 
+      it('gives a direct desktop sign-in no tokens, and answers as a wrong password does', async () => {
+        const wrong = await directSignIn('not-the-password');
+        const response = await interrupted(AFTER_PASSWORD_CHECK, () => directSignIn(), apply);
+        assert.equal(response.statusCode, wrong.statusCode);
+        assert.equal(response.body, wrong.body);
+        assert.deepEqual(await granted(), NOTHING);
+      });
+
+      it('gives a direct desktop sign-in no two-factor challenge', async () => {
+        await enableTotp();
+        const wrong = await directSignIn('not-the-password');
+        const response = await interrupted(AFTER_PASSWORD_CHECK, () => directSignIn(), apply);
+        assert.equal(response.statusCode, wrong.statusCode);
+        assert.equal(response.body, wrong.body);
+        assert.deepEqual(await granted(), NOTHING);
+      });
+
+      it('gives a direct desktop sign-in no tokens for a correct second-factor code', async () => {
+        const [code] = await enableTotp();
+        const challenge = await directChallenge();
+        const before = await granted();
+        const response = await interrupted(AFTER_CODE_CHECK, () => directVerify(challenge, code!), apply);
+        assert.equal(response.statusCode, 401);
+        assert.deepEqual(response.json(), { error: 'invalid_challenge' });
+        assert.deepEqual(await granted(), before);
+      });
+
       it('gives no desktop code to a web session that was just looked up', async () => {
         const cookie = cookieOf(await login());
         const before = await granted();
@@ -320,6 +361,16 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
       await overtaken(DESKTOP_CODE_WRITTEN, () => authorizeWithSession(cookie));
     });
 
+    it('revokes the tokens of a direct desktop sign-in', async () => {
+      await overtaken(DEVICE_WRITTEN, () => directSignIn());
+    });
+
+    it('revokes the tokens a second-factor code gave a direct desktop sign-in', async () => {
+      const [code] = await enableTotp();
+      const challenge = await directChallenge();
+      await overtaken(DEVICE_WRITTEN, () => directVerify(challenge, code!));
+    });
+
     it('revokes exchanged desktop tokens', async () => {
       const code = codeOf(await desktopSignIn());
       await overtaken(SESSION_WRITTEN, () => exchange(code));
@@ -347,6 +398,16 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
       assert.match(refused.body, /name="password"/);
       assert.deepEqual(await granted(), before);
       assert.ok(codeOf(await authorizeWithSession(web)));
+    });
+
+    it('gives no code to the token of a direct desktop sign-in sent as a cookie', async () => {
+      const { web } = await cookies();
+      const tokens = (await directSignIn()).json();
+      const before = await granted();
+      const refused = await authorizeWithSession(`${web.slice(0, web.indexOf('='))}=${tokens.access_token}`);
+      assert.equal(refused.statusCode, 200);
+      assert.match(refused.body, /name="password"/);
+      assert.deepEqual(await granted(), before);
     });
 
     it('accepts a form posted with a web session, not with a desktop session', async () => {
@@ -393,6 +454,11 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
         request: () => desktopSignIn(),
         wrong: () => desktopSignIn('not-the-password'),
         written: DESKTOP_CODE_WRITTEN,
+      },
+      'a direct desktop sign-in': {
+        request: () => directSignIn(),
+        wrong: () => directSignIn('not-the-password'),
+        written: DEVICE_WRITTEN,
       },
     };
 
@@ -576,27 +642,38 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
   });
 
   describe('a new account from an invite', () => {
-    it('keeps no session when its password is reset as it is created', async () => {
-      const invited = 'grace@northbridge.example';
-      const invite = await createInvite(admin.db, { email: invited });
-      const accept = () =>
+    const INVITED = 'grace@northbridge.example';
+    const ACCEPTS = {
+      'no session': (token: string) =>
         server.app.inject({
           method: 'POST',
-          url: `/api/invites/${invite.token}/accept`,
+          url: `/api/invites/${token}/accept`,
           payload: { name: 'Grace Checker', password: OLD_PASSWORD },
-        });
-      // The first commit after the account is written: the one that makes it visible to a reset.
-      const inserted = paused.pause(/^insert into "users"/);
-      const response = Promise.resolve(accept());
-      await inserted.reached;
-      const committed = paused.pause(/^commit$/);
-      inserted.release();
-      await committed.reached;
-      await resetLocalUserPassword(admin.db, invited, NEW_PASSWORD);
-      committed.release();
-      assert.equal((await response).statusCode, 200);
-      assert.deepEqual(await usable(), NOTHING);
-    });
+        }),
+      'no desktop tokens from a direct sign-in': (token: string) =>
+        server.app.inject({
+          method: 'POST',
+          url: '/api/auth/desktop/invite',
+          payload: { invite_token: token, name: 'Grace Checker', email: INVITED, password: OLD_PASSWORD },
+        }),
+    };
+
+    for (const [kept, accept] of Object.entries(ACCEPTS)) {
+      it(`keeps ${kept} when its password is reset as it is created`, async () => {
+        const invite = await createInvite(admin.db, { email: INVITED });
+        // The first commit after the account is written: the one that makes it visible to a reset.
+        const inserted = paused.pause(/^insert into "users"/);
+        const response = Promise.resolve(accept(invite.token));
+        await inserted.reached;
+        const committed = paused.pause(/^commit$/);
+        inserted.release();
+        await committed.reached;
+        await resetLocalUserPassword(admin.db, INVITED, NEW_PASSWORD);
+        committed.release();
+        assert.equal((await response).statusCode, 200);
+        assert.deepEqual(await usable(), NOTHING);
+      });
+    }
   });
 
   describe('valid sign-ins', () => {
@@ -635,6 +712,15 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
       assert.equal(tokens.statusCode, 200, tokens.body);
       assert.equal((await refresh(tokens.json().refresh_token as string)).statusCode, 200);
       codeOf(await authorizeWithSession(cookieOf(session)));
+    });
+
+    it('works on the direct desktop routes with the new password', async () => {
+      const [code] = await enableTotp();
+      await resetLocalUserPassword(admin.db, EMAIL, NEW_PASSWORD);
+      const challenge = (await directSignIn(NEW_PASSWORD)).json().challenge_token as string;
+      const tokens = await directVerify(challenge, code!);
+      assert.equal(tokens.statusCode, 200, tokens.body);
+      assert.equal((await refresh(tokens.json().refresh_token as string)).statusCode, 200);
     });
   });
 });
