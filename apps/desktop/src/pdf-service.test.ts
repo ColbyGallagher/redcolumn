@@ -152,11 +152,70 @@ test('printing copies the PDF into the Printed folder, named after the job, and 
   assert.ok(fs.existsSync(path.join(printed, 'Trap (2).pdf')));
 });
 
-test('with the app gone, printing does nothing', posixOnly, (t) => {
-  const dir = tmp(t);
+/** The script for `app`, with stand-ins on the PATH: an `open` that records its arguments, and any others given. */
+function printer(dir: string, app: string, standIns: Record<string, string> = {}) {
   const script = path.join(dir, 'service');
-  fs.writeFileSync(script, pdfServiceScript(path.join(dir, 'missing.app'), path.join(dir, 'Printed')), { mode: 0o755 });
-  fs.writeFileSync(path.join(dir, 'job.pdf'), '%PDF');
-  assert.equal(spawnSync(script, ['Job', '', path.join(dir, 'job.pdf')]).status, 0);
-  assert.equal(fs.existsSync(path.join(dir, 'Printed')), false);
+  const printed = path.join(dir, 'Printed');
+  fs.writeFileSync(script, pdfServiceScript(app, printed), { mode: 0o755 });
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  const log = path.join(dir, 'open.log');
+  const all = { open: 'printf \'%s\\n\' "$@" >> "$OPEN_LOG"', ...standIns };
+  for (const [name, body] of Object.entries(all)) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, OPEN_LOG: log, SERVICE: script };
+  const run = (title: string, content: string) => {
+    const spool = path.join(dir, 'job.pdf');
+    fs.writeFileSync(spool, content);
+    return spawnSync(script, [title, 'copies=1', spool], { env });
+  };
+  const opened = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
+  return { printed, run, opened };
+}
+
+test('with the app gone, the PDF is still kept and opens in the default app', posixOnly, (t) => {
+  const dir = tmp(t);
+  const { printed, run, opened } = printer(dir, path.join(dir, 'missing.app'));
+  assert.equal(run('Job', '%PDF').status, 0);
+  assert.equal(fs.readFileSync(path.join(printed, 'Job.pdf'), 'utf8'), '%PDF');
+  assert.deepEqual(opened(), [path.join(printed, 'Job.pdf')]);
+});
+
+test('a second job of the same title that arrives during the copy gets its own file', posixOnly, (t) => {
+  const dir = tmp(t);
+  // The first copy prints the second job before doing its own work.
+  const cp = [
+    'if [ -z "$NESTED" ]; then',
+    '  printf second > "$SERVICE.second"',
+    '  NESTED=1 "$SERVICE" Job "" "$SERVICE.second" || exit 1',
+    'fi',
+    'command -p cp "$@"',
+  ].join('\n');
+  const { printed, run } = printer(dir, dir, { cp });
+  assert.equal(run('Job', 'first').status, 0);
+  assert.deepEqual(fs.readdirSync(printed).sort(), ['Job (2).pdf', 'Job.pdf']);
+  assert.equal(fs.readFileSync(path.join(printed, 'Job.pdf'), 'utf8'), 'first');
+  assert.equal(fs.readFileSync(path.join(printed, 'Job (2).pdf'), 'utf8'), 'second');
+});
+
+test('a file or a link already under the name is left as it is', posixOnly, (t) => {
+  const dir = tmp(t);
+  const { printed, run } = printer(dir, dir);
+  fs.mkdirSync(printed);
+  const outside = path.join(dir, 'outside');
+  fs.writeFileSync(outside, 'outside');
+  fs.writeFileSync(path.join(printed, 'Job.pdf'), 'mine');
+  fs.symlinkSync(outside, path.join(printed, 'Job (2).pdf'));
+  assert.equal(run('Job', 'new').status, 0);
+  assert.equal(fs.readFileSync(path.join(printed, 'Job.pdf'), 'utf8'), 'mine');
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'outside');
+  assert.equal(fs.readFileSync(path.join(printed, 'Job (3).pdf'), 'utf8'), 'new');
+});
+
+test('a failed copy leaves no empty or partial file and opens nothing', posixOnly, (t) => {
+  const dir = tmp(t);
+  // Writes part of the file, then fails, as on a full disk.
+  const { printed, run, opened } = printer(dir, dir, { cp: 'printf part > "$2"\nexit 1' });
+  assert.equal(run('Job', '%PDF').status, 1);
+  assert.deepEqual(fs.readdirSync(printed), []);
+  assert.deepEqual(opened(), []);
 });

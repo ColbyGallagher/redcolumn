@@ -11,7 +11,8 @@ import { openPlainFile, sameFile } from './plain-file';
  * program, a browser) can print straight into redcolumn. macOS lists each file in
  * ~/Library/PDF Services in that menu and, for an executable one, runs it with the job's title, its
  * print options and the printed PDF's path; the PDF is deleted when the script ends. The script
- * copies it into the Printed folder and opens it in the installed app. The app writes it when it starts.
+ * copies it into the Printed folder and opens it in the installed app (in the default PDF app when
+ * redcolumn has since been moved or removed). The app writes it when it starts.
  *
  * ~/Library/PDF Services is shared with other programs and the person's own scripts, so only a plain
  * file that starts with this app's header is ever replaced or removed, and no link is followed.
@@ -59,19 +60,27 @@ export function pdfServiceScript(app: string, printedDir: string): string {
     PDF_SERVICE_MARKER,
     `APP=${shQuote(app)}`,
     `DIR=${shQuote(printedDir)}`,
-    '[ -d "$APP" ] || exit 0',
     '[ -f "$3" ] || exit 0',
     'mkdir -p "$DIR" || exit 1',
-    // The title: no slash, colon or control character, no leading dot (a hidden file), no trailing
+    // The title: no slash, colon or ASCII control character, no leading dot (a hidden file), no trailing
     // ".pdf", and at most 200 bytes without half a character at the end.
     'name=$(printf "%s" "$1" | LC_ALL=C tr -d "/:[:cntrl:]" | LC_ALL=C sed -e "s/^\\.*//" -e "s/\\.[Pp][Dd][Ff]$//" | LC_ALL=C cut -b1-200 | iconv -c -f UTF-8 -t UTF-8)',
     '[ -n "$name" ] || name=Printed',
     'dest="$DIR/$name.pdf"',
     'n=2',
+    // The name is taken by creating it with noclobber, so two jobs of one title cannot both get it.
     // -L too: a link to nowhere does not "exist", and copying to it would write where it points.
-    'while [ -e "$dest" ] || [ -L "$dest" ]; do dest="$DIR/$name ($n).pdf"; n=$((n + 1)); done',
-    'cp "$3" "$dest" || exit 1',
-    'open -a "$APP" "$dest"',
+    // A name that cannot be created and still does not exist is a folder that cannot be written to.
+    'while :; do',
+    '  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then',
+    '    (set -C; : > "$dest") 2>/dev/null && break',
+    '    [ -e "$dest" ] || exit 1',
+    '  fi',
+    '  dest="$DIR/$name ($n).pdf"; n=$((n + 1))',
+    'done',
+    'cp "$3" "$dest" || { rm -f "$dest"; exit 1; }',
+    // The PDF is kept first: macOS deletes the printed one when this ends, even with the app gone.
+    'if [ -d "$APP" ]; then open -a "$APP" "$dest"; else open "$dest"; fi',
     '',
   ].join('\n');
 }

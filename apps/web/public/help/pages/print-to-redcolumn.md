@@ -6,6 +6,8 @@ In the desktop app, you can send drawings and documents to redcolumn from other 
 
 The Mac app adds **Print to redcolumn** to the **PDF** menu of every print dialog (bottom left of the dialog). It is added the first time you start the app after moving it to Applications.
 
+The menu item stays after you uninstall redcolumn. To remove it, delete the file **Print to redcolumn** (named like the menu item) in `~/Library/PDF Services`: in Finder, choose **Go › Go to Folder…** and enter that path. Until then, or if you move redcolumn and have not started it again, a printed PDF is still kept and opens in your usual PDF app.
+
 1. In any program (Word, a CAD program, a browser), choose **File › Print**.
 2. Click **PDF** at the bottom of the print dialog and choose **Print to redcolumn**.
 
@@ -34,7 +36,7 @@ The PDF opens in redcolumn straight away. Plotter PDF drivers, scanners with **s
 
 The desktop app opens **.docx**, **.xlsx**, **.pptx** (and older **.doc**, **.xls**, **.ppt**, OpenDocument and RTF) files as PDFs, when **LibreOffice** is installed on the computer. LibreOffice is free; redcolumn uses it on your computer to make the PDF, and nothing is uploaded.
 
-- Save or copy it into the hot folder, or open it from your file manager: right-click it, choose **Open With › Other…** (Mac) or **Open with › Choose another app** (Windows), and pick redcolumn.
+- Save or copy the document into the hot folder, or open it from your file manager: right-click it, choose **Open With › Other…** (Mac) or **Open with › Choose another app** (Windows), and pick redcolumn. On a Mac, if redcolumn is greyed out under **Other…**, set **Enable:** to **All Applications**.
 - The PDF is saved next to the original, with the same name (numbered if that name is taken). Files over 100 MB are not converted.
 - Without LibreOffice, redcolumn says so and offers a link to download it.
 
