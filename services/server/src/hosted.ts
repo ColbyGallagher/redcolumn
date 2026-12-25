@@ -86,6 +86,8 @@ let server: Awaited<ReturnType<typeof startServer>> | null = null;
 let tls: HostTls | null = null;
 /** What /config.json says about this computer, as the app last told it. */
 const identity = createHostIdentity();
+/** The app repeats it every minute: a bad one is warned about once, until a good one comes. */
+let identityRefused = false;
 /** The values in the start message, kept out of the log. */
 let sent: string[] = [];
 let ending: Promise<void> | null = null;
@@ -316,7 +318,9 @@ function onMessage(value: unknown): void {
   } else if (message.type === 'status') {
     if (server) void send({ type: 'status', ...server.ws.counts() });
   } else if (message.type === 'identity') {
-    if (!identity.set(message)) logger.warn('Kept what the server said about itself: the new one cannot be used');
+    const taken = identity.set(message);
+    if (!taken && !identityRefused) logger.warn('Saying nothing about where this computer is, or what was said before: the app sent nothing usable');
+    identityRefused = !taken;
   } else if (message.type === 'tls') {
     const next = { key: message.key, cert: message.cert };
     if (!usable(next)) {

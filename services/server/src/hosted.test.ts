@@ -252,16 +252,23 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
 
     const moved = { id, name: 'Studio PC', addresses: ['10.0.0.7:47321', 'studio-pc:47321'] };
     hosted.send({ type: 'identity', ...moved });
-    // Neither of these is an identity, and neither is taken for a certificate.
-    hosted.send({ type: 'identity', id, name: 'Studio PC', addresses: ['example.com:47321'] });
+    // Not an identity, and not taken for a certificate.
     hosted.send({ type: 'identity', id: 'short' });
     hosted.send({ type: 'status' });
     await hosted.next('status');
     assert.deepEqual(await host(), moved);
     assert.equal((await httpsFetch(`https://127.0.0.1:${port}/healthz`, tls.cert)).status, 200);
     assert.doesNotMatch(hosted.output(), /Kept the old certificate/);
+
+    // No address another computer could use: the old ones are dropped, and that is said once.
+    hosted.send({ type: 'identity', id, name: 'Studio PC', addresses: [] });
+    hosted.send({ type: 'identity', id, name: 'Studio PC', addresses: ['example.com:47321'] });
+    hosted.send({ type: 'status' });
+    await hosted.next('status');
+    assert.equal(await host(), undefined);
     hosted.send({ type: 'stop' });
     await hosted.ended();
+    assert.equal(hosted.output().split('Saying nothing about where this computer is').length - 1, 1);
   });
 
   /**

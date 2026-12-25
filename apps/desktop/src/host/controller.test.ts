@@ -219,6 +219,22 @@ describe('starting and stopping', () => {
     assert.deepEqual(h.world.server.identity?.addresses, ['studio-pc:47321', '192.168.1.20:47321']);
   });
 
+  test('says nothing to a server that was stopped while the addresses were looked up', async () => {
+    const h = host();
+    h.world.listen = true;
+    await h.controller.setUp(INPUT);
+    await h.controller.start();
+    const server = h.world.server;
+    const network = h.world.parts.network;
+    let answer!: () => void;
+    h.world.parts.network = () => new Promise((resolve) => (answer = () => resolve(network())));
+    const refreshed = h.controller.refreshAddresses();
+    await h.controller.stop();
+    answer();
+    await refreshed;
+    assert.deepEqual(server.identities, []);
+  });
+
   test('two starts are one, two stops are one, and start during stop is refused', async () => {
     const { world, controller } = host();
     await controller.setUp(INPUT);
@@ -703,6 +719,16 @@ describe('pending migrations', () => {
     finish();
     assert.equal((await start).phase, 'running');
     assert.equal(h.world.server.settings.AUTO_MIGRATE, 'true');
+  });
+
+  test('leave the server that migrated knowing who it is', async () => {
+    const h = host();
+    h.world.listen = true;
+    await h.controller.setUp(INPUT);
+    h.world.behaviours = [pending];
+    assert.equal((await h.controller.start()).phase, 'running');
+    assert.equal(h.world.server.settings.AUTO_MIGRATE, 'true');
+    assert.equal(h.world.server.identity?.id, h.world.config!.hostId);
   });
 
   test('are not applied when the hook fails', async () => {

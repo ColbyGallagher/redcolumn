@@ -31,7 +31,7 @@ export interface ProjectMembersPanelProps {
 }
 
 const noInviteLinkText = () =>
-  msg('There is no invite link yet: the hosting computer only accepts connections from itself, so a link would not work on another computer.');
+  msg('There is no invite link yet: the hosting computer gives no address that another computer could use. It may accept connections only from itself, or not be on a network.');
 
 export function projectRoleLabel(role: ProjectRole): string {
   switch (role) {

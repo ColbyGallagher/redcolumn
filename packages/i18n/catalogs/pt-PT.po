@@ -28009,7 +28009,7 @@ msgid "Shareable single-use invite link"
 msgstr "Ligação de convite partilhável, de uso único"
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "There is no invite link yet: the hosting computer only accepts connections from itself, so a link would not work on another computer."
+msgid "There is no invite link yet: the hosting computer gives no address that another computer could use. It may accept connections only from itself, or not be on a network."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
