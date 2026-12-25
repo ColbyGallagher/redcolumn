@@ -22,6 +22,22 @@ export const skipReal = process.platform !== 'win32' ? 'Windows only' : binDir ?
 export const INPUT = { displayName: 'Studio PC', name: 'Sam Example', email: 'sam@example.com', password: 'correct horse battery' };
 export const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 
+/** The backup process as a Node process of its own. */
+export function startBackupProcess(children?: ChildProcess[]) {
+  const child = fork(fileURLToPath(new URL('./backup-child.ts', import.meta.url)), [], {
+    execArgv: ['--experimental-strip-types', '--import', new URL('./resolve-ts.mjs', import.meta.url).href],
+    serialization: 'advanced',
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+  children?.push(child);
+  return {
+    post: (message: unknown) => void (child.connected && child.send(message as never)),
+    onMessage: (listener: (message: unknown) => void) => void child.on('message', listener),
+    onExit: (listener: () => void) => void child.once('exit', listener),
+    kill: () => void child.kill(),
+  };
+}
+
 export async function realWorld(firstPort: number) {
   const root = makeTempDir('redcolumn-real-');
   const bundle = path.join(root, 'bundle');
@@ -29,20 +45,7 @@ export async function realWorld(firstPort: number) {
   const children: ChildProcess[] = [];
   const services: HostBackups[] = [];
 
-  const startProcess = () => {
-    const child = fork(fileURLToPath(new URL('./backup-child.ts', import.meta.url)), [], {
-      execArgv: ['--experimental-strip-types', '--import', new URL('./resolve-ts.mjs', import.meta.url).href],
-      serialization: 'advanced',
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-    });
-    children.push(child);
-    return {
-      post: (message: unknown) => void (child.connected && child.send(message as never)),
-      onMessage: (listener: (message: unknown) => void) => void child.on('message', listener),
-      onExit: (listener: () => void) => void child.once('exit', listener),
-      kill: () => void child.kill(),
-    };
-  };
+  const startProcess = () => startBackupProcess(children);
 
   /** A computer of its own: its hosting folder is under `root/<name>`. */
   function workspace(name: string) {

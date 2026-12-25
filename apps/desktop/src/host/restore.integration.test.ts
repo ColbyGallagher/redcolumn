@@ -3,6 +3,8 @@
 //
 //   REDCOLUMN_PG_BIN=<folder>/bin pnpm --filter @nb/desktop test
 import assert from 'node:assert/strict';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -83,6 +85,63 @@ describe('restoring a real host', { skip: skipReal, timeout: 900_000 }, () => {
     assert.deepEqual(await fs.readdir(path.join(laptop.paths.root, aside!)), ['logs']);
     assert.deepEqual(await service.backUpNow(), { ok: true });
     await service.shutdown();
+  });
+
+  /** A restore over `studio` in a process of its own, ended at `stopAt`. */
+  async function killedAt(stopAt: string) {
+    const desktop = path.resolve(import.meta.dirname, '../..');
+    const app = fork(path.join(desktop, 'test', 'restore-app.ts'), [], {
+      cwd: desktop,
+      execArgv: ['--experimental-strip-types', '--import', './test/resolve-ts.mjs'],
+      env: {
+        ...process.env,
+        RC_ROOT: studio.localAppData,
+        RC_HOST_DIR: world.bundle,
+        RC_PG_BIN: process.env.REDCOLUMN_PG_BIN,
+        RC_PORT: String(PORTS.restore),
+        RC_INPUT: JSON.stringify(input),
+        RC_STOP_AT: stopAt,
+      },
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+    });
+    const said = await new Promise<string>((resolve) => {
+      app.once('message', (message) => resolve(String(message)));
+      app.once('exit', (code) => resolve(`exited ${code}`));
+    });
+    assert.equal(said, 'paused');
+    const gone = once(app, 'exit');
+    app.kill('SIGKILL');
+    await gone;
+  }
+
+  test('ended at points of the switch and of its undoing, leaves the old or the new workspace, and the old can be put back', async () => {
+    const all = await stored(studio);
+    assert.equal(Object.keys(all).length, 5);
+    for (const [stopAt, left] of [['moved-first', 'new'], ['moved-second', 'new'], ['undo-moved-back', 'new'], ['undo-deleting', 'old']] as const) {
+      await killedAt(stopAt);
+      const service = studio.open();
+      await service.initialize();
+      const started = await service.controller.start();
+      assert.equal(started.phase, 'running', `${stopAt}: ${started.failure?.code}`);
+      await studio.signIn();
+      assert.deepEqual(await projects(studio), left === 'new' ? ['Kestrel Road'] : ['Kestrel Road', 'Later Work'], stopAt);
+      assert.deepEqual(await stored(studio), left === 'new' ? hashes : all, stopAt);
+      assert.deepEqual((await restoring(studio)).filter((name) => name.startsWith('instance.restoring-')), [], stopAt);
+      if (left === 'new') {
+        const [old, ...others] = await service.setAside();
+        assert.deepEqual(others, [], stopAt);
+        assert.deepEqual(await service.putBack(old!.id), { ok: true }, stopAt);
+        assert.equal((await service.controller.start()).phase, 'running', stopAt);
+        await studio.signIn();
+        assert.deepEqual(await projects(studio), ['Kestrel Road', 'Later Work'], stopAt);
+        assert.deepEqual(await stored(studio), all, stopAt);
+        // The restored one is now the one set aside.
+        const [restored] = await service.setAside();
+        assert.deepEqual(await service.deleteSetAside(restored!.id), { ok: true }, stopAt);
+      }
+      assert.deepEqual(await service.setAside(), [], stopAt);
+      await service.shutdown();
+    }
   });
 
   test('over a workspace, one cut off while its database is running is cleared away, and the next one succeeds', async () => {
