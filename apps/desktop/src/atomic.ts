@@ -4,12 +4,13 @@ import path from 'node:path';
 
 /**
  * Writes beside the target, then renames over it. A crash, a full disk or a refused write leaves
- * the original file as it was.
+ * the original file as it was. With `flush` the data is on disk before the rename, so a power cut
+ * cannot leave the new file empty.
  */
-export async function writeAtomic(filePath: string, data: Uint8Array | string, options: { mode?: number } = {}) {
+export async function writeAtomic(filePath: string, data: Uint8Array | string, options: { mode?: number; flush?: boolean } = {}) {
   const temp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${randomBytes(6).toString('hex')}.tmp`);
   try {
-    await fs.writeFile(temp, data, { mode: options.mode });
+    await fs.writeFile(temp, data, { mode: options.mode, flush: options.flush ?? false });
     await fs.rename(temp, filePath);
   } catch (err) {
     await fs.unlink(temp).catch(() => undefined);
