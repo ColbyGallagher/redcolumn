@@ -1,11 +1,14 @@
 /**
  * What the host remembers about its backups (plan 8, H4.2), in `instance/backup-state.json`. Only the
  * backup process writes it, each time before its next step, so that a crash at any point loses nothing
- * that a clean-up relies on. A file that cannot be read is never replaced: with an empty list of known
- * backups, all of them would look like another computer's.
+ * that a clean-up relies on. A file that cannot be read is never written over: with an empty list of known
+ * backups, all of them would look like another computer's. It is only put aside when a person asks.
  */
-import { readFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { readFile, rename } from 'node:fs/promises';
 import { writeAtomic } from '../atomic';
+import { retrying } from './backup-io';
+import { stamp } from './backup-manifest';
 import { RunnerError, type Reason } from './backup-reason';
 
 export interface BackupState {
@@ -36,6 +39,9 @@ export interface BackupState {
   lastError: Reason | null;
   /** Why the last clean-up or check, after a backup that was made, did not finish. */
   cleanupError: Reason | null;
+  /** How many clean-ups, and how many daily checks, in a row did not finish. */
+  cleanupFailures: number;
+  checkFailures: number;
 }
 
 export const emptyState = (): BackupState => ({
@@ -56,6 +62,8 @@ export const emptyState = (): BackupState => ({
   lastSuccess: null,
   lastError: null,
   cleanupError: null,
+  cleanupFailures: 0,
+  checkFailures: 0,
 });
 
 const isText = (v: unknown) => typeof v === 'string';
@@ -82,6 +90,8 @@ const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => bool
   lastSuccess: isTextOrNull,
   lastError: isReason,
   cleanupError: isReason,
+  cleanupFailures: isCount,
+  checkFailures: isCount,
 };
 
 export function parseState(text: string): BackupState {
@@ -100,14 +110,19 @@ export function parseState(text: string): BackupState {
 export interface StateStore {
   load(): Promise<BackupState>;
   save(state: BackupState): Promise<void>;
+  /** Renames the file out of the way, keeping it. */
+  putAside(): Promise<void>;
 }
+
+// On Windows a file that another process is reading cannot be replaced, and one being replaced cannot
+// be read: the main process reads this one while the backup process writes it.
 
 export function stateStore(file: string): StateStore {
   return {
     async load() {
       let text: string;
       try {
-        text = await readFile(file, 'utf8');
+        text = await retrying(() => readFile(file, 'utf8'));
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyState();
         throw new RunnerError('state_unreadable', 'data');
@@ -116,9 +131,17 @@ export function stateStore(file: string): StateStore {
     },
     async save(state) {
       try {
-        await writeAtomic(file, JSON.stringify(state), { mode: 0o600, flush: true });
+        await retrying(() => writeAtomic(file, JSON.stringify(state), { mode: 0o600, flush: true }));
       } catch (err) {
         throw new RunnerError((err as NodeJS.ErrnoException).code === 'ENOSPC' ? 'disk_full' : 'state_write_failed', 'data');
+      }
+    },
+    async putAside() {
+      const aside = `${file}.damaged-${stamp(new Date())}-${randomBytes(4).toString('hex')}`;
+      try {
+        await retrying(() => rename(file, aside));
+      } catch {
+        throw new RunnerError('state_write_failed', 'data');
       }
     },
   };

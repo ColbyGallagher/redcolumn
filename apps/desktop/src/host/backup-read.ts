@@ -239,7 +239,7 @@ const atDestination = (err: unknown) => new BackupError(toBackupError(err).code,
 const destination = <T>(action: Promise<T>) => action.catch((err) => Promise.reject(atDestination(err)));
 
 /** Whether this path is the folder or inside it, however it is written and through any link. */
-async function isWithin(io: BackupRepo['io'], path: string, folder: string): Promise<boolean> {
+export async function isWithin(io: BackupRepo['io'], path: string, folder: string): Promise<boolean> {
   // Some virtual drives cannot say. The numbers compared below still find the folder then.
   const real = await io.realpath(folder).catch(() => resolve(folder));
   const target = await io.stat(real, { bigint: true });

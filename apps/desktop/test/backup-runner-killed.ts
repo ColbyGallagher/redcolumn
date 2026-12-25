@@ -5,7 +5,7 @@ import { stateStore, type StateStore } from '../src/host/backup-state';
 import { fakeDump, request } from './backup-runner-helpers';
 
 export interface Job {
-  paths: { stateFile: string; blobDir: string; staging: string };
+  paths: { dataDir: string; stateFile: string; blobDir: string; staging: string };
   stopAt: number;
   after: boolean;
   time: number;
@@ -16,6 +16,7 @@ async function run({ paths, stopAt, after, time }: Job) {
   let saves = 0;
   const store: StateStore = {
     load: real.load,
+    putAside: real.putAside,
     async save(state) {
       saves++;
       if (saves === stopAt && !after) process.kill(process.pid, 'SIGKILL');

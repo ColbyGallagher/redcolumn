@@ -23,7 +23,8 @@ export const request = (changes: Partial<RunRequest> = {}): RunRequest => ({
 export const fakeDump = (text: () => string): Dump => async ({ outDir }) => void (await makeSource(outDir, text(), BLOBS));
 
 export async function layout(root: string) {
-  const paths = { stateFile: join(root, 'backup-state.json'), blobDir: join(root, 'blobs'), staging: join(root, 'staging') };
+  const data = join(root, 'data');
+  const paths = { dataDir: data, stateFile: join(data, 'backup-state.json'), blobDir: join(data, 'blobs'), staging: join(data, 'staging') };
   const drive = join(root, 'drive');
   await mkdir(drive, { recursive: true });
   for (const [path, data] of Object.entries(BLOBS)) {

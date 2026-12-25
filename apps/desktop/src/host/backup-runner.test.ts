@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, open as openFile, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { describe } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { errno, faultyIo, makeSource, RECOVERY_KEY, sha } from '../../test/backup-helpers';
-import { BACKUP_KEY, ready, request } from '../../test/backup-runner-helpers';
+import { BACKUP_KEY, fakeDump, ready, request } from '../../test/backup-runner-helpers';
 import type { Job } from '../../test/backup-runner-killed';
 import { listBackups, restoreBackup, verifyBackups } from './backup-read';
 import { RunnerError } from './backup-reason';
-import { openRepository } from './backup-repo';
-import type { BackupRunner, Progress } from './backup-runner';
+import { openRepository, openWithRecoveryKey } from './backup-repo';
+import { savedStatus, type BackupRunner, type Progress } from './backup-runner';
+import { stateStore } from './backup-state';
 import { writeBackup } from './backup-write';
 
 const reason = (code: string, at = 'backup') => (err: unknown) => {
@@ -364,4 +365,180 @@ test('a process killed before or after each saved step loses track of nothing', 
       assert.deepEqual(await readdir(paths.staging), [], where);
     }
   }
+});
+
+const drives = async (drive: string) => (await readdir(drive)).filter((n) => n.startsWith('redcolumn-backup-')).sort();
+
+describe('choosing the folder', () => {
+  const OTHER_KEY = Buffer.alloc(20, 9);
+
+  test('makes a new store when the recovery key given does not open the one in use', async (t) => {
+    const { runner, drive, repoDir } = await ready(t);
+    const status = await runner.setUp({ parent: drive, backupKey: BACKUP_KEY, recoveryKey: OTHER_KEY });
+    assert.notEqual(status.folder, repoDir);
+    assert.equal((await drives(drive)).length, 2);
+    assert.ok((await openWithRecoveryKey(status.folder!, OTHER_KEY)).backupKey.equals(BACKUP_KEY));
+    // The old one is as it was.
+    assert.ok(await openWithRecoveryKey(repoDir, RECOVERY_KEY));
+  });
+
+  test('makes no second store while the one in use cannot be looked at', async (t) => {
+    const fault = { on: false, repo: '' };
+    const set = await ready(t, {
+      io: faultyIo((op, path) => {
+        if (fault.on && op === 'lstat' && path.startsWith(fault.repo)) throw errno('EIO');
+      }),
+    });
+    Object.assign(fault, { on: true, repo: set.repoDir });
+    await assert.rejects(set.runner.setUp({ parent: set.drive, backupKey: BACKUP_KEY, recoveryKey: RECOVERY_KEY }), reason('io_error'));
+    assert.equal((await drives(set.drive)).length, 1);
+  });
+
+  test('makes a new store when the one in use was deleted or has another key', async (t) => {
+    const { runner, drive, repoDir } = await ready(t);
+    await rm(repoDir, { recursive: true });
+    const again = await runner.setUp({ parent: drive, backupKey: BACKUP_KEY, recoveryKey: RECOVERY_KEY });
+    assert.notEqual(again.folder, repoDir);
+    const keyed = await runner.setUp({ parent: drive, backupKey: Buffer.alloc(32, 8), recoveryKey: RECOVERY_KEY });
+    assert.notEqual(keyed.folder, again.folder);
+  });
+
+  test('refuses a folder inside the host data, or holding it, also through a link', async (t) => {
+    const { runner, root, drive, paths } = await ready(t);
+    const link = join(drive, 'link');
+    await symlink(paths.dataDir, link, 'junction');
+    const before = await readdir(paths.dataDir);
+    for (const parent of [paths.dataDir, paths.blobDir, root, link]) {
+      await assert.rejects(runner.setUp({ parent, backupKey: BACKUP_KEY, recoveryKey: RECOVERY_KEY }), reason('folder_in_data'), parent);
+    }
+    assert.deepEqual(await readdir(paths.dataDir), before);
+    assert.deepEqual((await readdir(root)).sort(), ['data', 'drive']);
+  });
+});
+
+describe('a lost or damaged record', () => {
+  test('is told apart from never having set up', async (t) => {
+    const { runner, drive, paths } = await ready(t);
+    await rm(paths.stateFile);
+    const lost = reason('state_lost', 'data');
+    await assert.rejects(runner.status(BACKUP_KEY, drive), lost);
+    await assert.rejects(runner.backUp(request({ expectedFolder: drive })), lost);
+    await assert.rejects(savedStatus(stateStore(paths.stateFile), drive), lost);
+    assert.equal((await savedStatus(stateStore(paths.stateFile))).folder, null);
+  });
+
+  test('is put aside for a new store only when the person asks', async (t) => {
+    const { runner, drive, paths, repoDir } = await ready(t);
+    await writeFile(paths.stateFile, 'not json');
+    const set = { parent: drive, backupKey: BACKUP_KEY, recoveryKey: RECOVERY_KEY };
+    await assert.rejects(runner.setUp(set), reason('state_unreadable', 'data'));
+    const status = await runner.setUp({ ...set, replaceDamagedState: true });
+    assert.notEqual(status.folder, repoDir);
+    const aside = (await readdir(paths.dataDir)).filter((n) => n.startsWith('backup-state.json.damaged-'));
+    assert.equal(aside.length, 1);
+    assert.equal(await readFile(join(paths.dataDir, aside[0]!), 'utf8'), 'not json');
+    await runner.backUp(request());
+  });
+
+  test('is written also while another program is reading it', async (t) => {
+    const { paths } = await ready(t);
+    const store = stateStore(paths.stateFile);
+    const state = await store.load();
+    const reader = await openFile(paths.stateFile, 'r');
+    const closed = new Promise<void>((resolve) => setTimeout(() => void reader.close().then(resolve), 300));
+    await store.save({ ...state, failures: 3 });
+    await closed;
+    assert.equal((await store.load()).failures, 3);
+  });
+});
+
+describe('a backup that ends the process', () => {
+  test('has said so beforehand', async (t) => {
+    let during: unknown;
+    let shown: unknown;
+    const set = await ready(t, {
+      dump: async (dumpRequest) => {
+        during = (await set.state()).lastError;
+        shown = (await set.runner.status()).lastError;
+        await fakeDump(() => 'a dump')(dumpRequest);
+      },
+    });
+    await set.runner.backUp(request());
+    assert.deepEqual(during, { code: 'process_crashed', at: 'data' });
+    // While it runs, the one asking is told how the last one ended.
+    assert.equal(shown, null);
+    assert.equal((await set.state()).lastError, null);
+  });
+
+  test('leaves a dump that the next start removes', async (t) => {
+    const { make, paths } = await ready(t);
+    await mkdir(join(paths.staging, 'backup-old'), { recursive: true });
+    await writeFile(join(paths.staging, 'backup-old', 'database.dump'), 'plain text');
+    await make().clearStaging();
+    assert.deepEqual(await readdir(paths.staging), []);
+  });
+});
+
+test('nothing is dumped without room for the database and a reserve', async (t) => {
+  let size: () => Promise<number> = async () => Number.MAX_SAFE_INTEGER;
+  let dumped = 0;
+  const { runner } = await ready(t, {
+    databaseSize: () => size(),
+    dump: async (dumpRequest) => {
+      dumped++;
+      await fakeDump(() => 'a dump')(dumpRequest);
+    },
+  });
+  await assert.rejects(runner.backUp(request()), reason('disk_full', 'data'));
+  size = () => Promise.reject(new Error('refused'));
+  await assert.rejects(runner.backUp(request()), reason('database_unavailable', 'data'));
+  assert.equal(dumped, 0);
+  size = async () => 1000;
+  await runner.backUp(request());
+  assert.equal(dumped, 1);
+});
+
+test('a backup is dated when its dump was made', async (t) => {
+  const set = await ready(t, {
+    dump: async (dumpRequest) => {
+      await fakeDump(() => 'a dump')(dumpRequest);
+      // Writing it takes hours.
+      set.day(2);
+    },
+  });
+  const { name, status } = await set.runner.backUp(request());
+  assert.equal(status.lastSuccess, '2030-01-01T12:00:00.000Z');
+  assert.match(name, /^20300101T120000Z-/);
+});
+
+test('an object the daily check finds gone counts as damaged', async (t) => {
+  const { runner, repoDir, state, day } = await ready(t);
+  await runner.backUp(request({ kind: 'manual' }));
+  // The first dump, which no later backup has the content of.
+  const object = (await open(repoDir)).keys.objectName(Buffer.from(sha('dump 1'), 'hex'));
+  await rm(join(repoDir, 'objects', object.slice(0, 2), object));
+  for (let n = 2; n <= 27 && (await state()).damaged.length === 0; n++) {
+    day(n);
+    await runner.backUp(request());
+  }
+  assert.deepEqual((await state()).damaged, [object]);
+});
+
+test('clean-ups and checks that keep failing are counted', async (t) => {
+  const fault = { on: true };
+  const { runner, day } = await ready(t, {
+    io: faultyIo((op, path) => {
+      if (fault.on && op === 'readdir' && path.endsWith('objects')) throw errno('EIO');
+    }),
+  });
+  const counts: number[] = [];
+  for (const n of [1, 2, 3]) {
+    day(n);
+    counts.push((await runner.backUp(request({ retention: oneADay }))).status.cleanupFailures);
+  }
+  assert.deepEqual(counts, [1, 2, 3]);
+  fault.on = false;
+  day(4);
+  const { status } = await runner.backUp(request({ retention: oneADay }));
+  assert.deepEqual([status.cleanupFailures, status.checkFailures, status.cleanupError], [0, 0, null]);
 });
