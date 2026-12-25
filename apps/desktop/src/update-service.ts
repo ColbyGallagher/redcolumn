@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { isNewer } from './version';
 
 /**
@@ -26,6 +27,8 @@ export interface NativeUpdater {
    */
   checkForUpdates(): Promise<{ cancellationToken?: { cancel(): void }; downloadPromise?: Promise<unknown> | null } | null>;
   quitAndInstall(isSilent: boolean, isForceRunAfter: boolean): void;
+  /** Whether a downloaded update installs when the app quits. */
+  autoInstallOnAppQuit?: boolean;
 }
 
 export interface UpdateServiceOptions {
@@ -41,6 +44,12 @@ export interface UpdateServiceOptions {
    * release page as an update without a native updater does, instead of saying nothing.
    */
   releasePageOnError?: boolean;
+  /**
+   * Run before the installer is started by hand, which replaces files that a hosted server runs
+   * from, and starts before the app begins to quit: stops hosting. Resolves to what starts it again
+   * if the install is called off after all, or `null` if it would not stop.
+   */
+  beforeInstall?: () => Promise<(() => void) | null>;
   /** A download with no progress for this long counts as stalled, so a check can start over. Default 10 minutes. */
   stallMs?: number;
   /** How long to wait for a cancelled download to stop before giving up until the next launch. Default 10 seconds. */
@@ -85,6 +94,7 @@ export class UpdateService {
   /** The running download: cancelling it is the only way to start over (see NativeUpdater.checkForUpdates). */
   private download: { cancel(): void; done: Promise<void> } | null = null;
   private fallback: Promise<void> | null = null;
+  private installing: Promise<InstallResult> | null = null;
 
   constructor(opts: UpdateServiceOptions) {
     this.opts = opts;
@@ -119,10 +129,39 @@ export class UpdateService {
   }
 
   /** Restarts into a downloaded update, unless that would lose unsaved work. */
-  install(): InstallResult {
+  install(): InstallResult | Promise<InstallResult> {
     const native = this.opts.native;
     if (!native || this.state.status !== 'ready') return { ok: false, reason: 'There is no update ready to install.' };
     if (this.opts.hasUnsavedChanges()) return { ok: false, reason: 'Save or close the documents with unsaved changes first.' };
+    const { beforeInstall } = this.opts;
+    if (!beforeInstall) return this.restartInto(native);
+    // Asked again while hosting stops, it is the same install.
+    this.installing ??= beforeInstall()
+      .catch(() => null)
+      .then((resume): InstallResult => {
+        if (!resume) return { ok: false, reason: t('Hosting could not be stopped, so the update was not installed. Quit redcolumn and open it again.') };
+        // Looked at again: stopping takes a while, and the windows were open for it.
+        if (this.opts.hasUnsavedChanges()) {
+          resume();
+          return { ok: false, reason: 'Save or close the documents with unsaved changes first.' };
+        }
+        return this.restartInto(native);
+      })
+      .finally(() => (this.installing = null));
+    return this.installing;
+  }
+
+  /** Whether quitting now runs the installer. */
+  installsOnQuit(): boolean {
+    return this.state.status === 'ready' && this.opts.native?.autoInstallOnAppQuit === true;
+  }
+
+  /** Leaves a downloaded update for another time: something its installer would replace may still be running. */
+  holdInstallOnQuit(): void {
+    if (this.opts.native) this.opts.native.autoInstallOnAppQuit = false;
+  }
+
+  private restartInto(native: NativeUpdater): InstallResult {
     native.quitAndInstall(true, true);
     return { ok: true };
   }

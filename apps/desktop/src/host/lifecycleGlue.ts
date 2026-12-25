@@ -5,7 +5,7 @@ import { app, BaseWindow, dialog, Menu, powerSaveBlocker, Tray, type BrowserWind
 import path from 'node:path';
 import { t } from '../i18n';
 import type { HostBridge } from './bridge';
-import { createKeepAwake, createQuitGate, createSessionEnd, hostingOn, quitQuestion, serving, stopQuestion, type Question } from './lifecycle';
+import { createKeepAwake, createQuitGate, createSessionEnd, hostingOn, quitQuestion, serving, stopForUpdate, stopQuestion, type Question } from './lifecycle';
 import { createResidency, type TrayAction, type TrayModel } from './residency';
 
 export interface LifecycleHooks {
@@ -19,6 +19,8 @@ export interface LifecycleHooks {
   open: () => void;
   /** The person kept hosting instead of quitting. */
   cancelled: () => void;
+  /** Windows is shutting down or signing out. */
+  ending: () => void;
 }
 
 export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
@@ -33,7 +35,11 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
   /** Windows says it is shutting down to windows only, so each one is listened to. */
   const watch = (win: Pick<BaseWindow, 'on'>): void => {
     win.on('query-session-end', () => session.query());
-    win.on('session-end', () => session.end());
+    win.on('session-end', () => {
+      // No installer is started while Windows is closing programs.
+      hooks.ending();
+      session.end();
+    });
   };
 
   /** True when the first button was chosen. */
@@ -134,6 +140,8 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     /** `false`: nothing to stay for. */
     lastWindowClosed: () => residency.lastWindowClosed(),
     background: () => residency.background(),
+    /** For `UpdateService.beforeInstall`. */
+    beforeInstall: () => stopForUpdate({ current: () => bridge.current(), stop: () => bridge.stop(), start: () => bridge.start() }),
     /**
      * A start at sign-in: no window, and hosting is started. With nothing set up there is nothing
      * to stay for, and `forget` takes the login item away.

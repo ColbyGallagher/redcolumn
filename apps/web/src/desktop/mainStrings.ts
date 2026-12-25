@@ -68,6 +68,7 @@ export function mainProcessStrings(): Record<string, string> {
     'Starting…': msg('Starting…'),
     'Stopping…': msg('Stopping…'),
     'redcolumn is still hosting. It is in the notification area.': msg('redcolumn is still hosting. It is in the notification area.'),
+    'Hosting could not be stopped, so the update was not installed. Quit redcolumn and open it again.': msg('Hosting could not be stopped, so the update was not installed. Quit redcolumn and open it again.'),
     'Sign-in did not finish.': msg('Sign-in did not finish.'),
     'Sign-in complete.': msg('Sign-in complete.'),
     'You can close this window and return to redcolumn.': msg('You can close this window and return to redcolumn.'),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createKeepAwake, createQuitGate, createSessionEnd, hostingOn, quitQuestion, type HostPhase, type QuitGateOptions } from './lifecycle';
+import { createKeepAwake, createQuitGate, createQuitHold, createSessionEnd, hostingOn, quitQuestion, stopForUpdate, type HostPhase, type QuitGateOptions } from './lifecycle';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const english = (text: string) => text;
@@ -149,4 +149,74 @@ test('the computer is held awake once, and let go once', () => {
   awake(false);
   awake(true);
   assert.deepEqual(log, ['start', ['stop', 7], 'start']);
+});
+
+test('stopping for an update waits for the host, and can start it again', async () => {
+  const log: string[] = [];
+  const options = (before: HostPhase, after: HostPhase) => ({ current: () => ({ phase: before }), stop: async () => (log.push('stop'), { phase: after }), start: async () => void log.push('start') });
+  (await stopForUpdate(options('running', 'stopped')))!();
+  (await stopForUpdate(options('stopped', 'stopped')))!();
+  assert.equal(await stopForUpdate(options('running', 'failed')), null);
+  assert.deepEqual(log, ['stop', 'start', 'stop', 'stop']);
+  assert.equal(await stopForUpdate({ ...options('running', 'stopped'), stop: () => new Promise(() => {}), limitMs: 1 }), null);
+});
+
+/**
+ * Quitting as Electron does it: `will-quit`, which may be held, then `quit`, where electron-updater
+ * starts the installer.
+ */
+function quitting(outcome: string) {
+  const log: string[] = [];
+  let installs = true;
+  let done!: () => void;
+  const hold = createQuitHold({
+    shutdown: () => {
+      log.push('stopping');
+      return new Promise((resolve) => (done = () => (log.push('stopped'), resolve(outcome))));
+    },
+    quit: () => quit(),
+    installsOnQuit: () => installs,
+    callOffInstall: () => (installs = false),
+    relaunch: () => log.push('relaunch'),
+    log: () => {},
+  });
+  const quit = () => {
+    let held = false;
+    hold.willQuit({ preventDefault: () => (held = true) });
+    if (!held) log.push(installs ? 'installer' : 'quit');
+  };
+  return { log, hold, quit, done: () => done(), noUpdate: () => (installs = false) };
+}
+
+test('an installer that starts at quit starts only after hosting has stopped', async () => {
+  const q = quitting('stopped');
+  q.quit();
+  q.quit();
+  assert.deepEqual(q.log, ['stopping']);
+  q.done();
+  await settle();
+  assert.deepEqual(q.log, ['stopping', 'stopped', 'installer']);
+});
+
+test('where the server may still run, the installer does not', async () => {
+  for (const outcome of ['may_still_run', 'timed_out']) {
+    const q = quitting(outcome);
+    q.quit();
+    q.done();
+    await settle();
+    assert.deepEqual(q.log, ['stopping', 'stopped', 'quit'], outcome);
+  }
+});
+
+test('a launch while stopping starts the app again, but not beside an installer', async () => {
+  for (const update of [false, true]) {
+    const q = quitting('stopped');
+    if (!update) q.noUpdate();
+    q.hold.secondInstance(['early.pdf']);
+    q.quit();
+    q.hold.secondInstance(['plan.pdf']);
+    q.done();
+    await settle();
+    assert.equal(q.log.includes('relaunch'), !update);
+  }
 });

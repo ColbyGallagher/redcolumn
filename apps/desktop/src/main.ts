@@ -139,6 +139,8 @@ let windowStateStore: WindowStateStore | null = null;
 let lifecycle: ReturnType<typeof hostLifecycle> | null = null;
 /** The app was asked for again while it was still starting at sign-in, so it opens a window after all. */
 let askedForWindow = false;
+/** Made once the app is ready, unless policy turns updates off. */
+let updater: ReturnType<typeof createUpdater> | null = null;
 /** The app is ending: nothing opens a window any more. */
 let leaving = false;
 app.on('will-quit', () => (leaving = true));
@@ -241,7 +243,12 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   const auth = new DesktopAuth(app.getPath('userData'));
 
   // Hosting a server on this computer (host/ipc.ts). Off in released builds.
-  const hosting = registerHostIpc({ smoke, servers, windows: () => windows.keys() });
+  const hosting = registerHostIpc({
+    smoke,
+    servers,
+    windows: () => windows.keys(),
+    updates: { installsOnQuit: () => updater?.installsOnQuit() ?? false, callOffInstall: () => updater?.holdInstallOnQuit() },
+  });
   // Started by the login item (host/startup.ts). Where hosting is no longer offered, nothing stays behind.
   const plan = startPlan(process.argv, !!hosting);
   const loginItem = createLoginItem(app, app.isPackaged && !smoke);
@@ -267,6 +274,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
         // The next close asks about unsaved changes again.
         for (const state of windows.values()) state.confirmed = false;
       },
+      ending: () => updater?.holdInstallOnQuit(),
     });
   }
   ipcMain.on('desktop:info', (event) => {
@@ -318,7 +326,9 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   });
   // Updates: checked at every launch, and the page shows the state in its header bar. Under a
   // policy that turns them off nothing is checked or downloaded: the updater is never made.
-  const updater = policy.disableAutoUpdate ? null : createUpdater(anyUnsaved);
+  // While hosting, an update starts its installer only after the server has stopped. It installs at a
+  // quit, which asks first, or when the person chooses to restart: never by itself.
+  updater = policy.disableAutoUpdate ? null : createUpdater(anyUnsaved, lifecycle?.beforeInstall);
   if (updater)
     updater.onChange = (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:state', state);
@@ -770,7 +780,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   noteArgv(process.argv);
   for (const argv of waitingArgv.splice(0)) focusedLaunches()?.noteArgv(argv);
   // A moment after launch, so the check never competes with the page loading.
-  if (updater && app.isPackaged && !smoke) setTimeout(() => void updater.check(), 5000);
+  if (updater && app.isPackaged && !smoke) setTimeout(() => void updater?.check(), 5000);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

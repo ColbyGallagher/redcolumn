@@ -70,7 +70,7 @@ function macUpdater(): MacUpdater | null {
   return updater;
 }
 
-export function createUpdater(hasUnsavedChanges: () => boolean): UpdateService {
+export function createUpdater(hasUnsavedChanges: () => boolean, beforeInstall?: () => Promise<(() => void) | null>): UpdateService {
   const mac = macUpdater();
-  return new UpdateService({ current: app.getVersion(), native: mac ?? nativeUpdater(), releasePageOnError: mac !== null, fetchLatest, hasUnsavedChanges });
+  return new UpdateService({ current: app.getVersion(), native: mac ?? nativeUpdater(), releasePageOnError: mac !== null, fetchLatest, hasUnsavedChanges, beforeInstall });
 }

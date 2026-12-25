@@ -132,3 +132,78 @@ export function createKeepAwake(blocker: Blocker) {
     }
   };
 }
+
+/** The server has 15 s to stop and the database 60 s, as when quitting. */
+export const STOP_LIMIT_MS = 90_000;
+
+export interface UpdateStopOptions {
+  current: () => { phase: HostPhase };
+  stop: () => Promise<{ phase: HostPhase }>;
+  start: () => Promise<unknown>;
+  limitMs?: number;
+}
+
+/**
+ * `UpdateService.beforeInstall`: stops hosting so that the installer replaces no file in use.
+ * `null` if it did not stop in time; else what starts it again, should the install be called off.
+ */
+export async function stopForUpdate(options: UpdateStopOptions): Promise<(() => void) | null> {
+  const was = hostingOn(options.current().phase);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), options.limitMs ?? STOP_LIMIT_MS)));
+  const view = await Promise.race([options.stop(), late]);
+  clearTimeout(timer);
+  if (!view || (view.phase !== 'stopped' && view.phase !== 'not-set-up')) return null;
+  return () => {
+    if (was) void options.start().catch(() => undefined);
+  };
+}
+
+export interface QuitHoldOptions {
+  /** Stops the server and the database; never rejects, and gives up after a limit. */
+  shutdown: () => Promise<string>;
+  quit: () => void;
+  /** Whether an installer starts once the app has quit. */
+  installsOnQuit: () => boolean;
+  callOffInstall: () => void;
+  relaunch: (args: string[]) => void;
+  log: (outcome: string) => void;
+}
+
+/**
+ * For `will-quit`, when the windows have closed: the quit is held until the server and the database
+ * have stopped. electron-updater starts the installer at `quit`, which comes after, so it never
+ * runs over files still in use; where they may be, it does not run at all.
+ */
+export function createQuitHold(options: QuitHoldOptions) {
+  let stopped = false;
+  let stopping = false;
+  let again: string[] | null = null;
+  return {
+    /**
+     * A second launch while stopping. Meanwhile there is no window and this copy still holds the
+     * single-instance lock, so what it was asked for is kept and the app starts again with it.
+     */
+    secondInstance(args: string[]): void {
+      if (!stopping) return;
+      // A later launch adds what it names to what an earlier one did.
+      again = again ? [...again, ...args.filter((arg) => !again!.includes(arg))] : args;
+    },
+    willQuit(event: { preventDefault: () => void }): void {
+      if (stopped) return;
+      event.preventDefault();
+      if (stopping) return;
+      stopping = true;
+      void options.shutdown().then((outcome) => {
+        if (outcome !== 'stopped') {
+          options.log(outcome);
+          options.callOffInstall();
+        }
+        stopped = true;
+        // Not beside an installer, which is replacing the app.
+        if (again && !options.installsOnQuit()) options.relaunch(again);
+        options.quit();
+      });
+    },
+  };
+}
