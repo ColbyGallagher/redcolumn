@@ -144,3 +144,7 @@ test('the scheduler passes on what goes wrong', async () => {
   assert.equal(asked, 1);
   assert.deepEqual(problems, ['state_lost', 'process_crashed']);
 });
+
+test('damage a check found in the backups is warned about', () => {
+  assert.deepEqual(backupWarnings({ ...succeeded(at(5, 12)), damaged: 1 }, at(5, 13)), ['damaged']);
+});

@@ -45,6 +45,8 @@ export type Warning =
   | 'clean_up_stopped'
   /** The clean-up or the daily check has not finished several times in a row. */
   | 'upkeep_failing'
+  /** A check found stored files of the backups damaged or gone, which no backup has put right. */
+  | 'damaged'
   | 'incomplete'
   | 'unreadable';
 
@@ -62,6 +64,7 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
   if (status.nearLimit) warnings.push('near_limit');
   if (status.unknown.length > 0 || status.missing.length > 0) warnings.push('clean_up_stopped');
   if (Math.max(status.cleanupFailures, status.checkFailures) >= UPKEEP_FAILURES) warnings.push('upkeep_failing');
+  if (status.damaged > 0) warnings.push('damaged');
   if (status.incomplete.length > 0) warnings.push('incomplete');
   if (status.unreadable.length > 0) warnings.push('unreadable');
   return warnings;
@@ -69,7 +72,7 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
 
 export interface SchedulerOptions {
   client: Pick<BackupClient, 'backUp' | 'release'>;
-  /** What is saved: `savedStatus` with the folder the host's settings name, in the main process. */
+  /** What is saved: `savedStatus` with the folder the settings name and `client.backingUp`, in the main process. */
   status: () => Promise<BackupStatus>;
   /** What to back up with, or `null` while the host is not running or no folder is chosen. */
   request: () => Promise<(Omit<RunRequest, 'kind'> & { time: string }) | null>;
