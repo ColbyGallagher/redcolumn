@@ -31,6 +31,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
+import { writeAtomic } from '../atomic';
 import { windowsRoot } from '../osStore';
 import { HostError, instanceExists, type HostPaths } from './config';
 import { DATABASE_USER, openSession } from './pgClient';
@@ -138,6 +139,17 @@ export async function readDatabasePort(paths: HostPaths): Promise<number | null>
   const port = /^port = (\d+)$/m.exec(settings)?.[1];
   if (!port) throw new HostError('pgdata_unknown');
   return Number(port);
+}
+
+/**
+ * Moves an existing database to another port (plan 4.5): only the `port` line of redcolumn.conf,
+ * flushed. That file is the truth; host.json follows it. Call it while PostgreSQL is stopped.
+ */
+export async function writeDatabasePort(paths: HostPaths, port: number): Promise<void> {
+  if ((await readDatabasePort(paths)) === null) throw new HostError('not_initialized');
+  const file = path.join(paths.pgdata, 'redcolumn.conf');
+  const settings = await files(fs.readFile(file, 'utf8'));
+  await files(writeAtomic(file, settings.replace(/^port = \d+$/m, `port = ${port}`), { mode: 0o600, flush: true }));
 }
 
 export interface PostgresOptions {
