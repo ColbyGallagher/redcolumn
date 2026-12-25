@@ -505,6 +505,41 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
     assert.deepEqual(ghostReport.nonMonotonicStreams, [ghostStreamId]);
   });
 
+  it('counts a stored file that cannot be read as damaged, when the files are listed in place', async () => {
+    const blobDir = join(tempRoot, `blobs-unreadable-${randomUUID()}`);
+    const data = Buffer.from('%PDF-1.7 fictional unreadable sheet\n');
+    const projId = randomUUID();
+    const wsId = randomUUID();
+    const storageKey = `projects/${projId}/${sha256Hex(data)}`;
+    await mkdir(dirname(join(blobDir, storageKey)), { recursive: true });
+    await writeFile(join(blobDir, storageKey), data);
+    // Not listed in the database: nothing depends on it.
+    await writeFile(join(blobDir, 'projects', projId, 'left-over'), 'old');
+    await handle.pool.query('INSERT INTO workspaces (id, name) VALUES ($1, $2)', [wsId, 'Northbridge']);
+    await handle.pool.query('INSERT INTO projects (id, workspace_id, name) VALUES ($1, $2, $3)', [projId, wsId, 'Kestrel Road']);
+    await handle.pool.query(
+      'INSERT INTO assets (project_id, sha256, size_bytes, media_type, storage_key) VALUES ($1, $2, $3, $4, $5)',
+      [projId, sha256Hex(data), data.length, 'application/pdf', storageKey],
+    );
+    const backUp = (unreadable: string) =>
+      runBackup({
+        databaseUrl: DATABASE_URL!,
+        pool: handle.pool,
+        blobDir,
+        outDir: join(tempRoot, `out-${randomUUID()}`),
+        copyBlobs: false,
+        execPgDump: async (_url, outFile) => void (await writeFile(outFile, 'PGDMP-fictional')),
+        readStored: async (path) => {
+          if (path.endsWith(unreadable)) throw Object.assign(new Error('bad sector'), { code: 'EIO' });
+          return hashFileSha256(path);
+        },
+      });
+
+    await assert.rejects(backUp(sha256Hex(data)), { code: 'files_missing', message: /^1 file/ });
+    const manifest = await backUp('left-over');
+    assert.deepEqual(manifest.blobs.map((blob) => blob.path), [storageKey]);
+  });
+
   it('backup and restore round-trip validates manifest, restores blobs, and passes verify', async () => {
     const srcBlobDir = join(tempRoot, `blobs-src-${randomUUID()}`);
     const restoredBlobDir = join(tempRoot, `blobs-dst-${randomUUID()}`);

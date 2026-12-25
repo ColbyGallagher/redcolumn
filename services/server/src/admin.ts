@@ -468,8 +468,10 @@ export async function runBackup(options: {
    * the backup is refused if a file the database lists is missing or is not what it lists.
    */
   copyBlobs?: boolean;
+  /** How a file listed in place is read, so that a test can make one fail. */
+  readStored?: typeof hashFileSha256;
 }): Promise<BackupManifest> {
-  const { databaseUrl, pool, blobDir, outDir, copyBlobs = true } = options;
+  const { databaseUrl, pool, blobDir, outDir, copyBlobs = true, readStored = hashFileSha256 } = options;
   const execPgDump = options.execPgDump ?? defaultExecPgDump;
 
   await mkdir(outDir, { recursive: true, mode: 0o700 });
@@ -530,7 +532,15 @@ export async function runBackup(options: {
       await mkdir(dirname(read), { recursive: true, mode: 0o700 });
       await copyFile(src, read, fsConstants.COPYFILE_EXCL);
     }
-    const digest = await hashFileSha256(read);
+    let digest;
+    try {
+      digest = await (copyBlobs ? hashFileSha256 : readStored)(read);
+    } catch (err) {
+      // In place, a file that cannot be read is a bad file: one the database lists counts as damaged
+      // below. A copy of everything cannot be made without it.
+      if (copyBlobs) throw err;
+      continue;
+    }
     blobs.push({ path: relPath, sha256: digest.sha256, sizeBytes: digest.sizeBytes });
   }
 
