@@ -21,6 +21,16 @@ export function describeAuthError(err: unknown): string {
         return msg('Your sign-in expired. Enter your email address and password again.');
       case 'totp_unavailable':
         return msg('Two-factor sign-in is not available on this server. Ask an administrator.');
+      case 'server_unreachable':
+        return msg('Could not reach that computer. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections.');
+      case 'wrong_computer':
+        return msg('Another computer answered at this address, so your password was not sent to it.');
+      case 'direct_sign_in_off':
+        return msg('This server does not take a password here. Sign in in your browser instead.');
+      case 'sign_in_interrupted':
+        return msg('The sign-in was interrupted. Try again.');
+      case 'sign_in_failed':
+        return msg('Sign-in failed.');
       case 'totp_already_enabled':
         return msg('Two-factor authentication is already turned on.');
       case 'totp_not_started':

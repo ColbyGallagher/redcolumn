@@ -9,6 +9,8 @@ If your organisation runs its own redcolumn server, you can review drawings toge
 1. Open the **Projects** panel on the panel rail.
 2. Click **Sign in** (**Sign in in browser** in the desktop app). Finish signing in in the browser window that opens. redcolumn waits and carries on when you are done.
 
+For a workspace hosted on someone's computer, the desktop app asks for your email and password itself, then for a code if your account has two-factor authentication. No browser opens.
+
 ## Find your projects
 
 The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one. Open a project to see its sections:

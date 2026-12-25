@@ -10,6 +10,8 @@ import { normalizeMfaCode } from './accountSecurity';
 import { describeAuthError, describeSignOutFailure } from './authErrors';
 import { MfaRequiredError, ServerClientError, type InvitePreview } from './client';
 import { clearInviteFromUrl, type ServerModeConfig } from './config';
+import { usesDirectSignIn } from './directSignIn';
+import { DirectSignInForm } from './DirectSignInForm';
 import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
 import { SignInForm } from './SignInForm';
 import './connect.css';
@@ -67,6 +69,8 @@ export function ConnectView({
   const [inviteCode, setInviteCode] = useState('');
   const [inviteCodeMode, setInviteCodeMode] = useState<MfaCodeMode>('authenticator');
   const [showSecurity, setShowSecurity] = useState(false);
+  /** A server that turned out not to take a password here, by its key, and what was said. */
+  const [directOff, setDirectOff] = useState<{ server: string; message: string } | null>(null);
 
   // Check the current session each time this screen appears.
   useEffect(() => {
@@ -443,6 +447,8 @@ export function ConnectView({
 
   // 2. Sign-in view (when unauthenticated)
   if (!user) {
+    const off = directOff?.server === workspace.storageKey ? directOff : null;
+    const direct = !off && usesDirectSignIn(config, workspace.remoteServer);
     return (
       <div className="connect-screen">
         <div className="connect-card">
@@ -458,11 +464,19 @@ export function ConnectView({
             </div>
           )}
 
-          {desktopServers ? (
+          {desktopServers && direct ? (
+            <DirectSignInForm
+              key={workspace.storageKey}
+              workspace={workspace}
+              bridge={desktopServers}
+              onSigningIn={noteSignIn}
+              onOff={(err) => setDirectOff({ server: workspace.storageKey, message: describeAuthError(err) })}
+            />
+          ) : desktopServers ? (
             <div className="connect-stack">
-              {formError && (
+              {(formError ?? off?.message) && (
                 <div className="connect-error" role="alert">
-                  {formError}
+                  {formError ?? off?.message}
                 </div>
               )}
               <button

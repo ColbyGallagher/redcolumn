@@ -211,7 +211,11 @@ export async function loadDesktopServerConfig(
           mode: 'server',
           origin: base(),
           version: data.version,
-          auth: { local: (data.auth as { local: boolean }).local },
+          auth: {
+            local: (data.auth as { local: boolean }).local,
+            // Heeded from a hosted server only: any other signs in through the browser, whatever it says.
+            ...(address.relocate && (data.auth as { desktopDirect?: unknown }).desktopDirect === true ? { desktopDirect: true } : {}),
+          },
         };
       }
     }

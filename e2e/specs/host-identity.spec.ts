@@ -2,7 +2,8 @@
 // against a real redcolumn server. Skipped unless E2E_DATABASE_URL names an empty-or-used Postgres
 // database the server may migrate, such as a throwaway container. A relay with the host's key stands
 // for the hosted server's TLS, on 127.0.0.1: its three ports are its three addresses, and the one it
-// has just left is taken by another computer's key.
+// has just left is taken by another computer's key. The second test signs in to such a server on the
+// app's own screen, with two-factor on.
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { createHash, createPublicKey, randomUUID } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { promisify } from 'node:util';
 import { _electron as electron, expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createHostKey, issueCertificate } from '../../apps/desktop/src/host/certificate.ts';
+import { base32Decode, totpCode } from '../../services/server/src/totp.ts';
 import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 /** The part of the desktop bridge used here (apps/web/src/desktop/host.ts). */
@@ -71,7 +73,7 @@ async function listenAs(key: string, port: number, to: number | null) {
 }
 
 /** services/server on a plain port of its own, with an administrator. */
-async function startRedcolumn(blobDir: string, email: string): Promise<{ port: number; child: ChildProcess }> {
+async function startRedcolumn(blobDir: string, email: string, settings: NodeJS.ProcessEnv = {}): Promise<{ port: number; child: ChildProcess }> {
   const port = await freePort();
   const env = {
     ...process.env,
@@ -81,6 +83,7 @@ async function startRedcolumn(blobDir: string, email: string): Promise<{ port: n
     BLOB_DIR: blobDir,
     TOTP_ENCRYPTION_KEY: randomUUID(),
     REDCOLUMN_ADMIN_PASSWORD: PASSWORD,
+    ...settings,
   };
   const output: string[] = [];
   const child = spawn(process.execPath, ['services/server/src/index.ts'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -265,6 +268,108 @@ test('a hosted server changes address with changes waiting: each is sent once, b
     await running?.close();
     await goOffline();
     await (other as Awaited<ReturnType<typeof listenAs>> | null)?.close();
+    server.child.kill();
+    for (const dir of [profile, blobDir]) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
+      } catch (err) {
+        console.warn(`Could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+});
+
+/** Turns two-factor on for this account, as Account security would, and returns its secret. */
+async function turnOnTwoFactor(port: number, email: string): Promise<Buffer> {
+  const at = `http://127.0.0.1:${port}`;
+  let cookie = '';
+  const post = async (path: string, body: object) => {
+    const res = await fetch(`${at}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
+    expect(res.status, path).toBe(200);
+    cookie ||= res.headers.get('set-cookie')!.split(';')[0]!;
+    return res.json();
+  };
+  await post('/auth/login', { email, password: PASSWORD });
+  const { secret } = (await post('/api/auth/totp/setup', { password: PASSWORD })) as { secret: string };
+  const key = base32Decode(secret)!;
+  // The step before this one, so that the code for now has not been used when signing in.
+  await post('/api/auth/totp/confirm', { code: totpCode(key, Date.now() - 30_000) });
+  return key;
+}
+
+test('a hosted server that takes a password: signed in on its own screen in the app, with two-factor', async () => {
+  test.skip(test.info().project.name !== 'desktop', 'hosted servers belong to the desktop app');
+  test.skip(!DATABASE_URL, 'E2E_DATABASE_URL is not set');
+  test.setTimeout(180_000);
+  const key = createHostKey();
+  const email = `alex-${randomUUID().slice(0, 8)}@example.test`;
+  const profile = makeTempDir('rc-e2e-host-');
+  const blobDir = makeTempDir('rc-e2e-blobs-');
+  const server = await startRedcolumn(blobDir, email, { DESKTOP_DIRECT_AUTH: 'true' });
+  let host: Awaited<ReturnType<typeof listenAs>> | null = null;
+  let running: Awaited<ReturnType<typeof launch>> | null = null;
+  try {
+    const secret = await turnOnTwoFactor(server.port, email);
+    const port = await freePort();
+    writeFileSync(
+      join(profile, 'servers.json'),
+      JSON.stringify({ servers: [], selectedOrigin: `https://127.0.0.1:${port}`, hosted: [{ hostId: hostIdOf(key), address: `127.0.0.1:${port}`, addresses: [`127.0.0.1:${port}`] }] }),
+    );
+    host = await listenAs(key, port, server.port);
+    running = await launch(profile);
+    const { app, page } = running;
+    await app.evaluate(({ shell }) => {
+      shell.openExternal = async (url: string) => {
+        (globalThis as { openedUrl?: string }).openedUrl = url;
+      };
+    });
+    const card = page.locator('.connect-card');
+    const passwordField = card.getByLabel('Password', { exact: true });
+    const signInWith = async (password: string) => {
+      await card.getByLabel('Email').fill(email);
+      await passwordField.fill(password);
+      await card.getByRole('button', { name: 'Sign in', exact: true }).click();
+    };
+
+    await signInWith('not the password');
+    await expect(card.getByRole('alert')).toHaveText('Invalid email or password.');
+    await expect(passwordField).toHaveValue('');
+
+    await signInWith(PASSWORD);
+    const codeField = card.getByLabel('Authentication code');
+    await codeField.fill('000000');
+    await card.getByRole('button', { name: 'Verify and sign in' }).click();
+    await expect(card.getByRole('alert')).toHaveText('That code was not accepted. Check the code and try again.');
+    await codeField.fill(totpCode(secret, Date.now()));
+    await card.getByRole('button', { name: 'Verify and sign in' }).click();
+    await expect(card.getByText(`Signed in as Alex Example (${email})`)).toBeVisible({ timeout: 30_000 });
+    const state = await page.evaluate(() => (window as unknown as Bridge).redcolumn.servers.list());
+    expect(state.servers.map((s) => [s.hostId, s.user?.email])).toEqual([[hostIdOf(key), email]]);
+    expect(await app.evaluate(() => (globalThis as { openedUrl?: string }).openedUrl ?? null)).toBeNull();
+
+    // Kept like any sign-in: still signed in after a restart.
+    await running.close();
+    running = await launch(profile);
+    await expect(running.page.locator('.connect-card').getByText(`Signed in as Alex Example (${email})`)).toBeVisible({ timeout: 30_000 });
+
+    // And from the Projects panel, after signing out.
+    const again = running.page;
+    await again.locator('.connect-card').getByRole('button', { name: 'Sign out' }).click();
+    await expect(again.locator('.connect-card').getByLabel('Email')).toBeVisible();
+    const prompt = again.locator('.server-projects-prompt').first();
+    // The panel may be open already, where choosing it again would close it.
+    if (!(await prompt.isVisible())) await again.getByRole('button', { name: /^Projects/ }).first().click();
+    await prompt.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await prompt.getByLabel('Email').fill(email);
+    await prompt.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await prompt.getByRole('button', { name: 'Sign in', exact: true }).click();
+    // The next step's code: the one for now has been used.
+    await prompt.getByLabel('Authentication code').fill(totpCode(secret, Date.now() + 30_000));
+    await prompt.getByRole('button', { name: 'Verify and sign in' }).click();
+    await expect(again.locator('.connect-card').getByText(`Signed in as Alex Example (${email})`)).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await running?.close();
+    await host?.close();
     server.child.kill();
     for (const dir of [profile, blobDir]) {
       try {
