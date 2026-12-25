@@ -307,6 +307,49 @@ describe('whether a host holds nothing', () => {
   });
 });
 
+describe('workspaces set aside', () => {
+  const ASIDE = 'instance.before-restore-20260102T030405Z-0011aabb';
+  async function withOneAside(t: TestContext) {
+    const h = await host(t);
+    for (const [name, label] of [['instance', 'Studio PC'], [ASIDE, 'Old PC']] as const) {
+      const at = path.join(h.paths.root, name);
+      await fs.mkdir(path.join(at, 'pgdata'), { recursive: true });
+      await fs.writeFile(path.join(at, 'host.json'), JSON.stringify({ displayName: label }));
+      await fs.writeFile(path.join(at, 'pgdata', 'PG_VERSION'), '17');
+    }
+    const labelOf = async (name: string) => (JSON.parse(await fs.readFile(path.join(h.paths.root, name, 'host.json'), 'utf8')) as { displayName: string }).displayName;
+    return { ...h, labelOf };
+  }
+
+  test('are listed, put back with hosting stopped first, and deleted by name', async (t) => {
+    const { service, world, labelOf } = await withOneAside(t);
+    await service.controller.start();
+    assert.deepEqual((await service.setAside()).map((w) => [w.id, w.label]), [[ASIDE, 'Old PC']]);
+    assert.deepEqual(await service.putBack(ASIDE), { ok: true });
+    assert.equal(world.processes, 0);
+    assert.equal(await labelOf('instance'), 'Old PC');
+    const [now] = await service.setAside();
+    assert.equal(now!.label, 'Studio PC');
+    assert.deepEqual(await service.deleteSetAside(now!.id), { ok: true });
+    assert.deepEqual(await service.setAside(), []);
+  });
+
+  test('can be deleted while hosting goes on', async (t) => {
+    const { service } = await withOneAside(t);
+    await service.controller.start();
+    assert.deepEqual(await service.deleteSetAside(ASIDE), { ok: true });
+    assert.equal(service.controller.state().phase, 'running');
+  });
+
+  test('are left alone when the name is not one of them, or a database is running', async (t) => {
+    const { service, world, labelOf } = await withOneAside(t);
+    assert.deepEqual(await service.deleteSetAside('instance'), { ok: false, code: 'files_failed' });
+    world.stranger = 'yes';
+    assert.deepEqual(await service.putBack(ASIDE), { ok: false, code: 'host_running' });
+    assert.equal(await labelOf('instance'), 'Studio PC');
+  });
+});
+
 test('a damaged host.json still gives a status, which says so', async (t) => {
   const { service, world, chooseAndConfirm } = await host(t);
   await chooseAndConfirm();

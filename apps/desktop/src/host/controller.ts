@@ -283,6 +283,17 @@ export class HostController {
     if (await this.parts.restoreUnfinished()) throw new Failure('restore_unfinished');
   }
 
+  /** For work on folders beside the live workspace: under the lock this app holds, or one taken for it. */
+  async locked<T>(work: () => Promise<T>): Promise<T> {
+    if (this.lock) return work();
+    const lock = await this.parts.lock();
+    try {
+      return await work();
+    } finally {
+      await lock.release();
+    }
+  }
+
   /** Only finishes what a restore was doing, and reads what is there now. Starts nothing. */
   async finishRestore(): Promise<HostState> {
     this.refuseIfClosed();

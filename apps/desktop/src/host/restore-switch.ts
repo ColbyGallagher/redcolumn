@@ -17,6 +17,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { writeAtomic } from '../atomic';
 import { HostError, pathsOf, readSecrets, type HostPaths, type InstanceLock, type SecretCipher } from './config';
+import type { HostParts } from './controller';
 import { readDatabasePort } from './postgres';
 
 export interface RestoreRecord {
@@ -118,6 +119,16 @@ async function renameHeld(from: string, to: string, { rename = fs.rename, sleep 
       if (attempt >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(errorCode(err) ?? '')) throw new HostError('files_failed', errorCode(err));
       await wait(250);
     }
+  }
+}
+
+/** Whether a PostgreSQL of the live workspace may be running. What cannot be told counts as running. */
+export async function liveDatabaseRunning(parts: HostParts): Promise<boolean> {
+  try {
+    const pid = await parts.postmasterPid();
+    return pid !== null && parts.processAlive(pid) && (await parts.checkPostmaster(pid)) !== 'no';
+  } catch {
+    return true;
   }
 }
 
