@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { PORTS } from '../../test/own-ports';
 import { INPUT, realWorld, skipReal } from '../../test/real-host';
 import { openWithRecoveryKey } from './backup-repo';
 import { listBackups } from './backup-read';
@@ -14,7 +15,7 @@ import { parseRecoveryKey } from './recovery-key';
 describe('updating a real host', { skip: skipReal, timeout: 900_000 }, () => {
   let world: Awaited<ReturnType<typeof realWorld>>;
   before(async () => {
-    world = await realWorld();
+    world = await realWorld(PORTS.update);
   });
   after(async () => {
     await world?.close();
@@ -27,10 +28,12 @@ describe('updating a real host', { skip: skipReal, timeout: 900_000 }, () => {
     const studio = world.workspace('studio');
     const service = studio.open();
     await service.initialize();
-    assert.equal((await service.controller.setUp(INPUT)).phase, 'stopped');
+    const made = await service.controller.setUp(INPUT);
+    assert.equal(made.phase, 'stopped', `setup: ${made.failure?.code}`);
 
     await migration('9001_first_update.sql', 'CREATE TABLE first_update (id TEXT PRIMARY KEY);');
-    assert.equal((await service.controller.start()).phase, 'running', 'an unused host is proved empty');
+    const first = await service.controller.start();
+    assert.equal(first.phase, 'running', `an unused host is proved empty: ${first.failure?.code}`);
     const applied = async () => (await studio.sql("SELECT version FROM schema_migrations WHERE version LIKE '9%' ORDER BY version")).map((r) => r[0]);
     assert.equal((await applied()).length, 1);
     // Signing in leaves rows, which are not anyone's work.
@@ -48,7 +51,8 @@ describe('updating a real host', { skip: skipReal, timeout: 900_000 }, () => {
     assert.deepEqual(await service.chooseFolder(drive), { ok: true });
     const key = (await service.recoveryKey())!;
     assert.deepEqual(await service.confirmRecoveryKey(key.split('-').at(-1)!), { ok: true });
-    assert.equal((await service.controller.retry()).phase, 'running');
+    const retried = await service.controller.retry();
+    assert.equal(retried.phase, 'running', `after choosing a folder: ${retried.failure?.code}`);
     assert.equal((await applied()).length, 2);
 
     const parsed = parseRecoveryKey(key);

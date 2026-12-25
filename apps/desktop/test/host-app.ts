@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { POSTGRES_PACKAGE } from '../src/host/component';
 import { HostController, type SetUpInput } from '../src/host/controller';
 import { createHostParts } from '../src/host/parts';
+import { PORTS, useOwnPorts } from './own-ports';
 import { testCipher } from './test-cipher';
 
 const { RC_ROOT, RC_HOST_DIR, RC_PG_ZIP, RC_PG_BIN, RC_DAMAGED, RC_NO_CONFIG } = process.env;
@@ -20,6 +21,7 @@ if (process.send) {
     fetch: async () =>
       new Response(Readable.toWeb(createReadStream(RC_PG_ZIP!)) as ReadableStream, { headers: { 'content-length': String(POSTGRES_PACKAGE.size) } }),
   });
+  useOwnPorts(parts, PORTS.controller);
   // For the test, which talks to the server as well: beside the bundle, in the run's own folder.
   const { startServer } = parts;
   parts.startServer = (binDir, settings, tls) => {

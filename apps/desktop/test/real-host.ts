@@ -13,6 +13,7 @@ import { hostPaths, readSecrets } from '../src/host/config';
 import { openSession } from '../src/host/pgClient';
 import { createHostParts } from '../src/host/parts';
 import { makeTempDir, removeTempDir } from '../src/safe';
+import { useOwnPorts } from './own-ports';
 import { testCipher } from './test-cipher';
 
 const binDir = process.env.REDCOLUMN_PG_BIN;
@@ -21,7 +22,7 @@ export const skipReal = process.platform !== 'win32' ? 'Windows only' : binDir ?
 export const INPUT = { displayName: 'Studio PC', name: 'Sam Example', email: 'sam@example.com', password: 'correct horse battery' };
 export const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 
-export async function realWorld() {
+export async function realWorld(firstPort: number) {
   const root = makeTempDir('redcolumn-real-');
   const bundle = path.join(root, 'bundle');
   execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/build-host.mjs', import.meta.url)), `--out=${bundle}`], { stdio: 'ignore' });
@@ -54,6 +55,7 @@ export async function realWorld() {
       cipher: testCipher,
       fetch: async () => Promise.reject(new Error('nothing is downloaded')),
     });
+    useOwnPorts(parts, firstPort);
     parts.install = async () => binDir!;
     parts.installed = async () => binDir!;
     let certificate = '';
