@@ -6,6 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { connect } from 'node:tls';
 import { candidateAddresses } from './addresses';
+import { spkiPin } from './certificate';
 import { systemClock } from './clock';
 import { checkPostgres, installPostgres, POSTGRES_PACKAGE, type DownloadFetch, type PostgresComponent } from './component';
 import {
@@ -56,7 +57,11 @@ const PROBE_LIMIT_MS = 10_000;
 export function probeReady(port: number, certificate: string, signal: AbortSignal, timeoutMs = PROBE_LIMIT_MS): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error('cancelled'));
-    const socket = connect({ host: '127.0.0.1', port, minVersion: 'TLSv1.2', ca: certificate });
+    // Electron's BoringSSL refuses a self-signed certificate passed as `ca` (see certificate.ts), so the
+    // server's key is compared with ours instead, as probe.ts does. Nothing is written before it matches,
+    // and the handshake itself proves that the other end holds the private key.
+    const pin = spkiPin(certificate);
+    const socket = connect({ host: '127.0.0.1', port, minVersion: 'TLSv1.2', rejectUnauthorized: false });
     let answer = '';
     const finish = (ok: boolean) => {
       clearTimeout(timer);
@@ -69,6 +74,8 @@ export function probeReady(port: number, certificate: string, signal: AbortSigna
     const timer = setTimeout(abort, timeoutMs);
     signal.addEventListener('abort', abort);
     socket.once('secureConnect', () => {
+      const held = socket.getPeerX509Certificate();
+      if (!held || spkiPin(held.raw) !== pin) return finish(false);
       socket.write(`GET /readyz HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
     });
     socket.on('data', (chunk) => {
