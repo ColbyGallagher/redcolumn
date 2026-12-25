@@ -31,7 +31,7 @@ import type { Database } from './schema.ts';
 import { createLogger } from './logger.ts';
 import { checkMigrations, MigrationRefusal, runMigrations } from './migrate.ts';
 import { scramClient, SIGN_IN_REFUSED } from './scramClient.ts';
-import { restoreUntrusted } from './untrustedRestore.ts';
+import { endSignIns, restoreUntrusted } from './untrustedRestore.ts';
 
 export const MAX_REQUEST_BYTES = 64 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -416,6 +416,8 @@ async function runTask(
           onDatabaseReplaced();
         },
       });
+      // After the rows have been counted against the backup's, and before anything is served from them.
+      await endSignIns(pool);
       return {
         ok: true,
         task: request.task,

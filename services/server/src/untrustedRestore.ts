@@ -150,3 +150,28 @@ export async function restoreUntrusted(databaseUrl: string, dumpFile: string, op
     await role.drop();
   }
 }
+
+/**
+ * What a restore ends: whatever lets someone in without their password and second factor. A session
+ * revoked, or an account removed from a project, after the backup was made must not come back with it.
+ * The value says which rows.
+ */
+export const ENDED_BY_RESTORE: Record<string, string> = {
+  sessions: 'TRUE',
+  desktop_auth_codes: 'TRUE',
+  desktop_refresh_tokens: 'TRUE',
+  totp_challenges: 'TRUE',
+  // A link not yet used makes an account. One already used is only a record.
+  invites: 'accepted_at IS NULL',
+};
+
+/** Looked at and kept: what a person signs in with, and what opens nothing by itself. */
+export const KEPT_BY_RESTORE: readonly string[] = ['app_secret', 'user_totp', 'user_recovery_codes'];
+
+export async function endSignIns(pool: pg.Pool): Promise<void> {
+  for (const [table, rows] of Object.entries(ENDED_BY_RESTORE)) {
+    // An older backup's schema may not have the table yet.
+    const { rows: found } = await pool.query<{ there: boolean }>('SELECT to_regclass($1) IS NOT NULL AS there', [`public.${table}`]);
+    if (found[0]!.there) await pool.query(`DELETE FROM ${table} WHERE ${rows}`);
+  }
+}

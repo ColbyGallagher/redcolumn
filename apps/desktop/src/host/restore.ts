@@ -44,6 +44,8 @@ export type RestoreFailure =
   | 'restore_unfinished';
 
 export type RestoreNotice =
+  /** Sessions and links from before are ended: sign in again, and send unused invitations again. */
+  | 'everyone_signs_in_again'
   /** Work synced after the backup was made is not in it. */
   | 'later_work_lost'
   /** The old computer must not host this workspace again: it has the same identity. */
@@ -250,7 +252,7 @@ export async function restoreWorkspace(
       ok: true,
       madeAt: createdAt,
       backups: newStore.ok ? { ok: true } : { ok: false, code: newStore.code },
-      notices: ['later_work_lost', 'old_host_must_stay_off', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
+      notices: ['later_work_lost', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
     };
   } catch (err) {
     let code = codeOf(err);

@@ -22,7 +22,7 @@ import {
 import { createLogger } from './logger.ts';
 import { listMigrationFiles, runMigrations } from './migrate.ts';
 import { databaseProxy, IMPOSTORS } from './testImpostor.ts';
-import { createRestoreRole } from './untrustedRestore.ts';
+import { createRestoreRole, ENDED_BY_RESTORE, KEPT_BY_RESTORE } from './untrustedRestore.ts';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -998,7 +998,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
   });
 
   /** A backup of a database of its own, made from ours with \`change\` applied, restored into another empty one. */
-  async function restoreChanged(change: string, migrations?: number) {
+  async function restoreChanged(change: string, migrations?: number, ask?: string) {
     const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
     const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
     await admin.pool.query(`CREATE DATABASE ${source}`);
@@ -1021,7 +1021,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       const roles = await found(`SELECT 1 FROM pg_roles WHERE rolname LIKE 'rc_restore_%'`);
       const users = await found(`SELECT to_regclass('public.users') IS NOT NULL AS there`);
       const sessions = users[0].there ? await found('SELECT id FROM users') : [];
-      return { result, objects, roles, users: sessions };
+      return { result, objects, roles, users: sessions, counts: ask ? await found(ask) : [] };
     } finally {
       await from.close();
       await to.close();
@@ -1062,6 +1062,50 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       assert.equal(result.pendingMigrations.length, all - count);
       assert.deepEqual(users, [{ id: 'one' }]);
       assert.deepEqual(roles, []);
+    }
+  });
+
+  it('ends every session and open sign-in of a restored database, and keeps the accounts', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    const later = "NOW() + INTERVAL '1 day'";
+    const rows = `INSERT INTO users (id, email, email_lower, name, password_hash, role, is_admin)
+        VALUES ('one', 'ada@northbridge.example', 'ada@northbridge.example', 'Ada', 'fictional', 'admin', true);
+      INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ('s', 'one', 's', ${later});
+      INSERT INTO desktop_auth_codes (id, code_hash, user_id, redirect_uri, code_challenge, code_challenge_method, expires_at)
+        VALUES ('c', 'c', 'one', 'http://127.0.0.1/', 'c', 'S256', ${later});
+      INSERT INTO desktop_refresh_tokens (id, family_id, user_id, token_hash, expires_at) VALUES ('r', 'f', 'one', 'r', ${later});
+      INSERT INTO totp_challenges (id, token_hash, user_id, expires_at) VALUES ('h', 'h', 'one', ${later});
+      INSERT INTO invites (id, token_hash, email, email_lower, role, expires_at)
+        VALUES ('open', 'o', 'eve@northbridge.example', 'eve@northbridge.example', 'admin', ${later});
+      INSERT INTO invites (id, token_hash, email, email_lower, role, expires_at, accepted_at)
+        VALUES ('used', 'u', 'ada@northbridge.example', 'ada@northbridge.example', 'admin', ${later}, NOW());
+      INSERT INTO user_recovery_codes (id, user_id, code_hash) VALUES ('k', 'one', 'k')`;
+    const { result, counts } = await restoreChanged(rows, undefined, `SELECT
+      (SELECT COUNT(*) FROM sessions)::int AS sessions, (SELECT COUNT(*) FROM desktop_auth_codes)::int AS codes,
+      (SELECT COUNT(*) FROM desktop_refresh_tokens)::int AS refresh, (SELECT COUNT(*) FROM totp_challenges)::int AS challenges,
+      (SELECT string_agg(id, ',') FROM invites) AS invites, (SELECT COUNT(*) FROM users)::int AS users,
+      (SELECT COUNT(*) FROM user_recovery_codes)::int AS recovery`);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(counts, [{ sessions: 0, codes: 0, refresh: 0, challenges: 0, invites: 'used', users: 1, recovery: 1 }]);
+  });
+
+  it('has decided, for every table that holds a way to sign in, whether a restore ends it', async () => {
+    const name = `rc_host_tables_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${name}`);
+    const db = createDb(urlFor(name));
+    try {
+      await runMigrations(db.pool);
+      const { rows } = await db.pool.query<{ name: string }>(
+        `SELECT DISTINCT table_name AS name FROM information_schema.columns
+         WHERE table_schema = 'public' AND (column_name ~ '(token|expires|challenge|secret|code_hash|refresh|device)'
+           OR table_name ~ '(token|session|challenge|device|invite|code|secret|auth|totp)')`,
+      );
+      // A new one has to be added to one of the two lists (untrustedRestore.ts).
+      const decided = new Set([...Object.keys(ENDED_BY_RESTORE), ...KEPT_BY_RESTORE]);
+      assert.deepEqual(rows.map((r) => r.name).filter((table) => !decided.has(table)), []);
+    } finally {
+      await db.close();
+      await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     }
   });
 

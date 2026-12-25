@@ -202,7 +202,7 @@ describe('restoring a backup', () => {
     const before = await files(source.store);
     const c = await computer(t, source);
     const result = await restoreWorkspace(c.deps, c.input);
-    assert.deepEqual(result, { ok: true, madeAt: source.madeAt, backups: { ok: true }, notices: ['later_work_lost', 'old_host_must_stay_off'] });
+    assert.deepEqual(result, { ok: true, madeAt: source.madeAt, backups: { ok: true }, notices: ['later_work_lost', 'old_host_must_stay_off', 'everyone_signs_in_again'] });
     await assertOneOrTheOther(c, source, false, 'new');
     // Only read.
     assert.deepEqual(await files(source.store), before);
