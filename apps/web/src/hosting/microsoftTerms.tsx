@@ -11,9 +11,9 @@ const MICROSOFT_TERMS_URL = 'https://visualstudio.microsoft.com/license-terms/';
 export function MicrosoftTerms({ agreed, onAgree }: { agreed: boolean; onAgree: (agreed: boolean) => void }) {
   return (
     <fieldset className="host-terms">
-      <legend>{msg('Files made by Microsoft')}</legend>
+      <legend>{msg('Microsoft Visual C++ runtime files')}</legend>
       <p id="host-terms-text">
-        {msg('The download includes three files made by Microsoft that the database needs. They remain Microsoft’s. You may use them only to run this software, you may not change them, take them apart or pass them on by themselves, and Microsoft gives no warranty for them.')}
+        {msg('The download includes three Microsoft Visual C++ runtime files that the database needs. Copyright (c) Microsoft Corporation. You may use them only with redcolumn. You may not reverse engineer or modify them, or use them in a way Microsoft’s licence terms do not allow. They come with no warranty from Microsoft.')}
       </p>
       <p>
         <a href={MICROSOFT_TERMS_URL} target="_blank" rel="noopener noreferrer">

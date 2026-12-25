@@ -1,9 +1,9 @@
 import { msg } from '@nb/i18n';
 import { useRef, useState, type ReactNode } from 'react';
-import type { DesktopHostCheck, DesktopHostRefusal, DesktopHostSetUpInput, DesktopHostState } from '../desktop/host';
+import type { DesktopHostCheck, DesktopHostRefusal, DesktopHostState } from '../desktop/host';
 import { formatBytes } from '../offline/storage';
 import { MicrosoftTerms } from './microsoftTerms';
-import { canBegin, detailErrors, downloadPercent, notEnoughSpace, PROGRESS_STEPS, progressStep, type DetailError, type DetailField } from './model';
+import { canBegin, detailErrors, downloadPercent, notEnoughSpace, PROGRESS_STEPS, progressStep, shownFreeBytes, type DetailError, type DetailField, type Details } from './model';
 
 export function refusalText(refused: DesktopHostRefusal): string {
   switch (refused) {
@@ -13,6 +13,10 @@ export function refusalText(refused: DesktopHostRefusal): string {
       return msg('The folder for hosted data is on a network drive, which would damage the database. Hosting cannot be set up there.');
     case 'linked_folder':
       return msg('The folder for hosted data is a link to another place. Hosting cannot be set up there.');
+    case 'unsupported_path':
+      return msg('The database program cannot work in folders with these names. This comes from the Windows user name, so hosting cannot run on this account.');
+    case 'check_failed':
+      return msg('redcolumn could not check the folder for hosted data. Close this window and open it again. If it happens again, ask for help.');
     case 'not_enough_space':
       return msg('There is not enough free space on this computer.');
     case 'busy':
@@ -36,7 +40,7 @@ export function Intro({ check, agreed, onAgree, onContinue, onClose }: { check: 
         <ul className="host-facts">
           <li>{msg('Download: {size}', { size: formatBytes(check.downloadBytes) })}</li>
           <li>{msg('Free space needed: {size}', { size: formatBytes(check.requiredBytes) })}</li>
-          {check.freeBytes !== null && <li>{msg('Free space now: {size}', { size: formatBytes(check.freeBytes) })}</li>}
+          {check.freeBytes !== null && <li>{msg('Free space now: {size}', { size: formatBytes(shownFreeBytes(check.freeBytes, check.requiredBytes)) })}</li>}
         </ul>
       )}
       {check?.blocked && (
@@ -62,14 +66,14 @@ export function Intro({ check, agreed, onAgree, onContinue, onClose }: { check: 
   );
 }
 
-export type Details = DesktopHostSetUpInput & { again: string };
-
 function errorText(error: DetailError): string {
   switch (error) {
     case 'missing':
       return msg('Fill this in.');
     case 'too_long':
       return msg('This is too long.');
+    case 'characters':
+      return msg('Remove tabs, line breaks and characters that do not show.');
     case 'email':
       return msg('Enter an email address, such as name@example.com.');
     case 'short':
@@ -175,7 +179,7 @@ export function Progress({ state, cancelling, onCancel, onClose }: { state: Desk
         ))}
       </ol>
       {percent !== null && <progress className="host-progress" max={100} value={percent} aria-label={msg('Download')} />}
-      <p>{msg('You can close this window. Setup carries on while redcolumn is running.')}</p>
+      <p>{msg('You can close this message, but keep redcolumn open. Setup carries on while it is.')}</p>
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>
           {msg('Close')}
@@ -191,11 +195,26 @@ export function Progress({ state, cancelling, onCancel, onClose }: { state: Desk
   );
 }
 
-export function Done({ onClose }: { onClose: () => void }) {
+/** Where signing this app in to its own server has got to; nothing tries it yet. */
+function ownHostText(ownHost: DesktopHostState['ownHost']): string {
+  switch (ownHost) {
+    case 'connected':
+      return msg('It works on this computer only for now, and this app is signed in to it.');
+    case 'connecting':
+      return msg('It works on this computer only for now. Signing this app in to it…');
+    case 'needs_sign_in':
+    case 'failed':
+      return msg('It works on this computer only for now. This app is not signed in to it yet.');
+    default:
+      return msg('It works on this computer only for now. Signing in to it from this app, creating a project and inviting people come in a later update.');
+  }
+}
+
+export function Done({ ownHost, onClose }: { ownHost: DesktopHostState['ownHost']; onClose: () => void }) {
   return (
     <>
       <p>{msg('This computer is hosting.')}</p>
-      <p>{msg('It works on this computer only for now. Signing in to it from this app, creating a project and inviting people come in a later update.')}</p>
+      <p>{ownHostText(ownHost)}</p>
       <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
       <div className="actions">
         <button type="button" className="btn primary" onClick={onClose}>

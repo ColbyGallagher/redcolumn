@@ -14,11 +14,11 @@ Choose {{File > Host on This Computer…}}. You can also open it from the Projec
 ## Setting it up
 
 1. Read what hosting does. It needs a download and 5 GB of free space. It cannot be set up in a folder that OneDrive or Dropbox keeps in step, or on a network drive, because that damages the database.
-2. Agree to Microsoft's terms for the three files of theirs that come with the download.
+2. Agree to Microsoft's terms for the three Microsoft Visual C++ runtime files that come with the download.
 3. Enter a name for this computer, your name, your email and a password. You will use the email and password to sign in.
-4. Wait while the database program is downloaded and set up. You can close the window meanwhile.
+4. Wait while the database program is downloaded and set up. You can close the message meanwhile, but keep redcolumn open.
 
-**Cancel setup** stops everything. What was already downloaded and made is kept, so setting up again is quicker.
+**Cancel setup** stops it. Finished steps are kept, so setting up again is quicker.
 
 ## Privacy
 

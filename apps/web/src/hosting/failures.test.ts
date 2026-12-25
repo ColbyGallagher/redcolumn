@@ -49,3 +49,16 @@ test('a code this version does not know still gets a reason', () => {
   assert.equal(failureReason('something_new'), failureReason('unexpected'));
   assert.equal(failureReason('toString'), failureReason('unexpected'));
 });
+
+test('a failure with no Try again says what to do instead, and never to try again', () => {
+  const list = /const NO_RETRY = new Set<HostFailureCode>\(\[([^\]]*)\]\)/.exec(source('controller.ts'))![1]!;
+  const codes = [...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
+  assert.ok(codes.length >= 14, `read only ${codes.length} codes`);
+  for (const code of codes) {
+    assert.doesNotMatch(failureReason(code), /try again/i, code);
+    assert.match(failureReason(code), /ask for help|Update redcolumn|earlier version/i, code);
+  }
+  // The key that opens the data is kept with the app's own settings, which a reset of them loses.
+  assert.match(failureReason('secrets_undecryptable'), /settings/);
+  assert.doesNotMatch(failureReason('secrets_undecryptable'), /Windows account/);
+});

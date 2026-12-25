@@ -76,13 +76,13 @@
 
 .host-dialog p.host-error,
 .host-dialog .host-error {
-  color: var(--danger, #c0392b);
+  color: var(--danger-text);
 }
 
 .host-dialog p.host-warning {
   padding: 8px 12px;
   border: 1px solid var(--border);
-  border-inline-start: 3px solid var(--danger, #c0392b);
+  border-inline-start: 3px solid var(--danger-text);
   border-radius: 4px;
   color: var(--text);
 }

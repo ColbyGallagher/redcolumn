@@ -24111,7 +24111,7 @@ msgid "Setting up hosting"
 msgstr ""
 
 #: apps/web/src/hosting/HostDialog.tsx
-msgid "Setup was cancelled and nothing is running. What was already downloaded and made is kept, so setting up again is quicker."
+msgid "Setup was cancelled and nothing is running. Finished steps are kept, so setting up again is quicker."
 msgstr ""
 
 #: apps/web/src/hosting/HostDialog.tsx
@@ -24175,7 +24175,19 @@ msgid "Get the database program"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
+msgid "It works on this computer only for now, and this app is signed in to it."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
 msgid "It works on this computer only for now. Signing in to it from this app, creating a project and inviting people come in a later update."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "It works on this computer only for now. Signing this app in to it…"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "It works on this computer only for now. This app is not signed in to it yet."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -24192,6 +24204,10 @@ msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "Password again"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Remove tabs, line breaks and characters that do not show."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -24212,6 +24228,10 @@ msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "That could not be done. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The database program cannot work in folders with these names. This comes from the Windows user name, so hosting cannot run on this account."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -24259,11 +24279,15 @@ msgid "Whoever can use this computer can read everything hosted on it."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "You can close this window. Setup carries on while redcolumn is running."
+msgid "You can close this message, but keep redcolumn open. Setup carries on while it is."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "Your email"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "redcolumn could not check the folder for hosted data. Close this window and open it again. If it happens again, ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -24275,7 +24299,7 @@ msgid "A file in the hosting folder could not be read or written. Check the disk
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "A newer version of redcolumn has used this data. Update redcolumn, then try again."
+msgid "A newer version of redcolumn has used this data. Update redcolumn, then open it again. Do not delete anything."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -24327,7 +24351,7 @@ msgid "The database is not answering. Try again."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The database program cannot work in folders with these names. This comes from the Windows user name, so hosting cannot run on this account."
+msgid "The database program cannot work in folders with these names. This comes from the Windows user name, so hosting cannot run on this account. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -24347,11 +24371,11 @@ msgid "The database stopped unexpectedly. Try again."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The database was made by another version of the database program."
+msgid "The database was made by another version of the database program. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The database was never finished, or part of it is missing."
+msgid "The database was never finished, or part of it is missing. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -24371,11 +24395,11 @@ msgid "The file holding the keys to your hosted data could not be read. Try agai
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The file holding the keys to your hosted data is damaged, so the data cannot be opened. Do not delete anything."
+msgid "The file holding the keys to your hosted data is damaged, so the data cannot be opened. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The file holding the keys to your hosted data is missing, so the data cannot be opened. Do not delete anything."
+msgid "The file holding the keys to your hosted data is missing, so the data cannot be opened. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -24383,7 +24407,11 @@ msgid "The hosting folder could not be read."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The keys do not match this hosted data, so redcolumn did not start. People you invited would not have been able to trust it."
+msgid "The key that unlocks your hosted data is kept with redcolumn’s settings, and it has gone or changed. Do not delete anything. Restore redcolumn’s settings folder, or ask for help."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The keys do not match this hosted data, so redcolumn did not start. People you invited would not have been able to trust it. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -24391,7 +24419,7 @@ msgid "The keys for your hosted data could not be saved. Check that the disk is 
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The path of the hosting folder is too long for Windows."
+msgid "The path of the hosting folder is too long for Windows. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -24423,7 +24451,7 @@ msgid "The settings file for hosting could not be read."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The settings file for hosting is damaged. Your projects have not been changed."
+msgid "The settings file for hosting is damaged. Your projects have not been changed. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -24435,15 +24463,11 @@ msgid "There is already hosted data on this computer that redcolumn cannot match
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "This Windows account cannot unlock your hosted data. Sign in to Windows with the account that set hosting up."
+msgid "This version of redcolumn has to change the database, and it cannot back it up first yet, so nothing has been changed. Do not delete anything. Use the earlier version of redcolumn for now."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "This version of redcolumn has to change the database, and it cannot back it up first yet, so nothing has been changed. Use the earlier version of redcolumn for now."
-msgstr ""
-
-#: apps/web/src/hosting/failures.ts
-msgid "This was set up by a newer version of redcolumn. Update redcolumn, then try again."
+msgid "This was set up by a newer version of redcolumn. Update redcolumn, then open it again. Do not delete anything."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -24475,11 +24499,7 @@ msgid "redcolumn found a database program already running that it cannot be sure
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "redcolumn found data here that it cannot safely use, so it has not touched it."
-msgstr ""
-
-#: apps/web/src/hosting/microsoftTerms.tsx
-msgid "Files made by Microsoft"
+msgid "redcolumn found data here that it cannot safely use, so it has not touched it. Do not delete anything; ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/microsoftTerms.tsx
@@ -24487,11 +24507,15 @@ msgid "I agree to these terms for Microsoft’s files"
 msgstr ""
 
 #: apps/web/src/hosting/microsoftTerms.tsx
+msgid "Microsoft Visual C++ runtime files"
+msgstr ""
+
+#: apps/web/src/hosting/microsoftTerms.tsx
 msgid "Read Microsoft’s licence terms"
 msgstr ""
 
 #: apps/web/src/hosting/microsoftTerms.tsx
-msgid "The download includes three files made by Microsoft that the database needs. They remain Microsoft’s. You may use them only to run this software, you may not change them, take them apart or pass them on by themselves, and Microsoft gives no warranty for them."
+msgid "The download includes three Microsoft Visual C++ runtime files that the database needs. Copyright (c) Microsoft Corporation. You may use them only with redcolumn. You may not reverse engineer or modify them, or use them in a way Microsoft’s licence terms do not allow. They come with no warranty from Microsoft."
 msgstr ""
 
 #: apps/web/src/i18n/names.ts

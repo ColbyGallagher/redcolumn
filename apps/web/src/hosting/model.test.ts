@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { DesktopHostCheck, DesktopHostState } from '../desktop/host.ts';
-import { canBegin, detailErrors, downloadPercent, progressStep, screenFor, type Flow } from './model.ts';
+import { formatBytes } from '../offline/storage.ts';
+import { canBegin, CONTROL_CHARACTERS, detailErrors, downloadPercent, HIDDEN_CHARACTERS, LIMITS, progressStep, screenFor, shownFreeBytes, type Flow } from './model.ts';
 
 const flow: Flow = { stage: 'intro', submitted: false, asked: false };
 
@@ -59,4 +61,46 @@ test('each field says what is wrong with it', () => {
   });
   assert.deepEqual(detailErrors({ ...good, again: 'eight889' }), { again: 'mismatch' });
   assert.deepEqual(detailErrors({ ...good, displayName: 'x'.repeat(101) }), { displayName: 'too_long' });
+});
+
+test('what is typed or pasted is judged as the main process judges it', () => {
+  const good = { displayName: 'Studio PC', name: 'Sam', email: 'sam@example.test', password: 'eight888', again: 'eight888' };
+  assert.deepEqual(detailErrors({ ...good, name: 'Sam\tExample' }), { name: 'characters' });
+  assert.deepEqual(detailErrors({ ...good, email: 'sam\t@example.test' }), { email: 'characters' });
+  assert.deepEqual(detailErrors({ ...good, displayName: 'Studio​PC' }), { displayName: 'characters' });
+  assert.deepEqual(detailErrors({ ...good, displayName: 'x'.repeat(65) }), { displayName: 'too_long' });
+  // What is at either end is trimmed off before it is sent, a pasted tab too.
+  assert.deepEqual(detailErrors({ ...good, displayName: `${'x'.repeat(64)}\t`, name: ' Sam\t' }), {});
+});
+
+test('the limits are the ones the main process holds', () => {
+  const desktop = readFileSync(new URL('../../../desktop/src/host/limits.ts', import.meta.url), 'utf8');
+  const limits = /export const LIMITS = (\{[^}]*\})/.exec(desktop)![1]!;
+  assert.deepEqual(Object.fromEntries([...limits.matchAll(/(\w+): (\d+)/g)].map((m) => [m[1]!, Number(m[2])])), LIMITS);
+  for (const [name, pattern] of [['CONTROL_CHARACTERS', CONTROL_CHARACTERS], ['HIDDEN_CHARACTERS', HIDDEN_CHARACTERS]] as const) {
+    assert.ok(desktop.includes(`export const ${name} = ${String(pattern)};`), name);
+  }
+});
+
+test('too little space is never shown as the amount that is needed', () => {
+  const need = 5 * 1024 ** 3;
+  assert.equal(formatBytes(shownFreeBytes(need - 1, need)), '4.9 GB');
+  assert.equal(shownFreeBytes(need, need), need);
+  assert.equal(shownFreeBytes(need * 3, need), need * 3);
+});
+
+test('the page asks for agreement to what the package’s own notice says', () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\s+/g, ' ').replace(/’/g, "'");
+  const notice = read('../../../desktop/scripts/package-postgres.mjs');
+  const page = read('./microsoftTerms.tsx');
+  for (const phrase of [
+    'Microsoft Visual C++ runtime files',
+    'Copyright (c) Microsoft Corporation.',
+    'You may not reverse engineer or modify them, or use them in a way Microsoft\'s licence terms do not allow.',
+    'They come with no warranty from Microsoft.',
+  ]) {
+    assert.ok(notice.includes(phrase), `notice: ${phrase}`);
+    assert.ok(page.includes(phrase), `page: ${phrase}`);
+  }
+  assert.ok(page.includes('You may use them only with redcolumn.'));
 });

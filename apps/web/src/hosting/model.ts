@@ -43,24 +43,39 @@ export function downloadPercent(state: DesktopHostState): number | null {
 
 export const notEnoughSpace = (check: DesktopHostCheck): boolean => check.freeBytes !== null && check.freeBytes < check.requiredBytes;
 
+/** The free space to show: when it is short, rounded down, so that it never reads as enough. */
+export function shownFreeBytes(free: number, required: number): number {
+  const tenth = 1024 ** 3 / 10;
+  return free < required ? Math.floor(free / tenth) * tenth : free;
+}
+
 export const canBegin = (check: DesktopHostCheck | null, agreed: boolean): boolean => !!check && !check.blocked && !notEnoughSpace(check) && agreed;
 
-export type DetailField = keyof DesktopHostSetUpInput | 'again';
-export type DetailError = 'missing' | 'too_long' | 'email' | 'short' | 'mismatch';
+// The same rules as the main process (apps/desktop/src/host/limits.ts, which model.test.ts compares
+// these with), so that they are told beside the field.
+export const LIMITS = { computerName: 64, name: 200, email: 254, passwordMin: 8, passwordMax: 1000 } as const;
+export const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
+export const HIDDEN_CHARACTERS = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
-/** The same rules as the main process (apps/desktop/src/host/bridge.ts), so that they are told beside the field. */
-export function detailErrors(values: DesktopHostSetUpInput & { again: string }): Partial<Record<DetailField, DetailError>> {
+/** What the form holds. The agreement to the terms is added when it is sent. */
+export type Details = Omit<DesktopHostSetUpInput, 'termsAccepted'> & { again: string };
+export type DetailField = keyof Details;
+export type DetailError = 'missing' | 'too_long' | 'characters' | 'email' | 'short' | 'mismatch';
+
+export function detailErrors(values: Details): Partial<Record<DetailField, DetailError>> {
   const errors: Partial<Record<DetailField, DetailError>> = {};
-  const text = (field: 'displayName' | 'name' | 'email', max: number) => {
-    if (!values[field].trim()) errors[field] = 'missing';
-    else if (values[field].length > max) errors[field] = 'too_long';
+  const text = (field: 'displayName' | 'name' | 'email', max: number, refused: RegExp) => {
+    const value = values[field].trim();
+    if (!value) errors[field] = 'missing';
+    else if (value.length > max) errors[field] = 'too_long';
+    else if (refused.test(value)) errors[field] = 'characters';
   };
-  text('displayName', 100);
-  text('name', 200);
-  text('email', 254);
+  text('displayName', LIMITS.computerName, HIDDEN_CHARACTERS);
+  text('name', LIMITS.name, CONTROL_CHARACTERS);
+  text('email', LIMITS.email, CONTROL_CHARACTERS);
   if (!errors.email && !/^[^\s@]+@[^\s@]+$/.test(values.email.trim())) errors.email = 'email';
-  if (values.password.length < 8) errors.password = 'short';
-  else if (values.password.length > 1000) errors.password = 'too_long';
+  if (values.password.length < LIMITS.passwordMin) errors.password = 'short';
+  else if (values.password.length > LIMITS.passwordMax) errors.password = 'too_long';
   if (!errors.password && values.again !== values.password) errors.again = 'mismatch';
   return errors;
 }

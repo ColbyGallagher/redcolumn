@@ -54,6 +54,7 @@ function install({ state: first, check }: Required<FakeOptions>) {
       stop: answer('stop', first.phase === 'not-set-up' ? { phase: 'not-set-up' } : { phase: 'stopped' }),
       retry: answer('retry', first.phase === 'not-set-up' ? { phase: 'not-set-up' } : { phase: 'running', people: 0, connections: 0 }),
       openLogs: async () => void calls.push(['openLogs']),
+      connect: answer('connect', { phase: 'running', people: 0, connections: 0, ownHost: 'connected' }),
     },
   });
 }

@@ -3,8 +3,8 @@ import { msg } from '@nb/i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { DesktopHostBridge, DesktopHostCheck, DesktopHostRefusal, DesktopHostState } from '../desktop/host';
 import { Failed } from './Failed';
-import { screenFor, type Flow, type Screen } from './model';
-import { DetailsForm, Done, Intro, Progress, refusalText, type Details } from './SetupScreens';
+import { screenFor, type Details, type Flow, type Screen } from './model';
+import { DetailsForm, Done, Intro, Progress, refusalText } from './SetupScreens';
 import { useHostState } from './useHostState';
 
 const EMPTY: Details = { displayName: '', name: '', email: '', password: '', again: '' };
@@ -59,7 +59,8 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
     setFlow((f) => ({ ...f, submitted: true, asked: true }));
     // The password is not kept once it has been sent.
     setDetails((d) => ({ ...d, password: '', again: '' }));
-    const answer = await bridge.setUp(input).catch(() => null);
+    // The button that begins setup cannot be pressed until the terms are agreed to.
+    const answer = await bridge.setUp({ ...input, termsAccepted: agreed }).catch(() => null);
     if (mine !== attempt.current) return;
     if (answer) setState(answer);
     setRefused(answer ? (answer.refused ?? null) : 'unexpected');
@@ -112,7 +113,7 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
           {title(screen)}
         </h3>
         {cancelled && (screen === 'intro' || screen === 'details') && (
-          <p role="status">{msg('Setup was cancelled and nothing is running. What was already downloaded and made is kept, so setting up again is quicker.')}</p>
+          <p role="status">{msg('Setup was cancelled and nothing is running. Finished steps are kept, so setting up again is quicker.')}</p>
         )}
         {refused && (
           <p className="host-error" role="alert">
@@ -123,7 +124,7 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
         {screen === 'intro' && <Intro check={check} agreed={agreed} onAgree={setAgreed} onContinue={() => setFlow((f) => ({ ...f, stage: 'details' }))} onClose={onClose} />}
         {screen === 'details' && <DetailsForm values={details} onChange={setDetails} onBack={() => setFlow((f) => ({ ...f, stage: 'intro' }))} onSubmit={() => void setUp()} />}
         {screen === 'progress' && state && <Progress state={state} cancelling={busy} onCancel={() => void cancel()} onClose={onClose} />}
-        {screen === 'done' && <Done onClose={onClose} />}
+        {screen === 'done' && <Done ownHost={state?.ownHost} onClose={onClose} />}
         {screen === 'failed' && state?.failure && <Failed failure={state.failure} busy={busy} onRetry={() => void retry()} onOpenLogs={() => void bridge.openLogs()} onClose={onClose} />}
         {screen === 'status' && (
           <>

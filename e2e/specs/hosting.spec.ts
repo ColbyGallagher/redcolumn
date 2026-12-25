@@ -57,10 +57,11 @@ test('server.host sets hosting up, step by step', async ({ app }) => {
 
   await dialog(app).getByLabel('Password again').fill('correct horse');
   await dialog(app).getByLabel('Password again').press('Enter');
-  expect(await hostCalls(app)).toEqual([['setUp', { displayName: 'Studio PC', name: 'Sam Example', email: 'sam@example.test', password: 'correct horse' }]]);
+  expect(await hostCalls(app)).toEqual([['setUp', { displayName: 'Studio PC', name: 'Sam Example', email: 'sam@example.test', password: 'correct horse', termsAccepted: true }]]);
   await expect(heading(app, 'Setting up hosting')).toBeFocused();
   const now = dialog(app).getByRole('status');
   await expect(now).toHaveText('Step 1 of 4: Get the database program');
+  await expect(dialog(app)).toContainText('You can close this message, but keep redcolumn open');
   await emitHost(app, { phase: 'downloading', progress: { phase: 'download', received: 1, total: 4 } });
   await expect(dialog(app).getByRole('progressbar', { name: 'Download' })).toHaveAttribute('value', '25');
   await emitHost(app, { phase: 'setting-up', step: 'account' });
@@ -85,7 +86,7 @@ test('setup can be cancelled, keeping what was typed apart from the password', a
   await dialog(app).getByRole('button', { name: 'Set up hosting' }).click();
   await emitHost(app, { phase: 'setting-up', step: 'database' });
   await dialog(app).getByRole('button', { name: 'Cancel setup' }).click();
-  await expect(dialog(app)).toContainText('Setup was cancelled and nothing is running.');
+  await expect(dialog(app)).toContainText('Setup was cancelled and nothing is running. Finished steps are kept');
   await expect(dialog(app).getByLabel('Your name')).toHaveValue('Sam Example');
   await expect(dialog(app).getByLabel('Password', { exact: true })).toHaveValue('');
   expect((await hostCalls(app)).map((c) => c[0])).toEqual(['setUp', 'stop']);
