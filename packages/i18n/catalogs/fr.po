@@ -397,7 +397,7 @@ msgstr "Sens horaire"
 msgid "Clockwise 90°"
 msgstr "Sens horaire 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fermer"
 
@@ -1506,7 +1506,7 @@ msgstr "Panneaux"
 msgid "Parent"
 msgstr "Parent"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
+#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Password"
 msgstr "Mot de passe"
 
@@ -2014,10 +2014,6 @@ msgstr "Afficher"
 msgid "Show All in Group"
 msgstr "Tout afficher dans le groupe"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show each side's length on the side"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Show Session Folder"
 msgstr "Afficher le dossier de la session"
@@ -2042,14 +2038,6 @@ msgstr "Afficher dans la session"
 msgid "Show the panel names"
 msgstr "Afficher les noms des panneaux"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show the total area (turn off to show only the side lengths)"
-msgstr ""
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Show the total length (turn off to show only the segment lengths)"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Showing layers failed: {value}"
 msgstr "L’affichage des calques a échoué : {value}"
@@ -2061,10 +2049,6 @@ msgstr "Affiché le long de la ligne de cote."
 #: apps/web/src/App.tsx
 msgid "Shown on the connector, e.g. Yes or No."
 msgstr "Affiché sur le connecteur, par exemple Oui ou Non."
-
-#: apps/web/src/components/ToolBar.tsx
-msgid "Side lengths"
-msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx
 msgid "Signatures"
@@ -2386,10 +2370,6 @@ msgstr "Les horodatages et les vérifications de révocation nécessitent l’ap
 msgid "Tool Library"
 msgstr "Bibliothèque d’outils"
 
-#: apps/web/src/components/ToolBar.tsx
-msgid "Total area"
-msgstr ""
-
 #: apps/web/src/App.tsx
 msgid "Unflag"
 msgstr "Retirer le drapeau"
@@ -2491,7 +2471,7 @@ msgstr "Vos documents restent {value} ; il n’existe ni serveur ni compte redc
 msgid "Your markups are signed with this name. You can change it later in Preferences."
 msgstr "Vos marquages sont signés avec ce nom. Vous pourrez le modifier plus tard dans Préférences."
 
-#: apps/web/src/App.tsx apps/web/src/components/SignaturesPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Your name"
 msgstr "Votre nom"
 
@@ -3519,6 +3499,10 @@ msgstr "Aide"
 msgid "Hip Length"
 msgstr "Longueur d’arêtier"
 
+#: apps/web/src/commands/appCommands.ts apps/web/src/hosting/HostEntry.tsx
+msgid "Host on This Computer…"
+msgstr ""
+
 #: apps/web/src/commands/appCommands.ts
 msgid "Hyperlinks"
 msgstr "Hyperliens"
@@ -4331,7 +4315,7 @@ msgstr "Ajuste l’image sélectionnée. Annuler la rétablit."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "S’applique aux {count} images sélectionnées ; la première est affichée."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -5799,7 +5783,7 @@ msgstr "Le rayon de l’arc reliant les lignes. Vide ou 0 : elles se rejoignent
 msgid "Times bigger (0.5 halves it). Leave empty to scale by reference points."
 msgstr "Fois plus grand (0,5 le réduit de moitié). Laissez vide pour mettre à l’échelle d’après des points de référence."
 
-#: apps/web/src/components/CadBar.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Total length"
 msgstr "Longueur totale"
 
@@ -5925,7 +5909,7 @@ msgstr "{input}Utiliser les épaisseurs de ligne du dessin"
 msgid "Convert Again…"
 msgstr "Reconvertir…"
 
-#: apps/web/src/components/CadReportBar.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/sheets/standardsWizard.ts apps/web/src/sheets/teachLinks.ts
+#: apps/web/src/components/CadReportBar.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/hosting/Failed.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/sheets/standardsWizard.ts apps/web/src/sheets/teachLinks.ts
 msgid "Details"
 msgstr "Détails"
 
@@ -6861,7 +6845,7 @@ msgstr "Aligner"
 msgid "Lines that moved less than this are not a change"
 msgstr "Les lignes déplacées de moins que cette valeur ne sont pas une modification"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "Chargement…"
 
@@ -7477,7 +7461,7 @@ msgstr ""
 msgid "Customize Toolbars"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -7657,7 +7641,7 @@ msgstr "Apparence"
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Demander à l’autorité de certification si ce certificat a été révoqué (OCSP, sinon sa liste de révocation)"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Back"
 msgstr "Retour"
 
@@ -12001,7 +11985,7 @@ msgstr "{input}Pages sans texte ({count})"
 msgid "{input}Pages{input2}"
 msgstr "{input}Pages{input2}"
 
-#: apps/web/src/components/OfflinePrefs.tsx
+#: apps/web/src/components/OfflinePrefs.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Download"
 msgstr "Télécharger"
 
@@ -12547,7 +12531,7 @@ msgstr "Toujours demander le choix du modèle"
 msgid "Always, without asking"
 msgstr "Toujours, sans demander"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/model3d/Review.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolBar.tsx apps/web/src/model3d/Review.tsx
 msgid "Area"
 msgstr "Surface"
 
@@ -15612,6 +15596,10 @@ msgstr "Définir par défaut"
 msgid "Show label"
 msgstr "Afficher l’étiquette"
 
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Side lengths"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Signed by"
 msgstr "Signé par"
@@ -15719,6 +15707,10 @@ msgstr "À"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "To level"
 msgstr "Au niveau"
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Total area"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Turn 90° anticlockwise"
@@ -20713,6 +20705,18 @@ msgid "Show each segment's length as well as the total (turn off where short seg
 msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Show each side's length on the side"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total area (turn off to show only the side lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show the total length (turn off to show only the segment lengths)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Size of the cloud's bubbles (pt)"
 msgstr "Taille des bulles du nuage (pt)"
 
@@ -22698,7 +22702,7 @@ msgstr ""
 msgid "Confirm and turn on"
 msgstr ""
 
-#: apps/web/src/connect/AccountSecurityPanel.tsx
+#: apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Continue"
 msgstr ""
 
@@ -24074,6 +24078,422 @@ msgstr "Saisissez un angle, puis cliquez sur le point de base."
 msgid "Window the edge to move, then pick a base point and a target."
 msgstr "Délimitez le bord à déplacer, puis choisissez un point de base et une cible."
 
+#: apps/web/src/hosting/Failed.tsx
+msgid "Code for support: {code}"
+msgstr ""
+
+#: apps/web/src/hosting/Failed.tsx
+msgid "Open logs"
+msgstr ""
+
+#: apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
+msgid "Try again"
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Host on This Computer"
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Hosting could not continue"
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Hosting is ready"
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Hosting on this computer"
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Setting up hosting"
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Setup was cancelled and nothing is running. What was already downloaded and made is kept, so setting up again is quicker."
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "This computer is set up to host."
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Your details"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "At least 8 characters. You will use it to sign in."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Cancel setup"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/jobs/jobQueue.ts
+msgid "Cancelling…"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Create your account"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Download: {size}"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Enter an email address, such as name@example.com."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Fill this in."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "For now it works on this computer only. Letting others on your network connect, and backups, come in later updates."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Free space needed: {size}"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Free space now: {size}"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Free up some space, then open this window again."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Get the database program"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "It works on this computer only for now. Signing in to it from this app, creating a project and inviting people come in a later update."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Name of this computer"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "One of your details was not accepted. Check them and try again."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Others see this name when you invite them."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Password again"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Set up hosting"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Set up the database"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Start hosting"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Step {number} of {total}: {step}"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "That could not be done. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The folder for hosted data is a link to another place. Hosting cannot be set up there."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The folder for hosted data is kept in step by a program such as OneDrive or Dropbox, which would damage the database. Hosting cannot be set up there."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The folder for hosted data is on a network drive, which would damage the database. Hosting cannot be set up there."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The two passwords are not the same."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "There is not enough free space on this computer."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "This computer is already set up to host."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "This computer is hosting."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "This computer will hold your team’s projects, while it is on and redcolumn is running."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "This is too long."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Use at least 8 characters."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Whoever can use this computer can read everything hosted on it."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "You can close this window. Setup carries on while redcolumn is running."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Your email"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "redcolumn is still busy with the last request. Wait a moment, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "A file in the hosting folder could not be read or written. Check the disk, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "A newer version of redcolumn has used this data. Update redcolumn, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "A temporary file holding a password could not be removed, so setup stopped. Restart the computer, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Another copy of redcolumn on this computer is already looking after hosting. Close it, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Another program is in the way of the database. Restart the computer, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Another program is using the connection that your invitations point to. Close it or restart the computer, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "It was cancelled."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Other programs are using every connection redcolumn can host on. Close some, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Something went wrong. Try again, and look in the logs if it happens again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database could not be created. Check that the disk is not full, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database could not be started. Try again, and look in the logs if it happens again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database did not accept redcolumn’s password, so nothing was changed."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database did not stop. Restart the computer before trying again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database is not answering. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database program cannot work in folders with these names. This comes from the Windows user name, so hosting cannot run on this account."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database program could not be checked. Security software may be blocking it."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database program could not be installed. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database program is being used and could not be replaced. Restart the computer, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database stopped unexpectedly. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database was made by another version of the database program."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The database was never finished, or part of it is missing."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The disk is full. Free some space, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The download did not finish. Check your internet connection, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The download took too long. Try again on a faster connection."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The file holding the keys to your hosted data could not be read. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The file holding the keys to your hosted data is damaged, so the data cannot be opened. Do not delete anything."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The file holding the keys to your hosted data is missing, so the data cannot be opened. Do not delete anything."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The hosting folder could not be read."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The keys do not match this hosted data, so redcolumn did not start. People you invited would not have been able to trust it."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The keys for your hosted data could not be saved. Check that the disk is not full."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The path of the hosting folder is too long for Windows."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The server could not start with these settings. Look in the logs."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The server lost its database. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The server started but did not answer. Security software may be blocking it."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The server stopped unexpectedly. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The server stopped with a problem it did not explain. Look in the logs."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The server took too long to start. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The settings file for hosting could not be read."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The settings file for hosting is damaged. Your projects have not been changed."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The settings for hosting could not be saved. Check that the disk is not full."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "There is already hosted data on this computer that redcolumn cannot match to a setup. It has not been touched. Do not delete it; ask for help."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "This Windows account cannot unlock your hosted data. Sign in to Windows with the account that set hosting up."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "This version of redcolumn has to change the database, and it cannot back it up first yet, so nothing has been changed. Use the earlier version of redcolumn for now."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "This was set up by a newer version of redcolumn. Update redcolumn, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "What was downloaded is not what redcolumn expected, so it was not used. Try again later."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Windows cannot protect passwords and keys on this computer at the moment, so hosting cannot continue."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Windows did not answer a question about the hosting folder. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Your account could not be created. Try again, and look in the logs if it happens again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "Your network asked for a sign-in before the download. Sign in to your network’s proxy, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "redcolumn could not reserve the hosting folder. Restart the computer, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "redcolumn found a database program already running that it cannot be sure is its own, so it has left it alone. Restart the computer, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "redcolumn found data here that it cannot safely use, so it has not touched it."
+msgstr ""
+
+#: apps/web/src/hosting/microsoftTerms.tsx
+msgid "Files made by Microsoft"
+msgstr ""
+
+#: apps/web/src/hosting/microsoftTerms.tsx
+msgid "I agree to these terms for Microsoft’s files"
+msgstr ""
+
+#: apps/web/src/hosting/microsoftTerms.tsx
+msgid "Read Microsoft’s licence terms"
+msgstr ""
+
+#: apps/web/src/hosting/microsoftTerms.tsx
+msgid "The download includes three files made by Microsoft that the database needs. They remain Microsoft’s. You may use them only to run this software, you may not change them, take them apart or pass them on by themselves, and Microsoft gives no warranty for them."
+msgstr ""
+
 #: apps/web/src/i18n/names.ts
 msgid "Centimetres (cm)"
 msgstr "Centimètres (cm)"
@@ -24700,10 +25120,6 @@ msgstr "Volume"
 msgctxt "tool"
 msgid "Zoom"
 msgstr "Zoom"
-
-#: apps/web/src/jobs/jobQueue.ts
-msgid "Cancelling…"
-msgstr ""
 
 #: apps/web/src/jobs/jobQueue.ts
 msgid "Waiting…"
@@ -26606,10 +27022,6 @@ msgstr ""
 
 #: apps/web/src/review/InboxPanel.tsx
 msgid "To make it again, set it again on the markup."
-msgstr ""
-
-#: apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
-msgid "Try again"
 msgstr ""
 
 #: apps/web/src/review/NotificationsPopover.tsx

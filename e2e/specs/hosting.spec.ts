@@ -1,0 +1,137 @@
+import { expect, test, type App } from '../support/app.ts';
+import { emitHost, finishSetUp, hostCalls, installFakeHost } from '../support/hostFake.ts';
+
+// File › Host on This Computer…, against a stand-in for the desktop app's hosting bridge. The bridge
+// and the controller behind it have their own tests in apps/desktop/src/host.
+
+const dialog = (app: App) => app.page.getByRole('dialog').filter({ has: app.page.locator('#host-title') });
+const heading = (app: App, name: string) => dialog(app).getByRole('heading', { name });
+
+async function fillDetails(app: App, values: Partial<Record<'computer' | 'name' | 'email' | 'password' | 'again', string>> = {}) {
+  const { computer, name = 'Sam Example', email = 'sam@example.test', password = 'correct horse', again = password } = values;
+  const box = dialog(app);
+  if (computer !== undefined) await box.getByLabel('Name of this computer').fill(computer);
+  await box.getByLabel('Your name').fill(name);
+  await box.getByLabel('Your email').fill(email);
+  await box.getByLabel('Password', { exact: true }).fill(password);
+  await box.getByLabel('Password again').fill(again);
+}
+
+async function toDetails(app: App) {
+  await dialog(app).getByLabel('I agree to these terms for Microsoft’s files').check();
+  await dialog(app).getByRole('button', { name: 'Continue' }).click();
+  await expect(heading(app, 'Your details')).toBeFocused();
+}
+
+test.afterEach(async ({ app }) => {
+  expect(app.errors).toEqual([]);
+});
+
+test('without the desktop bridge there is no command', async ({ app }) => {
+  expect((await app.commands()).map((c) => c.id)).not.toContain('server.host');
+});
+
+test('server.host sets hosting up, step by step', async ({ app }) => {
+  await installFakeHost(app);
+  await app.cmd('server.host');
+  await expect(heading(app, 'Host on This Computer')).toBeFocused();
+  // 27 MiB to download, 5 GiB needed of the 50 free.
+  await expect(dialog(app)).toContainText('Download: 27 MB');
+  await expect(dialog(app)).toContainText('Free space needed: 5.0 GB');
+  const go = dialog(app).getByRole('button', { name: 'Continue' });
+  await expect(go).toBeDisabled();
+  await toDetails(app);
+
+  // The computer's name is suggested.
+  await expect(dialog(app).getByLabel('Name of this computer')).toHaveValue('STUDIO-PC');
+  await dialog(app).getByRole('button', { name: 'Set up hosting' }).click();
+  const name = dialog(app).getByLabel('Your name');
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveAccessibleDescription('Fill this in.');
+  await fillDetails(app, { computer: 'Studio PC', again: 'correct hose' });
+  await dialog(app).getByRole('button', { name: 'Set up hosting' }).click();
+  await expect(dialog(app).getByLabel('Password again')).toBeFocused();
+  await expect(dialog(app).getByLabel('Password again')).toHaveAccessibleDescription('The two passwords are not the same.');
+  expect(await hostCalls(app)).toEqual([]);
+
+  await dialog(app).getByLabel('Password again').fill('correct horse');
+  await dialog(app).getByLabel('Password again').press('Enter');
+  expect(await hostCalls(app)).toEqual([['setUp', { displayName: 'Studio PC', name: 'Sam Example', email: 'sam@example.test', password: 'correct horse' }]]);
+  await expect(heading(app, 'Setting up hosting')).toBeFocused();
+  const now = dialog(app).getByRole('status');
+  await expect(now).toHaveText('Step 1 of 4: Get the database program');
+  await emitHost(app, { phase: 'downloading', progress: { phase: 'download', received: 1, total: 4 } });
+  await expect(dialog(app).getByRole('progressbar', { name: 'Download' })).toHaveAttribute('value', '25');
+  await emitHost(app, { phase: 'setting-up', step: 'account' });
+  await expect(now).toHaveText('Step 3 of 4: Create your account');
+  // Between setup and the start the server is stopped; the steps stay.
+  await emitHost(app, { phase: 'stopped' });
+  await expect(now).toHaveText('Step 4 of 4: Start hosting');
+  await expect(dialog(app).getByRole('button', { name: 'Cancel setup' })).toHaveCount(0);
+
+  await finishSetUp(app, { phase: 'running', people: 0, connections: 0 });
+  await expect(heading(app, 'Hosting is ready')).toBeFocused();
+  await expect(dialog(app)).toContainText('Backups are not set up.');
+  await dialog(app).getByRole('button', { name: 'Close' }).click();
+  await expect(dialog(app)).toHaveCount(0);
+});
+
+test('setup can be cancelled, keeping what was typed apart from the password', async ({ app }) => {
+  await installFakeHost(app);
+  await app.cmd('server.host');
+  await toDetails(app);
+  await fillDetails(app);
+  await dialog(app).getByRole('button', { name: 'Set up hosting' }).click();
+  await emitHost(app, { phase: 'setting-up', step: 'database' });
+  await dialog(app).getByRole('button', { name: 'Cancel setup' }).click();
+  await expect(dialog(app)).toContainText('Setup was cancelled and nothing is running.');
+  await expect(dialog(app).getByLabel('Your name')).toHaveValue('Sam Example');
+  await expect(dialog(app).getByLabel('Password', { exact: true })).toHaveValue('');
+  expect((await hostCalls(app)).map((c) => c[0])).toEqual(['setUp', 'stop']);
+});
+
+test('a folder that is kept in step, or a full disk, stops setup before it begins', async ({ app }) => {
+  await installFakeHost(app, { check: { blocked: 'synced_folder', freeBytes: 1024 ** 3 } });
+  await app.cmd('server.host');
+  await expect(dialog(app)).toContainText('such as OneDrive or Dropbox');
+  await expect(dialog(app)).toContainText('Free up some space');
+  await dialog(app).getByLabel('I agree to these terms for Microsoft’s files').check();
+  await expect(dialog(app).getByRole('button', { name: 'Continue' })).toBeDisabled();
+});
+
+test('a failed setup says why and offers to try again', async ({ app }) => {
+  await installFakeHost(app);
+  await app.cmd('server.host');
+  await toDetails(app);
+  await fillDetails(app);
+  await dialog(app).getByRole('button', { name: 'Set up hosting' }).click();
+  await finishSetUp(app, { phase: 'failed', failure: { code: 'download_failed', canRetry: true } });
+  await expect(heading(app, 'Hosting could not continue')).toBeFocused();
+  await expect(dialog(app).getByRole('alert')).toHaveText('The download did not finish. Check your internet connection, then try again.');
+  await dialog(app).getByRole('button', { name: 'Open logs' }).click();
+  await dialog(app).getByRole('button', { name: 'Try again' }).click();
+  await expect(heading(app, 'Your details')).toBeVisible();
+  await expect(dialog(app).getByLabel('Your email')).toHaveValue('sam@example.test');
+  expect((await hostCalls(app)).map((c) => c[0])).toEqual(['setUp', 'openLogs', 'retry']);
+});
+
+test('the Projects panel offers hosting when no server is chosen', async ({ app }) => {
+  await installFakeHost(app);
+  await app.page.getByRole('button', { name: /^Projects/ }).click();
+  // Only as tall as its button: the panel gives each child an equal share of its height otherwise.
+  await expect.poll(async () => (await app.page.locator('.host-entry').boundingBox())!.height).toBeLessThan(60);
+  await app.page.getByRole('button', { name: 'Host on This Computer…' }).click();
+  await expect(heading(app, 'Host on This Computer')).toBeVisible();
+});
+
+test('Preferences › Servers offers hosting, above Preferences', async ({ app }) => {
+  test.skip(app.kind === 'web', 'Preferences › Servers is in the desktop app only');
+  await installFakeHost(app);
+  await app.cmd('file.preferences');
+  await app.page.locator('.prefs-dialog').getByRole('tab', { name: 'Servers', exact: true }).first().click();
+  await app.page.locator('.modal').getByRole('button', { name: 'Host on This Computer…' }).click();
+  await expect(heading(app, 'Host on This Computer')).toBeVisible();
+  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+  await expect(app.page.locator('.prefs-dialog')).toBeVisible();
+});

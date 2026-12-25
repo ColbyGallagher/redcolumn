@@ -5,6 +5,7 @@ import { MANAGED_NOTE } from '../desktop/policy';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { notifyDesktopServerChanged } from './desktopServer';
+import { HostEntry } from '../hosting/HostEntry';
 import { storageKeyOf } from './serverAddress';
 import './connect.css';
 
@@ -238,6 +239,8 @@ export function ServersPrefs() {
           })}
         </ul>
       )}
+
+      <HostEntry />
 
       {state.managed.canAdd && !allBlocked && (
         <form className="servers-prefs-add" onSubmit={(e) => void handleAdd(e)}>

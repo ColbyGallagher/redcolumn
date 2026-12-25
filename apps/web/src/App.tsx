@@ -261,6 +261,7 @@ import { QuickAccessBar } from './components/QuickAccessBar';
 import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
+import { hostBridge, OPEN_HOSTING_EVENT, openHosting } from './hosting/bridge';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { ServerViewArea } from './review/ServerViewArea';
@@ -329,6 +330,7 @@ import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink
 
 /** Dialogs whose code loads the first time they open, keeping them out of the start-up bundle. */
 const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
+const HostDialog = lazyComponent(() => import('./hosting/HostDialog').then((m) => m.HostDialog));
 const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
 const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
 const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog').then((m) => m.SheetSyncDialog));
@@ -1677,6 +1679,13 @@ export function App() {
     };
     window.addEventListener('nb-assistant-open', open);
     return () => window.removeEventListener('nb-assistant-open', open);
+  }, []);
+  const [hostOpen, setHostOpen] = useState(false);
+  const hosting = hostBridge();
+  useEffect(() => {
+    const open = () => setHostOpen(true);
+    window.addEventListener(OPEN_HOSTING_EVENT, open);
+    return () => window.removeEventListener(OPEN_HOSTING_EVENT, open);
   }, []);
   /** A library file or a tab waiting for the right pane to exist (Open in Split View, Move to Right Pane). */
   const pendingSplitStored = useRef<{ file: StoredFile; bytes: ArrayBuffer } | null>(null);
@@ -10040,6 +10049,7 @@ export function App() {
       setCombineForQueue(false);
       setCombineOpen(true);
     },
+    hostThisComputer: openHosting,
     stapler: () => {
       setCombineOpen(false);
       setStaplerOpen(true);
@@ -10925,6 +10935,7 @@ export function App() {
     settings: prefs,
     openTabCount: tabPaneOf(pane) === 'b' ? tabsB.length : serverViews.tabs.length + tabsA.length,
     hasClosedTabs: closedTabs.length > 0,
+    hosting: !!hosting,
     leftTab,
     rightTab,
     bottomTab: dockTab,
@@ -14111,6 +14122,8 @@ export function App() {
       )}
       {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
+      {/* After Preferences, so that it opens above it: closing Preferences would drop unsaved changes. */}
+      {hostOpen && hosting && <HostDialog bridge={hosting} onClose={() => setHostOpen(false)} />}
       {profilesOpen && (
         <ProfilesDialog
           documentColumns={activeOpen ? columnSet : null}
