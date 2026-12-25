@@ -35,6 +35,8 @@ export type RestoreFailure =
   | 'host_running'
   /** The backup was made by a newer version of redcolumn. */
   | 'newer_version'
+  /** Its database holds more than redcolumn makes: nothing of it was run. */
+  | 'backup_not_trusted'
   /** What was restored does not match the backup's own list. Nothing was changed. */
   | 'verification_failed'
   | 'restore_failed'
@@ -89,6 +91,7 @@ class Refused extends Error {
 const ADMIN_CODES: Record<string, RestoreFailure> = {
   backup_newer: 'newer_version',
   backup_invalid: 'damaged',
+  backup_not_trusted: 'backup_not_trusted',
   verification_failed: 'verification_failed',
   disk_full: 'disk_full',
   cancelled: 'cancelled',

@@ -11,7 +11,7 @@ import type { Dump } from './backup-dump';
 import { BackupError } from './backup-error';
 import { parseRepoFile, unwrapBackupKey } from './backup-format';
 import { defaultIo, lstatOrNull, type BackupIo } from './backup-io';
-import { isSnapshotName, manifestFiles, MANIFEST_FILE, type BackupKind, type ManifestFile, type Part } from './backup-manifest';
+import { DUMP_FILE, isSnapshotName, manifestFiles, MANIFEST_FILE, type BackupKind, type ManifestFile, type Part } from './backup-manifest';
 import { DEFAULT_RETENTION, neededObjects, pruneBackups, removeLeftovers, removeSnapshot } from './backup-prune';
 import {
   fileProblem, isWithin, listBackups, readFileParts, readSnapshot, restoreBackup, snapshotEntries, verifyBackups,
@@ -28,6 +28,8 @@ export const LIMIT_WARNING = 0.8;
 
 /** Left free on the data disk beside the dump, which the database itself is on. */
 export const SPACE_RESERVE = 1024 * 1024 * 1024;
+/** How much larger a database is than its compressed dump, erring high. */
+const DATABASE_PER_DUMP_BYTE = 8;
 
 /** How long a temporary file of this host's must have been left alone before it is taken as left over. */
 const LEFTOVER_AGE_MS = 60 * 60_000;
@@ -445,11 +447,26 @@ export class BackupRunner {
       () =>
         this.fromFolder(request.folder, async () => {
           const repo = await this.openStore(request, request.store);
+          await this.roomToRestore(repo, request.name, request.outDir);
           const { createdAt, settings } = await restoreBackup(repo, request.name, request.outDir, signal);
           return { createdAt, settings };
         }),
       async () => emptyState(),
     );
+  }
+
+  /**
+   * A restore keeps, on the disk of the host's data, the backup written out, the same files again in the
+   * new workspace, and a database. Looked at before any of it is written.
+   */
+  private async roomToRestore(repo: BackupRepo, name: string, outDir: string): Promise<void> {
+    const { files } = await readSnapshot(repo, name);
+    const needed = files.reduce(
+      (sum, file) => sum + file.sizeBytes * (file.path === DUMP_FILE ? 1 + DATABASE_PER_DUMP_BYTE : 2),
+      SPACE_RESERVE,
+    );
+    const space = await this.io.statfs(dirname(outDir)).catch(() => null);
+    if (space && space.blocks > 0 && space.bavail * space.bsize < needed) throw new RunnerError('disk_full', 'data');
   }
 
   /**

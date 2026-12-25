@@ -126,7 +126,11 @@ async function computer(t: TestContext, source: Source, { hosting = false } = {}
     await writeHostConfig(paths, config('Old PC'));
     await writeFiles(paths.instance, { 'pgdata/redcolumn.conf': 'port = 5001\n', 'pgdata/PG_VERSION': '17', 'pgdata/restored': 'the database of Old PC', 'blobs/projects/old/plan': 'Old plan' });
   }
-  const processes = inProcessBackups(async () => assert.fail('nothing is dumped'));
+  /** What the file system says is free, if a test says. */
+  const space: { free?: number } = {};
+  const processes = inProcessBackups(async () => assert.fail('nothing is dumped'), undefined, {
+    statfs: (async (dir: string) => (space.free === undefined ? fs.statfs(dir) : { bavail: space.free, bsize: 1, blocks: 1 })) as typeof fs.statfs,
+  });
   const client = () => new BackupClient(processes.start, { paths: { dataDir: paths.root, stateFile: path.join(paths.instance, 'backup-state.json'), blobDir: paths.blobs, staging: paths.staging }, admin: ADMIN(root) });
   const deps: RestoreDeps = { parts, client: client(), cipher: testCipher };
   const real = deps.client as BackupClient;
@@ -134,7 +138,7 @@ async function computer(t: TestContext, source: Source, { hosting = false } = {}
   const list = await (deps.client as BackupClient).restorable({ folder: source.drive, recoveryKey: keyOf(source) });
   const input: RestoreInput = { folder: source.drive, store: list.stores[0]!.id, name: list.stores[0]!.backups[0]!.name, recoveryKey: source.recoveryKey, confirmOldHostOff: true };
   const old = hosting ? await files(paths.instance) : {};
-  return { root, paths, parts, world, deps, input, adminResult, lockedByApp, old, client };
+  return { root, paths, parts, world, deps, input, adminResult, lockedByApp, old, client, space };
 }
 type Computer = Awaited<ReturnType<typeof computer>>;
 
@@ -259,6 +263,9 @@ describe('restoring a backup', () => {
       await fs.rm(path.join(entry.parentPath, entry.name));
     }],
     ['a backup from a newer version', 'newer_version', async (c) => void (c.adminResult.error = 'backup_newer')],
+    // Room for the backup's own files, but not for a database and the reserve beside them.
+    ['too little room to restore into', 'disk_full', async (c) => void (c.space.free = 100 * 1024 * 1024)],
+    ['a backup that is not to be trusted', 'backup_not_trusted', async (c) => void (c.adminResult.error = 'backup_not_trusted')],
     ['a full disk', 'disk_full', async (c) => void (c.adminResult.error = 'disk_full')],
     ['files that do not check out', 'verification_failed', async (c) => void (c.adminResult.error = 'verification_failed')],
     ['a database that cannot be made', 'initdb_failed', async (c) => {
