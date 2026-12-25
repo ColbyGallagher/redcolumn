@@ -23431,12 +23431,24 @@ msgid "Choose the client’s register file"
 msgstr "Choisir le fichier de registre du client"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Choose the workbook to link"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Choose where the Excel workbook goes"
 msgstr "Choisir où placer le classeur Excel"
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Choose where the Project folder goes"
 msgstr "Choisir où placer le dossier du projet"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Combine Files in redcolumn"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Convert Files in redcolumn"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "DWG and DXF drawings"
@@ -23477,6 +23489,10 @@ msgstr "Ouvrir un dossier de session en direct"
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Open a Project folder"
 msgstr "Ouvrir un dossier de projet"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Open in redcolumn"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "PDF and pictures"
@@ -29136,6 +29152,14 @@ msgstr "Enregistrez le registre sous un autre nom : le fichier vierge du client 
 #: apps/web/src/sheetsync/fillCopy.ts
 msgid "The client’s file is protected, so rows cannot be written into it. Unprotect the sheet and the workbook in Excel, save it, and export again."
 msgstr "Le fichier du client est protégé, les lignes ne peuvent donc pas y être écrites. Ôtez la protection de la feuille et du classeur dans Excel, enregistrez-le et exportez à nouveau."
+
+#: apps/web/src/sheetsync/targets.ts
+msgid "The workbook changed while it was being updated. It is tried again shortly."
+msgstr ""
+
+#: apps/web/src/sheetsync/targets.ts
+msgid "The workbook could not be read, so your own sheets in it could not be kept. Try again."
+msgstr ""
 
 #: apps/web/src/sheetsync/useSheetSync.ts
 msgid "Could not create the workbook."

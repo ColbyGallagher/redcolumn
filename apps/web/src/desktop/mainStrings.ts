@@ -54,5 +54,8 @@ export function mainProcessStrings(): Record<string, string> {
     'Sign-in did not finish.': msg('Sign-in did not finish.'),
     'Sign-in complete.': msg('Sign-in complete.'),
     'You can close this window and return to redcolumn.': msg('You can close this window and return to redcolumn.'),
+    'Combine Files in redcolumn': msg('Combine Files in redcolumn'),
+    'Convert Files in redcolumn': msg('Convert Files in redcolumn'),
+    'Open in redcolumn': msg('Open in redcolumn'),
   };
 }
