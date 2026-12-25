@@ -48,6 +48,14 @@ export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments
     void workspace.activate();
   }, [workspace]);
 
+  // The sign-in form goes as someone signs in with it: the keyboard carries on from here again.
+  const signedInHere = useRef(false);
+  useEffect(() => {
+    if (phase !== 'signed-in' || !signedInHere.current) return;
+    signedInHere.current = false;
+    area.current?.focus({ preventScroll: true });
+  }, [phase]);
+
   return (
     <section ref={area} className="server-view" tabIndex={-1} aria-labelledby={headingId} onKeyDown={keepPageKeys}>
       <div className="server-view-body">
@@ -88,7 +96,13 @@ export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments
                 </div>
               </>
             ) : phase === 'signed-out' ? (
-              <SignInPrompt config={config} workspace={workspace} />
+              <SignInPrompt
+                config={config}
+                workspace={workspace}
+                onSignedIn={() => {
+                  signedInHere.current = true;
+                }}
+              />
             ) : (
               <p className="connect-muted">{msg('Connecting to server…')}</p>
             )}
