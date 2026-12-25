@@ -24,6 +24,9 @@ process, preload or IPC are security-sensitive and need the maintainer's agreeme
   the `.ts` extension. Tests run the TypeScript directly with `--experimental-strip-types`
   (`test/resolve-ts.mjs` adds the extension), so use only erasable TypeScript: no `enum`,
   `namespace` or constructor parameter properties.
+- **The hosted server needs PostgreSQL's `bin`.** No Visual C++ runtime ships with the app: start the
+  server and admin tasks with that folder first on `PATH` and as the working folder
+  (`scripts/host-files.mjs`, above `IMPORTABLE`).
 
 ## Testing
 

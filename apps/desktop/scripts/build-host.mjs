@@ -19,7 +19,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } 
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BUNDLE_DIR, bareImports, copyMigrations } from './host-files.mjs';
+import { BUNDLE_DIR, bareImports, checkNativeImports, copyMigrations } from './host-files.mjs';
 
 const HOSTING_TARGETS = new Set(['win32-x64']);
 const ARGON2_PACKAGES = {
@@ -60,10 +60,11 @@ const nativeName = `@node-rs/argon2-${argon2Target}`;
 // Optional add-ons of pg and ws, which work without them. Left as imports, Node would run whatever
 // has their name in a folder above the install.
 const ABSENT = ['bufferutil', 'utf-8-validate', 'pg-native'];
+const STUBBED = [...ABSENT, '@node-rs/argon2', './pdfiumInstalled.ts'];
 const hostModules = {
   name: 'redcolumn-host-modules',
   enforce: 'pre',
-  resolveId: (id) => (ABSENT.includes(id) || id === '@node-rs/argon2' ? `\0host:${id}` : null),
+  resolveId: (id) => (STUBBED.includes(id) ? `\0host:${id}` : null),
   load(id) {
     if (!id.startsWith('\0host:')) return null;
     const name = id.slice('\0host:'.length);
@@ -73,6 +74,10 @@ const hostModules = {
       const binary = `../node_modules/${nativeName}/argon2.${argon2Target}.node`;
       return `import { createRequire } from 'node:module';
 export const { hash, verify } = createRequire(import.meta.url)(${JSON.stringify(binary)});`;
+    }
+    // Never reached: hosted.ts always names the bundle's PDFium.
+    if (name === './pdfiumInstalled.ts') {
+      return `export function installedPdfiumWasmPath() { throw new Error('PDFIUM_WASM_PATH is not set'); }`;
     }
     const message = JSON.stringify(`Cannot find module '${name}'`);
     return `module.exports = {};
@@ -123,6 +128,7 @@ cpSync(fromPdfCore.resolve('@embedpdf/pdfium/pdfium.wasm'), join(out, 'pdfium.wa
 const argon2 = dirname(createRequire(join(server, 'package.json')).resolve('@node-rs/argon2'));
 const native = dirname(createRequire(join(argon2, 'package.json')).resolve(nativeName));
 cpSync(native, join(out, 'node_modules', nativeName), { recursive: true, dereference: true });
+if (target === 'win32-x64') checkNativeImports(out);
 
 const { version } = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
 writeFileSync(join(out, 'package.json'), `${JSON.stringify({ version, type: 'module' })}\n`);

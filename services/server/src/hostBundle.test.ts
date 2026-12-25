@@ -14,7 +14,7 @@ import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createPool } from './db.ts';
 import { blankPdf } from './testSupport.ts';
-import { bareImports, copyMigrations } from '../../../apps/desktop/scripts/host-files.mjs';
+import { bareImports, checkNativeImports, copyMigrations } from '../../../apps/desktop/scripts/host-files.mjs';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
@@ -63,9 +63,13 @@ describe('building the bundle', () => {
     }
   });
 
-  it('sees each import of a module that is neither relative nor part of Node', async () => {
+  async function parser(): Promise<(code: string) => unknown> {
     const vite = pathToFileURL(fileURLToPath(new URL('../../../apps/web/node_modules/vite/dist/node/index.js', import.meta.url))).href;
-    const { parseAst } = (await import(vite)) as { parseAst: (code: string) => unknown };
+    return ((await import(vite)) as { parseAst: (code: string) => unknown }).parseAst;
+  }
+
+  it('sees each import of a module that is neither relative nor part of Node', async () => {
+    const parseAst = await parser();
     const code = [
       "import a from 'alpha';",
       "export * from 'beta';",
@@ -76,6 +80,121 @@ describe('building the bundle', () => {
       "const text = 'require(\"not-code\")'; // require('a-comment')",
     ].join('\n');
     assert.deepEqual(bareImports(code, parseAst).sort(), ['alpha', 'beta', 'delta', 'epsilon', 'gamma']);
+  });
+
+  it('sees a module that is loaded or resolved in a roundabout way', async () => {
+    const parseAst = await parser();
+    const cases = {
+      "require.resolve('alpha');": 'alpha',
+      "__require.resolve('alpha');": 'alpha',
+      "createRequire(import.meta.url).resolve('alpha');": 'alpha',
+      "var load = createRequire(import.meta.url); load('alpha');": 'alpha',
+      "var load = createRequire(import.meta.url); load.resolve('alpha');": 'alpha',
+      "let load; load = createRequire(import.meta.url); load('alpha');": 'alpha',
+      "const load = require; load('alpha');": 'alpha',
+      "import { createRequire as make } from 'node:module'; const load = make(import.meta.url); load('alpha');": 'alpha',
+      "const { createRequire: make } = __require('module'); make(import.meta.url)('alpha');": 'alpha',
+      "const make = process.getBuiltinModule('module').createRequire; make(import.meta.url)('alpha');": 'alpha',
+      "process.getBuiltinModule('module').createRequire(import.meta.url)('alpha');": 'alpha',
+      "process.getBuiltinModule('module')['createRequire'](import.meta.url)('alpha');": 'alpha',
+      "process.getBuiltinModule('module')._load('alpha');": 'alpha',
+      "process.mainModule.require('alpha');": 'alpha',
+      "import.meta.resolve('alpha');": 'alpha',
+      'await import(name);': 'import(name)',
+      'require(name);': 'require(name)',
+      'require.resolve(`al${pha}`);': 'require.resolve(`al${pha}`)',
+      "var load = createRequire(import.meta.url); load('al' + 'pha');": "load('al' + 'pha')",
+      'import.meta.resolve(name);': 'import.meta.resolve(name)',
+    };
+    for (const [code, expected] of Object.entries(cases)) assert.deepEqual(bareImports(code, parseAst), [expected], code);
+
+    const fine = [
+      "require.resolve('node:fs'); import.meta.resolve('./near.mjs'); path.resolve(name); Promise.resolve(name);",
+      // Comparing with a loading function does not make another name one.
+      'var same = other === require; other(name);',
+      'other !== require; other(name);',
+      'createRequire(filePath === "node:repl" ? process.cwd() + sep : filePath).resolve(origin);',
+    ];
+    for (const code of fine) assert.deepEqual(bareImports(code, parseAst), [], code);
+  });
+
+  it('sees the less usual ways of loading a module', async () => {
+    const parseAst = await parser();
+    const cases = {
+      "(0, require)('alpha');": 'alpha',
+      "const load = (0, require); load('alpha');": 'alpha',
+      "require.call(null, 'alpha');": 'alpha',
+      "require.apply(null, ['alpha']);": 'alpha',
+      "module.require.call(module, 'alpha');": 'alpha',
+      'require.apply(null, args);': 'require.apply(null, args)',
+      "const { resolve } = require; resolve('alpha');": 'alpha',
+      "const { resolve: find } = import.meta; find('alpha');": 'alpha',
+      "new Worker('alpha');": 'alpha',
+      "new threads.Worker('alpha', { eval: true });": 'alpha',
+      'new Worker(file);': 'new Worker(file)',
+      "process.dlopen(module, 'alpha');": 'alpha',
+    };
+    for (const [code, expected] of Object.entries(cases)) assert.deepEqual(bareImports(code, parseAst), [expected], code);
+    const fine = "new Worker('./near.mjs'); process.dlopen(module, './near.node'); fn.call(null, 'alpha'); (0, other)('alpha');";
+    assert.deepEqual(bareImports(fine, parseAst), []);
+  });
+
+  it('lets through a load on the allow list, whether its name is written out or worked out', async () => {
+    const parseAst = await parser();
+    // A function of the code's own that happens to share a loading function's name.
+    const code = "const load = require; function f(load) { load('alpha'); load(name); }";
+    assert.deepEqual(bareImports(code, parseAst), ['alpha', 'load(name)']);
+    assert.deepEqual(bareImports(code, parseAst, new Set(["load('alpha')", 'load(name)'])), []);
+  });
+
+  /** A 64-bit Windows library: headers, one section, and a table of imports and of delay-loaded ones. */
+  function library(imports: string[], delayed: string[] = []): Buffer {
+    const file = Buffer.alloc(0x1000);
+    const [pe, optional, section, raw, address] = [0x40, 0x58, 0x58 + 240, 0x200, 0x2000];
+    file.writeUInt32LE(pe, 0x3c);
+    file.write('PE\0\0', pe, 'latin1');
+    file.writeUInt16LE(1, pe + 6);
+    file.writeUInt16LE(240, pe + 20);
+    file.writeUInt16LE(0x20b, optional);
+    file.writeUInt32LE(0xe00, section + 8);
+    file.writeUInt32LE(address, section + 12);
+    file.writeUInt32LE(0xe00, section + 16);
+    file.writeUInt32LE(raw, section + 20);
+    let at = raw;
+    let name = raw + 0x800;
+    for (const [directory, names, stride, nameAt] of [[1, imports, 20, 12], [13, delayed, 32, 4]] as const) {
+      if (!names.length) continue;
+      file.writeUInt32LE(address + at - raw, optional + 112 + directory * 8);
+      for (const text of names) {
+        file.writeUInt32LE(address + name - raw, at + nameAt);
+        name += file.write(`${text}\0`, name, 'latin1');
+        at += stride;
+      }
+      at += stride;
+    }
+    return file;
+  }
+
+  it('fails for a native file that imports more than a PC with the PostgreSQL package has', () => {
+    const dir = makeTempDir('rc-host-imports-');
+    mkdirSync(join(dir, 'node_modules'));
+    const check = (file: string, bytes: Buffer) => {
+      writeFileSync(join(dir, 'node_modules', file), bytes);
+      try {
+        checkNativeImports(dir);
+      } finally {
+        rmSync(join(dir, 'node_modules', file));
+      }
+    };
+    const known = ['KERNEL32.dll', 'ntdll.dll', 'api-ms-win-crt-heap-l1-1-0.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll'];
+    try {
+      check('addon.node', library(known, ['node.exe']));
+      assert.throws(() => check('addon.node', library([...known, 'MSVCP140.dll'])), /addon\.node imports msvcp140\.dll\b/);
+      assert.throws(() => check('addon.node', library(known, ['other.dll'])), /addon\.node imports other\.dll\b/);
+      assert.throws(() => check('helper.dll', library(['libcrypto-3-x64.dll'])), /helper\.dll imports libcrypto-3-x64\.dll\b/);
+    } finally {
+      removeTempDir(dir);
+    }
   });
 
   it('says which platforms it knows when asked for another', async () => {
