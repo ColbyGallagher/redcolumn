@@ -79,3 +79,25 @@ export function detailErrors(values: Details): Partial<Record<DetailField, Detai
   if (!errors.password && values.again !== values.password) errors.again = 'mismatch';
   return errors;
 }
+
+/** What the status screen says hosting is doing (plan 6.3). `failed` has its own screen. */
+export type StatusKind = 'hosting' | 'nobody' | 'starting' | 'recovering' | 'retrying' | 'updating' | 'stopping' | 'stopped';
+
+export function statusKind(state: DesktopHostState): StatusKind {
+  switch (state.phase) {
+    case 'running':
+    case 'backing-up':
+      return state.people ? 'hosting' : 'nobody';
+    case 'starting':
+      return state.step === 'recovering' ? 'recovering' : state.step === 'waiting' ? 'retrying' : 'starting';
+    case 'updating':
+      return 'updating';
+    case 'stopping':
+      return 'stopping';
+    default:
+      return 'stopped';
+  }
+}
+
+/** Whether there is something to stop, rather than to start. */
+export const canStop = (state: DesktopHostState): boolean => ['running', 'backing-up', 'starting', 'updating'].includes(state.phase);

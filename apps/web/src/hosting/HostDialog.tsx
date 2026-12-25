@@ -3,8 +3,9 @@ import { msg } from '@nb/i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { DesktopHostBridge, DesktopHostCheck, DesktopHostRefusal, DesktopHostState } from '../desktop/host';
 import { Failed } from './Failed';
-import { screenFor, type Details, type Flow, type Screen } from './model';
+import { canStop, screenFor, type Details, type Flow, type Screen } from './model';
 import { DetailsForm, Done, Intro, Progress, refusalText } from './SetupScreens';
+import { ConfirmStop, Status } from './StatusScreen';
 import { useHostState } from './useHostState';
 
 const EMPTY: Details = { displayName: '', name: '', email: '', password: '', again: '' };
@@ -39,7 +40,11 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
   /** Raised to drop the answer of a setup that was cancelled. */
   const attempt = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const screen = screenFor(state, flow);
+  const [confirming, setConfirming] = useState(false);
+  // Nothing left to stop: the question goes away.
+  const askingToStop = confirming && screen === 'status' && !!state && canStop(state);
 
   useEffect(() => {
     void bridge.check().then((found) => {
@@ -49,7 +54,18 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
   }, [bridge]);
 
   // Focus moves with the steps, so that a screen reader starts at the new one.
-  useEffect(() => heading.current?.focus(), [screen]);
+  useEffect(() => {
+    heading.current?.focus();
+    setConfirming(false);
+  }, [screen]);
+
+  // A button that was pressed and is now gone or disabled leaves the focus on the page, where Escape
+  // and Tab no longer reach the dialog. The question before stopping comes and goes this way too.
+  // Looked at after every change: which one took the button away depends on what answered first.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!busy && (!dialog.current?.contains(at) || at?.matches(':disabled'))) heading.current?.focus();
+  });
 
   const setUp = async () => {
     const mine = ++attempt.current;
@@ -99,6 +115,7 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
+        ref={dialog}
         className="modal host-dialog"
         role="dialog"
         aria-modal="true"
@@ -126,15 +143,24 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
         {screen === 'progress' && state && <Progress state={state} cancelling={busy} onCancel={() => void cancel()} onClose={onClose} />}
         {screen === 'done' && <Done ownHost={state?.ownHost} onClose={onClose} />}
         {screen === 'failed' && state?.failure && <Failed failure={state.failure} busy={busy} onRetry={() => void retry()} onOpenLogs={() => void bridge.openLogs()} onClose={onClose} />}
-        {screen === 'status' && (
-          <>
-            <p>{msg('This computer is set up to host.')}</p>
-            <div className="actions">
-              <button type="button" className="btn primary" onClick={onClose}>
-                {msg('Close')}
-              </button>
-            </div>
-          </>
+        {screen === 'status' && state && !askingToStop && (
+          <Status
+            state={state}
+            busy={busy}
+            onStart={() => void request(() => bridge.start())}
+            // A start that hangs is stopped without a question: nobody can be connected to it.
+            onStop={() => (state.phase === 'running' || state.phase === 'backing-up' ? setConfirming(true) : void request(() => bridge.stop()))}
+            onConnect={() => void request(() => bridge.connect())}
+            onClose={onClose}
+          />
+        )}
+        {askingToStop && (
+          <ConfirmStop
+            people={state.people ?? 0}
+            busy={busy}
+            onKeep={() => setConfirming(false)}
+            onStop={() => void request(() => bridge.stop()).then(() => setConfirming(false))}
+          />
         )}
       </div>
     </div>
