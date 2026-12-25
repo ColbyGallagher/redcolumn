@@ -5,8 +5,8 @@
 import type { Child } from '../token-ipc';
 import type { BackupInfo, VerifyResult } from './backup-read';
 import { isResult, parseReply, type Call, type Hello, type Op } from './backup-protocol';
-import { RunnerError } from './backup-reason';
-import type { BackupStatus, Controls, Progress, RunRequest, SetUpRequest } from './backup-runner';
+import { RunnerError, type ReasonCode } from './backup-reason';
+import type { BackupStatus, Controls, Progress, RunRequest, SetUpRequest, SetUpResult } from './backup-runner';
 
 /** How long a cancelled call may take to end before the process is ended: a hung share cannot be stopped otherwise. */
 export const CANCEL_GRACE_MS = 30_000;
@@ -16,6 +16,15 @@ export const CANCEL_GRACE_MS = 30_000;
  * can hang for ever. The dump is left out, as it has a limit of its own (backup-dump.ts).
  */
 export const STALL_MS = 15 * 60_000;
+
+/**
+ * How much longer a call gets once `STALL_MS` has passed: after a computer has slept, the limit can pass
+ * before what the process had to say has arrived.
+ */
+export const LAST_CHANCE_MS = 60_000;
+
+/** How long closing waits for what is running to stop and save why. */
+export const CLOSE_MS = 5_000;
 
 interface Waiting {
   op: Op;
@@ -54,6 +63,9 @@ export class BackupClient {
   private queued = 0;
   /** Counts the closes: what was queued before one is dropped. */
   private closes = 0;
+  private closing: Promise<void> | null = null;
+  /** Called when nothing is waiting any more. */
+  private idle: (() => void) | undefined;
 
   constructor(start: () => Child, hello: Omit<Hello, 'type'>, graceMs = CANCEL_GRACE_MS, stallMs = STALL_MS) {
     this.start = start;
@@ -69,10 +81,11 @@ export class BackupClient {
     return waiting;
   }
 
-  private ended(child: Child) {
+  private ended(child: Child, code: ReasonCode = 'process_crashed') {
     if (this.child !== child) return;
     this.child = null;
-    for (const id of [...this.waiting.keys()]) this.settle(id)!.reject(new RunnerError('process_crashed'));
+    for (const id of [...this.waiting.keys()]) this.settle(id)!.reject(new RunnerError(code));
+    this.idle?.();
   }
 
   private launch(): Child {
@@ -96,6 +109,7 @@ export class BackupClient {
       if (reply && 'reason' in reply) waiting.reject(new RunnerError(reply.reason.code, reply.reason.at));
       else if (reply && 'value' in reply && isResult(waiting.op, reply.value)) waiting.resolve(reply.value as never);
       else waiting.reject(new RunnerError('invalid_request'));
+      if (this.waiting.size === 0) this.idle?.();
     });
     child.onExit(() => this.ended(child));
     child.post(this.hello);
@@ -144,23 +158,33 @@ export class BackupClient {
         }, this.graceMs);
       };
       let stall: ReturnType<typeof setTimeout> | undefined;
+      let stalled = false;
       let dumping = false;
-      const moved = (step?: Progress['step']) => {
-        if (step) dumping = step === 'dumping';
-        clearTimeout(stall);
-        if (dumping) return;
+      // Told to stop, so that it can save why, then ended: a hung folder may not let it stop.
+      const giveUp = () => {
+        stalled = true;
+        child.post({ op: 'cancel', id, because: 'folder_unreachable' });
         stall = setTimeout(() => {
           this.settle(id)?.reject(new RunnerError('folder_unreachable'));
           child.kill();
           this.ended(child);
-        }, this.stallMs);
+        }, this.graceMs);
       };
+      const moved = (step?: Progress['step']) => {
+        if (stalled) return;
+        if (step) dumping = step === 'dumping';
+        clearTimeout(stall);
+        if (dumping) return;
+        stall = setTimeout(() => (stall = setTimeout(giveUp, Math.min(this.stallMs, LAST_CHANCE_MS))), this.stallMs);
+      };
+      // However a call that was given up on fails, it is for that.
+      const fail = (err: Error) => reject(stalled ? new RunnerError('folder_unreachable') : err);
       const stop = () => {
         clearTimeout(grace);
         clearTimeout(stall);
         signal?.removeEventListener('abort', cancel);
       };
-      this.waiting.set(id, { op: call.op, resolve, reject, onProgress, moved, stop });
+      this.waiting.set(id, { op: call.op, resolve, reject: fail, onProgress, moved, stop });
       signal?.addEventListener('abort', cancel, { once: true });
       moved();
       child.post({ id, ...call });
@@ -173,8 +197,13 @@ export class BackupClient {
     return backupKey ? this.call(call) : this.send(call);
   }
 
-  setUp(request: SetUpRequest): Promise<BackupStatus> {
+  setUp(request: SetUpRequest): Promise<SetUpResult> {
     return this.call({ op: 'setUp', ...request });
+  }
+
+  /** Whether a backup was asked for and has not ended: what `savedStatus` needs to know. */
+  get backingUp(): boolean {
+    return this.jobs.size > 0;
   }
 
   /**
@@ -246,12 +275,35 @@ export class BackupClient {
     if (this.waiting.size === 0 && this.queued === 0) this.close();
   }
 
-  /** Ends the process, as when hosting stops or the app quits. What was waiting is not started. */
-  close() {
+  /**
+   * Ends the process, as when hosting stops or the app quits. What was waiting is not started. What is
+   * running is cancelled and given a short time to save why, so await this before quitting.
+   */
+  close(): Promise<void> {
     this.closes++;
     const child = this.child;
-    if (!child) return;
-    this.ended(child);
-    child.kill();
+    if (!child) return Promise.resolve();
+    if (this.closing) return this.closing;
+    const end = () => {
+      this.ended(child, 'cancelled');
+      child.kill();
+    };
+    if (this.waiting.size === 0) {
+      end();
+      return Promise.resolve();
+    }
+    this.closing = new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        this.idle = undefined;
+        this.closing = null;
+        end();
+        resolve();
+      };
+      const timer = setTimeout(finish, Math.min(this.graceMs, CLOSE_MS));
+      this.idle = finish;
+      for (const id of this.waiting.keys()) child.post({ op: 'cancel', id });
+    });
+    return this.closing;
   }
 }

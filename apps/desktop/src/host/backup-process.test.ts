@@ -100,7 +100,7 @@ test('a second backup of a kind joins the first, and another kind waits for it',
 
 test('a process that ends fails what waits, and the next call starts another', async (t) => {
   const hang = () => new Promise<never>(() => {});
-  const { client, started } = await setUp(t, { list: hang, status: hang });
+  const { client, started } = await setUp(t, { list: hang, status: hang }, 50);
   const waiting = [client.list(BACKUP_KEY), client.status()];
   client.release();
   assert.ok(!started[0]!.killed, 'calls are waiting');
@@ -108,8 +108,8 @@ test('a process that ends fails what waits, and the next call starts another', a
   for (const call of waiting) await assert.rejects(call, { message: 'process_crashed' });
   const again = client.list(BACKUP_KEY);
   assert.equal(started.length, 2);
-  client.close();
-  await assert.rejects(again, { message: 'process_crashed' });
+  await client.close();
+  await assert.rejects(again, { message: 'cancelled' });
 });
 
 test('a cancelled call that does not end ends the process', async (t) => {
@@ -187,13 +187,13 @@ test('a backup waits for a listing that is being made', async (t) => {
 });
 
 test('closing drops what waits, and starts nothing', async (t) => {
-  const { client, started } = await setUp(t, { verify: () => new Promise<never>(() => {}) });
-  const running = assert.rejects(client.verify(BACKUP_KEY), code('process_crashed'));
+  const { client, started } = await setUp(t, { verify: () => new Promise<never>(() => {}) }, 50);
+  const running = assert.rejects(client.verify(BACKUP_KEY), code('cancelled'));
   const queued = assert.rejects(client.backUp(request({ kind: 'before-update' })), code('cancelled'));
-  client.close();
+  await client.close();
   await Promise.all([running, queued]);
   assert.equal(started.length, 1);
-  assert.deepEqual(ops(started[0]!), ['verify']);
+  assert.deepEqual(ops(started[0]!), ['verify', 'cancel']);
 });
 
 test('a scheduled backup does not wait behind another kind', async (t) => {

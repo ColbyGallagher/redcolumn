@@ -180,6 +180,8 @@ export class BackupRunner {
   private swept: Promise<void> = Promise.resolve();
   /** A backup is running. */
   private active = false;
+  /** One save at a time: a cancel saves while the backup it stops may be saving. */
+  private saving: Promise<unknown> = Promise.resolve();
   private readonly writer: string;
 
   constructor(deps: RunnerDeps) {
@@ -228,12 +230,16 @@ export class BackupRunner {
     }
   }
 
-  private async save(changes: Partial<BackupState>) {
-    const next = { ...this.state, ...changes };
-    // One that is found again later is reported until it has been looked for.
-    next.unneeded = next.unneeded.filter((object) => next.damaged.includes(object));
-    await this.store.save(next);
-    this.state = next;
+  private save(changes: Partial<BackupState>): Promise<void> {
+    const saved = this.saving.then(async () => {
+      const next = { ...this.state, ...changes };
+      // One that is found again later is reported until it has been looked for.
+      next.unneeded = next.unneeded.filter((object) => next.damaged.includes(object));
+      await this.store.save(next);
+      this.state = next;
+    });
+    this.saving = saved.catch(() => undefined);
+    return saved;
   }
 
   private async explain(err: unknown, folder: string, repo?: BackupRepo): Promise<Reason> {
@@ -394,6 +400,13 @@ export class BackupRunner {
         lastError: this.state.running ? CRASHED : this.state.lastError,
         running: true,
       });
+      // Why it was stopped from outside: the process may be ended before the backup gets as far as failing,
+      // on a folder that hangs, so this is saved as soon as it is asked to stop.
+      const stopReason = (): Reason =>
+        signal?.reason instanceof RunnerError ? signal.reason.reason : { code: 'cancelled', at: 'backup' };
+      const stopped = () => void this.save({ lastError: stopReason(), running: false }).catch(() => undefined);
+      signal?.addEventListener('abort', stopped, { once: true });
+      if (signal?.aborted) stopped();
       let opened: BackupRepo | undefined;
       try {
         onProgress?.({ step: 'preparing' });
@@ -404,16 +417,19 @@ export class BackupRunner {
         await removeLeftovers(repo, Math.min(STARTED_MS, Date.now() - LEFTOVER_AGE_MS)).catch(() => undefined);
         const { name, dumpedAt } = await this.write(repo, request, { signal, onProgress });
         if (request.kind === 'before-update') await this.readInFull(repo, name, signal);
+        // Made: stopping what comes after does not fail it.
+        signal?.removeEventListener('abort', stopped);
         // What a restore of it gets is the data as it was then.
         await this.save({ lastSuccess: dumpedAt, failures: 0, lastError: null, running: false });
         await this.afterBackup(repo, request, { signal, onProgress });
         return { name, status: statusOfState(this.state) };
       } catch (err) {
-        const reason = await this.explain(err, folder, opened);
+        const reason = signal?.reason instanceof RunnerError ? signal.reason.reason : await this.explain(err, folder, opened);
         // If even this cannot be saved, the reason the backup failed is what matters.
         await this.save({ lastError: reason, running: false }).catch(() => undefined);
         throw new RunnerError(reason.code, reason.at);
       } finally {
+        signal?.removeEventListener('abort', stopped);
         this.active = false;
       }
     });

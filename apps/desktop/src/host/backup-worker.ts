@@ -6,7 +6,7 @@ import type { Endpoint } from '../token-ipc';
 import { adminDump, databaseSize } from './backup-dump';
 import { defaultIo, watchedIo } from './backup-io';
 import { isHello, parseCall, type Call, type FromWorker, type Hello } from './backup-protocol';
-import { reasonOf } from './backup-reason';
+import { reasonOf, RunnerError } from './backup-reason';
 import { BackupRunner, type Controls } from './backup-runner';
 
 /** How often at most the process says that a call is still moving. */
@@ -28,8 +28,9 @@ function run(runner: Runner, call: Call, controls: Controls): Promise<unknown> {
     case 'status':
       return runner.status(call.backupKey && key(call.backupKey), call.expectedFolder);
     case 'setUp': {
-      const { parent, replaceDamagedState } = call;
-      return runner.setUp({ parent, backupKey: key(call.backupKey), recoveryKey: key(call.recoveryKey), replaceDamagedState });
+      const { parent, replaceDamagedState, expectedFolder } = call;
+      const [backupKey, recoveryKey] = [key(call.backupKey), key(call.recoveryKey)];
+      return runner.setUp({ parent, backupKey, recoveryKey, replaceDamagedState, expectedFolder });
     }
     case 'backUp': {
       const { databaseUrl, pgBinDir, settings, kind, retention, expectedFolder } = call;
@@ -75,7 +76,7 @@ export function serveBackups(port: Endpoint, open: (hello: Hello, onActivity: ()
     }
     const call = parseCall(message);
     if (!call) return refuse(message);
-    if (call.op === 'cancel') return cancels.get(call.id)?.abort();
+    if (call.op === 'cancel') return cancels.get(call.id)?.abort(call.because && new RunnerError(call.because));
     const { id } = call;
     const controller = new AbortController();
     cancels.set(id, controller);

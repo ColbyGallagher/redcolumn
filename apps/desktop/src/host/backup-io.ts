@@ -166,6 +166,12 @@ export async function writeNewFile(
 
 export const chunkCount = (size: number) => Math.max(1, Math.ceil(size / CHUNK_BYTES));
 
+/**
+ * Written bytes between flushes. One flush of a large file, on a slow drive, could else take longer than a
+ * call may go without moving (`STALL_MS`, backup-client.ts).
+ */
+const FLUSH_BYTES = 32 * 1024 * 1024;
+
 export async function writeSealed(
   handle: FileHandle,
   keys: BackupKeys,
@@ -178,12 +184,18 @@ export async function writeSealed(
 ) {
   const sealed = sealer(keys, type, name, randomBytes(SALT_BYTES));
   await writeAll(handle, sealed.header);
+  let unflushed = 0;
   const buffer = Buffer.alloc(Math.min(size, CHUNK_BYTES));
   for (let i = 0; i < chunkCount(size); i++) {
     if (signal?.aborted) throw new BackupError('cancelled');
     const chunk = buffer.subarray(0, Math.min(CHUNK_BYTES, size - i * CHUNK_BYTES));
     await read(chunk, i * CHUNK_BYTES);
-    await writeAll(handle, sealed.seal(chunk, i, i === chunkCount(size) - 1));
+    const bytes = sealed.seal(chunk, i, i === chunkCount(size) - 1);
+    await writeAll(handle, bytes);
+    if ((unflushed += bytes.length) >= FLUSH_BYTES) {
+      await handle.sync();
+      unflushed = 0;
+    }
   }
 }
 

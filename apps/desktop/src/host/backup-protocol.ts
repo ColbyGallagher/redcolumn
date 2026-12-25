@@ -29,7 +29,14 @@ export type Call =
 
 export type Op = Call['op'];
 
-export type ToWorker = Hello | (Call & { id: number }) | { op: 'cancel'; id: number };
+/** `because`: what the run is to save as its reason, when it was not the person who stopped it. */
+export interface Cancel {
+  op: 'cancel';
+  id: number;
+  because?: 'folder_unreachable';
+}
+
+export type ToWorker = Hello | (Call & { id: number }) | Cancel;
 
 export type FromWorker =
   | { id: number; progress: Progress }
@@ -53,7 +60,13 @@ const optional = (check: Check): Check => (v) => v === undefined || check(v);
 
 const CALLS: Record<Op, Record<string, Check>> = {
   status: { backupKey: optional(key), expectedFolder: optional(isText) },
-  setUp: { parent: isPath, backupKey: key, recoveryKey: isBytes(RECOVERY_KEY_BYTES), replaceDamagedState: optional((v) => typeof v === 'boolean') },
+  setUp: {
+    parent: isPath,
+    backupKey: key,
+    recoveryKey: isBytes(RECOVERY_KEY_BYTES),
+    replaceDamagedState: optional((v) => typeof v === 'boolean'),
+    expectedFolder: optional(isText),
+  },
   backUp: {
     backupKey: key,
     databaseUrl: isText,
@@ -82,9 +95,12 @@ export function isHello(message: unknown): message is Hello {
 }
 
 /** `null` for anything that is not a message the worker takes. */
-export function parseCall(message: unknown): (Call & { id: number }) | { op: 'cancel'; id: number } | null {
+export function parseCall(message: unknown): (Call & { id: number }) | Cancel | null {
   if (!isRecord(message) || !Number.isSafeInteger(message.id)) return null;
-  if (message.op === 'cancel') return { op: 'cancel', id: message.id as number };
+  if (message.op === 'cancel') {
+    const because = message.because === 'folder_unreachable' ? message.because : undefined;
+    return { op: 'cancel', id: message.id as number, because };
+  }
   if (typeof message.op !== 'string' || !Object.hasOwn(CALLS, message.op)) return null;
   const fields = Object.entries(CALLS[message.op as Op]);
   return fields.every(([name, check]) => check(message[name])) ? (message as unknown as Call & { id: number }) : null;
@@ -123,6 +139,7 @@ const REASONS: Record<ReasonCode, true> = {
   state_unreadable: true,
   state_write_failed: true,
   state_lost: true,
+  folder_mismatch: true,
   folder_in_data: true,
   process_crashed: true,
   invalid_request: true,
@@ -146,6 +163,7 @@ const isStatus = shape({
   cleanupError: isReasonOrNull,
   cleanupFailures: isNumber,
   checkFailures: isNumber,
+  damaged: isNumber,
   folderProblem: isReasonOrNull,
   unknown: listOf(isString),
   missing: listOf(isString),
@@ -157,7 +175,7 @@ const isStatus = shape({
 
 const RESULTS: Record<Op, Check> = {
   status: isStatus,
-  setUp: isStatus,
+  setUp: (v) => isStatus(v) && listOf(isString)((v as Fields).otherStores),
   backUp: shape({ name: isString, status: isStatus }),
   list: listOf(shape({ name: isString, createdAt: isTextOrNull, kind: isTextOrNull, status: isString })),
   verify: shape({ backups: listOf(shape({ name: isString, problem: isTextOrNull })), damaged: listOf(isString), missing: listOf(isString) }),
