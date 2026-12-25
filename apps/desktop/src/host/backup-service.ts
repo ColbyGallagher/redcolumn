@@ -1,0 +1,373 @@
+// Hosting and its backups together (plan 7.2 and H4): the one place that owns the controller, the
+// backup process's client, the daily schedule and the backup before an update. The screens will reach
+// it through IPC. No Electron imports: the app passes what starts the backup process, and safeStorage.
+//
+// What it returns for the page holds codes and labels only: never a key, a password, a path or an
+// error's own words. The recovery key is the one exception, and only until it has been confirmed.
+import path from 'node:path';
+import type { Child } from '../token-ipc';
+import { BackupClient } from './backup-client';
+import type { AdminProgram } from './backup-dump';
+import { parseRepoFile, unwrapBackupKey } from './backup-format';
+import { reasonOf, RunnerError, type ReasonCode } from './backup-reason';
+import { savedStatus, type BackupStatus, type Progress, type RunRequest } from './backup-runner';
+import { backupWarnings, BackupScheduler, type Warning } from './backup-schedule';
+import { stateStore } from './backup-state';
+import { HostError, type HostConfig, type HostErrorCode, type SecretCipher } from './config';
+import { HostControlError, HostController, type HostAccess, type HostHooks, type HostParts, type HostState } from './controller';
+import { isEmptyHost } from './empty-database';
+import { readPendingKey, removePendingKey, writePendingKey } from './pending-recovery-key';
+import { isLastGroup, makeRecoveryKey, parseRecoveryKey, recoveryKeyGroups } from './recovery-key';
+
+export interface HostBackupsOptions {
+  parts: HostParts;
+  /** Starts the backup process (backup-process.ts): a utility process in the app. */
+  startProcess: () => Child;
+  /** The bundled Node, and host-admin.mjs. */
+  admin: AdminProgram;
+  cipher: SecretCipher;
+  log?: HostHooks['log'];
+  now?: () => Date;
+  isEmpty?: (databaseUrl: string, blobDir: string) => Promise<boolean>;
+}
+
+/** Why an update was refused: what has to be put right before the database may be changed. */
+export type UpdateRefusal = 'no_folder' | 'folder_unreachable' | 'disk_full' | 'files_missing' | ReasonCode;
+
+export type BackupActionCode =
+  | ReasonCode
+  | HostErrorCode
+  | 'not_running'
+  | 'recovery_key_needed'
+  | 'recovery_key_typo'
+  | 'wrong_recovery_key'
+  | 'no_recovery_key'
+  | 'wrong_group'
+  | 'choose_folder_again';
+
+export type BackupAction = { ok: true } | { ok: false; code: BackupActionCode };
+
+/** A folder, said without its path. */
+export interface FolderLabel {
+  /** The last part of the folder the person chose; empty for a whole drive. */
+  name: string;
+  drive: string | null;
+  network: boolean;
+}
+
+export interface HostBackupStatus {
+  folder: FolderLabel | null;
+  /** When the daily backup is made, HH:MM. */
+  time: string;
+  recoveryKey: 'none' | 'unconfirmed' | 'confirmed';
+  running: boolean;
+  progress: Progress | null;
+  lastSuccess: string | null;
+  lastError: ReasonCode | null;
+  /** The record of the backups cannot be used: `state_lost`, `folder_mismatch` and so on. */
+  problem: ReasonCode | null;
+  updateRefused: UpdateRefusal | null;
+  warnings: (Warning | 'no_folder' | 'recovery_key_unconfirmed')[];
+}
+
+export interface ChooseFolderOptions {
+  /** The key the person wrote down, typed: needed to use another folder once the key is confirmed. */
+  recoveryKey?: string;
+  /** Make another one in place of it: older backups still need the old one. */
+  newRecoveryKey?: boolean;
+  /** The person asked to start again because the record of the backups cannot be read. */
+  replaceDamagedState?: boolean;
+}
+
+const fail = (code: BackupActionCode): BackupAction => ({ ok: false, code });
+
+function codeOf(err: unknown): BackupActionCode {
+  if (err instanceof HostError) return err.code;
+  if (err instanceof HostControlError) return err.code === 'not_running' ? 'not_running' : err.code === 'shut_down' ? 'cancelled' : 'busy';
+  return reasonOf(err).code;
+}
+
+export function folderLabel(repoDir: string): FolderLabel {
+  const parent = path.dirname(repoDir);
+  const drive = /^[A-Za-z]:/.exec(parent)?.[0].toUpperCase() ?? null;
+  const network = parent.startsWith('\\\\');
+  // A network folder at its share has the server and share for a root, which is not for the page.
+  const name = parent === path.parse(parent).root ? '' : path.basename(parent);
+  return { name, drive, network };
+}
+
+export class HostBackups {
+  readonly controller: HostController;
+  private readonly options: HostBackupsOptions;
+  private readonly client: BackupClient;
+  private readonly scheduler: BackupScheduler<object>;
+  private readonly stateFile: string;
+  private readonly now: () => Date;
+  /** A folder or its key is being changed. */
+  private changing = false;
+  private progress: Progress | null = null;
+  private refused: UpdateRefusal | null = null;
+  private closed = false;
+
+  constructor(options: HostBackupsOptions) {
+    this.options = options;
+    const { parts } = options;
+    const { paths } = parts;
+    this.now = options.now ?? (() => new Date());
+    this.stateFile = path.join(paths.instance, 'backup-state.json');
+    this.client = new BackupClient(options.startProcess, {
+      paths: { dataDir: paths.root, stateFile: this.stateFile, blobDir: paths.blobs, staging: paths.staging },
+      admin: options.admin,
+    });
+    this.controller = new HostController(parts, { beforeMigrate: (access) => this.beforeMigrate(access), log: options.log });
+    this.controller.onChange((state) => {
+      if (state.phase === 'running') this.refused = null;
+    });
+    this.scheduler = new BackupScheduler<object>({
+      client: { backUp: () => this.backUpRunning('scheduled'), release: () => this.client.release() },
+      status: async () => this.saved(await this.controller.config()),
+      // Nothing while an update is under way: the server has not started again.
+      request: async () => {
+        if (this.changing || this.controller.state().phase !== 'running') return null;
+        const config = await this.controller.config();
+        return config?.backup.folder ? { time: config.backup.time } : null;
+      },
+      onProblem: (reason) => options.log?.('backup_failed', reason.code),
+      now: this.now,
+    });
+  }
+
+  private saved(config: HostConfig | null): Promise<BackupStatus> {
+    return savedStatus(stateStore(this.stateFile), config?.backup.folder ?? undefined, this.client.backingUp);
+  }
+
+  /** For the start of the app. Starts no server. */
+  async initialize(): Promise<HostState> {
+    // Starts the backup process, which removes an unencrypted dump that a crash left.
+    await this.client.status().catch((err) => this.options.log?.('backup_failed', reasonOf(err).code));
+    const state = await this.controller.initialize();
+    this.scheduler.start();
+    return state;
+  }
+
+  /** When the computer wakes: a backup may be due. */
+  wake(): Promise<void> {
+    return this.scheduler.check();
+  }
+
+  private async request(access: HostAccess, kind: RunRequest['kind']): Promise<RunRequest> {
+    const config = await this.controller.config();
+    if (!config?.backup.folder) throw new RunnerError('not_set_up');
+    const { secrets } = access;
+    return {
+      kind,
+      backupKey: Buffer.from(secrets.backupKey, 'base64url'),
+      databaseUrl: access.databaseUrl,
+      pgBinDir: access.pgBinDir,
+      // What a restore needs to be the same host: its key, and the port that invite links name.
+      settings: {
+        tlsPrivateKey: secrets.tlsPrivateKey,
+        totpEncryptionKey: secrets.totpEncryptionKey,
+        serverPort: String(config.port),
+        displayName: config.displayName,
+        createdAt: config.createdAt,
+      },
+      retention: { keepDaily: config.backup.keepDaily, keepWeekly: config.backup.keepWeekly },
+      expectedFolder: config.backup.folder,
+    };
+  }
+
+  private async make(request: RunRequest, signal: AbortSignal): Promise<void> {
+    try {
+      await this.client.backUp(request, { signal, onProgress: (progress) => (this.progress = progress) });
+    } finally {
+      this.progress = null;
+    }
+  }
+
+  /** While the server runs: the controller cancels it, and waits for it, when hosting stops. */
+  private async backUpRunning(kind: 'scheduled' | 'manual') {
+    try {
+      await this.controller.backUp(async (access) => this.make(await this.request(access, kind), access.signal));
+    } catch (err) {
+      // For the schedule, which tries again at its next look.
+      if (err instanceof HostControlError) throw new RunnerError(err.code === 'busy' ? 'busy' : 'cancelled');
+      throw err;
+    }
+  }
+
+  async backUpNow(): Promise<BackupAction> {
+    if (this.changing || this.client.backingUp) return fail('busy');
+    try {
+      await this.controller.backUp(async (access) => this.make(await this.request(access, 'manual'), access.signal));
+      return { ok: true };
+    } catch (err) {
+      return fail(codeOf(err));
+    } finally {
+      this.client.release();
+    }
+  }
+
+  /**
+   * The controller's hook (plan 8, H4.4). The backup process reads a backup made before an update in
+   * full, so one that resolves is one that can be restored.
+   */
+  private async beforeMigrate(access: HostAccess & { pending: number }): Promise<void> {
+    this.refused = null;
+    try {
+      const config = await this.controller.config();
+      if (!config?.backup.folder) throw new RunnerError('not_set_up');
+      await this.make(await this.request(access, 'before-update'), access.signal);
+    } catch (err) {
+      if (access.signal.aborted) throw err;
+      // With nothing in it there is nothing to lose.
+      if (await (this.options.isEmpty ?? isEmptyHost)(access.databaseUrl, access.blobDir)) return;
+      const { code } = reasonOf(err);
+      this.refused = code === 'not_set_up' ? 'no_folder' : code === 'missing' || code === 'share_sign_in' ? 'folder_unreachable' : code;
+      this.options.log?.('update_refused', this.refused);
+      throw err;
+    } finally {
+      this.client.release();
+    }
+  }
+
+  /** Whether this key opens the backups in use. `true` if there is no record of any to ask. */
+  private async opensStore(recoveryKey: Buffer, backupKey: Buffer): Promise<boolean> {
+    const state = await stateStore(this.stateFile).load().catch(() => null);
+    if (!state?.repo) return true;
+    try {
+      return unwrapBackupKey(parseRepoFile(state.repo.repoFile), recoveryKey).equals(backupKey);
+    } catch {
+      return false;
+    }
+  }
+
+  private async backupKey(): Promise<Buffer> {
+    return Buffer.from((await this.options.parts.readSecrets()).backupKey, 'base64url');
+  }
+
+  /** `parent` comes from a dialog of the main process, never from the page. */
+  async chooseFolder(parent: string, choices: ChooseFolderOptions = {}): Promise<BackupAction> {
+    if (this.closed) return fail('cancelled');
+    if (this.changing || this.client.backingUp) return fail('busy');
+    this.changing = true;
+    try {
+      return await this.useFolder(parent, choices);
+    } catch (err) {
+      return fail(codeOf(err));
+    } finally {
+      this.changing = false;
+      this.client.release();
+    }
+  }
+
+  private async useFolder(parent: string, choices: ChooseFolderOptions): Promise<BackupAction> {
+    const { parts, cipher } = this.options;
+    const config = await this.controller.config();
+    if (!config) return fail('not_set_up');
+    const backupKey = await this.backupKey();
+    let recoveryKey: Buffer;
+    let typed = false;
+    /** Made now to take the place of a confirmed one, which stays if the folder cannot be used. */
+    let replacing = false;
+    if (choices.recoveryKey !== undefined) {
+      const parsed = parseRecoveryKey(choices.recoveryKey);
+      if (!parsed.ok) return fail('recovery_key_typo');
+      if (!(await this.opensStore(parsed.key, backupKey))) return fail('wrong_recovery_key');
+      recoveryKey = parsed.key;
+      typed = true;
+    } else {
+      const pending = choices.newRecoveryKey ? null : await readPendingKey(parts.paths, cipher);
+      if (pending) recoveryKey = pending;
+      else {
+        const hadOne = config.backup.folder !== null || config.backup.recoveryKeyConfirmed;
+        if (hadOne && !choices.newRecoveryKey) return fail('recovery_key_needed');
+        replacing = config.backup.recoveryKeyConfirmed;
+        recoveryKey = makeRecoveryKey();
+        await writePendingKey(parts.paths, cipher, recoveryKey);
+      }
+    }
+
+    let folder: string;
+    try {
+      const status = await this.client.setUp({
+        parent,
+        backupKey,
+        recoveryKey,
+        replaceDamagedState: choices.replaceDamagedState,
+        expectedFolder: config.backup.folder ?? undefined,
+      });
+      folder = status.folder!;
+    } catch (err) {
+      if (replacing) await removePendingKey(parts.paths);
+      throw err;
+    }
+    await this.controller.updateConfig((c) => ({ ...c, backup: { ...c.backup, folder, recoveryKeyConfirmed: typed } }));
+    if (typed) await removePendingKey(parts.paths);
+    return { ok: true };
+  }
+
+  /** The groups to show, joined with hyphens, or `null` once it has been confirmed. */
+  async recoveryKey(): Promise<string | null> {
+    const key = await readPendingKey(this.options.parts.paths, this.options.cipher);
+    return key && recoveryKeyGroups(key).join('-');
+  }
+
+  async confirmRecoveryKey(lastGroup: string): Promise<BackupAction> {
+    if (this.changing) return fail('busy');
+    this.changing = true;
+    try {
+      const { parts, cipher } = this.options;
+      const key = await readPendingKey(parts.paths, cipher);
+      if (!key) return fail('no_recovery_key');
+      if (!isLastGroup(key, lastGroup)) return fail('wrong_group');
+      // A crash while the folder was being set up can have left backups locked with an earlier one.
+      if (!(await this.opensStore(key, await this.backupKey()))) return fail('choose_folder_again');
+      await this.controller.updateConfig((c) => ({ ...c, backup: { ...c.backup, recoveryKeyConfirmed: true } }));
+      await removePendingKey(parts.paths);
+      return { ok: true };
+    } catch (err) {
+      return fail(codeOf(err));
+    } finally {
+      this.changing = false;
+    }
+  }
+
+  async status(): Promise<HostBackupStatus> {
+    const config = await this.controller.config();
+    let saved: BackupStatus | null = null;
+    let problem: ReasonCode | null = null;
+    try {
+      saved = await this.saved(config);
+    } catch (err) {
+      problem = reasonOf(err).code;
+    }
+    const folder = config?.backup.folder ?? null;
+    const pending = await readPendingKey(this.options.parts.paths, this.options.cipher).then(Boolean, () => true);
+    const recoveryKey = pending ? 'unconfirmed' : config?.backup.recoveryKeyConfirmed ? 'confirmed' : 'none';
+    const warnings: HostBackupStatus['warnings'] = saved && folder ? backupWarnings(saved, this.now()) : [];
+    if (config && !folder) warnings.push('no_folder');
+    if (folder && recoveryKey !== 'confirmed') warnings.push('recovery_key_unconfirmed');
+    return {
+      folder: folder ? folderLabel(folder) : null,
+      time: config?.backup.time ?? '12:30',
+      recoveryKey,
+      running: this.client.backingUp,
+      progress: this.progress,
+      lastSuccess: saved?.lastSuccess ?? null,
+      lastError: saved?.lastError?.code ?? null,
+      problem,
+      updateRefused: this.refused,
+      warnings,
+    };
+  }
+
+  /** For quitting: a running backup is cancelled and waited for, then hosting stops. */
+  async shutdown(): ReturnType<HostController['shutdown']> {
+    this.closed = true;
+    this.scheduler.stop();
+    const state = await this.controller.shutdown();
+    await this.client.close();
+    return state;
+  }
+}
