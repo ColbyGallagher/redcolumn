@@ -10,7 +10,8 @@
 //               new one to `instance`, and restore.json is removed.
 //
 // The whole folder is switched, not the database and files alone: host.json and the secrets that open
-// them have to change with them. The old workspace is never deleted.
+// them have to change with them. The old workspace is never deleted by a restore: it is set aside, to
+// be listed, put back (by the same switch) or deleted when the person names it.
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -21,7 +22,7 @@ import { readDatabasePort } from './postgres';
 export interface RestoreRecord {
   version: 1;
   phase: 'building' | 'switching';
-  /** Names of folders in the hosting folder. */
+  /** Names of folders in the hosting folder. `staging` is a set-aside one when it is being put back. */
   staging: string;
   aside: string;
   /** When the backup was made. */
@@ -32,13 +33,23 @@ export interface SwitchOptions {
   /** Stops a PostgreSQL that the restore left running on its new database. Rejects if it may still run. */
   stopStaging(paths: HostPaths): Promise<void>;
   rename?: (from: string, to: string) => Promise<void>;
+  /** Puts a file of the workspace moved in on disk, which carries the moves with it. */
+  flush?: (file: string) => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
 }
 
 const STAGING = /^instance\.restoring-[0-9a-f]{16}$/;
-const ASIDE = /^instance\.before-restore-\d{8}T\d{6}Z-[0-9a-f]{8}$/;
+const ASIDE = /^instance\.before-restore-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-[0-9a-f]{8}(-[0-9a-f]{8})?$/;
+const LIVE = 'instance';
 const recordFile = (paths: HostPaths) => path.join(paths.root, 'restore.json');
 const errorCode = (err: unknown) => (err as NodeJS.ErrnoException | null)?.code;
+
+/** restore.json is there and does not say anything this app understands. */
+class UnreadableRecord extends HostError {
+  constructor() {
+    super('files_failed', 'restore.json');
+  }
+}
 
 export function newRecord(now: Date): RestoreRecord {
   const stamp = now.toISOString().replace(/\.\d+Z$/, 'Z').replace(/[-:]/g, '');
@@ -67,8 +78,8 @@ export async function readRecord(paths: HostPaths): Promise<RestoreRecord | null
     // Reported below.
   }
   const { version, phase, staging, aside, madeAt = null } = data ?? {};
-  if (version !== 1 || (phase !== 'building' && phase !== 'switching') || !STAGING.test(staging ?? '') || !ASIDE.test(aside ?? '')) {
-    throw new HostError('files_failed', 'restore.json');
+  if (version !== 1 || (phase !== 'building' && phase !== 'switching') || !(STAGING.test(staging ?? '') || ASIDE.test(staging ?? '')) || !ASIDE.test(aside ?? '')) {
+    throw new UnreadableRecord();
   }
   return { version, phase, staging: staging!, aside: aside!, madeAt };
 }
@@ -113,7 +124,8 @@ async function renameHeld(from: string, to: string, { rename = fs.rename, sleep 
 /** Removes a workspace that a restore was building, which holds nothing but copies, and its record. */
 export async function discardRestore(paths: HostPaths, record: RestoreRecord, options: SwitchOptions): Promise<void> {
   const staging = pathsOf(paths.root, record.staging);
-  if (await exists(staging.instance)) {
+  // A set-aside workspace being put back is not a copy: it is never removed.
+  if (STAGING.test(record.staging) && (await exists(staging.instance))) {
     await options.stopStaging(staging);
     await fs.rm(staging.instance, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch((err) => {
       throw new HostError('files_failed', errorCode(err));
@@ -140,12 +152,30 @@ export async function switchWorkspaces(paths: HostPaths, record: RestoreRecord, 
   } else if (!(await exists(paths.hostJson))) {
     throw new HostError('files_failed', 'restore');
   }
+  await (options.flush ?? flushFile)(paths.hostJson).catch((err) => {
+    throw new HostError('files_failed', errorCode(err));
+  });
   await fs.rm(recordFile(paths), { force: true });
 }
 
+async function flushFile(file: string): Promise<void> {
+  const handle = await fs.open(file, 'r+');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 /** For whoever takes the instance next: ends what a restore was doing when its app ended. */
-export async function finishRestore(paths: HostPaths, options: SwitchOptions): Promise<'none' | 'discarded' | 'left' | 'switched'> {
-  const record = await readRecord(paths);
+export async function finishRestore(paths: HostPaths, options: SwitchOptions): Promise<'none' | 'discarded' | 'left' | 'switched' | 'choose'> {
+  let record: RestoreRecord | null;
+  try {
+    record = await readRecord(paths);
+  } catch (err) {
+    if (!(err instanceof UnreadableRecord)) throw err;
+    return finishUnreadable(paths, options);
+  }
   if (!record) return 'none';
   if (record.phase === 'switching') {
     await switchWorkspaces(paths, record, options);
@@ -199,4 +229,146 @@ export async function undoSwitch(paths: HostPaths, record: RestoreRecord, option
   } catch {
     return false;
   }
+}
+
+/** A workspace in the hosting folder: the live one, one a restore built, or one set aside. */
+export interface Workspace {
+  /** The folder's name: no path. */
+  id: string;
+  /** Its host's name. */
+  label: string | null;
+  /** When it was set aside, or else when its host.json was written. */
+  date: string | null;
+  bytes: number;
+  /** host.json and a database are there: it can be hosted. */
+  whole: boolean;
+}
+
+export type RestoreChoice = Workspace & { kind: 'current' | 'restored' | 'previous' };
+
+async function isWhole(at: HostPaths): Promise<boolean> {
+  return (await exists(at.hostJson)) && (await exists(path.join(at.pgdata, 'PG_VERSION')));
+}
+
+async function folderBytes(dir: string): Promise<number> {
+  const entries = await fs.readdir(dir, { withFileTypes: true, recursive: true });
+  const sizes = await Promise.all(
+    entries.filter((e) => e.isFile()).map((e) => fs.stat(path.join(e.parentPath, e.name)).then((s) => s.size, () => 0)),
+  );
+  return sizes.reduce((total, size) => total + size, 0);
+}
+
+async function describeWorkspace(paths: HostPaths, id: string): Promise<Workspace> {
+  const at = pathsOf(paths.root, id);
+  const label = await fs.readFile(at.hostJson, 'utf8').then(
+    (text) => (JSON.parse(text) as { displayName?: string }).displayName ?? null,
+  ).catch(() => null);
+  const stamp = ASIDE.exec(id);
+  const date = stamp
+    ? `${stamp[1]}-${stamp[2]}-${stamp[3]}T${stamp[4]}:${stamp[5]}:${stamp[6]}.000Z`
+    : await fs.stat(at.hostJson).then((s) => s.mtime.toISOString(), () => null);
+  return { id, label, date, bytes: await folderBytes(at.instance), whole: await isWhole(at) };
+}
+
+async function folders(paths: HostPaths): Promise<string[]> {
+  const entries = await fs.readdir(paths.root, { withFileTypes: true }).catch((err) => {
+    if (errorCode(err) === 'ENOENT') return [];
+    throw new HostError('files_failed', errorCode(err));
+  });
+  return entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+}
+
+/** The whole workspaces a person could mean when the record cannot say: newest of each kind. */
+async function candidates(paths: HostPaths): Promise<{ id: string; kind: RestoreChoice['kind'] }[]> {
+  const whole: string[] = [];
+  for (const name of await folders(paths)) {
+    if ((name === LIVE || STAGING.test(name) || ASIDE.test(name)) && (await isWhole(pathsOf(paths.root, name)))) whole.push(name);
+  }
+  const current = whole.includes(LIVE);
+  const found: { id: string; kind: RestoreChoice['kind'] }[] = current ? [{ id: LIVE, kind: 'current' }] : [];
+  for (const id of whole.filter((name) => STAGING.test(name))) found.push({ id, kind: 'restored' });
+  // With a live one, the older ones are no part of the question.
+  const previous = current ? undefined : whole.filter((name) => ASIDE.test(name)).at(-1);
+  if (previous) found.push({ id: previous, kind: 'previous' });
+  return found;
+}
+
+/** Keeps what could not be read, beside where it was. */
+async function putRecordBy(paths: HostPaths): Promise<void> {
+  const to = `${recordFile(paths)}.unread-${randomBytes(4).toString('hex')}`;
+  await fs.rename(recordFile(paths), to).catch((err) => {
+    throw new HostError('files_failed', errorCode(err));
+  });
+}
+
+/** With more than one workspace it could mean, nothing moves until the person chooses. */
+async function finishUnreadable(paths: HostPaths, options: SwitchOptions): Promise<'discarded' | 'switched' | 'choose'> {
+  const found = await candidates(paths);
+  if (found.length > 1) return 'choose';
+  const [only] = found;
+  if (only && only.id !== LIVE) {
+    await chooseRestore(paths, only.id, options);
+    return 'switched';
+  }
+  await putRecordBy(paths);
+  return 'discarded';
+}
+
+/** What to choose between, when a record cannot be read; otherwise nothing. Reads only. */
+export async function restoreChoices(paths: HostPaths): Promise<RestoreChoice[]> {
+  const readable = await readRecord(paths).then(() => true, () => false);
+  if (readable) return [];
+  return Promise.all((await candidates(paths)).map(async ({ id, kind }) => ({ kind, ...(await describeWorkspace(paths, id)) })));
+}
+
+/** Hosts the chosen one of `restoreChoices` from here on. Under the instance lock. */
+export async function chooseRestore(paths: HostPaths, id: string, options: SwitchOptions): Promise<void> {
+  if (!(await candidates(paths)).some((c) => c.id === id)) throw new HostError('files_failed', 'restore');
+  await putRecordBy(paths);
+  if (id === LIVE) return;
+  const record: RestoreRecord = { ...newRecord(new Date()), staging: id, phase: 'switching' };
+  await writeRecord(paths, record);
+  await switchWorkspaces(paths, record, options);
+}
+
+/** Every workspace beside the live one that no restore is working on, oldest first. */
+export async function listSetAside(paths: HostPaths): Promise<Workspace[]> {
+  const record = await readRecord(paths);
+  const names = (await folders(paths)).filter((name) => (ASIDE.test(name) || STAGING.test(name)) && name !== record?.staging);
+  return Promise.all(names.map((name) => describeWorkspace(paths, name)));
+}
+
+async function setAsideFolder(paths: HostPaths, id: string): Promise<HostPaths> {
+  // Only a name this module makes, so that nothing else can be reached through it.
+  if (!(ASIDE.test(id) || STAGING.test(id))) throw new HostError('files_failed', 'restore');
+  if (await readRecord(paths)) throw new HostError('files_failed', 'restore');
+  const at = pathsOf(paths.root, id);
+  if (!(await exists(at.instance))) throw new HostError('files_failed', 'ENOENT');
+  return at;
+}
+
+/**
+ * Makes a set-aside workspace the live one again, and sets the live one aside in turn: the restore's
+ * own switch, so a crash is finished forwards. Under the instance lock, with no database running.
+ */
+export async function putBack(paths: HostPaths, id: string, options: SwitchOptions): Promise<void> {
+  const chosen = await setAsideFolder(paths, id);
+  if (!(await isWhole(chosen))) throw new HostError('files_failed', 'restore');
+  const record: RestoreRecord = { ...newRecord(new Date()), staging: id, phase: 'switching' };
+  await writeRecord(paths, record);
+  try {
+    await switchWorkspaces(paths, record, options);
+  } catch (err) {
+    // Back as it was. If that fails too the record stays, and the next lock finishes the switch.
+    await undoSwitch(paths, record, { ...options, rename: undefined });
+    throw err;
+  }
+}
+
+/** Deletes one set-aside workspace, named by the person. Under the instance lock. */
+export async function deleteSetAside(paths: HostPaths, id: string): Promise<void> {
+  const at = await setAsideFolder(paths, id);
+  await fs.rm(at.instance, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch((err) => {
+    throw new HostError('files_failed', errorCode(err));
+  });
 }

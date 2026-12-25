@@ -6,7 +6,10 @@ import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { makeTempDir, removeTempDir } from '../safe';
 import { hostPaths, pathsOf, type HostPaths } from './config';
-import { finishRestore, newRecord, readRecord, switchWorkspaces, undoSwitch, writeRecord, type RestoreRecord, type SwitchOptions } from './restore-switch';
+import {
+  chooseRestore, deleteSetAside, finishRestore, listSetAside, newRecord, putBack, readRecord, restoreChoices, restoreUnfinished, switchWorkspaces, undoSwitch,
+  writeRecord, type RestoreRecord, type SwitchOptions,
+} from './restore-switch';
 
 const never = () => new Promise<never>(() => {});
 const fault = () => Object.assign(new Error(), { code: 'EIO' });
@@ -59,6 +62,160 @@ const firstFails: SwitchOptions['rename'] = async () => {
 };
 
 const names = async (paths: HostPaths) => (await fs.readdir(paths.root)).filter((name) => name.startsWith('instance')).sort();
+
+describe('a finished switch', () => {
+  test('flushes a file of the new workspace before the record goes', async (t) => {
+    const { paths, record } = await ready(t);
+    const flushed: string[] = [];
+    await switchWorkspaces(paths, record, {
+      stopStaging,
+      flush: async (file) => {
+        assert.notEqual(await readRecord(paths), null);
+        flushed.push(file);
+      },
+    });
+    assert.deepEqual(flushed, [paths.hostJson]);
+    assert.equal(await readRecord(paths), null);
+  });
+});
+
+describe('a restore record that cannot be read', () => {
+  const spoil = (paths: HostPaths) => fs.writeFile(path.join(paths.root, 'restore.json'), '{"version":9');
+  const kept = async (paths: HostPaths) => (await fs.readdir(paths.root)).filter((name) => name.startsWith('restore.json.unread-')).length;
+
+  test('with the live and the new workspace whole, moves nothing until the person chooses', async (t) => {
+    const { paths, record, staging } = await ready(t);
+    await spoil(paths);
+    assert.equal(await finishRestore(paths, { stopStaging }), 'choose');
+    assert.equal(await restoreUnfinished(paths), true);
+    assert.equal(await holds(paths), 'old');
+    assert.equal(await holds(staging), 'new');
+    const choices = await restoreChoices(paths);
+    assert.deepEqual(choices.map(({ id, kind, label }) => ({ id, kind, label })), [
+      { id: 'instance', kind: 'current', label: 'old' },
+      { id: record.staging, kind: 'restored', label: 'new' },
+    ]);
+  });
+
+  for (const [chosen, expected] of [['current', 'old'], ['restored', 'new']] as const) {
+    test(`hosts the ${chosen} one once chosen, and keeps the other`, async (t) => {
+      const { paths, record } = await ready(t);
+      await spoil(paths);
+      await chooseRestore(paths, chosen === 'current' ? 'instance' : record.staging, { stopStaging });
+      assert.equal(await holds(paths), expected);
+      assert.equal(await restoreUnfinished(paths), false);
+      assert.equal(await kept(paths), 1);
+      const others = await listSetAside(paths);
+      assert.deepEqual(others.map((w) => w.label), [chosen === 'current' ? 'new' : 'old']);
+    });
+  }
+
+  test('between the two moves, offers the new one and the one set aside', async (t) => {
+    const { paths, record, aside } = await ready(t);
+    await fs.rename(paths.instance, aside.instance);
+    await spoil(paths);
+    assert.equal(await finishRestore(paths, { stopStaging }), 'choose');
+    assert.deepEqual((await restoreChoices(paths)).map((c) => c.kind), ['restored', 'previous']);
+    await chooseRestore(paths, record.aside, { stopStaging });
+    assert.equal(await holds(paths), 'old');
+  });
+
+  test('is put by when only the live workspace is whole', async (t) => {
+    const { paths, staging } = await ready(t);
+    await fs.rm(staging.hostJson);
+    await spoil(paths);
+    assert.equal(await finishRestore(paths, { stopStaging }), 'discarded');
+    assert.equal(await holds(paths), 'old');
+    assert.equal(await readRecord(paths), null);
+    assert.equal(await kept(paths), 1);
+    assert.equal((await names(paths)).length, 2);
+  });
+
+  test('moves the only whole workspace into place', async (t) => {
+    const { paths } = await ready(t);
+    await fs.rm(paths.instance, { recursive: true });
+    await spoil(paths);
+    assert.equal(await finishRestore(paths, { stopStaging }), 'switched');
+    assert.equal(await holds(paths), 'new');
+  });
+});
+
+describe('workspaces set aside', () => {
+  async function switched(t: TestContext) {
+    const h = await ready(t);
+    await switchWorkspaces(h.paths, h.record, { stopStaging });
+    return h;
+  }
+
+  test('are listed with their name, date and size', async (t) => {
+    const { paths, record } = await switched(t);
+    const [only, ...more] = await listSetAside(paths);
+    assert.deepEqual(more, []);
+    // host.json is {"displayName":"old"}, 21 bytes; the two files hold "old".
+    assert.deepEqual({ ...only, date: null }, { id: record.aside, label: 'old', date: null, bytes: 27, whole: true });
+    const stamp = /-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-/.exec(record.aside)!;
+    assert.equal(only!.date, `${stamp[1]}-${stamp[2]}-${stamp[3]}T${stamp[4]}:${stamp[5]}:${stamp[6]}.000Z`);
+  });
+
+  test('can be put back, which sets the current one aside', async (t) => {
+    const { paths, record } = await switched(t);
+    await putBack(paths, record.aside, { stopStaging });
+    assert.equal(await holds(paths), 'old');
+    assert.deepEqual((await listSetAside(paths)).map((w) => w.label), ['new']);
+    assert.equal(await readRecord(paths), null);
+  });
+
+  test('putting one back that is cut off between the moves is finished by the next start', async (t) => {
+    const { paths, record } = await switched(t);
+    let moves = 0;
+    await new Promise<void>((resolve) => {
+      void putBack(paths, record.aside, {
+        stopStaging,
+        rename: async (from, to) => {
+          if (++moves === 2) return resolve(), never();
+          await fs.rename(from, to);
+        },
+      });
+    });
+    await finishRestore(paths, { stopStaging });
+    assert.equal(await holds(paths), 'old');
+    assert.deepEqual((await listSetAside(paths)).map((w) => w.label), ['new']);
+  });
+
+  test('putting one back that fails leaves both as they were', async (t) => {
+    const { paths, record, aside } = await switched(t);
+    let moves = 0;
+    await assert.rejects(
+      putBack(paths, record.aside, {
+        stopStaging,
+        rename: async (from, to) => {
+          if (++moves === 2) throw fault();
+          await fs.rename(from, to);
+        },
+      }),
+      { code: 'files_failed' },
+    );
+    assert.equal(await holds(paths), 'new');
+    assert.equal(await holds(aside), 'old');
+    assert.equal(await readRecord(paths), null);
+  });
+
+  test('are deleted only by name, and never the live one', async (t) => {
+    const { paths, record } = await switched(t);
+    for (const id of ['instance', '..', '', `${record.aside}/..`]) await assert.rejects(deleteSetAside(paths, id), { code: 'files_failed' });
+    assert.equal(await holds(paths), 'new');
+    await deleteSetAside(paths, record.aside);
+    assert.deepEqual(await listSetAside(paths), []);
+    assert.equal(await holds(paths), 'new');
+  });
+
+  test('a part of one cannot be put back', async (t) => {
+    const { paths, record, aside } = await switched(t);
+    await fs.rm(aside.hostJson);
+    await assert.rejects(putBack(paths, record.aside, { stopStaging }), { code: 'files_failed' });
+    assert.equal(await holds(paths), 'new');
+  });
+});
 
 describe('undoing a switch that failed', () => {
   for (const [which, rename] of [['second', newStaysPut], ['first', firstFails]] as const) {
