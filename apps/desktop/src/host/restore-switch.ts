@@ -42,6 +42,8 @@ export interface SwitchOptions {
 const STAGING = /^instance\.restoring-[0-9a-f]{16}$/;
 const ASIDE = /^instance\.before-restore-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-[0-9a-f]{8}(-[0-9a-f]{8})?$/;
 const LIVE = 'instance';
+/** What is left of a set-aside workspace that was being deleted. It is never listed or hosted. */
+const DELETING = /^instance\.deleting-[0-9a-f]{16}$/;
 const recordFile = (paths: HostPaths) => path.join(paths.root, 'restore.json');
 const errorCode = (err: unknown) => (err as NodeJS.ErrnoException | null)?.code;
 
@@ -178,8 +180,22 @@ async function flushFile(file: string): Promise<void> {
   }
 }
 
+async function removeFolder(dir: string): Promise<void> {
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch((err) => {
+    throw new HostError('files_failed', errorCode(err));
+  });
+}
+
+/** Deletes that were cut off. One that still cannot be finished waits for the next time. */
+async function clearDeleted(paths: HostPaths): Promise<void> {
+  for (const name of await folders(paths)) {
+    if (DELETING.test(name)) await removeFolder(path.join(paths.root, name)).catch(() => undefined);
+  }
+}
+
 /** For whoever takes the instance next: ends what a restore was doing when its app ended. */
 export async function finishRestore(paths: HostPaths, options: SwitchOptions): Promise<'none' | 'discarded' | 'left' | 'switched' | 'choose'> {
+  await clearDeleted(paths);
   let record: RestoreRecord | null;
   try {
     record = await readRecord(paths);
@@ -384,10 +400,13 @@ export async function putBack(paths: HostPaths, id: string, options: SwitchOptio
   }
 }
 
-/** Deletes one set-aside workspace, named by the person. Under the instance lock. */
+/**
+ * Deletes one set-aside workspace, named by the person. Under the instance lock. It is renamed first,
+ * so that one deleted in part is never taken for a whole one.
+ */
 export async function deleteSetAside(paths: HostPaths, id: string): Promise<void> {
   const at = await setAsideFolder(paths, id);
-  await fs.rm(at.instance, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch((err) => {
-    throw new HostError('files_failed', errorCode(err));
-  });
+  const gone = path.join(paths.root, `instance.deleting-${randomBytes(8).toString('hex')}`);
+  await renameHeld(at.instance, gone, {});
+  await removeFolder(gone);
 }

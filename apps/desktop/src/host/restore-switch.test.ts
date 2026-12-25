@@ -227,6 +227,23 @@ describe('workspaces set aside', () => {
     assert.equal(await holds(paths), 'new');
   });
 
+  test('a delete cut off part way leaves nothing listed, and the next start clears the rest away', async (t) => {
+    const { paths, record } = await switched(t);
+    const { rm } = fs;
+    const cut = t.mock.method(fs, 'rm', async (target: string, options?: Parameters<typeof rm>[1]) => {
+      if (!path.basename(target).startsWith('instance.')) return rm(target, options);
+      // The files go first, and host.json and the database stay: it would still pass for whole.
+      await rm(path.join(target, 'blobs'), { recursive: true });
+      throw fault();
+    });
+    await assert.rejects(deleteSetAside(paths, record.aside), { code: 'files_failed' });
+    cut.mock.restore();
+    assert.deepEqual(await listSetAside(paths), []);
+    await finishRestore(paths, { stopStaging });
+    assert.deepEqual(await names(paths), ['instance']);
+    assert.equal(await holds(paths), 'new');
+  });
+
   test('a part of one cannot be put back', async (t) => {
     const { paths, record, aside } = await switched(t);
     await fs.rm(aside.hostJson);
