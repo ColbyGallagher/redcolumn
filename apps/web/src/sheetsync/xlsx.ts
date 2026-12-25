@@ -324,6 +324,48 @@ interface SheetParts {
 
 const EMU = 9525;
 
+/** The links a sheet keeps: on the sheet, to an address a cell may open. */
+export const sheetLinks = (spec: SheetSpec): SheetLink[] => (spec.links ?? []).filter((l) => l.row >= 0 && l.col >= 0 && isLinkUrl(l.url));
+
+/** A sheet's filter and data checks as XML (each '' when the sheet has none): they go by the table's rows. */
+export function sheetRules(spec: SheetSpec): { autoFilter: string; dataValidations: string } {
+  const table = spec.table;
+  const row0 = Math.max(0, spec.origin?.row ?? 0);
+  const col0 = Math.max(0, spec.origin?.col ?? 0);
+  const cols = Math.max(1, ...table.map((r) => r.length));
+  const firstCol = columnName(col0);
+  const lastCol = columnName(col0 + cols - 1);
+  const headerRow = row0 + 1;
+  const lastRow = row0 + Math.max(1, table.length);
+  const validations =
+    table.length > 1
+      ? (spec.validations ?? [])
+          .filter((v) => v.column >= 0 && v.column < cols)
+          .map((v) => {
+            const c = columnName(col0 + v.column);
+            const runs = v.rows ?? [[1, table.length - 1]];
+            const sqref = runs
+              .filter(([a, b]) => a >= 0 && b >= a && b < table.length)
+              .map(([a, b]) => `${c}${row0 + a + 1}:${c}${row0 + b + 1}`)
+              .join(' ');
+            if (!sqref) return '';
+            if (v.kind === 'prompt') return `<dataValidation type="none" allowBlank="1" showInputMessage="1" promptTitle="${xml(v.title.slice(0, 32))}" prompt="${xml((v.message ?? '').slice(0, 255))}" sqref="${sqref}"/>`;
+            const title = v.kind === 'refuse' ? 'Not changed here' : 'Not an allowed value';
+            const error = v.message ? ` errorTitle="${title}" error="${xml(v.message.slice(0, 255))}"` : '';
+            const head = `allowBlank="1" showErrorMessage="1"${error} sqref="${sqref}"`;
+            if (v.kind === 'refuse') return `<dataValidation type="custom" ${head}><formula1>FALSE</formula1></dataValidation>`;
+            if (v.kind === 'list') return `<dataValidation type="list" ${head}><formula1>${xml(v.source)}</formula1></dataValidation>`;
+            if (v.kind === 'date') return `<dataValidation type="date" operator="greaterThanOrEqual" ${head}><formula1>1</formula1></dataValidation>`;
+            return `<dataValidation type="decimal" operator="between" ${head}><formula1>-1E+300</formula1><formula2>1E+300</formula2></dataValidation>`;
+          })
+          .filter(Boolean)
+      : [];
+  return {
+    autoFilter: spec.filter === false ? '' : `<autoFilter ref="${firstCol}${headerRow}:${lastCol}${lastRow}"/>`,
+    dataValidations: validations.length ? `<dataValidations count="${validations.length}">${validations.join('')}</dataValidations>` : '',
+  };
+}
+
 function sheetXml(spec: SheetSpec, styles: Styles): SheetParts {
   const table = spec.table;
   const row0 = Math.max(0, spec.origin?.row ?? 0);
@@ -390,35 +432,10 @@ function sheetXml(spec: SheetSpec, styles: Styles): SheetParts {
       const ht = spec.rowHeights?.get(r);
       return `<row r="${r + 1}"${ht ? ` ht="${Math.min(409, Math.max(1, ht))}" customHeight="1"` : ''}>${cells.map((c) => c[1]).join('')}</row>`;
     });
-  const links = (spec.links ?? []).filter((l) => l.row >= 0 && l.col >= 0 && isLinkUrl(l.url));
+  const links = sheetLinks(spec);
   const images = (spec.images ?? []).filter((i) => i.row >= 0 && i.col >= 0 && i.width > 0 && i.height > 0 && i.data.length > 0);
-  const firstCol = columnName(col0);
-  const lastCol = columnName(col0 + cols - 1);
+  const rules = sheetRules(spec);
   const headerRow = row0 + 1;
-  const lastRow = row0 + Math.max(1, table.length);
-  const validations =
-    table.length > 1
-      ? (spec.validations ?? [])
-          .filter((v) => v.column >= 0 && v.column < cols)
-          .map((v) => {
-            const c = columnName(col0 + v.column);
-            const runs = v.rows ?? [[1, table.length - 1]];
-            const sqref = runs
-              .filter(([a, b]) => a >= 0 && b >= a && b < table.length)
-              .map(([a, b]) => `${c}${row0 + a + 1}:${c}${row0 + b + 1}`)
-              .join(' ');
-            if (!sqref) return '';
-            if (v.kind === 'prompt') return `<dataValidation type="none" allowBlank="1" showInputMessage="1" promptTitle="${xml(v.title.slice(0, 32))}" prompt="${xml((v.message ?? '').slice(0, 255))}" sqref="${sqref}"/>`;
-            const title = v.kind === 'refuse' ? 'Not changed here' : 'Not an allowed value';
-            const error = v.message ? ` errorTitle="${title}" error="${xml(v.message.slice(0, 255))}"` : '';
-            const head = `allowBlank="1" showErrorMessage="1"${error} sqref="${sqref}"`;
-            if (v.kind === 'refuse') return `<dataValidation type="custom" ${head}><formula1>FALSE</formula1></dataValidation>`;
-            if (v.kind === 'list') return `<dataValidation type="list" ${head}><formula1>${xml(v.source)}</formula1></dataValidation>`;
-            if (v.kind === 'date') return `<dataValidation type="date" operator="greaterThanOrEqual" ${head}><formula1>1</formula1></dataValidation>`;
-            return `<dataValidation type="decimal" operator="between" ${head}><formula1>-1E+300</formula1><formula2>1E+300</formula2></dataValidation>`;
-          })
-          .filter(Boolean)
-      : [];
   const p = spec.protection;
   // The attributes name what stays locked: 0 lets people filter and resize while the sheet is protected.
   const protection = p ? `<sheetProtection${p.password ? ` password="${protectionHash(p.password)}"` : ''} sheet="1" objects="1" scenarios="1" formatColumns="0" formatRows="0" autoFilter="0"/>` : '';
@@ -430,8 +447,8 @@ function sheetXml(spec: SheetSpec, styles: Styles): SheetParts {
     `<cols>${widths.map((w, i) => `<col min="${col0 + i + 1}" max="${col0 + i + 1}" width="${w}"${spec.hiddenColumns?.has(i) ? ' hidden="1"' : ''} customWidth="1"/>`).join('')}</cols>` +
     `<sheetData>${rows.join('')}</sheetData>` +
     protection +
-    (spec.filter === false ? '' : `<autoFilter ref="${firstCol}${headerRow}:${lastCol}${lastRow}"/>`) +
-    (validations.length ? `<dataValidations count="${validations.length}">${validations.join('')}</dataValidations>` : '') +
+    rules.autoFilter +
+    rules.dataValidations +
     (links.length ? `<hyperlinks>${links.map((l, i) => `<hyperlink ref="${columnName(l.col)}${l.row + 1}" r:id="rId${i + 1}"/>`).join('')}</hyperlinks>` : '') +
     (images.length ? `<drawing r:id="rId${links.length + 1}"/>` : '') +
     '</worksheet>';
