@@ -8,6 +8,7 @@ import { useServerWorkspace } from '../review/useServerWorkspace';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { normalizeMfaCode } from './accountSecurity';
 import { describeAuthError, describeNoAppSignIn, describeSignOutFailure } from './authErrors';
+import { browserSignIn } from './desktopServer';
 import { MfaRequiredError, ServerClientError, type InvitePreview } from './client';
 import { clearInviteFromUrl, type ServerModeConfig } from './config';
 import { signInMethod } from './directSignIn';
@@ -222,10 +223,11 @@ export function ConnectView({
   };
 
   const handleLogout = async () => {
+    const on = workspace.storageKey;
     if (!(await settleDraftsBeforeSignOut(workspace))) return;
     setSubmitting(true);
     try {
-      await workspace.signOut();
+      await workspace.signOut(on);
     } catch (err) {
       // A failure shows on the sign-in screen (`signOutFailed`), or leaves who is signed in as it was.
       console.warn('Could not sign out:', err);
@@ -442,9 +444,10 @@ export function ConnectView({
     setSubmitting(true);
     try {
       // Named by its key, not `config.origin`: a hosted server may have left that address.
-      const result = await desktopServers.signIn(workspace.storageKey);
+      const signedIn = await browserSignIn(workspace, desktopServers);
+      if (!signedIn) return;
       noteSignIn();
-      workspace.signedIn(result.user);
+      workspace.signedIn(signedIn);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : msg('Sign-in failed.'));
     } finally {

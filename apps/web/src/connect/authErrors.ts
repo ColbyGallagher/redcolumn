@@ -9,6 +9,10 @@ export const describeSignOutFailure = (): string =>
 export const describeNoAppSignIn = (): string =>
   msg('The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here.');
 
+/** For a browser sign-in the desktop app could not write down (NOT_SAVED in its servers.ts). */
+export const describeSignInNotSaved = (): string =>
+  msg('Sign-in could not be saved on this computer, so you are not signed in. Check that the disk is not full, then try again.');
+
 /** Why signing in or accepting an invitation did not work, for the person trying. */
 export function describeAuthError(err: unknown): string {
   if (err instanceof ServerClientError) {
