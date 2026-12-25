@@ -56,13 +56,33 @@ describe('logger', () => {
     ];
     for (const link of links) {
       assert.doesNotMatch(redactInviteTokens(`opened "${link}" today`), /fictional-invite/, link);
-      assert.match(redactInviteTokens(`opened "${link}" today`), /\[REDACTED\]" today$/, link);
+      assert.match(redactInviteTokens(`opened "${link}" today`), /\[REDACTED\]$/, link);
     }
     const chunks: string[] = [];
     createLogger('info', { write: (s: string) => chunks.push(s) }).info(links[0]!);
     assert.doesNotMatch(chunks.join(''), /fictional-invite/);
     // The other links are redacted as before.
     assert.equal(redactInviteTokens('/invite/abcdefgh?x=1 ?invite=abcdefgh'), '/invite/[REDACTED]?x=1 ?invite=[REDACTED]');
+  });
+
+  it('redacts a join link that is mangled, or inside an invite link or route', () => {
+    const t = 'fictional-invite-token';
+    for (const text of [
+      `redcolumn://join/?a=x y&t=${t}`,
+      `redcolumn://join/?a=x'&t=${t}`,
+      `redcolumn://u@join/?t=${t}`,
+      `redcolumn:/join/?t=${t}`,
+      `redcolumn%253A%252F%252Fjoin%253Ft%253D${t}`,
+      `Route GET:/invite/redcolumn://join/?v=1&t=${t} not found`,
+      `?invite=redcolumn://join/?v=1&t=${t}`,
+      `/api/invites/redcolumn://join/?v=1&t=${t}`,
+    ])
+      assert.doesNotMatch(redactInviteTokens(text), /fictional-invite/, text);
+    const started = performance.now();
+    redactInviteTokens(`redcolumn:${'/'.repeat(100_000)}`);
+    redactInviteTokens(`redcolumn%3a${'%2f'.repeat(100_000)}`);
+    redactInviteTokens(`redcolumn:/${'redcolumn%3a%2f'.repeat(20_000)}`);
+    assert.ok(performance.now() - started < 2000);
   });
 
   it('redacts secrets nested one level deep', () => {

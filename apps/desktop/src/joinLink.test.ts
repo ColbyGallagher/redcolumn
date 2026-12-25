@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { buildJoinLink } from '../../web/src/connect/joinLink.ts';
 import { isJoinLink, joinLinkArguments, JoinLinkInbox, parseJoinLink, redactJoinLinks, type JoinLinkProblem, type JoinLinkResult } from './joinLink';
@@ -208,10 +210,141 @@ test('join links are redacted from text to be logged, and nothing else is', () =
   for (const value of [link(), link().toUpperCase(), `redcolumn://join?t=${TOKEN}`, `redcolumn%3A%2F%2Fjoin%2F%3Ft%3D${TOKEN}`]) {
     const redacted = redactJoinLinks(`opening "${value}" failed`);
     assert.ok(!redacted.toLowerCase().includes('fictional_invite'), redacted);
-    assert.match(redacted, /\[REDACTED\]" failed$/);
+    assert.match(redacted, /\[REDACTED\]$/);
   }
+  assert.equal(redactJoinLinks(`one ${link()} two\nthree`).split('\n')[1], 'three');
   const other = 'redcolumn://markup/?doc=a&markup=b and C:/drawings/KR-C-101.pdf';
   assert.equal(redactJoinLinks(other), other);
+});
+
+test('a token is redacted however the link around it is mangled', () => {
+  const t = TOKEN;
+  for (const value of [
+    `redcolumn://join/?a=x y&t=${t}`,
+    `redcolumn://join/?a=x'&t=${t}`,
+    `redcolumn://join/?a="x"&t=${t}`,
+    `redcolumn://u@join/?t=${t}`,
+    `redcolumn://user:pass@join/?t=${t}`,
+    `redcolumn%3A%2F%2Fu%40join%3Ft%3D${t}`,
+    `redcolumn:/join/?t=${t}`,
+    `redcolumn:///join/?t=${t}`,
+    `redcolumn%253A%252F%252Fjoin%253Ft%253D${t}`,
+    `redcolumn%25253A%25252Fjoin%25253Ft%25253D${t}`,
+  ])
+    assert.ok(!redactJoinLinks(`opening ${value} failed`).includes(t), value);
+});
+
+test('redaction takes time in line with the length of the text', () => {
+  const hostile = [
+    `redcolumn:${'/'.repeat(100_000)}`,
+    `redcolumn%3a${'%2f'.repeat(100_000)}`,
+    `redcolumn:/${'redcolumn%3a%2f'.repeat(20_000)}`,
+    `redcolumn:/${'a@'.repeat(100_000)}`,
+    `redcolumn%${'25'.repeat(100_000)}`,
+  ];
+  const started = performance.now();
+  for (const value of hostile) redactJoinLinks(value);
+  // Far more than a linear expression needs, far less than a quadratic one takes.
+  assert.ok(performance.now() - started < 2000);
+});
+
+/** A clock that only moves when the test moves it. */
+function fakeClock() {
+  let now = 1000;
+  const timers = new Set<{ at: number; run: () => void }>();
+  return {
+    timers,
+    now: () => now,
+    schedule(run: () => void, ms: number) {
+      const timer = { at: now + ms, run };
+      timers.add(timer);
+      return () => void timers.delete(timer);
+    },
+    /** Time passes; `fire: false` is a computer that slept, where the timer is late. */
+    pass(ms: number, fire = true) {
+      now += ms;
+      if (!fire) return;
+      for (const timer of [...timers].filter((x) => x.at <= now)) {
+        timers.delete(timer);
+        timer.run();
+      }
+    },
+  };
+}
+
+const MINUTE = 60_000;
+const passedOn = (inbox: JoinLinkInbox) => {
+  const seen: string[] = [];
+  inbox.listen((r) => seen.push(tokenOf(r)))();
+  return seen;
+};
+
+test('a held link is dropped ten minutes after it arrived', () => {
+  const clock = fakeClock();
+  const inbox = new JoinLinkInbox(clock);
+  inbox.receive(argvFor('held-token'));
+  clock.pass(10 * MINUTE - 1);
+  assert.deepEqual(passedOn(inbox), ['held-token']);
+  assert.equal(clock.timers.size, 0, 'a link passed on leaves no timer');
+
+  inbox.receive(argvFor('old-token'));
+  clock.pass(10 * MINUTE);
+  assert.equal(clock.timers.size, 0);
+  assert.deepEqual(passedOn(inbox), []);
+  // Also when the timer is late.
+  inbox.receive(argvFor('slept-token'));
+  clock.pass(10 * MINUTE, false);
+  assert.deepEqual(passedOn(inbox), []);
+});
+
+test('a newer link gets its own ten minutes, and a refused one extends nothing', () => {
+  const clock = fakeClock();
+  const inbox = new JoinLinkInbox(clock);
+  inbox.receive(argvFor('first-token'));
+  clock.pass(6 * MINUTE);
+  inbox.receive(argvFor('second-token'));
+  clock.pass(6 * MINUTE);
+  assert.deepEqual(passedOn(inbox), ['second-token']);
+  inbox.receive(argvFor('third-token'));
+  clock.pass(6 * MINUTE);
+  inbox.receive([BAD]);
+  clock.pass(4 * MINUTE);
+  assert.deepEqual(passedOn(inbox), []);
+});
+
+test('the expiry timer does not keep the app running', (t) => {
+  const running = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+  const before = running();
+  const inbox = new JoinLinkInbox();
+  t.after(() => inbox.listen(() => undefined));
+  inbox.receive(argvFor(TOKEN));
+  assert.equal(running(), before);
+});
+
+const source = (name: string) => fs.readFileSync(path.join(import.meta.dirname, name), 'utf8').replace(/\r\n/g, '\n');
+
+test('main.ts hands join links to the inbox as they arrive, the start command line first', () => {
+  // main.ts cannot run here, so its wiring is checked as text.
+  const main = source('main.ts');
+  const lock = main.indexOf('app.requestSingleInstanceLock()');
+  const own = main.indexOf('  joinLinks.receive(process.argv);');
+  const second = main.indexOf("app.on('second-instance'");
+  const openUrl = main.indexOf("app.on('open-url'");
+  // Before the listeners, so that a link they bring is newer than the one the app started with.
+  assert.ok(lock > 0 && lock < own && own < second && second < openUrl);
+  assert.match(main.slice(second, openUrl), /joinLinks\.receive\(argv\);/);
+  assert.match(main.slice(openUrl, openUrl + 200), /joinLinks\.receive\(\[url\]\);/);
+  // And nowhere else: the start command line, received again later, would replace a newer link.
+  assert.equal(main.match(/joinLinks\.receive\(/g)?.length, 3);
+});
+
+test('main.ts keeps no join link in its waiting command lines, and logs none from a smoke run', () => {
+  const main = source('main.ts');
+  assert.match(main, /waitingArgv\.push\(argv\.filter\(\(a\) => !isJoinLink\(a\)\)\)/);
+  assert.equal(main.match(/waitingArgv\.push\(/g)?.length, 1);
+  const smoke = main.slice(main.indexOf('function smokeTest('));
+  assert.match(smoke, /JSON\.stringify\(\{ \.\.\.info, errors: errors\.map\(redactJoinLinks\) \}\)/);
+  assert.match(smoke, /console\.error\(redactJoinLinks\(String\(err instanceof Error \? err\.stack : err\)\)\)/);
 });
 
 test('a join link given to the open-file router is not logged', (t) => {
@@ -254,6 +387,14 @@ test('what the web app builds, the desktop app accepts', () => {
     { hostId: `${HOST_ID}&x=1`, addresses, token: TOKEN },
   ])
     assert.equal(buildJoinLink(bad), null, JSON.stringify(bad));
+});
+
+test('the builder and the desktop app agree on how long a token may be', () => {
+  for (const [length, ok] of [[7, false], [8, true], [256, true], [257, false]] as const) {
+    const token = 'a'.repeat(length);
+    assert.equal(buildJoinLink({ hostId: HOST_ID, addresses: [ADDRESS], token }) !== null, ok, `built with ${length}`);
+    assert.equal(reasonOf(link({ t: token })), ok ? 'accepted' : 'token', `read with ${length}`);
+  }
 });
 
 test('the builder and the desktop app agree on which addresses are local', () => {

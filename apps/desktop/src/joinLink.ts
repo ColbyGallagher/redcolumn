@@ -36,6 +36,8 @@ const MAX_URL = 2000;
 const MAX_ADDRESSES = 8;
 /** The same as the web app's and the server's. */
 const INVITE_TOKEN = /^[A-Za-z0-9_.-]{8,256}$/;
+/** How long a link waits for a listener. */
+const HELD_MS = 10 * 60_000;
 /** Meant to be a join link, well formed or not: also one with a user name, which is then refused. */
 const LOOKS_LIKE_JOIN = /^redcolumn:\/\/(?:[^/?#]*@)?join(?![a-z0-9._-])/i;
 
@@ -96,39 +98,82 @@ export function joinLinkArguments(argv: readonly string[]): JoinLinkResult[] {
   return argv.filter(isJoinLink).map(parseJoinLink);
 }
 
-/** Everything after `redcolumn://join` in a text that is about to be logged. */
+/**
+ * Any spelling of a join link: the parser refuses most of these, but each can still hold a token.
+ * With a user name or not, one slash or more, and escaped once or many times over. Linear in the
+ * length of the text: no part can run past the slash that starts another attempt.
+ */
+const JOIN_LINK_IN_TEXT = /(redcolumn(?::|%(?:25)*3a)(?:\/|%(?:25)*2f)+(?:(?:(?!%(?:25)*2f)[^\s/?#])*(?:@|%(?:25)*40))?join)[^\r\n]+/gi;
+
+/** The rest of the line after `redcolumn://join` in a text that is about to be logged. */
 export function redactJoinLinks(text: string): string {
-  return text.replace(/(redcolumn(?::|%3a)(?:\/|%2f){2}join)[^\s'"]+/gi, '$1[REDACTED]');
+  return text.replace(JOIN_LINK_IN_TEXT, '$1[REDACTED]');
 }
+
+/** The time and timers the inbox uses; tests give their own. */
+export interface InboxClock {
+  now(): number;
+  /** Runs `run` after `ms`, without keeping the app alive. Returns a way to cancel. */
+  schedule(run: () => void, ms: number): () => void;
+}
+
+const systemClock: InboxClock = {
+  now: () => Date.now(),
+  schedule(run, ms) {
+    const timer = setTimeout(run, ms);
+    timer.unref();
+    return () => clearTimeout(timer);
+  },
+};
 
 /**
  * Where join links wait for whoever asks the person about them.
  *
- * One question at a time: of several links on one command line, the last good one is passed on, or
- * the last bad one when none is good. With nobody listening yet, only one is kept: a later link
- * replaces it, except that a bad one does not replace a good one.
+ * Of several links on one command line, the last good one is passed on, or the last bad one when
+ * none is good. With a listener, the link of every command line is passed on as it comes, so the
+ * listener must ignore or queue one that arrives while it is still asking about another. With nobody
+ * listening yet, only one is kept: a later link replaces it, except that a bad one does not replace
+ * a good one. It is dropped ten minutes after it arrived.
  */
 export class JoinLinkInbox {
-  private waiting: JoinLinkResult | null = null;
+  private waiting: { result: JoinLinkResult; until: number; cancel: () => void } | null = null;
   private listener: ((result: JoinLinkResult) => void) | null = null;
+  private clock: InboxClock;
+
+  constructor(clock: InboxClock = systemClock) {
+    this.clock = clock;
+  }
 
   receive(argv: readonly string[]): void {
     const found = joinLinkArguments(argv);
     const result = found.filter((r) => r.ok).at(-1) ?? found.at(-1);
     if (!result) return;
     if (this.listener) this.deliver(result);
-    else if (result.ok || !this.waiting?.ok) this.waiting = result;
+    else if (result.ok || !this.waiting?.result.ok) this.hold(result);
   }
 
   /** The one listener; a second replaces the first. A waiting link is passed on at once. Returns a way to stop. */
   listen(listener: (result: JoinLinkResult) => void): () => void {
     this.listener = listener;
-    const waiting = this.waiting;
-    this.waiting = null;
-    if (waiting) this.deliver(waiting);
+    const waiting = this.drop();
+    // The timer can be late, as after the computer has slept.
+    if (waiting && this.clock.now() < waiting.until) this.deliver(waiting.result);
     return () => {
       if (this.listener === listener) this.listener = null;
     };
+  }
+
+  private hold(result: JoinLinkResult): void {
+    this.drop();
+    const cancel = this.clock.schedule(() => void this.drop(), HELD_MS);
+    this.waiting = { result, until: this.clock.now() + HELD_MS, cancel };
+  }
+
+  private drop() {
+    const waiting = this.waiting;
+    this.waiting = null;
+    waiting?.cancel();
+    return waiting;
   }
 
   private deliver(result: JoinLinkResult): void {
