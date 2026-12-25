@@ -1,12 +1,14 @@
-import { msg } from '@nb/i18n';
+import { msg, msgParts } from '@nb/i18n';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { desktop, type DesktopServerInfo, type DesktopServersState } from '../desktop/host';
 import { MANAGED_NOTE } from '../desktop/policy';
+import { keyed } from '../i18n/keyed';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
-import { notifyDesktopServerChanged } from './desktopServer';
+import { notifyDesktopServerChanged, signInThroughBrowser } from './desktopServer';
 import { HostEntry } from '../hosting/HostEntry';
 import { storageKeyOf } from './serverAddress';
+import { removeServer, signOutServer } from './signOutServer';
 import './connect.css';
 
 /**
@@ -20,6 +22,8 @@ export function ServersPrefs() {
   const [urlInput, setUrlInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set after Sign in for a hosted server, whose sign-in is on the screen behind these. */
+  const [signInElsewhere, setSignInElsewhere] = useState(false);
   const [pendingReloadOrigins, setPendingReloadOrigins] = useState<ReadonlySet<string>>(() => new Set());
 
   const refresh = useCallback(async () => {
@@ -71,11 +75,14 @@ export function ServersPrefs() {
   // The main process is told which server is meant by this, not by its address: a hosted one's may
   // be another computer's since the list was read.
   const nameOf = (server: DesktopServerInfo) => storageKeyOf(server.origin, server.hostId);
+  const picked = (server: DesktopServerInfo) => ({ key: nameOf(server), userId: server.user?.id ?? null });
+  const settle = () => settleDraftsBeforeSignOut(serverWorkspace);
 
   const handleSelect = async (server: DesktopServerInfo | null) => {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
       const next = await bridge.select(server && nameOf(server));
       setState(next);
@@ -91,11 +98,14 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
-      await bridge.signIn(nameOf(server));
+      // A hosted server's certificate is one the browser refuses: it is chosen here, and signed in to on the screen for it.
+      if (!server.hostId) await signInThroughBrowser(bridge, nameOf(server));
       const next = await bridge.select(nameOf(server));
       setState(next);
       notifyDesktopServerChanged(next);
+      if (server.hostId) setSignInElsewhere(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Sign-in failed.'));
     } finally {
@@ -107,13 +117,9 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
-      if (state.selectedOrigin === server.origin) {
-        if (!(await settleDraftsBeforeSignOut(serverWorkspace))) return;
-        await serverWorkspace.signOut();
-      } else {
-        await bridge.signOut(nameOf(server));
-      }
+      if (!(await signOutServer(picked(server), serverWorkspace, bridge, settle))) return;
       setState(await bridge.list());
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not sign out.'));
@@ -127,9 +133,11 @@ export function ServersPrefs() {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setSignInElsewhere(false);
     try {
-      const wasSelected = state.selectedOrigin === origin;
-      const next = await bridge.remove(nameOf(server));
+      const removed = await removeServer(picked(server), serverWorkspace, bridge, settle);
+      if (!removed) return;
+      const { state: next, wasHere } = removed;
       setState(next);
       setPendingReloadOrigins((prev) => {
         if (!prev.has(origin)) return prev;
@@ -137,7 +145,7 @@ export function ServersPrefs() {
         copy.delete(origin);
         return copy;
       });
-      if (wasSelected) {
+      if (wasHere) {
         notifyDesktopServerChanged(next);
       }
     } catch (err) {
@@ -165,6 +173,12 @@ export function ServersPrefs() {
         <div className="connect-error" role="alert">
           {error}
         </div>
+      )}
+
+      {signInElsewhere && (
+        <p className="pref-note" role="status">
+          {keyed(msgParts('Close Preferences, open the {projects} panel and choose {signIn}.', { projects: <strong>{msg('Projects')}</strong>, signIn: <strong>{msg('Sign in')}</strong> }))}
+        </p>
       )}
 
       {needsReload && (

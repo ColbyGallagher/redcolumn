@@ -1,5 +1,7 @@
 import { WS_SESSION_ENDED, type WebSocketLike } from '@nb/sync';
 import type { DesktopAccessTokenResult, DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
+import { describeSignInNotSaved } from './authErrors.ts';
+import type { ServerUser } from './client.ts';
 import type { AppConfig, ServerModeConfig } from './config.ts';
 import { LOCAL_MODE_CONFIG } from './config.ts';
 import { serverToken, type ServerAddress } from './serverAddress.ts';
@@ -50,14 +52,23 @@ export function createDesktopServerFetch(
     });
   };
 
+  // No token to be had is no answer from the server, not a refusal: the main process says which.
+  const token = async (forceRefresh: boolean) => {
+    try {
+      return await getAccessToken(forceRefresh);
+    } catch (err) {
+      throw new TypeError('The server cannot be reached', { cause: err });
+    }
+  };
+
   const send = async (input: string, init?: RequestInit): Promise<Response> => {
-    const current = await getAccessToken(false);
+    const current = await token(false);
     // Resolved after: getting the token brings a hosted server's address up to date.
     const res = await sendWithToken(resolveUrl(input), init, current?.accessToken ?? null);
     if (res.status !== 401) return res;
 
     // Access token may have expired or been rotated; ask the main process to refresh once.
-    const refreshed = await getAccessToken(true);
+    const refreshed = await token(true);
     if (!refreshed?.accessToken || refreshed.accessToken === current?.accessToken) {
       return res;
     }
@@ -73,7 +84,6 @@ export function createDesktopServerFetch(
       await address.relocate();
       const read = ['GET', 'HEAD'].includes(init?.method ?? 'GET');
       if (read && address.origin !== used) return send(input, init);
-      // Also when the main process could not get a token: that is no answer, not a refusal.
       throw err instanceof TypeError ? err : new TypeError('The server cannot be reached', { cause: err });
     }
   };
@@ -211,7 +221,11 @@ export async function loadDesktopServerConfig(
           mode: 'server',
           origin: base(),
           version: data.version,
-          auth: { local: (data.auth as { local: boolean }).local },
+          auth: {
+            local: (data.auth as { local: boolean }).local,
+            // Heeded from a hosted server only: any other signs in through the browser, whatever it says.
+            ...(address.relocate && (data.auth as { desktopDirect?: unknown }).desktopDirect === true ? { desktopDirect: true } : {}),
+          },
         };
       }
     }
@@ -224,6 +238,45 @@ export async function loadDesktopServerConfig(
     version: '',
     auth: { local: true },
   };
+}
+
+/**
+ * What `load` answers for the server the window is on now, or null if it is on another by then,
+ * whether it answered or failed.
+ */
+export async function unlessServerChanged<T>(workspace: { readonly storageKey: string }, load: () => Promise<T>): Promise<T | null> {
+  const server = workspace.storageKey;
+  try {
+    const value = await load();
+    return workspace.storageKey === server ? value : null;
+  } catch (err) {
+    if (workspace.storageKey === server) throw err;
+    return null;
+  }
+}
+
+/** The app's browser sign-in for `server`, with a failure to save it put into words. */
+export async function signInThroughBrowser(bridge: Pick<DesktopServersBridge, 'signIn'>, server: string) {
+  try {
+    return await bridge.signIn(server);
+  } catch (err) {
+    // Only the end is the app's: a rejection over IPC is prefixed with the channel.
+    if (err instanceof Error && err.message.endsWith('sign-in-not-saved')) throw new Error(describeSignInNotSaved());
+    throw err;
+  }
+}
+
+/**
+ * Signs in through the system browser to the server the window is on now. Null once it is on
+ * another: nobody is to be signed in to that one with this.
+ */
+export async function browserSignIn(
+  workspace: { readonly storageKey: string },
+  bridge: Pick<DesktopServersBridge, 'signIn'>,
+): Promise<ServerUser | null> {
+  const server = workspace.storageKey;
+  const result = await unlessServerChanged(workspace, () => signInThroughBrowser(bridge, server));
+  return result && result.user;
 }
 
 /** Resolves the initial desktop `AppConfig` from the main process's selected server. */

@@ -42,6 +42,7 @@ const BUILT_IN_HINTS = lazy((): Partial<Record<string, string>> => ({
   type: msg('The kind of markup.'),
   color: msg('The markup’s line colour.'),
   capture: msg('A picture of the markup taken with right-click › Capture.'),
+  photos: msg('The photos attached to the markup (Tools › Capture).'),
 }));
 
 const builtInId = (key: string) => `builtin:${key}`;

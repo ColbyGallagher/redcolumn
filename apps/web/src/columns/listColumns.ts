@@ -57,6 +57,7 @@ export const BUILT_IN_COLUMNS: ListColumn[] = [
   { key: 'type', label: 'Type', defaultWidth: 90 },
   { key: 'color', label: 'Colour', defaultWidth: 70 },
   { key: 'capture', label: 'Capture', defaultWidth: 70 },
+  { key: 'photos', label: 'Photos', align: 'right', defaultWidth: 70 },
 ];
 
 /** The numeric slope columns (plan values, factor, pitch, angle, grade): added later, hidden in saved layouts. */
@@ -66,7 +67,7 @@ const SLOPE_COLUMNS = ['planLength', 'planArea', 'slopeFactor', 'pitch', 'slopeA
 const DEFAULT_VISIBLE = new Set(['seq', 'subject', 'label', 'page', 'measurement', 'author', 'date', 'status', 'comment']);
 
 /** Built-in columns that existed before layouts could lack them: one missing from a saved layout is shown. */
-const LONG_STANDING = new Set(BUILT_IN_COLUMNS.map((c) => c.key).filter((k) => !['created', 'locked', 'layer', 'portal', 'assembly', 'raisedRev', ...SLOPE_COLUMNS].includes(k)));
+const LONG_STANDING = new Set(BUILT_IN_COLUMNS.map((c) => c.key).filter((k) => !['created', 'locked', 'layer', 'portal', 'assembly', 'raisedRev', 'photos', ...SLOPE_COLUMNS].includes(k)));
 
 export const customKey = (id: string) => `custom:${id}`;
 
@@ -247,6 +248,7 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
     type: cell(MARKUP_LABELS[m.type] ?? m.type),
     color: cell(m.style.stroke),
     capture: cell(m.capture ? 'Yes' : ''),
+    photos: m.photos?.length ? cell(String(m.photos.length), m.photos.length) : cell('', 0),
   };
   const formulas: CustomColumn[] = [];
   for (const c of ctx.columns) {
