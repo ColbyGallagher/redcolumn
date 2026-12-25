@@ -9,7 +9,19 @@ import { candidateAddresses } from './addresses';
 import { spkiPin } from './certificate';
 import { systemClock } from './clock';
 import { checkPostgres, installPostgres, POSTGRES_PACKAGE, type DownloadFetch, type PostgresComponent } from './component';
-import { acquireInstanceLock, hostPaths, loadOrCreateSecrets, readHostConfig, readSecrets, writeHostConfig, type SecretCipher } from './config';
+import {
+  acquireInstanceLock,
+  hostPaths,
+  instanceExists,
+  loadOrCreateSecrets,
+  readHostConfig,
+  readSecrets,
+  removeSetupRecord,
+  setupPending,
+  writeHostConfig,
+  writeSetupRecord,
+  type SecretCipher,
+} from './config';
 import type { HostParts } from './controller';
 import { choosePort, Postgres, readDatabasePort, writeDatabasePort } from './postgres';
 import { runAdminTask, serverLogWriter, startServerProcess } from './server';
@@ -97,6 +109,10 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     lock: () => acquireInstanceLock(paths),
     readConfig: () => readHostConfig(paths),
     writeConfig: (config) => writeHostConfig(paths, config),
+    instanceExists: () => instanceExists(paths),
+    setupPending: () => setupPending(paths),
+    beginSetup: () => writeSetupRecord(paths),
+    endSetup: () => removeSetupRecord(paths),
     loadOrCreateSecrets: () => loadOrCreateSecrets(paths, cipher),
     readSecrets: () => readSecrets(paths, cipher),
     async checkFolders() {

@@ -7,7 +7,7 @@ import { HostController, type SetUpInput } from '../src/host/controller';
 import { createHostParts } from '../src/host/parts';
 import { testCipher } from './test-cipher';
 
-const { RC_ROOT, RC_HOST_DIR, RC_PG_ZIP, RC_PG_BIN } = process.env;
+const { RC_ROOT, RC_HOST_DIR, RC_PG_ZIP, RC_PG_BIN, RC_DAMAGED } = process.env;
 
 if (process.send) {
   const parts = createHostParts({
@@ -21,7 +21,8 @@ if (process.send) {
   });
   if (!RC_PG_ZIP) {
     parts.install = async () => RC_PG_BIN!;
-    parts.installed = async () => RC_PG_BIN!;
+    // With the package itself the test damages a file instead.
+    parts.installed = async () => (RC_DAMAGED ? null : RC_PG_BIN!);
   }
   const controller = new HostController(parts, {
     beforeMigrate: async () => {

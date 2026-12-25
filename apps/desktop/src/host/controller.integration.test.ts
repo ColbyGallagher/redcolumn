@@ -100,11 +100,11 @@ describe('the controller with the real programs', { skip, timeout: 900_000 }, ()
     assert.deepEqual(left, [], 'processes are left running');
   }
 
-  function openApp(): App {
+  function openApp(extra: NodeJS.ProcessEnv = {}): App {
     const desktop = path.resolve(import.meta.dirname, '../..');
     const child = fork(path.join(desktop, 'test', 'host-app.ts'), [], {
       cwd: desktop,
-      env,
+      env: { ...env, ...extra },
       execArgv: ['--experimental-strip-types', '--import', './test/resolve-ts.mjs'],
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
@@ -236,6 +236,57 @@ describe('the controller with the real programs', { skip, timeout: 900_000 }, ()
     for (const file of await fs.readdir(paths.logs)) logs += await fs.readFile(path.join(paths.logs, file), 'utf8');
     assert.match(logs, /Server listening/);
     for (const secret of [...Object.values(secrets), INPUT.password]) assert.ok(!logs.includes(secret), 'a secret was logged');
+  });
+
+  /** A host that is set up and not running, whether or not an earlier test made one. */
+  async function setUpOnce(app: App) {
+    if (await fs.stat(hostPaths(root).hostJson).then(() => false, () => true)) assert.equal((await app.ask('setUp', INPUT)).phase, 'stopped', app.output());
+  }
+
+  test('a finished host that lost host.json is not set up again', async () => {
+    const paths = hostPaths(root);
+    const app = openApp();
+    await setUpOnce(app);
+    await assert.rejects(fs.stat(paths.setupJson), { code: 'ENOENT' });
+    const config = await fs.readFile(paths.hostJson);
+    const secrets = await fs.readFile(paths.secrets);
+    await fs.rm(paths.hostJson);
+    try {
+      for (const command of ['setUp', 'start', 'stop'] as const) {
+        const state = await app.ask(command, INPUT);
+        assert.equal(state.failure?.code, 'instance_exists', `${command}: ${app.output()}`);
+      }
+      await noProcessesLeftBut(app);
+      assert.deepEqual(await fs.readFile(paths.secrets), secrets);
+      await assert.rejects(fs.stat(paths.hostJson), { code: 'ENOENT' });
+      await assert.rejects(fs.stat(paths.setupJson), { code: 'ENOENT' });
+    } finally {
+      await fs.writeFile(paths.hostJson, config);
+      await app.kill();
+    }
+  });
+
+  test('stops a PostgreSQL left behind although the package no longer passes its check', async () => {
+    const paths = hostPaths(root);
+    const first = openApp();
+    await setUpOnce(first);
+    assert.equal((await first.ask('start')).phase, 'running', first.output());
+    await first.kill();
+    assert.ok((await processes()).length > 0, 'PostgreSQL is left running');
+
+    // A file that stopping does not need is no longer the size the package's list gives.
+    const file = path.join(paths.postgresBuild('17.12-1'), 'share', 'postgresql.conf.sample');
+    const original = await fs.readFile(file);
+    if (pgZip) await fs.appendFile(file, ' ');
+    try {
+      const next = openApp({ RC_DAMAGED: '1' });
+      assert.equal((await next.ask('stop')).phase, 'stopped', next.output());
+      await noProcessesLeftBut(next);
+      await next.kill();
+    } finally {
+      await fs.writeFile(file, original);
+    }
+    await noProcessesLeft();
   });
 
   /** Only the app itself: setup leaves no server and no PostgreSQL. */
