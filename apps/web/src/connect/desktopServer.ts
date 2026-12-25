@@ -1,5 +1,6 @@
 import { WS_SESSION_ENDED, type WebSocketLike } from '@nb/sync';
 import type { DesktopAccessTokenResult, DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
+import type { ServerUser } from './client.ts';
 import type { AppConfig, ServerModeConfig } from './config.ts';
 import { LOCAL_MODE_CONFIG } from './config.ts';
 import { serverToken, type ServerAddress } from './serverAddress.ts';
@@ -243,6 +244,19 @@ export async function unlessServerChanged<T>(workspace: { readonly storageKey: s
     if (workspace.storageKey === server) throw err;
     return null;
   }
+}
+
+/**
+ * Signs in through the system browser to the server the window is on now. Null once it is on
+ * another: nobody is to be signed in to that one with this.
+ */
+export async function browserSignIn(
+  workspace: { readonly storageKey: string },
+  bridge: Pick<DesktopServersBridge, 'signIn'>,
+): Promise<ServerUser | null> {
+  const server = workspace.storageKey;
+  const result = await unlessServerChanged(workspace, () => bridge.signIn(server));
+  return result && result.user;
 }
 
 /** Resolves the initial desktop `AppConfig` from the main process's selected server. */

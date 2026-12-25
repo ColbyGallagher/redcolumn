@@ -603,6 +603,35 @@ test('a sign-in is finished where the server is when the browser answers', async
   assert.deepEqual(sent, [`${NEW}/api/auth/desktop/token`]);
 });
 
+test('signing out or removing while the browser is open ends the session it would have made', async (t) => {
+  for (const name of [KEY_A, ordinary]) {
+    for (const undo of ['signOut', 'remove'] as const) {
+      // Removal before the token request leaves nothing to ask with, so that one is made while it is out.
+      const calls: string[] = [];
+      let release = () => {};
+      let asked = () => {};
+      const sent = new Promise<void>((resolve) => (asked = resolve));
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const answer: typeof fetch = async (input, init) => {
+        if (String(input).endsWith('/token')) {
+          asked();
+          await gate;
+        }
+        return signInFetch(calls)(input, init);
+      };
+      const { servers } = await moving(t, { hostedFetch: answer, fetchImpl: answer, listen });
+      const signing = servers.signIn(name);
+      await sent;
+      await servers[undo](name);
+      release();
+      await assert.rejects(signing, `${name} ${undo}`);
+      const logout = calls.filter((call) => call.endsWith('/api/auth/desktop/logout next'));
+      assert.equal(logout.length, 1, `${name} ${undo}: ${calls.join(', ')}`);
+      assert.ok(servers.list().servers.every((s) => !s.signedIn || (s.hostId ? KEY_A : s.origin) !== name), `${name} ${undo}`);
+    }
+  }
+});
+
 test('signing in and out after a move use the address in use', async (t) => {
   const sent: string[] = [];
   const browser: string[] = [];

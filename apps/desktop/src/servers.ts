@@ -597,6 +597,8 @@ export class DesktopServers {
       throw new Error('Add this server before signing in.');
     }
 
+    // A sign-out, or a removal, from here on ends this sign-in too.
+    const turn = this.signInTurns.get(key);
     this.activeFlow?.close(new SignInClosed());
     const state = randomBytes(16).toString('base64url');
     const { verifier, challenge } = pkcePair();
@@ -618,7 +620,9 @@ export class DesktopServers {
       const current = this.originFor(key);
       if (!current) throw new Error('Add this server before signing in.');
       const tokenUrl = new URL('/api/auth/desktop/token', current).href;
-      const res = await this.fetchFor(current)(tokenUrl, {
+      // Chosen now: remove() forgets a hosted server while this waits.
+      const send = this.fetchFor(current);
+      const res = await send(tokenUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -646,6 +650,10 @@ export class DesktopServers {
         throw new Error('The server returned an invalid sign-in response.');
       }
 
+      if (this.signInTurns.get(key) !== turn || !this.originFor(key)) {
+        this.endSession(send, current, refreshToken);
+        throw new SignInClosed();
+      }
       await this.keepSignIn(key, { accessToken, refreshToken, expiresIn, user });
 
       return { origin: current, user };
