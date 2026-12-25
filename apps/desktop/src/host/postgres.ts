@@ -1,5 +1,5 @@
-// The hosted PostgreSQL (plan 3.3 and 4.5): initdb and the settings the database is given.
-// No Electron imports; the process runner and the sleep are passed in.
+// The hosted PostgreSQL (plan 3.3 and 4.5): initdb, pg_ctl, and the check that what answers on the
+// port is this database. No Electron imports; the process runner and the sleep are passed in.
 //
 // The order of setting an instance up. Holding the instance lock, the controller does this, and can
 // do all of it again after a crash at any step, as long as there is no host.json:
@@ -8,21 +8,37 @@
 //   3. The port: readDatabasePort, or choosePort when there is no database yet.
 //   4. init(), unless inspect() says `ready`. It builds in staging, and renaming the result into
 //      pgdata is the one step that makes a database exist.
-//   5. The server is started (not part of this module yet), and the application database created.
+//   5. start(): takes over a server the crash left running, and creates the application database.
 //   6. writeHostConfig, last. Only then may the server run, so there are never stored files
 //      without a host.json.
 // init() refuses as soon as there is a host.json or a stored file, so a finished instance whose
 // database is missing, moved or out of reach is never given an empty one.
+//
+// Nothing is signalled, and nothing but a sign-in attempt is sent to the port, until the server
+// that `pg_ctl status` sees is proved to be ours. First, line 2 of postmaster.pid has to be this
+// data folder: a copy of the folder carries the file of the original, whose password, port and
+// process would all pass. A folder there that cannot be read is not proved. Our servers are started
+// with this folder, in the plain ASCII spelling of toolPath.ts; one started through a `subst` or
+// mapped drive that has since gone is refused, although healthy.
+// Then one of:
+//   - it signs in with our password on our port;
+//   - its process is the one that wrote postmaster.pid (see serverProcess.ts);
+//   - its number and start time first appeared after our own `pg_ctl start`, which followed a
+//     `pg_ctl status` that saw no server. This counts only where the process cannot be told
+//     either way: a clear "no" from serverProcess.ts outranks it, and ends it.
+// Otherwise the answer is `server_unproven`.
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { windowsRoot } from '../osStore';
 import { HostError, instanceExists, type HostPaths } from './config';
-import { DATABASE_USER } from './pgClient';
+import { DATABASE_USER, openSession } from './pgClient';
 import { runProcess, type Run, type RunResult } from './run';
-import { toolPath } from './toolPath';
+import { isServerProcess, type ServerCheck, type ServerFile } from './serverProcess';
+import { sameFolder, toolPath } from './toolPath';
 
+export const DATABASE_NAME = 'redcolumn';
 const LOG_LIMIT = 10 * 1024 * 1024;
 
 /** What Windows and the tools need. Everything else is left out, every PG* variable included. */
@@ -49,6 +65,14 @@ export function choosePort(): Promise<number> {
       const { port } = server.address() as net.AddressInfo;
       server.close(() => resolve(port));
     });
+  });
+}
+
+function portIsFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
   });
 }
 
@@ -126,6 +150,23 @@ export interface PostgresOptions {
   sleep?: (ms: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
   toolPath?: (target: string) => Promise<string>;
+  isServerProcess?: (server: ServerFile) => Promise<ServerCheck>;
+}
+
+interface PidFile {
+  pid: number;
+  /** Line 2: the data folder of the server that wrote the file. */
+  folder: string;
+  startedAt: number;
+  port: number;
+  status: string;
+}
+
+export interface StartOptions {
+  /** PostgreSQL is still recovering after pg_ctl gave up waiting. Called once. */
+  onRecovering?: () => void;
+  /** Stops the waiting. PostgreSQL itself is left running. */
+  signal?: AbortSignal;
 }
 
 interface Spellings {
@@ -141,6 +182,10 @@ export class Postgres {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly env: NodeJS.ProcessEnv;
   private spelled: Promise<Spellings> | undefined;
+  /** Set by our `pg_ctl start` until its server is seen: the number and time in the file before it. */
+  private awaited: string | undefined;
+  /** The number and time of the server our own start brought up, until it is seen to have ended. */
+  private started: string | undefined;
 
   constructor(options: PostgresOptions) {
     this.options = options;
@@ -279,6 +324,191 @@ export class Postgres {
         if (attempt >= 20 || !codes.includes(errorCode(err) ?? '')) throw err;
         await this.sleep(250);
       }
+    }
+  }
+
+  /** What `pg_ctl status` says: that some PostgreSQL has the number in postmaster.pid. */
+  private async status(): Promise<boolean> {
+    const { code } = await this.tool('pg_ctl', ['status', '-D', (await this.spellings()).pgdata], 30_000);
+    if (code === 0) return true;
+    if (code === 3) return false;
+    throw new HostError('status_failed', `pg_ctl status ended with ${code}`);
+  }
+
+  private async readPidFile(): Promise<PidFile> {
+    const text = await fs.readFile(path.join(this.options.paths.pgdata, 'postmaster.pid'), 'utf8').catch(() => '');
+    const lines = text.split('\n');
+    const folder = (lines[1] ?? '').replace(/\r$/, '');
+    return { pid: Number(lines[0]), folder, startedAt: Number(lines[2]), port: Number(lines[3]), status: (lines[7] ?? '').trim() };
+  }
+
+  /** Whether the file was written for this data folder, compared by device and file number. */
+  private async isOurFolder(folder: string): Promise<boolean> {
+    return path.isAbsolute(folder) && sameFolder(folder, this.options.paths.pgdata).catch(() => false);
+  }
+
+  /**
+   * What postmaster.pid holds before our start, as number and time. `undefined` if it is there and
+   * cannot be read: a file seen later could then be this old one.
+   */
+  private async pidFileBefore(): Promise<string | undefined> {
+    try {
+      const lines = (await fs.readFile(path.join(this.options.paths.pgdata, 'postmaster.pid'), 'utf8')).split('\n');
+      return `${Number(lines[0])} ${Number(lines[2])}`;
+    } catch (err) {
+      return errorCode(err) === 'ENOENT' ? '' : undefined;
+    }
+  }
+
+  private async signsIn(port: number): Promise<boolean> {
+    if (port !== this.options.port) return false;
+    try {
+      (await openSession(port, this.options.password, 'postgres', 5000)).close();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Our server's postmaster.pid, or `null` when none is running. `server_unproven` when something
+   * runs under that number and cannot be shown to be ours. `proved` holds what one wait has shown
+   * already, so that a long recovery does not ask Windows twice a second.
+   */
+  private async server(proved: Set<string>): Promise<PidFile | null> {
+    const check = this.options.isServerProcess ?? ((found: ServerFile) => isServerProcess(found, { run: this.run, env: this.env }));
+    for (let attempt = 1; ; attempt++) {
+      // Ask first, read second: the pid file of a killed server still says "ready".
+      if (!(await this.status())) {
+        this.started = undefined;
+        return null;
+      }
+      const file = await this.readPidFile();
+      if (await this.isOurFolder(file.folder)) {
+        const key = `${file.pid} ${file.startedAt}`;
+        if (this.awaited !== undefined && key !== this.awaited && file.pid > 0 && file.startedAt > 0) {
+          this.started = key;
+          this.awaited = undefined;
+        }
+        if (proved.has(key) || (await this.signsIn(file.port))) {
+          proved.add(key);
+          return file;
+        }
+        // Our own start last, and only for what cannot be told: the others look at what is there now.
+        const answer = await check({ ...file, pgdata: this.options.paths.pgdata });
+        if (answer === 'yes' || (answer === 'unknown' && key === this.started)) {
+          proved.add(key);
+          return file;
+        }
+        // The number is another process's now, so a later `unknown` must not bring the record back.
+        if (answer === 'no' && key === this.started) this.started = undefined;
+      }
+      // It can have ended, or be rewriting the file, just now.
+      if (attempt === 3) throw new HostError('server_unproven');
+      await this.sleep(500);
+    }
+  }
+
+  /** Whether our server is running. Throws `server_unproven` when that cannot be told. */
+  async isRunning(): Promise<boolean> {
+    return (await this.server(new Set())) !== null;
+  }
+
+  /**
+   * Waits for the server to accept connections, however long recovery takes. `null` if it ends, or
+   * has not appeared after ten seconds.
+   */
+  private async waitUntilReady({ onRecovering, signal }: StartOptions, proved: Set<string>): Promise<PidFile | null> {
+    let seen = false;
+    let reported = false;
+    for (let absent = 0; ; ) {
+      const server = await this.server(proved);
+      if (server) {
+        seen = true;
+        if (server.status === 'ready') return server;
+        // An old server that is shutting down is waited for too, and is not recovering.
+        if (!reported && server.status !== 'stopping') {
+          onRecovering?.();
+          reported = true;
+        }
+      } else if (seen || ++absent > 20) {
+        // Waited for already, so stop() need not.
+        this.awaited = undefined;
+        return null;
+      }
+      if (signal?.aborted) throw new HostError('cancelled');
+      await this.sleep(500);
+    }
+  }
+
+  /**
+   * Starts PostgreSQL, or takes over one still running after a crash of the app. A stale
+   * postmaster.pid is left for PostgreSQL to judge. Returns once the database has proved it is ours.
+   *
+   * A failed or cancelled start can leave PostgreSQL running or still coming up: the caller must
+   * call stop().
+   */
+  async start(options: StartOptions = {}): Promise<{ reused: boolean }> {
+    const { paths, port } = this.options;
+    const spelled = await this.spellings();
+    const state = await this.inspect();
+    if (state !== 'ready') throw new HostError(state === 'missing' ? 'not_initialized' : 'pgdata_unknown');
+    const cluster = (await files(fs.readFile(path.join(paths.pgdata, 'PG_VERSION'), 'utf8'))).trim();
+    if (cluster !== (await this.version())) throw new HostError('version_mismatch', `data is version ${cluster}`);
+    await this.removePasswordFiles();
+
+    const proved = new Set<string>();
+    let server = (await this.server(proved)) ? await this.waitUntilReady(options, proved) : null;
+    const reused = server !== null;
+    if (!server) {
+      await files(fs.mkdir(paths.logs, { recursive: true }));
+      // A log still held open must not stop the start.
+      await rotateLog(paths.postgresLog).catch(() => undefined);
+      if (options.signal?.aborted) throw new HostError('cancelled');
+      // status said that no server runs, so one that shows up from here on is ours.
+      this.awaited = await this.pidFileBefore();
+      // pg_ctl's exit code is not used. It fails while a long recovery goes on, and after a crash it
+      // can report success from the old pid file before the new server has written its own.
+      await this.tool('pg_ctl', ['start', '-w', '-t', '60', '-D', spelled.pgdata, '-l', spelled.log], 90_000, true);
+      server = await this.waitUntilReady(options, proved);
+      if (!server) throw new HostError((await portIsFree(port)) ? 'start_failed' : 'port_in_use');
+    }
+
+    if (server.port !== port) throw new HostError('port_mismatch', `running on ${server.port}, expected ${port}`);
+    await this.createDatabase();
+    return { reused };
+  }
+
+  /** Stops fast, and immediately only if that did not end it (recovery then runs at the next start). */
+  async stop(): Promise<'not_running' | 'fast' | 'immediate'> {
+    if ((await this.inspect()) === 'missing') return 'not_running';
+    // A start that was called off can still be coming up and not show yet: about ten seconds for it.
+    for (let looks = 0; !(await this.isRunning()); looks++) {
+      if (this.awaited === undefined || looks === 20) return 'not_running';
+      await this.sleep(500);
+    }
+    for (const mode of ['fast', 'immediate'] as const) {
+      const { code } = await this.tool('pg_ctl', ['stop', '-m', mode, '-w', '-t', '60', '-D', (await this.spellings()).pgdata], 90_000);
+      if (code === 0 || !(await this.isRunning())) {
+        this.awaited = this.started = undefined;
+        return mode;
+      }
+    }
+    throw new HostError('stop_failed');
+  }
+
+  /** Signs in to prove the server is ours, and creates the application database if it is not there. */
+  private async createDatabase(): Promise<void> {
+    const session = await openSession(this.options.port, this.options.password, 'postgres');
+    try {
+      const exists = async () => (await session.query(`SELECT 1 FROM pg_database WHERE datname = '${DATABASE_NAME}'`)).length > 0;
+      if (await exists()) return;
+      await session.query(`CREATE DATABASE ${DATABASE_NAME}`).catch(async (err) => {
+        // Another start can have created it in between.
+        if (!(await exists())) throw err;
+      });
+    } finally {
+      session.close();
     }
   }
 }
