@@ -18,7 +18,6 @@ import {
   listAccountSessions,
   revokeAccountSession,
   revokeAllAccountSessions,
-  revokeOtherAccountSessions,
 } from './accountSessions.ts';
 import { authRateLimit, lockoutPolicyOf } from './loginFlow.ts';
 import { recordFailedLogin } from './lockout.ts';
@@ -93,12 +92,13 @@ export function registerAccountRoutes(app: FastifyInstance, options: RegisterAcc
     const session = await requireSession(request, reply);
     if (!session) return reply;
     if (!totpKeys) return unavailable(reply);
-    const result = await confirmTotpEnrollment(db, totpKeys, session.user.id, bodyText(request.body, 'code'));
+    const code = bodyText(request.body, 'code');
+    const result = await confirmTotpEnrollment(db, totpKeys, session.user.id, code, new Date(), session.sessionId);
     if (!result.ok) {
-      return reply.code(result.error === 'invalid_code' ? 400 : 409).send({ error: result.error });
+      const status = { unauthenticated: 401, invalid_code: 400, totp_not_started: 409 }[result.error];
+      return reply.code(status).send({ error: result.error });
     }
-    const revoked = await revokeOtherAccountSessions(db, session.user.id, session.sessionId);
-    for (const id of revoked) closeSession(id);
+    for (const id of result.revoked) closeSession(id);
     return reply.code(200).send({ enabled: true, recoveryCodes: result.recoveryCodes });
   });
 
@@ -117,8 +117,8 @@ export function registerAccountRoutes(app: FastifyInstance, options: RegisterAcc
       await recordFailedLogin(db, session.user.id, policy);
       return reply.code(401).send({ error: 'invalid_code' });
     }
-    await disableTotp(db, session.user.id);
-    const revoked = await revokeOtherAccountSessions(db, session.user.id, session.sessionId);
+    const revoked = await disableTotp(db, session.user.id, session.sessionId);
+    if (!revoked) return reply.code(401).send({ error: 'unauthenticated' });
     for (const id of revoked) closeSession(id);
     return reply.code(200).send({ enabled: false });
   });
@@ -134,11 +134,11 @@ export function registerAccountRoutes(app: FastifyInstance, options: RegisterAcc
     const result = await verifyMfaChallenge(db, totpKeys, policy, challengeToken, code);
     if (!result.ok) return reply.code(401).send({ error: result.reason });
 
-    const signedIn = await withSignInAccount(db, result.userId, result.passwordHash, async (trx, user) => ({
+    const signedIn = await withSignInAccount(db, result.userId, result.proof, async (trx, user) => ({
       user,
       created: await createSession(trx, user.id, config.sessionTtlMs, clientInfo(request)),
     }));
-    // The password was changed, or the account disabled, after the challenge was checked.
+    // The password was changed, two-factor turned off, or the account disabled, after the code was checked.
     if (!signedIn) return reply.code(401).send({ error: 'invalid_challenge' });
     const { user, created } = signedIn;
     reply.header(
