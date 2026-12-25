@@ -28,6 +28,11 @@ describe('messages from the app', () => {
     }
   });
 
+  it('takes a status request that names one person to leave out', () => {
+    assert.deepEqual(parseToServer({ type: 'status', except: 'u1' }), { message: { type: 'status', except: 'u1' } });
+    for (const except of [4, '', 'x'.repeat(101), null]) assert.deepEqual(parseToServer({ type: 'status', except }), { message: { type: 'status' } });
+  });
+
   it('takes an identity, in the start message or alone, and leaves a bad one out of a start', () => {
     const identity = { id: 'h'.repeat(43), name: 'Studio PC', addresses: ['studio-pc:47321'] };
     assert.deepEqual(parseToServer({ type: 'identity', ...identity, extra: 1 }), { message: { type: 'identity', ...identity } });

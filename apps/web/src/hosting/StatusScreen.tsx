@@ -7,9 +7,10 @@ import { canStop, statusKind } from './model';
 export function statusText(state: DesktopHostState): string {
   switch (statusKind(state)) {
     case 'hosting':
-      return msg('Hosting. {count, plural, one {# person connected.} other {# people connected.}}', { count: state.people ?? 0 });
+      // This app's own sign-in is not counted (the server leaves it out).
+      return msg('Hosting. {count, plural, one {# other person is connected.} other {# other people are connected.}}', { count: state.people ?? 0 });
     case 'nobody':
-      return msg('Hosting. Nobody is connected yet.');
+      return msg('Hosting. Nobody else is connected yet.');
     case 'starting':
       return msg('Starting…');
     case 'recovering':
@@ -25,8 +26,20 @@ export function statusText(state: DesktopHostState): string {
   }
 }
 
+/** Why this app is not signed in to its own server. */
+export function signedOutText(ownHost: DesktopHostState['ownHost']): string {
+  switch (ownHost) {
+    case 'address_in_use':
+      return msg('This app is not signed in to it: Preferences › Servers already has another workspace at this computer’s address. Remove that one, then choose Sign this app in.');
+    case 'not_allowed':
+      return msg('This app is not signed in to it: your organisation does not allow this server.');
+    default:
+      return msg('This app is not signed in to it.');
+  }
+}
+
 export function Status({ state, busy, onStart, onStop, onConnect, onClose }: { state: DesktopHostState; busy: boolean; onStart: () => void; onStop: () => void; onConnect: () => void; onClose: () => void }) {
-  const signedOut = state.phase === 'running' && (state.ownHost === 'needs_sign_in' || state.ownHost === 'failed');
+  const signedOut = state.phase === 'running' && !!state.ownHost && state.ownHost !== 'connected' && state.ownHost !== 'connecting';
   return (
     <>
       <p role="status" className="host-now">
@@ -35,7 +48,7 @@ export function Status({ state, busy, onStart, onStop, onConnect, onClose }: { s
       {state.phase === 'running' && state.ownHost === 'connecting' && <p role="status">{msg('Signing this app in to it…')}</p>}
       {signedOut && (
         <p>
-          {msg('This app is not signed in to it.')}{' '}
+          {signedOutText(state.ownHost)}{' '}
           <button type="button" className="btn small" disabled={busy} onClick={onConnect}>
             {msg('Sign this app in')}
           </button>
@@ -69,8 +82,8 @@ export function ConfirmStop({ people, busy, onStop, onKeep }: { people: number; 
     <div role="group" aria-labelledby="host-stop-question" aria-describedby="host-stop-effect">
       <p id="host-stop-question" className="host-now">
         {people
-          ? msg('{count, plural, one {# person is connected.} other {# people are connected.}} Stop hosting?', { count: people })
-          : msg('Nobody is connected. Stop hosting?')}
+          ? msg('{count, plural, one {# other person is connected.} other {# other people are connected.}} Stop hosting?', { count: people })
+          : msg('Nobody else is connected. Stop hosting?')}
       </p>
       <p id="host-stop-effect">{msg('Others can keep working on documents they have opened. Their changes are kept on their computers and sync when you start again.')}</p>
       <div className="actions">

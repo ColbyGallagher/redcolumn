@@ -46,6 +46,8 @@ export interface HostPartsOptions {
   listenOnNetwork?: () => Promise<boolean>;
   /** Development only (offer.ts): the one address to give out, whether or not the server listens on the network. */
   testAddress?: string | null;
+  /** Who this app is signed in to the server as, left out of the people it counts. */
+  ownUserId?: () => string | null;
   component?: PostgresComponent;
   allowUrl?: (url: URL) => boolean;
 }
@@ -171,7 +173,7 @@ export function createHostParts(options: HostPartsOptions): HostParts {
         return (err as NodeJS.ErrnoException).code === 'EPERM';
       }
     },
-    startServer: async (binDir, settings, tls, identity) => startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls, identity }),
+    startServer: async (binDir, settings, tls, identity) => startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls, identity, ownUser: options.ownUserId }),
     runAdmin: async (binDir, request, { signal, timeoutMs }) =>
       runAdminTask({ ...(await program(binDir, 'host-admin.mjs')), request, signal, timeoutMs }),
     probe: probeReady,

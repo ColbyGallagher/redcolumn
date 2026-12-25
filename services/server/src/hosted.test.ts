@@ -206,6 +206,11 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
       assert.deepEqual(await status(), { type: 'status', people: 1, connections: 2 });
       sockets.push(await openSocket(base, await signIn(base, tls.cert, BEN.email, BEN.password)));
       assert.deepEqual(await status(), { type: 'status', people: 2, connections: 3 });
+      // Left out, with every connection of theirs.
+      const rows = await query(main, 'SELECT id FROM users WHERE email = $1', [ADA.email]);
+      hosted.messages.splice(0);
+      hosted.send({ type: 'status', except: (rows[0] as { id: string }).id });
+      assert.deepEqual(await hosted.next('status'), { type: 'status', people: 1, connections: 1 });
       for (const { ws, closed } of sockets) {
         ws.close();
         await closed;

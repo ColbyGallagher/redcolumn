@@ -19,13 +19,16 @@ export const CONNECT_LIMIT_MS = 30_000;
 export type HostBlock = FolderBlock | 'unsupported_path' | 'check_failed';
 export type HostRefusal = HostControlError['code'] | HostBlock | 'not_enough_space' | 'unexpected';
 
-export type ConnectResult = 'connected' | 'needs_sign_in' | 'failed';
+/** `address_in_use` and `not_allowed` are failures the person can do something about. */
+export type ConnectResult = 'connected' | 'needs_sign_in' | 'failed' | 'address_in_use' | 'not_allowed';
 
 export type HostView = Pick<HostState, 'phase' | 'progress' | 'step' | 'people' | 'connections' | 'failure'> & {
   /** Why the request this answers was not carried out. */
   refused?: HostRefusal;
   /** How signing this app in to its own server went. Absent where that was never tried. */
   ownHost?: 'connecting' | ConnectResult;
+  /** `host:<hostId>` of this computer's own server, once signing in to it has been tried. */
+  server?: string;
 };
 
 export interface HostCheck {
@@ -55,9 +58,11 @@ export interface HostBridgeOptions {
   /**
    * The seam for signing this app in to its own server. After first setup it is given the account
    * just made and must not keep the password; asked for again, it is given none. It should stop when
-   * `signal` aborts. Nothing is wired to it yet: it needs `DesktopServers.signInDirect`.
+   * `signal` aborts (ownSignIn.ts).
    */
   connectOwnHost?: (host: OwnHost, account: { email: string; password: string } | null, signal: AbortSignal) => Promise<ConnectResult>;
+  /** Whether this app is signed in to its own server now, which the person can change elsewhere. */
+  signedIn?: () => boolean;
   connectLimitMs?: number;
   log?: (event: string) => void;
 }
@@ -96,6 +101,7 @@ export class HostBridge {
   /** Setup and the first start are one piece of work: between them the controller says `stopped`. */
   private firstStart = false;
   private ownHost: HostView['ownHost'];
+  private ownServer: string | undefined;
   private readonly listeners = new Set<(view: HostView) => void>();
 
   constructor(options: HostBridgeOptions) {
@@ -117,8 +123,19 @@ export class HostBridge {
   private view(state: HostState, refused?: HostRefusal): HostView {
     const view = hostView(state, refused);
     if (this.firstStart && view.phase === 'stopped') view.phase = 'starting';
-    if (this.ownHost) view.ownHost = this.ownHost;
+    // Nothing is said of a sign-in while there is no server to be signed in to.
+    if (this.ownHost && (view.phase === 'running' || view.phase === 'backing-up' || this.firstStart)) {
+      view.ownHost = this.signedInNow(this.ownHost);
+      if (this.ownServer) view.server = this.ownServer;
+    }
     return view;
+  }
+
+  private signedInNow(tried: NonNullable<HostView['ownHost']>): NonNullable<HostView['ownHost']> {
+    const { signedIn } = this.options;
+    if (!signedIn || tried === 'connecting') return tried;
+    if (signedIn()) return tried === 'failed' || tried === 'needs_sign_in' ? 'connected' : tried;
+    return tried === 'connected' ? 'needs_sign_in' : tried;
   }
 
   async state(): Promise<HostView> {
@@ -195,6 +212,7 @@ export class HostBridge {
     const late = new Promise<ConnectResult>((resolve) => limit.signal.addEventListener('abort', () => resolve('failed')));
     const attempt = async (): Promise<ConnectResult> => {
       const config = await controller.config();
+      if (config) this.ownServer = `host:${config.hostId}`;
       return config ? connectOwnHost({ hostId: config.hostId, addresses: [`127.0.0.1:${config.port}`] }, account, limit.signal) : 'failed';
     };
     try {
@@ -215,8 +233,16 @@ export class HostBridge {
     return this.view(this.options.controller.state());
   }
 
+  /** Once running again, this app looks whether it is still signed in. Not waited for. */
+  private async signBackIn(view: Promise<HostView>): Promise<HostView> {
+    const answered = await view;
+    if (this.firstStart || this.options.controller.state().phase !== 'running') return answered;
+    void this.signIn(null);
+    return this.view(this.options.controller.state(), answered.refused);
+  }
+
   start(): Promise<HostView> {
-    return this.answer(() => this.options.controller.start());
+    return this.signBackIn(this.answer(() => this.options.controller.start()));
   }
 
   /** Also how a setup that is under way is cancelled. */
@@ -229,10 +255,12 @@ export class HostBridge {
   /** "Try again". With no finished setup it only looks again, and setup is begun by the person. */
   retry(): Promise<HostView> {
     const { controller } = this.options;
-    return this.answer(async () => {
-      const config = await controller.config().catch(() => null);
-      return config ? controller.retry() : controller.initialize();
-    });
+    return this.signBackIn(
+      this.answer(async () => {
+        const config = await controller.config().catch(() => null);
+        return config ? controller.retry() : controller.initialize();
+      }),
+    );
   }
 
   async openLogs(): Promise<void> {

@@ -12,6 +12,7 @@ import type { OpenLocalDocument } from './localImport';
 import { NotificationsPopover } from './NotificationsPopover';
 import { ProcessSettingsPanel } from './ProcessSettingsPanel';
 import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
+import { takeMembers } from './newProjectRequest';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
 import { ProjectRegisterPanel } from './ProjectRegisterPanel';
 import { ScopeRevisionsPanel } from './ScopeRevisionsPanel';
@@ -58,6 +59,10 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
   const about = project ? [project.number, project.description].filter(Boolean).join(' · ') : '';
 
   const activeProjectId = project?.id ?? null;
+
+  useEffect(() => {
+    if (activeProjectId && takeMembers(activeProjectId)) setMembersOpen(true);
+  }, [activeProjectId]);
 
   const loadLaneNotices = useCallback(async (isCancelled?: () => boolean) => {
     if (!activeProjectId || offline) {

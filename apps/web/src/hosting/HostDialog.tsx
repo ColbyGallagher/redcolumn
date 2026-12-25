@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DesktopHostBridge, DesktopHostCheck, DesktopHostRefusal, DesktopHostState } from '../desktop/host';
 import { Failed } from './Failed';
 import { canStop, screenFor, type Details, type Flow, type Screen } from './model';
+import type { HostNext } from './ownServer';
 import { DetailsForm, Done, Intro, Progress, refusalText } from './SetupScreens';
 import { ConfirmStop, Status } from './StatusScreen';
 import { useHostState } from './useHostState';
@@ -28,7 +29,14 @@ function title(screen: Screen): string {
 }
 
 /** File › Host on This Computer…: setting hosting up, and what it is doing afterwards. */
-export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onClose: () => void }) {
+interface Props {
+  bridge: DesktopHostBridge;
+  /** Goes to this computer's own server, `server`. `unsaved`: it could not without losing work. */
+  onGo?: (server: string, next: HostNext) => Promise<string>;
+  onClose: () => void;
+}
+
+export function HostDialog({ bridge, onGo, onClose }: Props) {
   const [state, setState] = useHostState(bridge);
   const [flow, setFlow] = useState<Flow>({ stage: 'intro', submitted: false, asked: false });
   const [check, setCheck] = useState<DesktopHostCheck | null>(null);
@@ -37,6 +45,7 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
   const [refused, setRefused] = useState<DesktopHostRefusal | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   /** Raised to drop the answer of a setup that was cancelled. */
   const attempt = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -107,6 +116,18 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
     if (answer?.phase === 'not-set-up') setCancelled(true);
   };
 
+  const server = state?.server;
+  const go =
+    onGo && server
+      ? (next: HostNext) => {
+          setUnsaved(false);
+          void onGo(server, next).then(
+            (outcome) => setUnsaved(outcome === 'unsaved'),
+            () => setRefused('unexpected'),
+          );
+        }
+      : undefined;
+
   const retry = async () => {
     const answer = await request(() => bridge.retry());
     if (answer?.phase === 'not-set-up') setFlow((f) => ({ ...f, stage: f.asked ? 'details' : 'intro', asked: false }));
@@ -137,11 +158,16 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
             {refusalText(refused)}
           </p>
         )}
+        {unsaved && (
+          <p className="host-error" role="alert">
+            {msg('There are changes that are not saved yet. Save them, or sign in again so that they can be sent, then try again.')}
+          </p>
+        )}
         {screen === 'loading' && <p role="status">{msg('Loading…')}</p>}
         {screen === 'intro' && <Intro check={check} agreed={agreed} onAgree={setAgreed} onContinue={() => setFlow((f) => ({ ...f, stage: 'details' }))} onClose={onClose} />}
         {screen === 'details' && <DetailsForm values={details} onChange={setDetails} onBack={() => setFlow((f) => ({ ...f, stage: 'intro' }))} onSubmit={() => void setUp()} />}
         {screen === 'progress' && state && <Progress state={state} cancelling={busy} onCancel={() => void cancel()} onClose={onClose} />}
-        {screen === 'done' && <Done ownHost={state?.ownHost} onClose={onClose} />}
+        {screen === 'done' && <Done ownHost={state?.ownHost} onGo={go} onConnect={() => void request(() => bridge.connect())} onClose={onClose} />}
         {screen === 'failed' && state?.failure && <Failed failure={state.failure} busy={busy} onRetry={() => void retry()} onOpenLogs={() => void bridge.openLogs()} onClose={onClose} />}
         {screen === 'status' && state && !askingToStop && (
           <Status
@@ -150,7 +176,8 @@ export function HostDialog({ bridge, onClose }: { bridge: DesktopHostBridge; onC
             onStart={() => void request(() => bridge.start())}
             // A start that hangs is stopped without a question: nobody can be connected to it.
             onStop={() => (state.phase === 'running' || state.phase === 'backing-up' ? setConfirming(true) : void request(() => bridge.stop()))}
-            onConnect={() => void request(() => bridge.connect())}
+            // Where it is for the person to sign in (two-factor, say), to the screen that takes it.
+            onConnect={() => (state.ownHost === 'needs_sign_in' && go ? go('sign-in') : void request(() => bridge.connect()))}
             onClose={onClose}
           />
         )}

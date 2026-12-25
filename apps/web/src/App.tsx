@@ -301,6 +301,8 @@ import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation,
 import { nameApartFrom } from './storage/exportName';
 import { desktop, type DesktopJoinView, type UpdateState } from './desktop/host';
 import { joinChanged, onJoinRequested } from './connect/joinRequest';
+import { openOwnServer, takeHostNext, type HostNext } from './hosting/ownServer';
+import { requestNewProject } from './review/newProjectRequest';
 import { watchOnlyCopy } from './review/onlyCopy';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -1723,6 +1725,12 @@ export function App() {
     window.addEventListener(OPEN_HOSTING_EVENT, open);
     return () => window.removeEventListener(OPEN_HOSTING_EVENT, open);
   }, []);
+  /** Once signed in to this computer's own server, what was asked for in the hosting window. */
+  const showHostNext = useRef<(server: string, next: HostNext) => () => void>(() => () => {});
+  useEffect(() => {
+    const kept = takeHostNext(window.sessionStorage);
+    return kept ? showHostNext.current(kept.server, kept.next) : undefined;
+  }, []);
   /** A library file or a tab waiting for the right pane to exist (Open in Split View, Move to Right Pane). */
   const pendingSplitStored = useRef<{ file: StoredFile; bytes: ArrayBuffer } | null>(null);
   const pendingMove = useRef<OpenTab | null>(null);
@@ -1837,6 +1845,23 @@ export function App() {
   const [stitchLockAlong, setStitchLockAlong] = useState(true);
   const [searchFocus, setSearchFocus] = useState(0);
   /** Opens a side panel on whichever side of the window it is docked. */
+  showHostNext.current = (server, next) => {
+    updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+    showPanel('projects');
+    // To sign in, the panel is where to be. A project needs someone signed in there first.
+    if (next === 'sign-in') return () => {};
+    let off = () => {};
+    const look = () => {
+      if (serverWorkspace.storageKey !== server || !serverWorkspace.userId) return;
+      off();
+      requestNewProject(next === 'invite');
+      serverWorkspace.showView(OVERVIEW);
+    };
+    off = serverWorkspace.subscribe(look);
+    look();
+    return () => off();
+  };
+
   const showPanel = (tab: LeftTab) => {
     if (panelZone(tab) === 'bottom') showBottomPanel(tab);
     else if (panelSide(tab) === 'right') {
@@ -14167,7 +14192,22 @@ export function App() {
       {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
       {/* After Preferences, so that it opens above it: closing Preferences would drop unsaved changes. */}
-      {hostOpen && hosting && <HostDialog bridge={hosting} onClose={() => setHostOpen(false)} />}
+      {hostOpen && hosting && (
+        <HostDialog
+          bridge={hosting}
+          onClose={() => setHostOpen(false)}
+          onGo={
+            desktop()?.servers &&
+            (async (server, next) => {
+              const app = desktop()!;
+              const outcome = await openOwnServer({ servers: app.servers!, join: app.join }, server, next, window.sessionStorage);
+              if (outcome === 'ready') showHostNext.current(server, next);
+              if (outcome !== 'unsaved') setHostOpen(false);
+              return outcome;
+            })
+          }
+        />
+      )}
       {joinView && desktop()?.join && (
         <JoinDialog
           bridge={desktop()!.join!}

@@ -223,7 +223,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   const auth = new DesktopAuth(app.getPath('userData'));
 
   // Hosting a server on this computer (host/ipc.ts). Off in released builds.
-  const hosting = registerHostIpc({ smoke, windows: () => windows.keys() });
+  const hosting = registerHostIpc({ smoke, servers, windows: () => windows.keys() });
   ipcMain.on('desktop:info', (event) => {
     event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });

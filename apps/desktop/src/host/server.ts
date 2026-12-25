@@ -100,7 +100,7 @@ const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (
 const CODES: ServerFailureCode[] = ['port_in_use', 'database', 'database_sign_in_refused', 'newer_database', 'config', 'unknown'];
 
 export function startServerProcess(
-  options: ProgramOptions & { settings: Record<string, string>; tls: HostTls; identity?: HostIdentity },
+  options: ProgramOptions & { settings: Record<string, string>; tls: HostTls; identity?: HostIdentity; ownUser?: () => string | null },
 ): ServerHandle {
   const { clock, settings, tls, identity } = options;
   const child = launch(options, true);
@@ -166,7 +166,8 @@ export function startServerProcess(
           asked = asked.filter((a) => a !== answer);
           resolve(null);
         });
-        send({ type: 'status' });
+        const except = options.ownUser?.();
+        send({ type: 'status', ...(except ? { except } : {}) });
       });
     },
     setTls: (next) => send({ type: 'tls', ...next }),

@@ -263,3 +263,50 @@ test('quitting waits for the controller, but only so long', async () => {
   stuck.shutdown = () => new Promise(() => {});
   assert.equal(await bridge(stuck).shutdown(20), 'timed_out');
 });
+
+test('a later start signs this app in again, with no password', async () => {
+  const controller = fake('stopped');
+  controller.saved = config;
+  const accounts: unknown[] = [];
+  const made = bridge(controller, {
+    connectOwnHost: async (_host, account) => {
+      accounts.push(account);
+      return 'connected';
+    },
+  });
+  await made.start();
+  await settle();
+  const view = await made.state();
+  assert.deepEqual(accounts, [null]);
+  assert.equal(view.ownHost, 'connected');
+  assert.equal(view.server, `host:${config.hostId}`);
+});
+
+test('what it says of this app’s own sign-in is what is so now, and nothing once stopped', async () => {
+  const controller = fake('stopped');
+  controller.saved = config;
+  let signedIn = false;
+  const made = bridge(controller, { connectOwnHost: async () => 'needs_sign_in', signedIn: () => signedIn });
+  await made.start();
+  await settle();
+  assert.equal((await made.state()).ownHost, 'needs_sign_in');
+  signedIn = true;
+  assert.equal((await made.state()).ownHost, 'connected');
+  signedIn = false;
+  assert.equal((await made.state()).ownHost, 'needs_sign_in');
+  await made.stop();
+  const stopped = await made.state();
+  assert.equal(stopped.ownHost, undefined);
+  assert.equal(stopped.server, undefined);
+});
+
+test('a start that does not end running signs nothing in', async () => {
+  const controller = fake('stopped');
+  controller.saved = config;
+  controller.start = async () => ({ phase: 'failed', failure: { code: 'disk_full', canRetry: true } });
+  let asked = 0;
+  const made = bridge(controller, { connectOwnHost: async () => (asked++, 'connected') });
+  await made.start();
+  await settle();
+  assert.equal(asked, 0);
+});

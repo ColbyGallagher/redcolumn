@@ -32,7 +32,8 @@ export interface WsHandle {
   /** Fans out review events only to subscribed connections allowed by Postgres RLS. */
   publishReviewEvents: (events: readonly ReviewEvent[]) => Promise<void>;
   /** Open sockets, and how many different people they are signed in as. */
-  counts: () => { people: number; connections: number };
+  /** `except`: a user whose connections are left out. */
+  counts: (except?: string) => { people: number; connections: number };
   close: () => Promise<void>;
 }
 
@@ -476,8 +477,8 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
     revalidateSessions,
     revalidateAccess: () => hub.revalidate(),
     publishReviewEvents,
-    counts: () => {
-      const open = [...connections.values()].filter((conn) => !conn.ended);
+    counts: (except) => {
+      const open = [...connections.values()].filter((conn) => !conn.ended && conn.session.user.id !== except);
       return { people: new Set(open.map((conn) => conn.session.user.id)).size, connections: open.length };
     },
     close: async () => {

@@ -1,0 +1,48 @@
+// Going to this computer's own server from the hosting window: choosing it, loading the page again
+// where it may not connect to it yet (as after joining), and saying where to go afterwards.
+import { notifyDesktopServerChanged } from '../connect/desktopServer.ts';
+import type { DesktopJoinBridge, DesktopServersBridge } from '../desktop/host.ts';
+
+export type HostNext = 'create-project' | 'invite' | 'sign-in';
+
+export interface OwnServerApp {
+  servers: Pick<DesktopServersBridge, 'select' | 'reload'>;
+  join?: Pick<DesktopJoinBridge, 'reload'>;
+}
+
+type Held = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+const KEY = 'rc.hostNext';
+
+/** `reloading` carries on in the new page (takeHostNext). `unsaved`: it was not loaded again. */
+export async function openOwnServer(app: OwnServerApp, server: string, next: HostNext, storage: Held): Promise<'ready' | 'reloading' | 'unsaved' | 'gone'> {
+  const state = await app.servers.select(server);
+  const entry = state.servers.find((s) => s.hostId && `host:${s.hostId}` === server);
+  if (!entry) return 'gone';
+  if (!entry.needsReload) {
+    notifyDesktopServerChanged(state);
+    return 'ready';
+  }
+  storage.setItem(KEY, JSON.stringify({ server, next }));
+  // Joining's reload refuses while anything would be lost by it.
+  if (app.join) {
+    if (await app.join.reload()) return 'reloading';
+    storage.removeItem(KEY);
+    return 'unsaved';
+  }
+  await app.servers.reload();
+  return 'reloading';
+}
+
+/** Where a page that was loaded again for it is to go, once. */
+export function takeHostNext(storage: Held): { server: string; next: HostNext } | null {
+  try {
+    const kept: unknown = JSON.parse(storage.getItem(KEY) ?? 'null');
+    storage.removeItem(KEY);
+    const { server, next } = (kept ?? {}) as { server?: unknown; next?: unknown };
+    const known = next === 'create-project' || next === 'invite' || next === 'sign-in';
+    return typeof server === 'string' && known ? { server, next } : null;
+  } catch {
+    return null;
+  }
+}

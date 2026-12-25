@@ -144,15 +144,15 @@ test.describe('once set up', () => {
     await installFakeHost(app, { state: { phase: 'running', people: 0, connections: 0 } });
     await app.cmd('server.host');
     await expect(heading(app, 'Hosting on this computer')).toBeFocused();
-    await expect(status(app)).toHaveText('Hosting. Nobody is connected yet.');
+    await expect(status(app)).toHaveText('Hosting. Nobody else is connected yet.');
     await expect(dialog(app)).toContainText('Backups are not set up.');
     await expect(dialog(app)).toContainText('this computer only');
     await emitHost(app, { phase: 'running', people: 3, connections: 4 });
-    await expect(status(app)).toHaveText('Hosting. 3 people connected.');
+    await expect(status(app)).toHaveText('Hosting. 3 other people are connected.');
 
     await dialog(app).getByRole('button', { name: 'Stop hosting' }).click();
     await expect(dialog(app).getByRole('button', { name: 'Keep hosting' })).toBeFocused();
-    await expect(dialog(app)).toContainText('3 people are connected. Stop hosting?');
+    await expect(dialog(app)).toContainText('3 other people are connected. Stop hosting?');
     await expect(dialog(app)).toContainText('sync when you start again');
     await dialog(app).getByRole('button', { name: 'Keep hosting' }).click();
     // The button has gone: focus stays in the window, so the keyboard still reaches it.
@@ -164,7 +164,7 @@ test.describe('once set up', () => {
     await expect(status(app)).toContainText('Not hosting. Others can keep working on documents they have opened');
     await expect(heading(app, 'Hosting on this computer')).toBeFocused();
     await dialog(app).getByRole('button', { name: 'Start hosting' }).click();
-    await expect(status(app)).toHaveText('Hosting. Nobody is connected yet.');
+    await expect(status(app)).toHaveText('Hosting. Nobody else is connected yet.');
     expect((await hostCalls(app)).map((c) => c[0])).toEqual(['stop', 'start']);
     await app.page.keyboard.press('Escape');
     await expect(dialog(app)).toHaveCount(0);

@@ -23178,7 +23178,7 @@ msgstr ""
 msgid "Server address"
 msgstr ""
 
-#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/review/SignInPrompt.tsx
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/SignInPrompt.tsx
 msgid "Sign in"
 msgstr ""
 
@@ -24363,6 +24363,10 @@ msgid "Setup was cancelled and nothing is running. Finished steps are kept, so s
 msgstr ""
 
 #: apps/web/src/hosting/HostDialog.tsx
+msgid "There are changes that are not saved yet. Save them, or sign in again so that they can be sent, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
 msgid "Your details"
 msgstr ""
 
@@ -24380,6 +24384,10 @@ msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx apps/web/src/jobs/jobQueue.ts
 msgid "Cancelling…"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Create a project"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -24419,11 +24427,15 @@ msgid "Get the database program"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
+msgid "Invite people"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
 msgid "It works on this computer only for now, and this app is signed in to it."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "It works on this computer only for now. Signing in to it from this app, creating a project and inviting people come in a later update."
+msgid "It works on this computer only for now."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -24460,6 +24472,10 @@ msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "Set up the database"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
+msgid "Sign this app in"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
@@ -24551,11 +24567,11 @@ msgid "Hosting works on this computer only for now. Quitting redcolumn or closin
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
-msgid "Hosting. Nobody is connected yet."
+msgid "Hosting. Nobody else is connected yet."
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
-msgid "Hosting. {count, plural, one {# person connected.} other {# people connected.}}"
+msgid "Hosting. {count, plural, one {# other person is connected.} other {# other people are connected.}}"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
@@ -24563,7 +24579,7 @@ msgid "Keep hosting"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
-msgid "Nobody is connected. Stop hosting?"
+msgid "Nobody else is connected. Stop hosting?"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
@@ -24572,10 +24588,6 @@ msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
 msgid "Others can keep working on documents they have opened. Their changes are kept on their computers and sync when you start again."
-msgstr ""
-
-#: apps/web/src/hosting/StatusScreen.tsx
-msgid "Sign this app in"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
@@ -24595,11 +24607,19 @@ msgid "This app is not signed in to it."
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
+msgid "This app is not signed in to it: Preferences › Servers already has another workspace at this computer’s address. Remove that one, then choose Sign this app in."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "This app is not signed in to it: your organisation does not allow this server."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
 msgid "Updating your data for this version of redcolumn…"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
-msgid "{count, plural, one {# person is connected.} other {# people are connected.}} Stop hosting?"
+msgid "{count, plural, one {# other person is connected.} other {# other people are connected.}} Stop hosting?"
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -28302,6 +28322,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "{ok} updated, {failed} could not be updated."
+msgstr ""
+
+#: apps/web/src/review/ProjectsOverview.tsx
+msgid "Invitations are made for a project. Create one, then invite people to it."
 msgstr ""
 
 #: apps/web/src/review/ProjectsOverview.tsx
