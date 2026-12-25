@@ -54,3 +54,14 @@ test('closing the window drops the join, and a destroyed window is taken over', 
   pages.closed(second);
   assert.deepEqual(pages.state(second), { step: 'none' });
 });
+
+test('closing the window keeps a join that is finished and waits for its reload', () => {
+  let cancelled = 0;
+  const done: JoinView = { step: 'done', computer: 'Studio PC', project: null, projectId: null, server: 'host:x', reload: true };
+  const pages = new JoinPages({ state: () => done, cancel: () => (cancelled++, done) } as unknown as JoinFlow);
+  const [first, second] = [page(), page()];
+  pages.state(first);
+  pages.closed(first);
+  assert.equal(cancelled, 0);
+  assert.deepEqual(pages.state(second), done);
+});

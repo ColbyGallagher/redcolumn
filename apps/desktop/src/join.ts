@@ -26,6 +26,8 @@ export type JoinProblem =
   | 'expired'
   | 'turned-off'
   | 'not-found'
+  /** As many hosted workspaces are kept as can be. */
+  | 'full'
   | 'too-many'
   /** The hosting computer's redcolumn cannot take this app. */
   | 'update-host'
@@ -110,6 +112,7 @@ const FINAL: ReadonlySet<JoinProblem> = new Set([
   'expired',
   'turned-off',
   'not-found',
+  'full',
   'update-host',
   'lane',
   'no-project',
@@ -271,7 +274,8 @@ export class JoinFlow {
     if (!session) return;
     if (problem === 'used' && !session.used) {
       session.used = true;
-      session.invite = { project: null, email: null, hasAccount: true };
+      // The name is kept to find the project by, and shown only to someone who is on it.
+      session.invite = { project: session.invite?.project ?? null, email: null, hasAccount: true };
       this.view = { step: 'used', computer: session.computer };
     } else if (FINAL.has(problem) || problem === 'used') {
       session.trial?.discard();
@@ -320,12 +324,13 @@ export class JoinFlow {
       session.trial = tried.trial;
       const config = await this.send(session, '/config.json');
       if (!live()) return;
-      if (!config) return this.problem('unreachable');
-      const block = parseHostBlock(config.body?.host, session.link.hostId);
+      // An error or a cut-off answer says nothing about which redcolumn it runs.
+      if (config?.status !== 200 || !config.body) return this.problem('unreachable');
+      const block = parseHostBlock(config.body.host, session.link.hostId);
       session.name = block?.name ?? null;
       if (session.name) session.computer = session.name;
       // Without signing in from the app there is no way in: the browser refuses this server.
-      if ((config.body?.auth as { desktopDirect?: unknown } | undefined)?.desktopDirect !== true) return this.problem('update-host');
+      if ((config.body.auth as { desktopDirect?: unknown } | undefined)?.desktopDirect !== true) return this.problem('update-host');
 
       const preview = await this.send(session, `/api/invites/${encodeURIComponent(session.link.token)}`);
       if (!live()) return;
@@ -400,7 +405,7 @@ export class JoinFlow {
       }
       const tokens = tokensOf(reply.body);
       if (!tokens) return this.problem('failed');
-      const projects = await this.projects(session, tokens.accessToken);
+      const projects = (await this.projects(session, tokens.accessToken)) ?? [];
       await this.finish(session, pick(projects, [], session.invite!.project), tokens);
     });
   }
@@ -419,7 +424,7 @@ export class JoinFlow {
 
   code(code: string): Promise<JoinView> {
     return this.step(['code'], async (session, live) => {
-      this.view = { step: 'code', computer: session.computer, project: session.invite!.project };
+      this.view = { step: 'code', computer: session.computer, project: session.used ? null : session.invite!.project };
       if (!code || code.length > MAX_CODE) return this.problem('code');
       await this.direct(session, live, '/api/auth/desktop/mfa', { challenge_token: session.challenge!, code });
     });
@@ -445,7 +450,7 @@ export class JoinFlow {
     }
     if ('mfaRequired' in reply) {
       session.challenge = reply.challengeToken;
-      this.view = { step: 'code', computer: session.computer, project: session.invite!.project };
+      this.view = { step: 'code', computer: session.computer, project: session.used ? null : session.invite!.project };
       return;
     }
     if ('error' in reply) {
@@ -493,7 +498,7 @@ export class JoinFlow {
   /** Accepts the invite with this access token. `tokens`: a sign-in made for this, kept only if it works. */
   private async acceptAs(session: Session, accessToken: string, tokens?: DirectTokens & { user: DesktopServerUser }): Promise<void> {
     this.accepting = true;
-    const before = session.used ? [] : await this.projects(session, accessToken);
+    const before = session.used ? [] : ((await this.projects(session, accessToken)) ?? []);
     const reply = session.used
       ? null
       : await this.send(session, `/api/invites/${encodeURIComponent(session.link.token)}/accept`, {
@@ -504,10 +509,18 @@ export class JoinFlow {
     // A used link, perhaps by this person before an answer was lost: with a project here, they are in.
     if (reply?.body?.error === 'invite_already_accepted' || session.used) {
       const projects = await this.projects(session, accessToken);
-      if (projects.length) return this.finish(session, pick(projects, [], session.invite!.project), tokens);
-      if (tokens) await this.servers.endTrialSession(session.trial!, tokens.refreshToken);
       session.used = true;
-      return this.problem('no-project');
+      if (projects?.length) {
+        // Which project the link was for is known only by its name: any other is not opened for it.
+        const named = projects.filter((p) => p.name.trim() === session.invite!.project);
+        session.invite = { ...session.invite!, project: named.length ? session.invite!.project : null };
+        return this.finish(session, named.length === 1 ? named[0]!.id : null, tokens);
+      }
+      if (tokens) await this.servers.endTrialSession(session.trial!, tokens.refreshToken);
+      if (projects) return this.problem('no-project');
+      // No list came: that is not being on no project.
+      this.showInvite(session);
+      return this.problem('unreachable');
     }
     // Someone on the project already has nothing to accept, and is let in.
     if (!reply || (reply.status !== 200 && reply.body?.error !== 'already_member')) {
@@ -517,11 +530,12 @@ export class JoinFlow {
       this.showInvite(session);
       return this.problem(this.refusal(reply));
     }
-    const after = await this.projects(session, accessToken);
+    const after = (await this.projects(session, accessToken)) ?? [];
     await this.finish(session, pick(after, before, session.invite!.project), tokens);
   }
 
-  private async projects(session: Session, accessToken: string): Promise<{ id: string; name: string }[]> {
+  /** Null when no list came: no answer, an error, or something else. */
+  private async projects(session: Session, accessToken: string): Promise<{ id: string; name: string }[] | null> {
     const reply = await this.send(
       session,
       '/api/sessions',
@@ -529,9 +543,8 @@ export class JoinFlow {
       SESSIONS_BYTES,
     );
     const list = reply?.body?.projects;
-    return (Array.isArray(list) ? list : []).filter(
-      (p): p is { id: string; name: string } => !!p && typeof p.id === 'string' && typeof p.name === 'string',
-    );
+    if (reply?.status !== 200 || !Array.isArray(list)) return null;
+    return list.filter((p): p is { id: string; name: string } => !!p && typeof p.id === 'string' && typeof p.name === 'string');
   }
 
   private async finish(session: Session, projectId: string | null, tokens?: DirectTokens & { user: DesktopServerUser }): Promise<void> {

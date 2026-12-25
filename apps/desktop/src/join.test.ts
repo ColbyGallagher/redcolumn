@@ -603,3 +603,158 @@ test('the project joined is the new one, else the only one of that name', () => 
   assert.equal(pick([...all, { id: 'c', name: 'Kestrel Road' }], all.concat({ id: 'c', name: '' }), 'Kestrel Road'), null);
   assert.equal(pick([], [], null), null);
 });
+
+/** A workspace joined before, on disk, and a flow over it with the refresh answering as Sam. */
+async function joinedBefore(t: TestContext, replies: Record<string, Reply | (() => Promise<Reply>)> = {}, keys: readonly string[] | 'match' = 'match', over: { cipher?: TokenCipher } = {}) {
+  const first = await setUp(t);
+  first.flow.read(LINK);
+  await first.flow.connect();
+  await first.flow.create(newPerson);
+  const refresh: Reply = [200, { access_token: 'fresh', refresh_token: 'next', expires_in: 900, user: person('sam@example.test') }];
+  const server = host({ '/api/auth/desktop/refresh': refresh, ...replies });
+  return { ...(await setUp(t, server, keys, first.dir, over)), first };
+}
+
+const storedHost = (text: string) => (JSON.parse(text) as { hosted: { address: string; addresses: string[] }[] }).hosted[0]!;
+
+test('a link full of other addresses cannot push out the stored ones, even when cancelled', async (t) => {
+  const forwarded = Array.from({ length: 8 }, (_, i) => `10.1.0.${i + 1}:47321`);
+  const { flow, stored } = await joinedBefore(t);
+  flow.read(LINK.replace('a=studio-pc:47321,192.168.20.5:47321', `a=${forwarded.join()}`));
+  await flow.connect();
+  flow.cancel();
+  const entry = storedHost(await stored());
+  assert.equal(entry.address, 'studio-pc:47321');
+  assert.equal(entry.addresses.length, 8);
+  assert.ok(entry.addresses.includes('studio-pc:47321') && entry.addresses.includes('192.168.20.5:47321'));
+});
+
+test('a used link whose project list does not come can be tried again', async (t) => {
+  const bad: [string, () => Promise<Reply>][] = [
+    ['503', async () => [503, { projects: [] }]],
+    ['dropped', async () => { throw new TypeError('connection reset'); }],
+    ['no list', async () => [200, {}]],
+    ['too long', async () => new Response(' '.repeat(5 * 1024 * 1024))],
+  ];
+  for (const [what, reply] of bad) {
+    let answer = reply;
+    const server = host({ [`/api/invites/${TOKEN}`]: USED, '/api/sessions': () => answer() });
+    const { flow, stored } = await setUp(t, server);
+    flow.read(LINK);
+    await flow.connect();
+    assert.deepEqual(step(await flow.signIn({ email: 'sam@example.test', password: PASSWORD })), ['used', 'unreachable'], what);
+    assert.equal(server.routes().at(-1), '/api/auth/desktop/logout', what);
+    assert.equal(await stored(), '', what);
+    answer = async () => [200, { projects: [{ id: 'p1', name: 'Kestrel Road' }] }];
+    assert.equal((await flow.signIn({ email: 'sam@example.test', password: PASSWORD })).step, 'done', what);
+  }
+});
+
+test('a config answer that is an error or cut off says the computer was not reached', async (t) => {
+  for (const reply of [new Response(JSON.stringify({ error: 'busy' }), { status: 503 }), new Response('{"mode":"ser')]) {
+    const { flow } = await setUp(t, host({ '/config.json': reply }));
+    flow.read(LINK);
+    assert.deepEqual(step(await flow.connect()), ['confirm', 'unreachable']);
+  }
+});
+
+test('the access-token refresh has a time limit', async (t) => {
+  const { flow, server } = await joinedBefore(t);
+  flow.read(LINK);
+  await flow.connect();
+  const refresh = server.sent.filter((s) => s.route === '/api/auth/desktop/refresh');
+  assert.equal(refresh.length, 1);
+  assert.equal(refresh[0]!.timed, true);
+});
+
+test('with as many hosted workspaces as are kept, another is refused before anything is accepted', async (t) => {
+  const dir = makeTempDir('rc-join-');
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const hosted = Array.from({ length: 32 }, (_, i) => {
+    const address = `other-${i}:47321`;
+    return { hostId: String(i).padStart(43, 'B'), address, addresses: [address] };
+  });
+  await fs.writeFile(path.join(dir, 'servers.json'), JSON.stringify({ servers: [], hosted }));
+  const { flow, server, servers } = await setUp(t, host(), 'match', dir);
+  assert.equal(servers.list().servers.length, 32);
+  flow.read(LINK);
+  assert.deepEqual(step(await flow.connect()), ['failed', 'full']);
+  assert.deepEqual(server.sent, []);
+});
+
+test('a used link names and opens the invite project only for someone on it', async (t) => {
+  const projects = [{ id: 'p9', name: 'Quay Offices' }];
+  const server = host({ [`/api/invites/${TOKEN}/accept`]: USED, '/api/sessions': [200, { projects }] });
+  // A Response can be read once, and the list is asked for once after the refusal.
+  const { flow } = await setUp(t, server);
+  flow.read(LINK);
+  await flow.connect();
+  const done = await flow.signIn({ email: 'sam@example.test', password: PASSWORD });
+  assert.deepEqual([done.step, (done as { project: unknown }).project, (done as { projectId: unknown }).projectId], ['done', null, null]);
+});
+
+test('the two-factor step of a used link does not name the invite project', async (t) => {
+  const server = host({
+    '/api/auth/desktop/invite': [409, { error: 'invite_already_accepted' }],
+    '/api/auth/desktop/password': [200, { mfa_required: true, challenge_token: 'c', expires_at: '2026-12-26T00:00:00Z' }],
+  });
+  const { flow } = await setUp(t, server);
+  flow.read(LINK);
+  await flow.connect();
+  await flow.create(newPerson);
+  const view = await flow.signIn({ email: 'sam@example.test', password: PASSWORD });
+  assert.deepEqual([view.step, (view as { project: unknown }).project], ['code', null]);
+});
+
+// The rest failed no test when taken out.
+
+test('cancel does not lose an accepted invite while it is being saved again', async (t) => {
+  let broken = true;
+  const failing: TokenCipher = { ...cipher, encryptString: (plain) => { if (broken) throw new Error('disk'); return cipher.encryptString(plain); } };
+  const { flow } = await setUp(t, host(), 'match', undefined, { cipher: failing });
+  flow.read(LINK);
+  await flow.connect();
+  await flow.create(newPerson);
+  broken = false;
+  const saving = flow.save();
+  assert.equal(flow.cancel().step, 'save');
+  assert.equal((await saving).step, 'done');
+});
+
+test('an invite address with characters that are not seen is not shown', async (t) => {
+  const { flow } = await setUp(t, host({ [`/api/invites/${TOKEN}`]: [200, { invite: { projectName: 'K', email: 'sam‮@example.test' } }] }));
+  flow.read(LINK);
+  assert.equal((await flow.connect() as { email: string | null }).email, null);
+});
+
+test('a save that fails puts back the sign-in and the selection there were', async (t) => {
+  const again = await joinedBefore(t);
+  const { flow, servers, stored } = again;
+  await servers.add('https://office.example.test');
+  await servers.select('https://office.example.test');
+  // The second write of servers.json in keep() is the one that records the selection.
+  const inner = servers as unknown as { saveConfig(): Promise<void> };
+  const save = inner.saveConfig.bind(servers);
+  flow.read(LINK);
+  await flow.connect();
+  let writes = 0;
+  inner.saveConfig = async () => {
+    if (++writes === 2) throw new Error('disk');
+    await save();
+  };
+  assert.deepEqual(step(await flow.signIn({ email: 'kim@example.test', password: PASSWORD })), ['save', 'not-saved']);
+  assert.equal(servers.list().selectedOrigin, 'https://office.example.test');
+  const reloaded = await setUp(t, host(), 'match', again.first.dir);
+  assert.equal(reloaded.servers.list().selectedOrigin, 'https://office.example.test');
+  assert.equal(reloaded.servers.list().servers.find((s) => s.hostId)!.user?.email, 'sam@example.test');
+  assert.ok((await stored()).includes('studio-pc'));
+});
+
+test('a long list of projects is still read', async (t) => {
+  const projects = [{ id: 'p1', name: 'Kestrel Road', note: ' '.repeat(300 * 1024) }];
+  let asked = 0;
+  const { flow } = await setUp(t, host({ '/api/sessions': async () => [200, { projects: asked++ ? projects : [] }] }));
+  flow.read(LINK);
+  await flow.connect();
+  assert.equal(((await flow.signIn({ email: 'sam@example.test', password: PASSWORD })) as { projectId: string }).projectId, 'p1');
+});

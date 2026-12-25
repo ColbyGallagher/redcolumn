@@ -93,7 +93,7 @@ interface StoredHostedServer {
   name?: string;
 }
 
-export type HostedRefusal = 'not-allowed' | 'address-in-use' | Exclude<ProbeResult, 'match'>;
+export type HostedRefusal = 'not-allowed' | 'address-in-use' | 'full' | Exclude<ProbeResult, 'match'>;
 
 export type AddHostedResult = { result: 'added'; origin: string; state: DesktopServersState } | { result: HostedRefusal };
 
@@ -154,6 +154,9 @@ const MAX_EMAIL = 320;
 const MAX_PASSWORD = 16 * 1024;
 const MAX_CHALLENGE = 128;
 const MAX_CODE = 64;
+
+/** A join can wait on a refresh, so it does not wait for ever. */
+const REFRESH_MS = 30_000;
 
 /** How long ending a session that was not kept is tried for. Nothing waits for it. */
 const END_SESSION_MS = 10_000;
@@ -669,7 +672,7 @@ export class DesktopServers {
     if (!stored) return answered;
     const live = new Set(answered.addresses.map(addressText));
     const address = live.has(addressText(stored.address)) ? stored.address : answered.address;
-    // Those that answered first, so that they are what is left if there are too many.
+    // Those that answered first (stored ones ahead), so that they are what is left if there are too many.
     const all = new Map([...answered.addresses, ...stored.addresses].map((a) => [addressText(a), a]));
     return { ...stored, address, addresses: [...all.values()].slice(0, MAX_ADDRESSES) };
   }
@@ -696,7 +699,10 @@ export class DesktopServers {
     const free = this.freeAddresses(hostId, allowed);
     if (!free.length) return { result: 'address-in-use' };
     const stored = this.activeHosted().find((h) => h.hostId === hostId);
-    const asked = [...new Map([...free, ...(stored?.addresses ?? [])].map((a) => [addressText(a), a])).values()];
+    // Those stored first, so that a link full of other addresses cannot push out one that still answers.
+    const asked = [...new Map([...(stored?.addresses ?? []), ...free].map((a) => [addressText(a), a])).values()];
+    // Said before anything is sent: an invite accepted and then not kept could not be used again.
+    if (!this.hosted.some((h) => h.hostId === hostId) && this.hosted.length >= MAX_HOSTED) return { result: 'full' };
     const found = await this.probe(asked, hostId);
     if (found.result !== 'match') return { result: found.result };
     const previous = this.hosted.find((h) => h.hostId === hostId);
@@ -1057,6 +1063,7 @@ export class DesktopServers {
           accept: 'application/json',
         },
         body: JSON.stringify({ refresh_token: stored.refreshToken }),
+        signal: AbortSignal.timeout(REFRESH_MS),
       });
     } catch {
       // Network/server unreachable: keep refresh token so we can retry when back online.

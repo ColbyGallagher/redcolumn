@@ -352,7 +352,7 @@ test('at most 32 hosted servers, though a known one can still be added again', a
   const p = await profile(t, { servers: [], hosted });
   const net = network({ 'office-pc:47321': A, 'pc-0:47321': hosted[0]!.hostId });
   const { servers, pinned } = await open(p.dir, { probe: net.probe });
-  await assert.rejects(servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] }), /too many/);
+  assert.deepEqual(await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] }), { result: 'full' });
   assert.deepEqual([pinned('office-pc'), (await p.stored()).hosted?.length], [[], 32]);
   assert.equal((await servers.addHostedServer({ hostId: hosted[0]!.hostId, addresses: ['pc-0:47321'] })).result, 'added');
 });
@@ -785,7 +785,8 @@ test('adding a server again keeps an address that still answers', async (t) => {
   await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] });
   const [entry] = (await p.stored()).hosted as { address: string; addresses: string[] }[];
   assert.equal(entry!.address, '192.168.20.5:47321');
-  assert.deepEqual(entry!.addresses, ['office-pc:47321', '192.168.20.5:47321']);
+  // Stored ones are asked, and listed, first.
+  assert.deepEqual(entry!.addresses, ['192.168.20.5:47321', 'office-pc:47321']);
 });
 
 test('a moving server goes to an address the loaded pages may connect to', async (t) => {
