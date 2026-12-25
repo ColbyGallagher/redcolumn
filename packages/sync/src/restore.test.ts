@@ -5,10 +5,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Markup } from '@nb/markup';
-import type { Actor as OpsActor } from '@nb/ops';
+import type { Actor as OpsActor, Operation } from '@nb/ops';
 import { SyncDocument, type SyncDocumentOptions } from './document.ts';
 import { FakeSyncServer } from './inProcess.ts';
 import { MemorySyncPersistence } from './persistence.ts';
+import type { ServerMessage, SyncTransport } from './types.ts';
 
 const ANN: OpsActor = { userId: 'ann', partyId: 'party-north', groupId: null };
 const BEN: OpsActor = { userId: 'ben', partyId: 'party-north', groupId: null };
@@ -259,4 +260,101 @@ test('an offline tick, and an offline change to a comment, conflict after a rest
   assert.equal(ben.doc.isTicked('m1'), true);
   assert.equal(ben.doc.get('m1')?.replies?.[0]?.text, 'Ann retyped');
   assert.deepEqual(ben.doc.sync.inbox.map((entry) => entry.reason.code), ['conflict', 'conflict']);
+});
+
+test('a saved edit resent while its first sending commits does not take the next one with it', async () => {
+  const persistence = new MemorySyncPersistence();
+  const server = new FakeSyncServer();
+  const ann = await openClient(server, ANN);
+  const ben = await openClient(server, BEN, { persistence });
+  ann.doc.add(note('m1', 'Draft'));
+  await ben.doc.disconnect();
+  ben.doc.update('m1', { text: 'One' });
+  ben.doc.update('m1', { text: 'Two' });
+  await ben.doc.destroy();
+  // As an earlier version of the app saved and first sent it: the version by its number.
+  const saved = (await persistence.load('doc-1:rev-1'))!;
+  saved.pending[0]!.basedOn = { text: 0 };
+  await persistence.save('doc-1:rev-1', saved);
+  const first = structuredClone(saved.pending[0]!);
+
+  // Both are sent before anything is answered. The server's transaction for the first sending of
+  // "One" then commits: its ack arrives, and the refusal of the renamed copy after it.
+  const inner = server.createTransport(BEN);
+  const sent: (readonly Operation[])[] = [];
+  const transport: SyncTransport = {
+    connect: (handshake) => inner.connect(handshake),
+    disconnect: () => inner.disconnect(),
+    send: (ops) => void sent.push(structuredClone(ops)),
+    onMessage: (listener) => inner.onMessage(listener),
+    onStateChange: (listener) => inner.onStateChange(listener),
+  };
+  const answers: ServerMessage['type'][] = [];
+  inner.onMessage((message) => answers.push(message.type));
+  const again = await openClient(server, BEN, { persistence, transport });
+  assert.equal(sent.length, 2);
+  inner.send([first]);
+  for (const unit of sent) inner.send(unit);
+
+  assert.deepEqual(answers, ['welcome', 'ack', 'reject', 'ack']);
+  assert.equal(serverText(server), 'Two');
+  assert.equal(again.doc.get('m1')?.text, 'Two');
+  assert.equal(again.doc.sync.pendingCount, 0);
+  assert.deepEqual(again.doc.sync.inbox, []);
+});
+
+test('an undo the server no longer has is not taken for done at the snapshot', async () => {
+  const server = new FakeSyncServer();
+  const ann = await openClient(server, ANN);
+  ann.doc.add(note('m1', 'Draft'));
+  const backup = server.backup();
+  ann.doc.update('m1', { text: 'Draft two' });
+  ann.transport.dropNextAck();
+  const undone = ann.doc.undo();
+
+  server.restore(backup);
+  await ann.doc.connect();
+
+  // The edit it takes back went with the restore, so the resent undo is refused.
+  assert.deepEqual(await undone, { ok: false, reason: 'changed' });
+});
+
+test('a saved edit based on an older number than the confirmed one stays refused', async () => {
+  const persistence = new MemorySyncPersistence();
+  const { server, ben } = await sharedText({ ben: { persistence } });
+  await ben.doc.disconnect();
+  ben.doc.update('m1', { text: 'Ben stale' });
+  await ben.doc.destroy();
+  // Saved while a later change had already overtaken it.
+  const saved = (await persistence.load('doc-1:rev-1'))!;
+  saved.pending[0]!.basedOn = { text: saved.confirmed.markups.m1!.versions.text!.v - 1 };
+  await persistence.save('doc-1:rev-1', saved);
+
+  const again = await openClient(server, BEN, { persistence });
+
+  assert.equal(serverText(server), 'Draft three');
+  assert.deepEqual(again.doc.sync.inbox.map((entry) => entry.reason.code), ['conflict']);
+});
+
+test('the test server says only which of the waiting operations it accepted', async () => {
+  const server = new FakeSyncServer();
+  const ann = await openClient(server, ANN);
+  ann.doc.add(note('m1', 'Draft'));
+  const backup = server.backup();
+  ann.doc.update('m1', { text: 'Since the backup' });
+  const [create, , since] = server.history.flatMap((event) => event.ops.map((op) => op.opId));
+  const applied = async () => {
+    const transport = server.createTransport(BEN);
+    let ids: readonly string[] | undefined;
+    transport.onMessage((message) => {
+      if (message.type === 'welcome') ids = message.snapshot?.appliedOpIds;
+    });
+    await transport.connect({ streamId: 'doc-1', cursor: null, protocol: { min: 1, max: 1 }, pendingOpIds: [since!, 'never-sent'] });
+    return ids;
+  };
+
+  assert.deepEqual(await applied(), [since]);
+  assert.notEqual(create, since);
+  server.restore(backup);
+  assert.deepEqual(await applied(), []);
 });

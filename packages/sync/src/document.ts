@@ -2351,6 +2351,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   private handleReject(msg: Extract<ServerMessage, { type: 'reject' }>): void {
     const opIdSet = new Set(msg.opIds);
     for (const id of msg.opIds) this.inFlightOpIds.delete(id);
+    // A refusal of what is already saved says nothing about it, such as of a copy resent with
+    // different content while the first sending was still being committed. What was built on it stands.
+    if (msg.opIds.every((id) => this.confirmedOpIds.has(id))) {
+      void this.flush();
+      return;
+    }
 
     const matchingPending = this.pending.filter((o) => opIdSet.has(o.opId));
     this.pending = this.pending.filter((o) => !opIdSet.has(o.opId));
