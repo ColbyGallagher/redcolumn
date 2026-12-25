@@ -1,0 +1,133 @@
+// What the controller runs on for real: the files of config.ts, the PostgreSQL package and programs,
+// and the bundled server. No Electron imports: the app passes safeStorage and its download fetch.
+// Nothing calls this yet; the screens (H3.3) will.
+import fs from 'node:fs/promises';
+import net from 'node:net';
+import path from 'node:path';
+import { connect } from 'node:tls';
+import { candidateAddresses } from './addresses';
+import { spkiPin } from './certificate';
+import { systemClock } from './clock';
+import { checkPostgres, installPostgres, POSTGRES_PACKAGE, type DownloadFetch, type PostgresComponent } from './component';
+import { acquireInstanceLock, hostPaths, loadOrCreateSecrets, readHostConfig, readSecrets, writeHostConfig, type SecretCipher } from './config';
+import type { HostParts } from './controller';
+import { choosePort, Postgres, readDatabasePort, writeDatabasePort } from './postgres';
+import { runAdminTask, serverLogWriter, startServerProcess } from './server';
+import { toolPath } from './toolPath';
+
+export interface HostPartsOptions {
+  /** %LOCALAPPDATA%. */
+  localAppData: string;
+  /** The bundled node.exe (assistantNodePath). */
+  nodePath: string;
+  /** resources/host, as scripts/build-host.mjs makes it. */
+  hostDir: string;
+  cipher: SecretCipher;
+  /** For the download: electronDownloadFetch(net.request). */
+  fetch: DownloadFetch;
+  /** Whether the firewall lets the server listen on the network (plan 4.8). Not until it says so. */
+  listenOnNetwork?: () => Promise<boolean>;
+  component?: PostgresComponent;
+  allowUrl?: (url: URL) => boolean;
+}
+
+const PROBE_LIMIT_MS = 10_000;
+
+/** `GET /readyz` on this computer. Nothing is sent before the key has been checked against the pin. */
+export function probeReady(port: number, hostId: string, signal: AbortSignal, timeoutMs = PROBE_LIMIT_MS): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error('cancelled'));
+    // Off only so that a self-signed certificate is accepted long enough to compare its key.
+    const socket = connect({ host: '127.0.0.1', port, minVersion: 'TLSv1.2', rejectUnauthorized: false });
+    let answer = '';
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      socket.destroy();
+      if (ok) resolve();
+      else reject(new Error('not ready'));
+    };
+    const abort = () => finish(false);
+    const timer = setTimeout(abort, timeoutMs);
+    signal.addEventListener('abort', abort);
+    socket.once('secureConnect', () => {
+      const certificate = socket.getPeerX509Certificate();
+      if (!certificate || spkiPin(certificate.raw) !== hostId) return finish(false);
+      socket.write(`GET /readyz HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+    });
+    socket.on('data', (chunk) => {
+      answer += chunk;
+      if (answer.includes('\r\n')) finish(answer.startsWith('HTTP/1.1 200 '));
+    });
+    socket.on('error', abort);
+    socket.on('close', abort);
+  });
+}
+
+/** Whether nothing has the port. It listens on 127.0.0.1 only: more would ask the firewall. */
+async function serverPortFree(port: number): Promise<boolean> {
+  // A program listening on every address does not stop a listener on one, on Windows.
+  const answers = await new Promise<boolean>((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port, timeout: 2000 });
+    const done = (value: boolean) => (socket.destroy(), resolve(value));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+    socket.once('timeout', () => done(true));
+  });
+  if (answers) return false;
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+  });
+}
+
+export function createHostParts(options: HostPartsOptions): HostParts {
+  const { localAppData, nodePath, hostDir, cipher, component = POSTGRES_PACKAGE } = options;
+  const paths = hostPaths(localAppData);
+  const installDir = path.join(paths.root, 'postgres');
+  const clock = systemClock;
+  const log = serverLogWriter(paths.serverLog);
+  const program = async (binDir: string, script: string) => ({ node: nodePath, script: path.join(hostDir, 'dist', script), pgBinDir: await toolPath(binDir), clock, log });
+
+  return {
+    clock,
+    paths,
+    build: component.build,
+    lock: () => acquireInstanceLock(paths),
+    readConfig: () => readHostConfig(paths),
+    writeConfig: (config) => writeHostConfig(paths, config),
+    loadOrCreateSecrets: () => loadOrCreateSecrets(paths, cipher),
+    readSecrets: () => readSecrets(paths, cipher),
+    async checkFolders() {
+      await toolPath(paths.postgresBuild(component.build));
+      await toolPath(paths.pgdata);
+    },
+    install: ({ full, signal, onProgress }) =>
+      installPostgres({ installDir, stagingDir: paths.staging, fetch: options.fetch, allowUrl: options.allowUrl, component, full, signal, onProgress }),
+    installed: () => checkPostgres(installDir, { component }).catch(() => null),
+    database: (binDir, password, port) => new Postgres({ binDir, paths, password, port }),
+    readDatabasePort: () => readDatabasePort(paths),
+    writeDatabasePort: (port) => writeDatabasePort(paths, port),
+    chooseDatabasePort: choosePort,
+    serverPortFree,
+    async postmasterPid() {
+      const text = await fs.readFile(path.join(paths.pgdata, 'postmaster.pid'), 'utf8').catch(() => '');
+      const pid = Number(text.split('\n')[0]);
+      return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+    },
+    processAlive(pid) {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code === 'EPERM';
+      }
+    },
+    startServer: async (binDir, settings, tls) => startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls }),
+    runAdmin: async (binDir, request, { signal, timeoutMs }) =>
+      runAdminTask({ ...(await program(binDir, 'host-admin.mjs')), request, signal, timeoutMs }),
+    probe: probeReady,
+    network: async () => ({ candidates: candidateAddresses(), listen: (await options.listenOnNetwork?.()) ?? false }),
+  };
+}
