@@ -7,6 +7,7 @@ import { defaultIo } from './backup-io';
 import { faultyIo, RECOVERY_KEY, sha } from '../../test/backup-helpers';
 import { BACKUP_KEY, fakeDump, ready, request } from '../../test/backup-runner-helpers';
 import { RunnerError } from './backup-reason';
+import { verifyBackups } from './backup-read';
 import { openRepository } from './backup-repo';
 import { savedStatus } from './backup-runner';
 import { stateStore } from './backup-state';
@@ -155,5 +156,92 @@ describe('choosing a folder where there are backups already', () => {
     await assert.rejects(runner.backUp(request({ expectedFolder: elsewhere })), mismatch);
     await assert.rejects(savedStatus(stateStore(paths.stateFile), elsewhere), mismatch);
     assert.equal((await runner.status(BACKUP_KEY, repoDir)).folder, repoDir);
+  });
+});
+
+describe('damage that no backup needs any more', () => {
+  const day1 = 'Fictional dump of day one';
+  const oneADay = { keepDaily: 1, keepWeekly: 0 };
+
+  /** Backups whose dumps the test names, and the object of one dump, to damage. */
+  async function dumps(t: Parameters<typeof ready>[0]) {
+    let text = day1;
+    const set = await ready(t, { dump: (dumpRequest) => fakeDump(() => text)(dumpRequest) });
+    const repo = await openRepository(set.repoDir, BACKUP_KEY);
+    const object = repo.keys.objectName(Buffer.from(sha(day1), 'hex'));
+    const path = join(set.repoDir, 'objects', object.slice(0, 2), object);
+    const damage = async () => {
+      const bytes = await readFile(path);
+      bytes[bytes.length - 1]! ^= 1;
+      await writeFile(path, bytes);
+    };
+    return { ...set, repo, object, path, damage, next: (dump: string) => (text = dump) };
+  }
+
+  test('is not reported once a person removes the backup, and its object is written again when needed', async (t) => {
+    const { runner, repo, object, path, damage, next, state, day } = await dumps(t);
+    const { name } = await runner.backUp(manual());
+    await damage();
+    await runner.verify(BACKUP_KEY);
+    day(2);
+    next('dump of day two');
+    assert.equal((await runner.backUp(manual())).status.damaged, 1);
+
+    assert.equal((await runner.remove(BACKUP_KEY, name)).damaged, 0);
+    day(3);
+    assert.equal((await runner.backUp(manual())).status.damaged, 0);
+    // The bad file is still there, so it is still to be written again.
+    assert.deepEqual((await state()).damaged, [object]);
+    day(4);
+    next(day1);
+    const { name: again, status } = await runner.backUp(manual());
+    assert.equal(status.damaged, 0);
+    assert.deepEqual((await state()).damaged, []);
+    assert.ok(await readFile(path));
+    assert.deepEqual((await verifyBackups(repo, [again])).backups, [{ name: again, problem: null }]);
+  });
+
+  test('is not reported when retention removed its backup before the damage was found', async (t) => {
+    const { runner, damage, next, object, state, day } = await dumps(t);
+    await runner.backUp(manual());
+    await damage();
+    next('dump of day two');
+    // Until the daily check, which reads what is in the folder, has been round to it.
+    for (let n = 2; n <= 28 && !(await state()).damaged.includes(object); n++) {
+      day(n);
+      assert.equal((await runner.backUp(request({ retention: oneADay }))).status.damaged, 0, `day ${n}`);
+    }
+    assert.deepEqual((await state()).damaged, [object]);
+    assert.equal((await runner.status()).damaged, 0);
+  });
+
+  test('is forgotten once the object is gone too, and not before', async (t) => {
+    const { runner, path, damage, next, object, state, day } = await dumps(t);
+    const { name } = await runner.backUp(manual());
+    await damage();
+    await runner.verify(BACKUP_KEY);
+    day(2);
+    next('dump of day two');
+    await runner.backUp(manual());
+    await rm(path);
+    // Needed still: gone is damage too.
+    day(3);
+    assert.equal((await runner.backUp(manual())).status.damaged, 1);
+    assert.deepEqual((await state()).damaged, [object]);
+    await runner.remove(BACKUP_KEY, name);
+    assert.deepEqual((await state()).damaged, []);
+  });
+
+  test('counts while a backup that cannot be read may need it', async (t) => {
+    const { runner, repoDir, damage, next, day } = await dumps(t);
+    const { name } = await runner.backUp(manual());
+    await damage();
+    await runner.verify(BACKUP_KEY);
+    day(2);
+    next('dump of day two');
+    const { name: other } = await runner.backUp(manual());
+    await writeFile(join(repoDir, 'snapshots', other), 'not readable');
+    assert.equal((await runner.remove(BACKUP_KEY, name)).damaged, 1);
+    assert.equal((await runner.remove(BACKUP_KEY, other)).damaged, 0);
   });
 });

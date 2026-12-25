@@ -10,12 +10,12 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { Dump } from './backup-dump';
 import { BackupError } from './backup-error';
 import { parseRepoFile, unwrapBackupKey } from './backup-format';
-import { defaultIo, type BackupIo } from './backup-io';
+import { defaultIo, lstatOrNull, type BackupIo } from './backup-io';
 import { isSnapshotName, type BackupKind } from './backup-manifest';
-import { DEFAULT_RETENTION, pruneBackups, removeLeftovers, removeSnapshot } from './backup-prune';
+import { DEFAULT_RETENTION, neededObjects, pruneBackups, removeLeftovers, removeSnapshot } from './backup-prune';
 import { isWithin, listBackups, snapshotEntries, verifyBackups, type BackupInfo, type VerifyResult } from './backup-read';
 import { explainReason, reasonOf, RunnerError, type Reason } from './backup-reason';
-import { checkRepo, createRepository, findRepositories, openRepository, type BackupRepo } from './backup-repo';
+import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, type BackupRepo } from './backup-repo';
 import { verifyShare } from './backup-rotate';
 import { emptyState, reconcile, stateStore, type BackupState, type StateStore } from './backup-state';
 import { writeBackup, type WriteOptions } from './backup-write';
@@ -110,7 +110,7 @@ export interface BackupStatus {
   cleanupError: Reason | null;
   cleanupFailures: number;
   checkFailures: number;
-  /** Stored files of the backup folder that a check found damaged or gone, and no backup has put right. */
+  /** Stored files that a backup needs, which a check found damaged or gone and no backup has put right. */
   damaged: number;
   /** Why the folder could not be read just now. */
   folderProblem: Reason | null;
@@ -135,7 +135,7 @@ export const statusOfState = (state: BackupState, folderProblem: Reason | null =
   cleanupError: state.cleanupError,
   cleanupFailures: state.cleanupFailures,
   checkFailures: state.checkFailures,
-  damaged: state.damaged.length,
+  damaged: without(state.damaged, state.unneeded).length,
   folderProblem,
   unknown: state.unknown,
   missing: state.missing,
@@ -191,6 +191,25 @@ export class BackupRunner {
     this.writer = createHash('sha256').update(JSON.stringify([hostname(), resolve(deps.paths.dataDir)])).digest('hex').slice(0, 16);
   }
 
+  /**
+   * Looks which of the damaged objects a backup still needs. One that none needs is not reported, and is
+   * forgotten only once its file has gone as well: a later backup with the same content would else trust it.
+   */
+  private async settleDamaged(repo: BackupRepo) {
+    const { damaged } = this.state;
+    if (damaged.length === 0) return;
+    const needed = await neededObjects(repo, new Set(damaged));
+    const unneeded: string[] = [];
+    const gone: string[] = [];
+    for (const object of damaged.filter((name) => !needed.has(name))) {
+      const there = await lstatOrNull(this.io, join(objectFolder(repo, object), object));
+      (there ? unneeded : gone).push(object);
+    }
+    // A drive pulled out looks like every object gone.
+    await checkRepo(repo);
+    await this.save({ damaged: without(damaged, gone), unneeded });
+  }
+
   /** For when the process starts: a run that ended it can have left a dump, which is not encrypted. */
   clearStaging(): Promise<void> {
     return (this.swept = this.removeStaging());
@@ -211,6 +230,8 @@ export class BackupRunner {
 
   private async save(changes: Partial<BackupState>) {
     const next = { ...this.state, ...changes };
+    // One that is found again later is reported until it has been looked for.
+    next.unneeded = next.unneeded.filter((object) => next.damaged.includes(object));
     await this.store.save(next);
     this.state = next;
   }
@@ -472,6 +493,8 @@ export class BackupRunner {
         await this.save({ checkFailures: this.state.checkFailures + 1 });
       }
     }
+    // After both: the one removes backups, and the other finds damage, also in what none needs.
+    await this.settleDamaged(repo).catch(async (err) => (failed ??= await this.explain(err, repo.dir)));
     await this.save({ cleanupError: failed });
   }
 
@@ -509,6 +532,7 @@ export class BackupRunner {
         const good = new Set<string>();
         const result = await verifyBackups(repo, undefined, signal, (object) => good.add(object));
         await this.save({ damaged: union(without(this.state.damaged, [...good]), [...result.damaged, ...result.missing]) });
+        await this.settleDamaged(repo);
         return result;
       }),
     );
@@ -541,6 +565,8 @@ export class BackupRunner {
       this.withRepo(backupKey, async (repo) => {
         await this.save({ removing: [name] });
         await removeSnapshot(repo, name);
+        // The backup is removed by now: what cannot be settled here is at the next backup.
+        await this.settleDamaged(repo).catch(() => undefined);
         const rest = (list: string[]) => without(list, [name]);
         await this.save({
           removing: [],

@@ -222,7 +222,8 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     for (const object of rewrite ?? []) {
       if (wanted.has(object)) continue;
       const there = await lstatOrNull(repo.io, join(objectFolder(repo, object), object));
-      if (!there || (await isGood(repo, { object, size: PART_BYTES }, signal))) cleared.push(object);
+      // One that has gone may still be needed by an earlier backup, which the host finds out.
+      if (there && (await isGood(repo, { object, size: PART_BYTES }, signal))) cleared.push(object);
     }
 
     const now = options.now?.() ?? new Date();

@@ -23,6 +23,8 @@ export interface BackupState {
   removing: string[];
   /** Objects a check found damaged: the next backup writes them again. */
   damaged: string[];
+  /** Those of them that no backup needed when last looked: kept to be written again, and not reported. */
+  unneeded: string[];
   /** The object folder the daily check reads next. */
   checkFrom: number;
   /** Found in the folder but not made here, and made here but gone. Only a person's decision clears them. */
@@ -53,6 +55,7 @@ export const emptyState = (): BackupState => ({
   known: [],
   removing: [],
   damaged: [],
+  unneeded: [],
   checkFrom: 0,
   unknown: [],
   missing: [],
@@ -82,6 +85,8 @@ const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => bool
   known: isTexts,
   removing: isTexts,
   damaged: isTexts,
+  // Absent in a file from before it.
+  unneeded: (v) => v === undefined || isTexts(v),
   checkFrom: isCount,
   unknown: isTexts,
   missing: isTexts,
@@ -109,7 +114,7 @@ export function parseState(text: string): BackupState {
   if (!isRecord(raw) || raw.version !== 1) throw new RunnerError('state_unreadable', 'data');
   const state = raw as Record<string, unknown>;
   if (!Object.entries(CHECKS).every(([name, check]) => check(state[name]))) throw new RunnerError('state_unreadable', 'data');
-  return { running: false, ...state } as unknown as BackupState;
+  return { running: false, unneeded: [], ...state } as unknown as BackupState;
 }
 
 export interface StateStore {

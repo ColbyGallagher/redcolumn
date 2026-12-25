@@ -410,12 +410,12 @@ test('an object listed as damaged that reads back well is not written again', as
   assert.ok(before.equals(await readFile(path)));
 });
 
-test('a listed object that the backup does not need is forgotten when it is good or gone', async (t) => {
+test('a listed object that the backup does not need is forgotten only when it is good', async (t) => {
   const { source, repo, object, path } = await stored(t);
   await makeSource(source, 'dump of day two', {});
   const gone = 'ab'.repeat(32);
   const second = await writeBackup(repo, { ...options(source), rewrite: new Set([object, gone]) });
-  assert.deepEqual(second.rewritten.sort(), [gone, object].sort());
+  assert.deepEqual(second.rewritten, [object]);
 
   const flipped = await readFile(path);
   flipped[60]! ^= 1;

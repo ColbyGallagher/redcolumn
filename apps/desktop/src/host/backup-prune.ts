@@ -117,6 +117,32 @@ export function removeLeftovers(repo: BackupRepo, before: number): Promise<void>
   });
 }
 
+/**
+ * Which of these objects some backup in the folder needs. While there is a backup that cannot be read, all
+ * of them.
+ */
+export async function neededObjects(repo: BackupRepo, objects: ReadonlySet<string>): Promise<Set<string>> {
+  const folder = join(repo.dir, SNAPSHOTS);
+  const needed = new Set<string>();
+  for (const entry of await snapshotEntries(repo)) {
+    if (TEMPORARY.test(entry)) continue;
+    try {
+      const info = await lstatOrNull(repo.io, join(folder, entry));
+      if (info?.isDirectory()) return new Set(objects);
+      if (isSnapshotName(entry)) {
+        const { snapshot } = await readSnapshot(repo, entry);
+        for (const { object } of partsOf(snapshot)) if (objects.has(object)) needed.add(object);
+      } else if (info?.isFile() && hasMagic(await startOf(repo, join(folder, entry)))) {
+        return new Set(objects);
+      }
+    } catch (err) {
+      await fileProblem(repo, err);
+      return new Set(objects);
+    }
+  }
+  return needed;
+}
+
 /** Whether this file opens with our key under this name. Only then is it ours to delete. */
 async function isOurs(repo: BackupRepo, name: string, path: string): Promise<boolean> {
   try {
