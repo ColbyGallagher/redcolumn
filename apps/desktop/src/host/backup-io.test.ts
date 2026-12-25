@@ -63,3 +63,11 @@ test('a file is whole or not there, and a parent that has gone is not made again
   await symlink(join(root, 'elsewhere'), join(root, 'link'), 'junction');
   await assert.rejects(ensureFolder(defaultIo, join(root, 'link')), code('folder_not_ours'));
 });
+
+test('a folder that is gone as soon as it is made is the drive, not something in the way', async (t) => {
+  const path = join(tempFolder(t), 'objects');
+  const io = faultyIo((op) => {
+    if (op === 'lstat') throw errno('ENOENT');
+  });
+  await assert.rejects(ensureFolder(io, path), { code: 'folder_unreachable' });
+});

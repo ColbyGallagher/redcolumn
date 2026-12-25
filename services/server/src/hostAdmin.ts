@@ -46,6 +46,8 @@ const execPgRestore: PgRestoreExecutor = (databaseUrl, dumpFile, options) =>
 export type HostAdminRequest =
   | { task: 'createAdmin'; databaseUrl: string; email: string; name: string; password: string }
   | { task: 'backup'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string }
+  /** `backup` without copying the stored files: the manifest lists them where they are. */
+  | { task: 'backupInPlace'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string }
   | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir: string }
   | { task: 'verify'; databaseUrl: string; blobDir: string }
   | { task: 'migrationStatus'; databaseUrl: string };
@@ -56,7 +58,7 @@ export type MigrationState = 'current' | 'pending' | 'newer' | 'mismatched';
 
 export type HostAdminSuccess =
   | { ok: true; task: 'createAdmin'; userId: string; email: string }
-  | { ok: true; task: 'backup'; schemaVersion: string | null; blobCount: number }
+  | { ok: true; task: 'backup' | 'backupInPlace'; schemaVersion: string | null; blobCount: number }
   | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[] }
   | { ok: true; task: 'verify' }
   | {
@@ -86,6 +88,8 @@ export type HostAdminErrorCode =
   | 'backup_newer'
   | 'pg_tools_unavailable'
   | 'backup_failed'
+  /** A file the database lists is missing from the blob folder, or is damaged. */
+  | 'files_missing'
   | 'restore_failed'
   | 'verification_failed'
   | 'internal_error';
@@ -168,6 +172,7 @@ const isPassword: FieldCheck = (value) => value.length >= 8;
 const FIELDS: Record<HostAdminTask, Record<string, FieldCheck>> = {
   createAdmin: { databaseUrl: isDatabaseUrl, email: isEmail, name: isName, password: isPassword },
   backup: { databaseUrl: isDatabaseUrl, blobDir: isPath, outDir: isPath, pgBinDir: isPath },
+  backupInPlace: { databaseUrl: isDatabaseUrl, blobDir: isPath, outDir: isPath, pgBinDir: isPath },
   restore: { databaseUrl: isDatabaseUrl, blobDir: isPath, fromDir: isPath, pgBinDir: isPath },
   verify: { databaseUrl: isDatabaseUrl, blobDir: isPath },
   migrationStatus: { databaseUrl: isDatabaseUrl },
@@ -239,7 +244,7 @@ function classify(task: HostAdminTask, err: unknown): HostAdminErrorCode {
   if (code === 'ENOSPC' || (typeof stderr === 'string' && stderr.includes('No space left on device'))) return 'disk_full';
   if (typeof code === 'string' && FOLDER_ERRORS.has(code)) return 'folder_unusable';
   if (task === 'createAdmin' && code === '23505') return 'user_exists';
-  if (task === 'backup') return 'backup_failed';
+  if (task === 'backup' || task === 'backupInPlace') return 'backup_failed';
   if (task === 'restore') return 'restore_failed';
   return 'internal_error';
 }
@@ -288,7 +293,8 @@ async function runTask(
       const user = await createLocalUser(db, { email, name, password, role: 'admin' });
       return { ok: true, task: request.task, userId: user.id, email: user.email };
     }
-    case 'backup': {
+    case 'backup':
+    case 'backupInPlace': {
       const { databaseUrl, blobDir, outDir, pgBinDir } = request;
       const manifest = await runBackup({
         databaseUrl,
@@ -297,6 +303,7 @@ async function runTask(
         outDir,
         pgBinDir,
         execPgDump: tools.execPgDump ?? execPgDump,
+        copyBlobs: request.task === 'backup',
       });
       return {
         ok: true,
