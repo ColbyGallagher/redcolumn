@@ -23142,11 +23142,11 @@ msgstr "Não foi possível remover o servidor."
 msgid "Could not sign out."
 msgstr "Não foi possível terminar a sessão."
 
-#: apps/web/src/connect/ServersPrefs.tsx
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerSwitch.tsx
 msgid "Could not switch server."
 msgstr "Não foi possível mudar de servidor."
 
-#: apps/web/src/connect/ServersPrefs.tsx
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerSwitch.tsx
 msgid "Disconnect"
 msgstr "Desligar"
 
@@ -28547,6 +28547,10 @@ msgstr "Ainda não há projetos nem sessões de revisão."
 #: apps/web/src/review/ServerProjects.tsx
 msgid "Server projects"
 msgstr "Projetos do servidor"
+
+#: apps/web/src/review/ServerSwitch.tsx
+msgid "Connect to {server}"
+msgstr ""
 
 #: apps/web/src/review/ServerViewTabs.tsx
 msgid "Close {name}"

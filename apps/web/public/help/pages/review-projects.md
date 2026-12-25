@@ -14,6 +14,7 @@ If your organisation runs its own redcolumn server, you can review drawings toge
 This is for the desktop app. You need redcolumn installed and to be on the same network as the computer that hosts the workspace.
 
 1. Open the invite link you were sent, or choose {{File > Join a Shared Workspace…}} and paste the link.
+   With a server already chosen, the button is at the foot of the Projects panel. While that server cannot be reached, your other servers and **Disconnect** are there too.
 2. Click **Join**. Nothing is sent to the other computer before you do.
 3. Check the project you were invited to, then enter your name, email and password. If you already have an account there, sign in to it instead.
 4. If redcolumn asks you to reload, save any open documents and click **Reload to finish**. The project then opens.

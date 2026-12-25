@@ -146,6 +146,10 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
     // Sooner than the page's own next try, which is 15 seconds after the last.
     await expect(page.getByRole('button', { name: 'Reconnect' })).toHaveCount(0, { timeout: 5_000 });
     await shot(page, 'host-5-reconnected');
+    // With a server chosen, the panel still leads to joining another and to hosting.
+    const panel = page.locator('.panel.side');
+    await expect(panel.getByRole('button', { name: 'Join a Shared Workspace…' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Host on This Computer…' })).toBeVisible();
   } finally {
     await guest?.close();
     await host?.close();
