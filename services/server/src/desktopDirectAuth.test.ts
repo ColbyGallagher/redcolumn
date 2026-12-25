@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { buildServer, type ServerInstance } from './app.ts';
+import { createHostIdentity, type HostIdentity } from './hostIdentity.ts';
 import { createLocalUser, type UserProfile } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
@@ -86,7 +87,7 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
 
   const boot = (
     env: Record<string, string> = {},
-    sinks: { notifications?: InMemoryNotificationSink; emailTransport?: InMemoryEmailTransport } = {},
+    sinks: { notifications?: InMemoryNotificationSink; emailTransport?: InMemoryEmailTransport; hostIdentity?: () => HostIdentity | null } = {},
   ) => {
     const config = loadConfig({
       DATABASE_URL: DATABASE_URL!,
@@ -174,6 +175,21 @@ describe('direct desktop sign-in on Postgres', { skip: !DATABASE_URL }, () => {
       accepted_at: Date | null;
       accepted_by: string | null;
     };
+
+  describe('what a hosted server says about itself', () => {
+    it('is in /config.json only when the app that started it gave it, as it is now', async () => {
+      const identity = createHostIdentity();
+      const env = boot({}, { hostIdentity: identity.get });
+      const plain = (await boot().get('/config.json')).body;
+      // Nothing given yet: the answer is the same, byte for byte, as with no hosting at all.
+      assert.equal((await env.get('/config.json')).body, plain);
+      const given = { id: 'k'.repeat(43), name: 'Studio PC', addresses: ['studio-pc:47321'] };
+      identity.set(given);
+      assert.deepEqual((await env.get('/config.json')).json().host, given);
+      identity.set({ ...given, addresses: ['192.168.1.20:47321'] });
+      assert.deepEqual((await env.get('/config.json')).json().host.addresses, ['192.168.1.20:47321']);
+    });
+  });
 
   describe('when it is off', () => {
     it('has none of the routes, whatever is sent, and /config.json does not offer them', async () => {

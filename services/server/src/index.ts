@@ -15,6 +15,7 @@ export * from './broadcaster.ts';
 export * from './cli.ts';
 export * from './config.ts';
 export * from './db.ts';
+export * from './hostIdentity.ts';
 export * from './logger.ts';
 export * from './migrate.ts';
 export * from './oidc.ts';
@@ -27,7 +28,7 @@ export * from './ws.ts';
 
 export async function startServer(
   env: NodeJS.ProcessEnv = process.env,
-  overrides: Pick<BuildServerOptions, 'blobStore' | 'pdfReading'> = {},
+  overrides: Pick<BuildServerOptions, 'blobStore' | 'pdfReading' | 'hostIdentity'> = {},
 ): Promise<{ stop: () => Promise<void>; address: string }> {
   const config = loadConfig(env);
   const logger = createLogger(config.logLevel);
