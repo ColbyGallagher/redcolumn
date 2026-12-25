@@ -1,9 +1,7 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ServerWorkspace } from '../review/serverWorkspace';
-import { normalizeMfaCode } from './accountSecurity';
-import { describeAuthError, describeOidcError } from './authErrors';
-import { MfaRequiredError, ServerClientError } from './client';
+import { describeOidcError } from './authErrors';
 import {
   buildOidcStartUrl,
   clearOidcErrorFromUrl,
@@ -11,6 +9,7 @@ import {
   type AuthProviderInfo,
 } from './config';
 import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
+import { submitSignIn, type SignInClient } from './signInStep';
 import './connect.css';
 
 export interface SignInFormProps {
@@ -23,6 +22,11 @@ export interface SignInFormProps {
   autoFocus?: boolean;
   /** Called when the server accepts the sign-in, just before the app is told. */
   onSigningIn?: () => void;
+  /** Where the two steps are sent. Default: the server's own API. */
+  client?: SignInClient;
+  /** Empties Password after a sign-in that failed, as well as after one that did not. */
+  clearPasswordOnError?: boolean;
+  onError?: (error: unknown) => void;
 }
 
 /** Email and password, then a code from the authenticator app when the account has one. */
@@ -32,6 +36,9 @@ export function SignInForm({
   localAuth = true,
   autoFocus = false,
   onSigningIn,
+  client = workspace.client,
+  clearPasswordOnError = false,
+  onError,
 }: SignInFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -50,6 +57,14 @@ export function SignInForm({
     clearOidcErrorFromUrl();
   }, []);
 
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const codeInput = useRef<HTMLInputElement>(null);
+  /** Counts the times the cursor has to be put back: the button that had it is disabled or gone. */
+  const [refocus, setRefocus] = useState(0);
+  useEffect(() => {
+    if (refocus) (codeInput.current ?? passwordInput.current)?.focus();
+  }, [refocus]);
+
   const oidcProviders = authProviders.filter((p) => p.kind === 'oidc');
 
   const startOidcSignIn = () => {
@@ -63,6 +78,7 @@ export function SignInForm({
     setCode('');
     setCodeMode('authenticator');
     setError(null);
+    setRefocus((n) => n + 1);
   };
 
   const finish = (user: Parameters<typeof workspace.signedIn>[0]) => {
@@ -74,36 +90,34 @@ export function SignInForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
     setSubmitting(true);
-    try {
-      if (challengeToken) {
-        finish(await workspace.client.verifyMfa(challengeToken, normalizeMfaCode(code, codeMode)));
-      } else {
-        finish(await workspace.client.login(email.trim(), password));
+    const step = await submitSignIn(client, { email, password, challengeToken, code, codeMode });
+    if (step.kind === 'signed-in') {
+      finish(step.user);
+    } else if (step.kind === 'code') {
+      setPassword('');
+      setChallengeToken(step.challengeToken);
+    } else {
+      setError(step.message);
+      if (clearPasswordOnError) setPassword('');
+      // A challenge that is spent or expired cannot be tried again: start over from the password.
+      if (step.restart) {
+        setChallengeToken(null);
+        setCode('');
       }
-    } catch (err) {
-      if (err instanceof MfaRequiredError) {
-        setPassword('');
-        setChallengeToken(err.challengeToken);
-      } else {
-        setError(describeAuthError(err));
-        // A challenge that is spent or expired cannot be tried again: start over from the password.
-        if (challengeToken && err instanceof ServerClientError && err.code === 'invalid_challenge') {
-          setChallengeToken(null);
-          setCode('');
-        }
-      }
-    } finally {
-      setSubmitting(false);
+      onError?.(step.error);
+      setRefocus((n) => n + 1);
     }
+    setSubmitting(false);
   };
 
   if (challengeToken) {
     return (
       <form className="connect-form" onSubmit={submit}>
         <p className="connect-muted">{msg('Two-factor authentication is on for this account.')}</p>
-        <MfaCodeField mode={codeMode} onModeChange={setCodeMode} value={code} onChange={setCode} />
+        <MfaCodeField inputRef={codeInput} mode={codeMode} onModeChange={setCodeMode} value={code} onChange={setCode} />
 
         {error && (
           <div className="connect-error" role="alert">
@@ -155,7 +169,7 @@ export function SignInForm({
           </label>
           <label className="connect-field">
             <span>{msg('Password')}</span>
-            <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input ref={passwordInput} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
 
           {error && (

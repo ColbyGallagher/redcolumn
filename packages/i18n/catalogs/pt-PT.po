@@ -1558,7 +1558,7 @@ msgstr "Vista anterior"
 msgid "Project changes are being sent"
 msgstr "As alterações do projeto estão a ser enviadas"
 
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx apps/web/src/review/ProjectsOverview.tsx
+#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectsOverview.tsx
 msgid "Projects"
 msgstr "Projetos"
 
@@ -22926,7 +22926,7 @@ msgstr "Iniciar sessão no redcolumn"
 msgid "Sign in with your existing password to accept this invitation."
 msgstr "Inicie sessão com a sua palavra-passe existente para aceitar este convite."
 
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/SignInPrompt.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/authErrors.ts apps/web/src/review/SignInPrompt.tsx
 msgid "Sign-in failed."
 msgstr "Falha no início de sessão."
 
@@ -22981,6 +22981,10 @@ msgstr ""
 #: apps/web/src/connect/ServersPrefs.tsx
 msgid "Add server"
 msgstr "Adicionar servidor"
+
+#: apps/web/src/connect/ServersPrefs.tsx
+msgid "Close Preferences, open the {projects} panel and choose {signIn}."
+msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
 msgid "Connect to a redcolumn review server to access shared projects and live markups. Local PDFs continue to work with no account."
@@ -23094,6 +23098,14 @@ msgstr ""
 msgid "An account with this email already exists. Sign in to accept the invitation."
 msgstr "Já existe uma conta com este e-mail. Inicie sessão para aceitar o convite."
 
+#: apps/web/src/connect/authErrors.ts
+msgid "Another computer answered at this address, so nothing was sent to it. Ask the person hosting for a new link."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "Could not reach that computer. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
+msgstr ""
+
 #: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr "Não foi possível contactar o servidor. Verifique a ligação e tente novamente."
@@ -23147,8 +23159,16 @@ msgid "That code was not accepted. Check the code and try again."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
+msgid "The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here."
+msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
 msgid "The server did not confirm the sign-out, so this browser may still be signed in to it. When the server can be reached, choose Refresh and sign out again."
 msgstr "O servidor não confirmou o fim da sessão, pelo que este navegador ainda pode ter sessão iniciada nele. Quando for possível contactar o servidor, escolha Atualizar e termine a sessão novamente."
+
+#: apps/web/src/connect/authErrors.ts
+msgid "The sign-in was interrupted. Try again."
+msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
 msgid "This account cannot be linked automatically. Sign in with your password instead."

@@ -219,7 +219,11 @@ export async function loadDesktopServerConfig(
           mode: 'server',
           origin: base(),
           version: data.version,
-          auth: { local: (data.auth as { local: boolean }).local },
+          auth: {
+            local: (data.auth as { local: boolean }).local,
+            // Heeded from a hosted server only: any other signs in through the browser, whatever it says.
+            ...(address.relocate && (data.auth as { desktopDirect?: unknown }).desktopDirect === true ? { desktopDirect: true } : {}),
+          },
         };
       }
     }
@@ -232,6 +236,21 @@ export async function loadDesktopServerConfig(
     version: '',
     auth: { local: true },
   };
+}
+
+/**
+ * What `load` answers for the server the window is on now, or null if it is on another by then,
+ * whether it answered or failed.
+ */
+export async function unlessServerChanged<T>(workspace: { readonly storageKey: string }, load: () => Promise<T>): Promise<T | null> {
+  const server = workspace.storageKey;
+  try {
+    const value = await load();
+    return workspace.storageKey === server ? value : null;
+  } catch (err) {
+    if (workspace.storageKey === server) throw err;
+    return null;
+  }
 }
 
 /** Resolves the initial desktop `AppConfig` from the main process's selected server. */
