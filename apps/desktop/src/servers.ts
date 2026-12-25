@@ -65,6 +65,7 @@ export interface DesktopServersOptions {
   listen?: typeof listenForCode;
   now?: () => number;
   deviceName?: string;
+  refreshTimeoutMs?: number;
 }
 
 /** A workspace hosted on someone's computer, identified by its key and not by its address. */
@@ -154,6 +155,11 @@ export function parseHostedServers(value: unknown): HostedServer[] {
   return out;
 }
 
+/** How long a refresh, or telling the server of a sign-out, is given before it counts as unanswered. */
+const REFRESH_TIMEOUT_MS = 30_000;
+/** What a redcolumn server answers when the refresh token is no longer good. */
+const REFUSALS = new Set(['invalid_grant', 'token_reused']);
+
 const ENC_PREFIX = Buffer.from('enc:');
 /** Refresh proactively when less than 60 seconds remain on the 15-minute access token. */
 const ACCESS_REFRESH_LEEWAY_MS = 60_000;
@@ -211,6 +217,7 @@ export class DesktopServers {
   private readonly listen: typeof listenForCode;
   private readonly now: () => number;
   private readonly deviceName: string;
+  private readonly refreshTimeoutMs: number;
 
   private userServers: string[] = [];
   /** As stored. activeHosted() is what may be used. */
@@ -241,6 +248,7 @@ export class DesktopServers {
     this.listen = options.listen ?? listenForCode;
     this.now = options.now ?? Date.now;
     this.deviceName = options.deviceName ?? os.hostname();
+    this.refreshTimeoutMs = options.refreshTimeoutMs ?? REFRESH_TIMEOUT_MS;
   }
 
   async load(): Promise<void> {
@@ -649,7 +657,8 @@ export class DesktopServers {
   /**
    * Returns a valid short-lived Bearer access token for the server `name`, transparently refreshing
    * via the stored refresh token when expired or when `forceRefresh` is true.
-   * Returns `null` when signed out or when the refresh token is no longer valid.
+   * Returns `null` when signed out or when the server refuses the refresh token, and rejects when
+   * the server gave no answer: the sign-in is kept, to be tried again.
    */
   async getAccessToken(
     name: string,
@@ -685,12 +694,11 @@ export class DesktopServers {
       return null;
     }
     /*
-     * No answer, or one that says nothing about the sign-in. For a hosted server that is an error
-     * and not null, which the page takes to mean signed out: it may only have moved.
+     * No answer, or one that says nothing about the sign-in. That is an error and not null, which
+     * the page takes to mean signed out.
      */
-    const noAnswer = () => {
-      if (hostIdIn(key)) throw new Error('The server cannot be reached.');
-      return null;
+    const noAnswer = (): never => {
+      throw new Error('The server cannot be reached.');
     };
 
     const refreshUrl = new URL('/api/auth/desktop/refresh', origin).href;
@@ -703,13 +711,17 @@ export class DesktopServers {
           accept: 'application/json',
         },
         body: JSON.stringify({ refresh_token: stored.refreshToken }),
+        signal: AbortSignal.timeout(this.refreshTimeoutMs),
       });
     } catch {
       // Network/server unreachable: keep refresh token so we can retry when back online.
       return noAnswer();
     }
 
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (res.status === 401 || res.status === 400 || res.status === 403) {
+      // A proxy or a network's sign-in page can answer with these too.
+      if (typeof body?.error !== 'string' || !REFUSALS.has(body.error)) return noAnswer();
       if (this.refreshTokens.get(key)?.refreshToken === stored.refreshToken) {
         this.refreshTokens.delete(key);
         this.accessTokens.delete(key);
@@ -722,7 +734,6 @@ export class DesktopServers {
       return noAnswer();
     }
 
-    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     // Cut off or not what was asked for, as from a connection that was lost partway.
     if (!body) return noAnswer();
     const accessToken = typeof body.access_token === 'string' ? body.access_token : '';
@@ -771,6 +782,7 @@ export class DesktopServers {
         method: 'POST',
         headers,
         body: JSON.stringify(stored ? { refresh_token: stored.refreshToken } : {}),
+        signal: AbortSignal.timeout(this.refreshTimeoutMs),
       });
     } catch {
       // Best-effort revocation; local tokens are already cleared.
