@@ -56,7 +56,7 @@ export function settleDraftsBeforeSignOut(workspace: ServerWorkspace): Promise<b
 async function askAndSettle(workspace: ServerWorkspace): Promise<boolean> {
   const { user } = workspace.getSnapshot();
   if (!user) return true;
-  const noted = unissuedDraftsOfPerson({ origin: workspace.origin, userId: user.id });
+  const noted = unissuedDraftsOfPerson({ origin: workspace.storageKey, userId: user.id });
   if (!noted.length) return true;
   // A note can outlast its file, when the file was removed from the library.
   const kept = new Set((await listFiles()).map((f) => f.id));

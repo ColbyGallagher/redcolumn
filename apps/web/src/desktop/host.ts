@@ -219,6 +219,8 @@ export interface DesktopServerUser {
 
 export interface DesktopServerInfo {
   origin: string;
+  /** Set for a hosted server, whose address and so `origin` can change. */
+  hostId: string | null;
   preset: boolean;
   signedIn: boolean;
   user: DesktopServerUser | null;
@@ -240,14 +242,20 @@ export interface DesktopAccessTokenResult {
   user: DesktopServerUser;
 }
 
+/**
+ * Apart from `add`, `server` names one: an ordinary server by its origin, and a hosted one by
+ * `host:<hostId>` (`storageKeyOf` in connect/serverAddress.ts). An address of a hosted one is refused.
+ */
 export interface DesktopServersBridge {
   list(): Promise<DesktopServersState>;
   add(origin: string): Promise<DesktopServersState>;
-  remove(origin: string): Promise<DesktopServersState>;
-  select(origin: string | null): Promise<DesktopServersState>;
-  signIn(origin: string): Promise<{ origin: string; user: DesktopServerUser }>;
-  signOut(origin: string): Promise<void>;
-  accessToken(origin: string, forceRefresh?: boolean): Promise<DesktopAccessTokenResult | null>;
+  remove(server: string): Promise<DesktopServersState>;
+  select(server: string | null): Promise<DesktopServersState>;
+  signIn(server: string): Promise<{ origin: string; user: DesktopServerUser }>;
+  signOut(server: string): Promise<void>;
+  /** Where a hosted server is now, after a request to it got no answer. Null for other servers. */
+  locate(server: string): Promise<{ origin: string } | null>;
+  accessToken(server: string, forceRefresh?: boolean): Promise<DesktopAccessTokenResult | null>;
   reload(): Promise<void>;
 }
 

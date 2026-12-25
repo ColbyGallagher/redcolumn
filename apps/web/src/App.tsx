@@ -3,7 +3,8 @@ import { keyed } from './i18n/keyed';
 import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
-import { createDesktopServerFetch, loadDesktopServerConfig, onDesktopServerChanged } from './connect/desktopServer';
+import { desktopServerConnection, loadDesktopServerConfig, onDesktopServerChanged, type ServerSelection } from './connect/desktopServer';
+import { serverAddress } from './connect/serverAddress';
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
@@ -1132,23 +1133,20 @@ export function App() {
     let live = true;
     const desktopServers = desktop()?.servers;
     if (desktopServers) {
-      const applyDesktopServer = async (origin: string | null) => {
+      const applyDesktopServer = async ({ selectedOrigin: origin, servers }: ServerSelection) => {
         if (!origin) {
           serverWorkspace.configureDesktopServer(null);
           if (live) setAppConfig(LOCAL_MODE_CONFIG);
           return;
         }
-        serverWorkspace.configureDesktopServer({
-          origin,
-          fetchImpl: createDesktopServerFetch(origin, (force) => desktopServers.accessToken(origin, force)),
-          signOut: () => desktopServers.signOut(origin),
-        });
-        const cfg = await loadDesktopServerConfig(origin);
+        const server = serverAddress(origin, servers.find((s) => s.origin === origin)?.hostId, desktopServers);
+        serverWorkspace.configureDesktopServer(desktopServerConnection(server, desktopServers));
+        const cfg = await loadDesktopServerConfig(server);
         if (live) setAppConfig(cfg);
         void serverWorkspace.check();
       };
-      void desktopServers.list().then((state) => applyDesktopServer(state.selectedOrigin));
-      const unsubscribe = onDesktopServerChanged((origin) => void applyDesktopServer(origin));
+      void desktopServers.list().then(applyDesktopServer);
+      const unsubscribe = onDesktopServerChanged((state) => void applyDesktopServer(state));
       return () => {
         live = false;
         unsubscribe();

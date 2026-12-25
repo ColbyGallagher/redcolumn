@@ -33,7 +33,8 @@ export function SignInPrompt({ config, workspace, focusButton = false }: SignInP
     setDesktopError(null);
     setSigningIn(true);
     try {
-      const result = await desktopServers.signIn(config.origin);
+      // Named by its key, not `config.origin`: a hosted server may have left that address.
+      const result = await desktopServers.signIn(workspace.storageKey);
       workspace.signedIn(result.user);
     } catch (err) {
       setDesktopError(err instanceof Error ? err.message : msg('Sign-in failed.'));

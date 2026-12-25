@@ -24,7 +24,7 @@ export async function createWorkingCopy(target: RevisionTarget, userId: string):
   // The server refuses the issue itself; this keeps the file tools from being offered for nothing.
   const { user } = serverWorkspace.getSnapshot();
   if (!mayDerive(info.role, user?.id === userId ? user : null)) throw new ServerClientError(403, 'forbidden');
-  const of = { origin: serverWorkspace.origin, userId, documentId: target.documentId, sourceRevisionId: target.revisionId };
+  const of = { origin: serverWorkspace.storageKey, userId, documentId: target.documentId, sourceRevisionId: target.revisionId };
   const started = new Set(unissuedDraftsOf(of));
   const kept = (await listFiles()).find((f) => started.has(f.id));
   if (kept) return { file: kept, bytes: await readFile(kept.hash) };

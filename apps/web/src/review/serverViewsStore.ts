@@ -71,9 +71,9 @@ export function mergeViews(kept: ServerViewTabs, current: ServerViewTabs, docume
   return { tabs, front, recent: current.recent ?? kept.front ?? front };
 }
 
-/** Browser `localStorage`, under keys naming the server's `origin`. Failures are not thrown. */
-export function localViewStore(origin: string, storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>): ViewStore {
-  const keyOf = (userId: string) => `redcolumn.serverViews:${origin}:${userId}`;
+/** Browser `localStorage`, under keys naming the server's storage key. Failures are not thrown. */
+export function localViewStore(server: string, storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>): ViewStore {
+  const keyOf = (userId: string) => `redcolumn.serverViews:${server}:${userId}`;
   const area = () => storage ?? globalThis.localStorage;
   return {
     load: (userId) => area().getItem(keyOf(userId)),

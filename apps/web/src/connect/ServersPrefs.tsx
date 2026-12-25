@@ -1,10 +1,11 @@
 import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { desktop, type DesktopServersState } from '../desktop/host';
+import { desktop, type DesktopServerInfo, type DesktopServersState } from '../desktop/host';
 import { MANAGED_NOTE } from '../desktop/policy';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { notifyDesktopServerChanged } from './desktopServer';
+import { storageKeyOf } from './serverAddress';
 import './connect.css';
 
 /**
@@ -66,14 +67,18 @@ export function ServersPrefs() {
     }
   };
 
-  const handleSelect = async (origin: string | null) => {
+  // The main process is told which server is meant by this, not by its address: a hosted one's may
+  // be another computer's since the list was read.
+  const nameOf = (server: DesktopServerInfo) => storageKeyOf(server.origin, server.hostId);
+
+  const handleSelect = async (server: DesktopServerInfo | null) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const next = await bridge.select(origin);
+      const next = await bridge.select(server && nameOf(server));
       setState(next);
-      notifyDesktopServerChanged(next.selectedOrigin);
+      notifyDesktopServerChanged(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not switch server.'));
     } finally {
@@ -81,15 +86,15 @@ export function ServersPrefs() {
     }
   };
 
-  const handleSignIn = async (origin: string) => {
+  const handleSignIn = async (server: DesktopServerInfo) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      await bridge.signIn(origin);
-      const next = await bridge.select(origin);
+      await bridge.signIn(nameOf(server));
+      const next = await bridge.select(nameOf(server));
       setState(next);
-      notifyDesktopServerChanged(next.selectedOrigin);
+      notifyDesktopServerChanged(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Sign-in failed.'));
     } finally {
@@ -97,16 +102,16 @@ export function ServersPrefs() {
     }
   };
 
-  const handleSignOut = async (origin: string) => {
+  const handleSignOut = async (server: DesktopServerInfo) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      if (state.selectedOrigin === origin) {
+      if (state.selectedOrigin === server.origin) {
         if (!(await settleDraftsBeforeSignOut(serverWorkspace))) return;
         await serverWorkspace.signOut();
       } else {
-        await bridge.signOut(origin);
+        await bridge.signOut(nameOf(server));
       }
       setState(await bridge.list());
     } catch (err) {
@@ -116,13 +121,14 @@ export function ServersPrefs() {
     }
   };
 
-  const handleRemove = async (origin: string) => {
+  const handleRemove = async (server: DesktopServerInfo) => {
+    const { origin } = server;
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
       const wasSelected = state.selectedOrigin === origin;
-      const next = await bridge.remove(origin);
+      const next = await bridge.remove(nameOf(server));
       setState(next);
       setPendingReloadOrigins((prev) => {
         if (!prev.has(origin)) return prev;
@@ -131,7 +137,7 @@ export function ServersPrefs() {
         return copy;
       });
       if (wasSelected) {
-        notifyDesktopServerChanged(next.selectedOrigin);
+        notifyDesktopServerChanged(next);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not remove server.'));
@@ -202,13 +208,13 @@ export function ServersPrefs() {
                       type="button"
                       className="btn small"
                       disabled={busy || awaitingReload}
-                      onClick={() => void handleSelect(server.origin)}
+                      onClick={() => void handleSelect(server)}
                     >
                       {msg('Connect')}
                     </button>
                   )}
                   {server.signedIn ? (
-                    <button type="button" className="btn small" disabled={busy} onClick={() => void handleSignOut(server.origin)}>
+                    <button type="button" className="btn small" disabled={busy} onClick={() => void handleSignOut(server)}>
                       {msg('Sign out')}
                     </button>
                   ) : (
@@ -216,13 +222,13 @@ export function ServersPrefs() {
                       type="button"
                       className="btn small primary"
                       disabled={busy || awaitingReload}
-                      onClick={() => void handleSignIn(server.origin)}
+                      onClick={() => void handleSignIn(server)}
                     >
                       {msg('Sign in')}
                     </button>
                   )}
                   {!server.preset && (
-                    <button type="button" className="btn small" disabled={busy} onClick={() => void handleRemove(server.origin)}>
+                    <button type="button" className="btn small" disabled={busy} onClick={() => void handleRemove(server)}>
                       {msg('Remove')}
                     </button>
                   )}

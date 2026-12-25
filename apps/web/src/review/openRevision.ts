@@ -2,7 +2,7 @@ import { msg } from '@nb/i18n';
 import type { Markup } from '@nb/markup';
 import { IndexedDbSyncPersistence, SyncDocument, WsSyncTransport, type SyncDocumentOptions, type SyncPersistence } from '@nb/sync';
 import { ServerClientError } from '../connect/client';
-import { createDesktopSocket, desktopSocketUrl } from '../connect/desktopServer';
+import { desktopServerConnection, desktopSocketUrl } from '../connect/desktopServer';
 import { desktop } from '../desktop/host';
 import { holdInMemory, type StoredFile } from '../storage/fileStore';
 import { openLocal, sealLocal } from '../storage/localCrypto';
@@ -75,13 +75,14 @@ function socketUrl(location: Pick<Location, 'protocol' | 'host'>): string {
 }
 
 function createTransport(userId: string): WsSyncTransport {
-  const desktopServers = serverWorkspace.isDesktopRemote ? desktop()?.servers : undefined;
-  if (desktopServers) {
-    const origin = serverWorkspace.origin;
+  const server = serverWorkspace.remoteServer;
+  const desktopServers = server ? desktop()?.servers : undefined;
+  if (server && desktopServers) {
     return new WsSyncTransport({
-      url: desktopSocketUrl(origin),
+      url: desktopSocketUrl(server.origin),
       userId,
-      createSocket: (url) => createDesktopSocket(url, (force) => desktopServers.accessToken(origin, force)),
+      // Made each time, at the address a hosted server has then.
+      createSocket: () => desktopServerConnection(server, desktopServers).socket(),
       checkSessionEnded: async () => (await serverWorkspace.fetch('/auth/me', { cache: 'no-store' })).status === 401,
     });
   }
@@ -105,7 +106,7 @@ function stillSignedIn(userId: string): void {
 
 /** What a revision's unsent changes are saved under, for one person. */
 const documentKey = (info: RevisionOpenInfo): string =>
-  `${serverWorkspace.origin}|${info.user.id}|${info.streamId}:${info.revision.id}`;
+  `${serverWorkspace.storageKey}|${info.user.id}|${info.streamId}:${info.revision.id}`;
 
 async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks, copySavedAt: number | null): Promise<ReviewDocument> {
   const owner = info.user.id;

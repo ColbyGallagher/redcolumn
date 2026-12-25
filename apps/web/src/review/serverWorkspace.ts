@@ -1,3 +1,4 @@
+import type { ServerAddress } from '../connect/serverAddress.ts';
 import {
   createServerClient,
   EXPECTED_USER_HEADER,
@@ -216,7 +217,7 @@ export class ServerWorkspace {
   private readonly finishedInvites = new Set<string>();
   private fetchImpl: FetchLike;
   private customSignOut: (() => Promise<void>) | null = null;
-  private _origin: string | null = null;
+  private server: ServerAddress | null = null;
   private readonly upload: typeof uploadPdf;
   private readonly channel: SessionChannel | null;
   private viewStore: ViewStore | null;
@@ -258,28 +259,30 @@ export class ServerWorkspace {
 
   readonly getSnapshot = (): WorkspaceState => this.state;
 
-  /** Active server origin (window.location.origin in browser mode, or the selected server in desktop mode). */
-  get origin(): string {
-    return this._origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  /**
+   * What is kept on this device for the server is under this: the selected server's in desktop mode
+   * (see serverAddress.ts), else window.location.origin.
+   */
+  get storageKey(): string {
+    return this.server?.storageKey ?? (typeof window !== 'undefined' ? window.location.origin : '');
   }
 
-  /** True when connected to a remote review server from the desktop app via Bearer tokens. */
-  get isDesktopRemote(): boolean {
-    return this._origin !== null;
+  /** The selected server, when connected to one from the desktop app via Bearer tokens; else null. */
+  get remoteServer(): ServerAddress | null {
+    return this.server;
   }
 
   /**
-   * Switches this workspace to a desktop-configured remote server origin (or clears it back to local).
-   * Browser server mode never calls this.
+   * Switches this workspace to a desktop-configured remote server (or clears it back to local).
+   * Browser server mode never calls this. The same server at a new address is not a switch.
    */
-  configureDesktopServer(
-    options: { origin: string | null; fetchImpl?: FetchLike; signOut?: () => Promise<void> } | null,
-  ): void {
-    const nextOrigin = options?.origin ?? null;
-    const sameOrigin = this._origin === nextOrigin;
+  configureDesktopServer(options: { server: ServerAddress; fetchImpl?: FetchLike; signOut?: () => Promise<void> } | null): void {
+    const next = options?.server ?? null;
+    const same = next !== null && this.server?.storageKey === next.storageKey;
+    this.server = next;
     this.fetchImpl = options?.fetchImpl ?? defaultFetch;
     this.customSignOut = options?.signOut ?? null;
-    if (sameOrigin && nextOrigin !== null) return;
+    if (same) return;
 
     this.epoch += 1;
     this.checking = null;
@@ -293,11 +296,9 @@ export class ServerWorkspace {
     this.expired = null;
     this.lastContact = null;
     this.cacheGeneration += 1;
-    this._origin = nextOrigin;
     if (typeof window !== 'undefined') {
-      const storageOrigin = nextOrigin ?? window.location.origin;
-      this.viewStore = localViewStore(storageOrigin);
-      this.offlineCache = windowOfflineCacheFor(storageOrigin);
+      this.viewStore = localViewStore(this.storageKey);
+      this.offlineCache = windowOfflineCacheFor(this.storageKey);
     }
     this.set({ ...START });
     this.announce(null);
@@ -1013,14 +1014,14 @@ export class ServerWorkspace {
 }
 
 /** What is kept for when the server cannot be reached: this device's storage, sealed as a document's unsent changes are. */
-function windowOfflineCacheFor(origin: string): OfflineCache | null {
+function windowOfflineCacheFor(storageKey: string): OfflineCache | null {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
   // Loaded when first used, so a visit that never meets a server never loads or opens it.
   const sealer = {
     seal: async (bytes: Uint8Array) => (await import('../storage/localCrypto')).sealLocal(bytes),
     open: async (bytes: Uint8Array) => (await import('../storage/localCrypto')).openLocal(bytes),
   };
-  return new OfflineCache(origin, new IndexedDbCacheBackend(), sealer);
+  return new OfflineCache(storageKey, new IndexedDbCacheBackend(), sealer);
 }
 
 function windowOfflineCache(): OfflineCache | null {
