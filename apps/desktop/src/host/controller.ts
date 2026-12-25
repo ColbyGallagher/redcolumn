@@ -211,6 +211,7 @@ export class HostController {
   /** Set by any failure: the next install check reads every file (plan 4.6). */
   private fullCheck = false;
   private closed = false;
+  private held = 0;
   private writing: Promise<unknown> = Promise.resolve();
 
   constructor(parts: HostParts, hooks: HostHooks) {
@@ -283,20 +284,30 @@ export class HostController {
     if (await this.parts.restoreUnfinished()) throw new Failure('restore_unfinished');
   }
 
-  /** For work on folders beside the live workspace: under the lock this app holds, or one taken for it. */
+  /**
+   * For work on folders beside the live workspace: under the lock this app holds, or one taken for it.
+   * While one is taken for it, hosting is held: a start would find the lock gone.
+   */
   async locked<T>(work: () => Promise<T>): Promise<T> {
     if (this.lock) return work();
-    const lock = await this.parts.lock();
+    if (this.operation) throw new HostControlError('busy');
+    const release = this.hold();
     try {
-      return await work();
+      const lock = await this.parts.lock();
+      try {
+        return await work();
+      } finally {
+        await lock.release();
+      }
     } finally {
-      await lock.release();
+      release();
     }
   }
 
   /** Only finishes what a restore was doing, and reads what is there now. Starts nothing. */
   async finishRestore(): Promise<HostState> {
     this.refuseIfClosed();
+    this.refuseIfHeld();
     if (this.operation || this.running) throw new HostControlError('busy');
     return this.begin('stop', async () => {
       try {
@@ -318,6 +329,20 @@ export class HostController {
 
   private refuseIfClosed(): void {
     if (this.closed) throw new HostControlError('shut_down');
+  }
+
+  private refuseIfHeld(): void {
+    if (this.held > 0) throw new HostControlError('busy');
+  }
+
+  /** While the files are being replaced: nothing may start hosting or change its settings. */
+  hold(): () => void {
+    this.held++;
+    let released = false;
+    return () => {
+      if (!released) this.held--;
+      released = true;
+    };
   }
 
   /** For the start of the app: reads what is there and starts nothing. */
@@ -355,6 +380,7 @@ export class HostController {
 
   /** The one way to change host.json, so that two changes never lose one another. */
   updateConfig(change: (config: HostConfig) => HostConfig): Promise<HostConfig> {
+    if (this.held > 0) return Promise.reject(new HostControlError('busy'));
     const next = this.writing.then(async () => {
       const config = await this.parts.readConfig();
       if (!config) throw new HostControlError('not_set_up');
@@ -373,6 +399,7 @@ export class HostController {
    */
   async setUp(input: SetUpInput): Promise<HostState> {
     this.refuseIfClosed();
+    this.refuseIfHeld();
     if (this.operation) throw new HostControlError('busy');
     const text = (v: string) => v.trim().length > 0 && v.length <= 1000 && !/[\u0000-\u001f]/.test(v);
     if (!text(input.displayName) || !text(input.name) || !input.email.includes('@') || input.password.length < 8) {
@@ -480,6 +507,7 @@ export class HostController {
 
   async start(): Promise<HostState> {
     this.refuseIfClosed();
+    this.refuseIfHeld();
     const { operation } = this;
     if (operation) {
       if (operation.kind === 'start' || operation.kind === 'restart') return operation.done;

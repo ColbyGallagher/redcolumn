@@ -341,6 +341,56 @@ describe('workspaces set aside', () => {
     assert.equal(service.controller.state().phase, 'running');
   });
 
+  /** Holds the first call of `fs[method]` on a set-aside folder until let go. */
+  function held(t: TestContext, method: 'rm' | 'rename') {
+    let reach!: () => void;
+    let go!: () => void;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const let_ = new Promise<void>((resolve) => (go = resolve));
+    const real = fs[method] as (...args: unknown[]) => Promise<void>;
+    let done = false;
+    t.mock.method(fs, method, async (...args: unknown[]) => {
+      if (!done && /instance.(before-restore|deleting)-/.test(String(args[0]))) {
+        done = true;
+        reach();
+        await let_;
+      }
+      return real(...args);
+    });
+    return { reached, go };
+  }
+
+  test('one being deleted with hosting stopped keeps a start waiting its turn, as busy', async (t) => {
+    const { service } = await withOneAside(t);
+    const slow = held(t, 'rm');
+    const deleting = service.deleteSetAside(ASIDE);
+    await slow.reached;
+    await assert.rejects(service.controller.start(), { code: 'busy' });
+    await assert.rejects(service.controller.retry(), { code: 'busy' });
+    slow.go();
+    assert.deepEqual(await deleting, { ok: true });
+    assert.equal((await service.controller.start()).phase, 'running');
+  });
+
+  test('are not deleted while hosting is starting', async (t) => {
+    const { service } = await withOneAside(t);
+    const starting = service.controller.start();
+    assert.deepEqual(await service.deleteSetAside(ASIDE), { ok: false, code: 'busy' });
+    assert.equal((await starting).phase, 'running');
+  });
+
+  test('one being put back holds hosting and its settings', async (t) => {
+    const { service, labelOf } = await withOneAside(t);
+    const slow = held(t, 'rename');
+    const putting = service.putBack(ASIDE);
+    await slow.reached;
+    await assert.rejects(service.controller.start(), { code: 'busy' });
+    await assert.rejects(service.controller.updateConfig((c) => c), { code: 'busy' });
+    slow.go();
+    assert.deepEqual(await putting, { ok: true });
+    assert.equal(await labelOf('instance'), 'Old PC');
+  });
+
   test('are left alone when the name is not one of them, or a database is running', async (t) => {
     const { service, world, labelOf } = await withOneAside(t);
     assert.deepEqual(await service.deleteSetAside('instance'), { ok: false, code: 'files_failed' });
