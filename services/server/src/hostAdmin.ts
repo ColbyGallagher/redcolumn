@@ -13,10 +13,10 @@ import { realpathSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import pg from 'pg';
 import type { Logger } from 'pino';
 import {
   AdminError,
+  defaultExecPgDump,
   defaultExecPgRestore,
   runBackup,
   runRestore,
@@ -29,9 +29,19 @@ import { createLocalUser } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { checkMigrations, MigrationRefusal, runMigrations } from './migrate.ts';
+import { scramClient, SIGN_IN_REFUSED } from './scramClient.ts';
 
 export const MAX_REQUEST_BYTES = 64 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
+// The database is the app's own, so nothing but SCRAM is answered, by this program or by the tools it
+// runs: whatever else is on that port is never sent the password.
+const SignInClient = scramClient();
+const TOOL_AUTH = 'scram-sha-256';
+
+const execPgDump: PgDumpExecutor = (databaseUrl, outFile, options) =>
+  defaultExecPgDump(databaseUrl, outFile, { ...options, requireAuth: TOOL_AUTH });
+const execPgRestore: PgRestoreExecutor = (databaseUrl, dumpFile, options) =>
+  defaultExecPgRestore(databaseUrl, dumpFile, { ...options, requireAuth: TOOL_AUTH });
 
 export type HostAdminRequest =
   | { task: 'createAdmin'; databaseUrl: string; email: string; name: string; password: string }
@@ -63,6 +73,8 @@ export type HostAdminSuccess =
 export type HostAdminErrorCode =
   | 'invalid_request'
   | 'database_auth_failed'
+  /** It did not ask for SCRAM-SHA-256, or did not prove that it knows the password. */
+  | 'database_sign_in_refused'
   | 'database_unavailable'
   | 'database_newer'
   | 'migration_mismatch'
@@ -220,6 +232,8 @@ interface Cause {
 function classify(task: HostAdminTask, err: unknown): HostAdminErrorCode {
   if (err instanceof AdminError || err instanceof MigrationRefusal) return err.code;
   const { code, syscall, stderr } = (err ?? {}) as Cause;
+  // On a later connection than the one that signed in first.
+  if (code === SIGN_IN_REFUSED) return 'database_sign_in_refused';
   if (syscall?.startsWith('spawn')) return 'pg_tools_unavailable';
   // A tool that fills the disk only says so in its output, and exits like after any other error.
   if (code === 'ENOSPC' || (typeof stderr === 'string' && stderr.includes('No space left on device'))) return 'disk_full';
@@ -238,7 +252,7 @@ function describeCause(err: unknown): { errorName?: string; errorCode?: string |
 
 /** Signs in once with a time limit, to tell a refused password from a server that is not there. */
 async function probeDatabase(databaseUrl: string): Promise<void> {
-  const client = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+  const client = new SignInClient({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
   client.on('error', () => {});
   try {
     await client.connect();
@@ -276,7 +290,14 @@ async function runTask(
     }
     case 'backup': {
       const { databaseUrl, blobDir, outDir, pgBinDir } = request;
-      const manifest = await runBackup({ databaseUrl, pool, blobDir, outDir, pgBinDir, execPgDump: tools.execPgDump });
+      const manifest = await runBackup({
+        databaseUrl,
+        pool,
+        blobDir,
+        outDir,
+        pgBinDir,
+        execPgDump: tools.execPgDump ?? execPgDump,
+      });
       return {
         ok: true,
         task: request.task,
@@ -286,7 +307,7 @@ async function runTask(
     }
     case 'restore': {
       const { databaseUrl, blobDir, fromDir, pgBinDir } = request;
-      const execPgRestore = tools.execPgRestore ?? defaultExecPgRestore;
+      const restore = tools.execPgRestore ?? execPgRestore;
       const { manifest, verification } = await runRestore({
         databaseUrl,
         pool,
@@ -295,7 +316,7 @@ async function runTask(
         pgBinDir,
         execPgRestore: async (...args) => {
           // One transaction: it replaces the database only if it succeeds.
-          await execPgRestore(...args);
+          await restore(...args);
           onDatabaseReplaced();
         },
       });
@@ -334,13 +355,14 @@ export async function runHostAdminTask(
   } catch (err) {
     log.error({ task, ...describeCause(err) }, 'cannot connect to the database');
     const { code } = (err ?? {}) as Cause;
+    if (code === SIGN_IN_REFUSED) return failure(task, 'database_sign_in_refused');
     return failure(task, code === '28P01' || code === '28000' ? 'database_auth_failed' : 'database_unavailable');
   }
 
   let databaseChanged = false;
   let handle: DbHandle | undefined;
   try {
-    handle = createDb(request.databaseUrl);
+    handle = createDb(request.databaseUrl, SignInClient);
     const result = await runTask(request, handle, tools, () => {
       databaseChanged = true;
     });
