@@ -289,6 +289,37 @@ describe('the controller with the real programs', { skip, timeout: 900_000 }, ()
     await noProcessesLeft();
   });
 
+  test('secrets lost before setup finished put the database aside, never delete it', async () => {
+    // A workspace of its own, inside this run's folder so that its processes are found too.
+    const other = path.join(root, 'unfinished');
+    const paths = hostPaths(other);
+    if (!pgZip) await fs.cp(hostPaths(root).postgresBuild('17.12-1'), paths.postgresBuild('17.12-1'), { recursive: true });
+    const extra = { RC_ROOT: other, ...(!pgZip && { RC_PG_BIN: path.join(paths.postgresBuild('17.12-1'), 'bin') }) };
+
+    // Killed with the database made and PostgreSQL running, then the secrets go.
+    const first = openApp(extra);
+    const atAccount = first.until((s) => s.phase === 'setting-up' && s.step === 'account');
+    const setup = first.ask('setUp', INPUT).catch(() => undefined);
+    await atAccount;
+    await first.kill();
+    await setup;
+    assert.ok((await processes()).length > 0, 'PostgreSQL is left running');
+    await fs.rm(paths.secrets);
+
+    const next = openApp(extra);
+    assert.equal((await next.ask('setUp', INPUT)).phase, 'stopped', next.output());
+    await noProcessesLeftBut(next);
+    const aside = (await fs.readdir(paths.instance)).filter((name) => name.startsWith('pgdata.unopenable-'));
+    assert.equal(aside.length, 1);
+    await fs.stat(path.join(paths.instance, aside[0]!, 'PG_VERSION'));
+    const running = await next.ask('start');
+    assert.equal(running.phase, 'running', next.output());
+    await signIn(running.port!);
+    assert.equal((await next.ask('stop')).phase, 'stopped', next.output());
+    await next.kill();
+    await noProcessesLeft();
+  });
+
   /** Only the app itself: setup leaves no server and no PostgreSQL. */
   async function noProcessesLeftBut(app: App) {
     const others = (await processes()).filter((pid) => pid !== app.child.pid);

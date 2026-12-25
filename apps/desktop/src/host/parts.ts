@@ -11,20 +11,25 @@ import { systemClock } from './clock';
 import { checkPostgres, installPostgres, POSTGRES_PACKAGE, type DownloadFetch, type PostgresComponent } from './component';
 import {
   acquireInstanceLock,
+  databaseUnopenable,
+  HostError,
   hostPaths,
   instanceExists,
   loadOrCreateSecrets,
   readHostConfig,
   readSecrets,
   removeSetupRecord,
+  setAsideDatabase,
   setupPending,
   writeHostConfig,
   writeSetupRecord,
   type SecretCipher,
 } from './config';
 import type { HostParts } from './controller';
-import { choosePort, Postgres, readDatabasePort, writeDatabasePort } from './postgres';
+import { childEnv, choosePort, Postgres, readDatabasePort, writeDatabasePort } from './postgres';
+import { runProcess } from './run';
 import { runAdminTask, serverLogWriter, startServerProcess } from './server';
+import { isServerProcess } from './serverProcess';
 import { toolPath } from './toolPath';
 
 export interface HostPartsOptions {
@@ -102,6 +107,21 @@ export function createHostParts(options: HostPartsOptions): HostParts {
   const log = serverLogWriter(paths.serverLog);
   const program = async (binDir: string, script: string) => ({ node: nodePath, script: path.join(hostDir, 'dist', script), pgBinDir: await toolPath(binDir), clock, log });
 
+  /** postmaster.pid, or `null` only when there is none: one that cannot be read throws. */
+  async function postmaster(): Promise<{ pid: number; startedAt: number } | null> {
+    let text: string;
+    try {
+      text = await fs.readFile(path.join(paths.pgdata, 'postmaster.pid'), 'utf8');
+    } catch (err) {
+      const { code } = err as NodeJS.ErrnoException;
+      if (code === 'ENOENT') return null;
+      throw new HostError('files_failed', code);
+    }
+    const lines = text.split('\n');
+    const pid = Number(lines[0]);
+    return Number.isSafeInteger(pid) && pid > 0 ? { pid, startedAt: Number(lines[2]) } : null;
+  }
+
   return {
     clock,
     paths,
@@ -113,6 +133,8 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     setupPending: () => setupPending(paths),
     beginSetup: () => writeSetupRecord(paths),
     endSetup: () => removeSetupRecord(paths),
+    databaseUnopenable: () => databaseUnopenable(paths, cipher),
+    setAsideDatabase: () => setAsideDatabase(paths, cipher),
     loadOrCreateSecrets: () => loadOrCreateSecrets(paths, cipher),
     readSecrets: () => readSecrets(paths, cipher),
     async checkFolders() {
@@ -127,10 +149,11 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     writeDatabasePort: (port) => writeDatabasePort(paths, port),
     chooseDatabasePort: choosePort,
     serverPortFree,
-    async postmasterPid() {
-      const text = await fs.readFile(path.join(paths.pgdata, 'postmaster.pid'), 'utf8').catch(() => '');
-      const pid = Number(text.split('\n')[0]);
-      return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+    postmasterPid: async () => (await postmaster())?.pid ?? null,
+    async checkPostmaster(pid) {
+      const server = await postmaster();
+      if (server?.pid !== pid) return 'unknown';
+      return isServerProcess({ ...server, pgdata: paths.pgdata }, { run: runProcess, env: childEnv(process.env) });
     },
     processAlive(pid) {
       try {
