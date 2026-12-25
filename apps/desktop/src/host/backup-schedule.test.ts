@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { request } from '../../test/backup-runner-helpers';
+import { RunnerError } from './backup-reason';
 import { statusOfState, type BackupStatus } from './backup-runner';
 import { backupWarnings, BackupScheduler, isDue, lastSlot, retryDelayMs } from './backup-schedule';
 import { emptyState } from './backup-state';
@@ -72,6 +73,7 @@ test('the scheduler backs up when due, waits after a failure, and not while the 
     },
     status: async () => current,
     request: async () => (running ? { ...request(), time: '12:30' } : null),
+    onProblem: () => {},
     now: () => clock.now,
   });
   const tick = async (when: Date) => {
@@ -99,4 +101,46 @@ test('the scheduler backs up when due, waits after a failure, and not while the 
   await scheduler.check();
   assert.equal(calls.length, 3);
   scheduler.stop();
+});
+
+test('a success dated ahead of now is not one to rely on', () => {
+  assert.deepEqual(backupWarnings(succeeded(at(5, 12, 5)), at(5, 12)), []);
+  assert.deepEqual(backupWarnings(succeeded(at(5, 12, 6)), at(5, 12)), ['stale']);
+  assert.deepEqual(backupWarnings(succeeded(at(30, 12)), at(5, 12)), ['stale']);
+});
+
+test('clean-ups or checks that keep failing are warned about', () => {
+  const fine = succeeded(at(5, 12));
+  assert.deepEqual(backupWarnings({ ...fine, cleanupFailures: 2, checkFailures: 2 }, at(5, 13)), []);
+  assert.deepEqual(backupWarnings({ ...fine, cleanupFailures: 3 }, at(5, 13)), ['upkeep_failing']);
+  assert.deepEqual(backupWarnings({ ...fine, checkFailures: 3 }, at(5, 13)), ['upkeep_failing']);
+});
+
+test('the scheduler passes on what goes wrong', async () => {
+  const problems: string[] = [];
+  const clock = { now: at(5, 13) };
+  let status: () => Promise<BackupStatus> = () => Promise.reject(new RunnerError('state_lost', 'data'));
+  let backUp = (): Promise<never> => Promise.reject(new RunnerError('process_crashed'));
+  const scheduler = new BackupScheduler({
+    client: { backUp: () => backUp(), release: () => {} },
+    status: () => status(),
+    request: async () => ({ ...request(), time: '12:30' }),
+    onProblem: (reason) => problems.push(reason.code),
+    now: () => clock.now,
+  });
+  await scheduler.check();
+  status = async () => succeeded(at(4, 12, 30));
+  await scheduler.check();
+  assert.deepEqual(problems, ['state_lost', 'process_crashed']);
+  // Another kind is being made, or the app is closing: nothing is wrong, and nothing to wait out.
+  clock.now = at(5, 14);
+  for (const code of ['busy', 'cancelled'] as const) {
+    backUp = () => Promise.reject(new RunnerError(code));
+    await scheduler.check();
+  }
+  let asked = 0;
+  backUp = () => (asked++, Promise.reject(new RunnerError('busy')));
+  await scheduler.check();
+  assert.equal(asked, 1);
+  assert.deepEqual(problems, ['state_lost', 'process_crashed']);
 });

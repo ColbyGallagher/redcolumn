@@ -3,6 +3,7 @@
  * that looks every minute covers sleep, being off and a changed clock: no long timer is trusted.
  */
 import type { BackupClient } from './backup-client';
+import { reasonOf, type Reason } from './backup-reason';
 import type { BackupStatus, RunRequest } from './backup-runner';
 
 const MINUTE = 60_000;
@@ -42,17 +43,25 @@ export type Warning =
   | 'very_stale'
   | 'near_limit'
   | 'clean_up_stopped'
+  /** The clean-up or the daily check has not finished several times in a row. */
+  | 'upkeep_failing'
   | 'incomplete'
   | 'unreadable';
 
+/** How many times in a row before it is worth saying. */
+const UPKEEP_FAILURES = 3;
+
 export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
   const warnings: Warning[] = [];
-  const since = status.lastSuccess ?? status.since;
+  // A success dated ahead, by a clock that was wrong, says nothing of how old the last backup is.
+  const ahead = !!status.lastSuccess && Date.parse(status.lastSuccess) > now.getTime() + 5 * MINUTE;
+  const since = ahead ? status.since : (status.lastSuccess ?? status.since);
   const age = since ? now.getTime() - Date.parse(since) : 0;
   if (age > 7 * DAY) warnings.push('very_stale');
-  else if (age > 2 * DAY) warnings.push('stale');
+  else if (age > 2 * DAY || ahead) warnings.push('stale');
   if (status.nearLimit) warnings.push('near_limit');
   if (status.unknown.length > 0 || status.missing.length > 0) warnings.push('clean_up_stopped');
+  if (Math.max(status.cleanupFailures, status.checkFailures) >= UPKEEP_FAILURES) warnings.push('upkeep_failing');
   if (status.incomplete.length > 0) warnings.push('incomplete');
   if (status.unreadable.length > 0) warnings.push('unreadable');
   return warnings;
@@ -60,10 +69,15 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
 
 export interface SchedulerOptions {
   client: Pick<BackupClient, 'backUp' | 'release'>;
-  /** What is saved: `statusOfState` of the state file, which is small enough to read in the main process. */
+  /** What is saved: `savedStatus` with the folder the host's settings name, in the main process. */
   status: () => Promise<BackupStatus>;
   /** What to back up with, or `null` while the host is not running or no folder is chosen. */
   request: () => Promise<(Omit<RunRequest, 'kind'> & { time: string }) | null>;
+  /**
+   * Told why a look or a backup failed, at each one that does: much of it is recorded nowhere, such as a
+   * record that is lost or cannot be written, and a process that cannot start.
+   */
+  onProblem: (reason: Reason) => void;
   now?: () => Date;
 }
 
@@ -93,8 +107,8 @@ export class BackupScheduler {
   /** Looks whether a backup is due: on each tick, and when the computer wakes. */
   check(): Promise<void> {
     this.checking ??= this.look()
-      // What goes wrong is in the status, and the next tick looks again.
-      .catch(() => undefined)
+      // The next tick looks again.
+      .catch((err) => this.options.onProblem(reasonOf(err)))
       .finally(() => (this.checking = null));
     return this.checking;
   }
@@ -108,8 +122,12 @@ export class BackupScheduler {
     try {
       await client.backUp({ ...run, kind: 'scheduled' });
       this.failed = { at: 0, count: 0 };
-    } catch {
+    } catch (err) {
+      const reason = reasonOf(err);
+      // Another backup is being made, or the app is closing: the next tick tries again.
+      if (reason.code === 'busy' || reason.code === 'cancelled') return;
       this.failed = { at: now().getTime(), count: this.failed.count + 1 };
+      this.options.onProblem(reason);
     } finally {
       client.release();
     }
