@@ -9,6 +9,7 @@ import {
   type ServerProjectSummary,
 } from '../connect/client';
 import { AccessChangeConfirmDialog } from './AccessChangeConfirmDialog';
+import type { FetchLike } from './documentsApi';
 import {
   needsAccessConfirmation,
   previewMemberAccess,
@@ -19,6 +20,8 @@ import './review.css';
 
 export interface ProjectMembersPanelProps {
   client: ServerClient;
+  /** The signed-in person's `fetch`, asked for when a call is made: in the desktop app it goes to the chosen server. */
+  getFetch: () => FetchLike;
   project: ServerProjectSummary;
   currentUserId: string;
   serverOrigin: string;
@@ -74,6 +77,7 @@ function buildFullInviteUrl(origin: string, invitePath: string): string {
 
 export function ProjectMembersPanel({
   client,
+  getFetch,
   project,
   currentUserId,
   serverOrigin,
@@ -157,7 +161,7 @@ export function ProjectMembersPanel({
     setBusyUserId(userId);
     setError(null);
     try {
-      const preview = await previewMemberAccess(project.id, userId, { action: 'update_role', role: nextRole });
+      const preview = await previewMemberAccess(project.id, userId, { action: 'update_role', role: nextRole }, getFetch());
       if (needsAccessConfirmation(preview)) {
         setPendingChange({ userId, action: { action: 'update_role', role: nextRole }, preview });
         setBusyUserId(null);
@@ -196,7 +200,7 @@ export function ProjectMembersPanel({
     setBusyUserId(userId);
     setError(null);
     try {
-      const preview = await previewMemberAccess(project.id, userId, { action: 'remove' });
+      const preview = await previewMemberAccess(project.id, userId, { action: 'remove' }, getFetch());
       if (needsAccessConfirmation(preview)) {
         setPendingChange({ userId, action: { action: 'remove' }, preview });
         setBusyUserId(null);

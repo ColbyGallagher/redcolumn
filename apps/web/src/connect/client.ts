@@ -200,7 +200,7 @@ async function readErrorCode(res: Response): Promise<string> {
  * Always sends `credentials: 'same-origin'` so session cookies stay HttpOnly and
  * never touches `localStorage` or `sessionStorage`.
  */
-export function createServerClient(fetchImpl: FetchLike = fetch): ServerClient {
+export function createServerClient(fetchImpl: FetchLike): ServerClient {
   async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set('accept', 'application/json');

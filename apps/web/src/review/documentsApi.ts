@@ -65,8 +65,6 @@ export interface RevisionOpenInfo {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export const defaultFetch: FetchLike = (input, init) => fetch(input, init);
-
 /** The error a failed response describes. */
 export async function responseError(res: Response): Promise<ServerClientError> {
   let code = `http_${res.status}`;
@@ -79,7 +77,7 @@ export async function responseError(res: Response): Promise<ServerClientError> {
   return new ServerClientError(res.status, code);
 }
 
-export async function getJson<T>(path: string, fetchImpl: FetchLike = defaultFetch): Promise<T> {
+export async function getJson<T>(path: string, fetchImpl: FetchLike): Promise<T> {
   const res = await fetchImpl(path, { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
   if (!res.ok) throw await responseError(res);
   return (await res.json()) as T;
@@ -90,15 +88,15 @@ const project = (projectId: string) => `/api/projects/${encodeURIComponent(proje
 export const revisionPath = (t: RevisionTarget) =>
   `${project(t.projectId)}/documents/${encodeURIComponent(t.documentId)}/revisions/${encodeURIComponent(t.revisionId)}`;
 
-export async function listDocuments(projectId: string, fetchImpl?: FetchLike): Promise<DocumentSummary[]> {
+export async function listDocuments(projectId: string, fetchImpl: FetchLike): Promise<DocumentSummary[]> {
   return (await getJson<{ documents: DocumentSummary[] }>(`${project(projectId)}/documents`, fetchImpl)).documents;
 }
 
-export function getOpenInfo(target: RevisionTarget, fetchImpl?: FetchLike): Promise<RevisionOpenInfo> {
+export function getOpenInfo(target: RevisionTarget, fetchImpl: FetchLike): Promise<RevisionOpenInfo> {
   return getJson<RevisionOpenInfo>(`${revisionPath(target)}/open`, fetchImpl);
 }
 
-export async function getRevisionFile(target: RevisionTarget, fetchImpl: FetchLike = defaultFetch): Promise<ArrayBuffer> {
+export async function getRevisionFile(target: RevisionTarget, fetchImpl: FetchLike): Promise<ArrayBuffer> {
   const res = await fetchImpl(`${revisionPath(target)}/file`, { credentials: 'same-origin', cache: 'no-store' });
   if (!res.ok) throw await responseError(res);
   return res.arrayBuffer();
