@@ -5,7 +5,7 @@ import { app, BaseWindow, dialog, Menu, powerSaveBlocker, Tray, type BrowserWind
 import path from 'node:path';
 import { t } from '../i18n';
 import type { HostBridge } from './bridge';
-import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion, stopForUpdate, stopQuestion, updateQuestion, type Question } from './lifecycle';
+import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion, stopFromTray, stopForUpdate, stopQuestion, updateQuestion, type Question } from './lifecycle';
 import { createResumeMarker } from './resume';
 import { createResidency, quittingModel, type TrayAction, type TrayModel } from './residency';
 
@@ -77,9 +77,8 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     },
     stop: () => {
       const people = bridge.current().people ?? 0;
-      void (people ? confirm(stopQuestion(people, t)) : Promise.resolve(true))
-        // Looked at again afterwards: a stop that ends a wait for Windows may change nothing else.
-        .then((yes) => (yes ? bridge.stop().then(() => residency.update()) : undefined));
+      // Looked at again afterwards: a stop that ends a wait for Windows may change nothing else.
+      void stopFromTray({ people, ask: () => confirm(stopQuestion(people, t)), stop: () => bridge.stop(), after: () => residency.update() });
     },
     retry: () => void bridge.retry(),
     quit: () => app.quit(),
