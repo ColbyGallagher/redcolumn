@@ -598,6 +598,10 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             <Sep />
             <Cmd id="batch.summary" />
             <Cmd id="batch.print" />
+            <Cmd id="batch.download" />
+            <Sep />
+            <Cmd id="batch.script" />
+            <Cmd id="batch.sequences" />
           </>
         );
       case 'tools':
