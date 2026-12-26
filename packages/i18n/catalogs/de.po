@@ -27129,6 +27129,14 @@ msgstr ""
 msgid "Wording when removed"
 msgstr ""
 
+#: apps/web/src/review/ClampedText.tsx
+msgid "Show less"
+msgstr ""
+
+#: apps/web/src/review/ClampedText.tsx
+msgid "Show more"
+msgstr ""
+
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "Brief scope or notes for reviewers"
 msgstr ""
@@ -28143,6 +28151,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Register for {name}"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Register table"
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx
