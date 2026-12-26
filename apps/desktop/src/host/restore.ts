@@ -13,6 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { BackupClient } from './backup-client';
 import { reasonOf, type ReasonCode } from './backup-reason';
+import { isFileUses, type FileUse } from './backup-state';
 import { issueCertificate, spkiPin } from './certificate';
 import { HostError, pathsOf, writeHostConfig, writeSecrets, type HostConfig, type HostPaths, type HostSecrets, type SecretCipher } from './config';
 import { SERVER_PORT, type Database, type HostParts } from './controller';
@@ -51,6 +52,8 @@ export type RestoreNotice =
    * since can sign in again, and a password changed since is the old one. The admins are listed to check.
    */
   | 'access_as_of_backup'
+  /** Files that were lost before the backup was made are not in it: `missing` says where they were used. */
+  | 'files_missing'
   /** Work synced after the backup was made is not in it. */
   | 'later_work_lost'
   /** The old computer must not host this workspace again: it has the same identity. */
@@ -68,6 +71,8 @@ export type RestoreResult =
       kept: string | null;
       backups: { ok: true } | { ok: false; code: ReasonCode };
       admins: AdminAccount[];
+      /** With the notice `files_missing`. */
+      missing?: FileUse[];
       notices: RestoreNotice[];
     }
   /** `needed`: with `disk_full` from the look before anything is written, the bytes to have free. */
@@ -149,6 +154,11 @@ function adminAccounts(listed: unknown): AdminAccount[] {
     const { name, email } = (account ?? {}) as Partial<AdminAccount>;
     return typeof name === 'string' && typeof email === 'string' ? [{ name, email }] : [];
   });
+}
+
+/** What the admin program listed, as far as it is a list of uses; none if it listed nothing. */
+function fileUses(listed: unknown): FileUse[] | undefined {
+  return Array.isArray(listed) ? listed.filter((use): use is FileUse => isFileUses([use])) : undefined;
 }
 
 /** The identity in a backup's settings. Without a usable one it is not a backup of a host. */
@@ -282,13 +292,15 @@ export async function restoreWorkspace(
     // Only a workspace counts: a folder of logs set aside is not anyone's data.
     const aside = pathsOf(paths.root, record.aside);
     const kept = await Promise.all([aside.hostJson, aside.pgdata, aside.blobs].map((p) => fs.stat(p).then(() => true, () => false)));
+    const missing = fileUses(restored.missing);
     return {
       ok: true,
       madeAt: createdAt,
       kept: kept.includes(true) ? setAside : null,
       backups: newStore.ok ? { ok: true } : { ok: false, code: newStore.code },
       admins: adminAccounts(restored.admins),
-      notices: ['later_work_lost', 'access_as_of_backup', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
+      ...(missing && { missing }),
+      notices: [...(missing ? ['files_missing' as const] : []), 'later_work_lost', 'access_as_of_backup', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
     };
   } catch (err) {
     let code = codeOf(err);

@@ -81,7 +81,7 @@ async function computer(t: TestContext, source: Source, { hosting = false } = {}
   const paths = hostPaths(root);
   const world = new FakeHost();
   const { log } = world;
-  const adminResult: { error?: string; crash?: boolean; restore?: () => Promise<void> } = {};
+  const adminResult: { error?: string; crash?: boolean; restore?: () => Promise<void>; missing?: unknown } = {};
   const lockedByApp = { held: false };
   const stopStaging = async () => void log.push('stopStaging');
   const parts: HostParts = {
@@ -121,7 +121,7 @@ async function computer(t: TestContext, source: Source, { hosting = false } = {}
       const dump = await fs.readFile(path.join(request.fromDir, 'database.dump'), 'utf8');
       await writeFiles(path.join(path.dirname(request.blobDir), 'pgdata'), { restored: dump });
       await fs.cp(path.join(request.fromDir, 'blobs'), request.blobDir, { recursive: true });
-      return { ok: true, admins: ADMINS };
+      return { ok: true, admins: ADMINS, ...(adminResult.missing !== undefined && { missing: adminResult.missing }) };
     },
   };
   if (hosting) {
@@ -223,6 +223,18 @@ describe('restoring a backup', () => {
     // The new store opens with the same recovery key, and has no backup yet.
     const list = await c.client().restorable({ folder: restored.backup.folder!, recoveryKey: keyOf(source) });
     assert.deepEqual(list.stores[0]!.backups, []);
+  });
+
+  test('says where the files the backup lacks are used', async (t) => {
+    const source = await backedUpHost(t);
+    const c = await computer(t, source);
+    const uses = [{ project: 'Fictional Tower', document: 'A-101 Ground floor plan' }, { project: 'Fictional Annex' }];
+    // As the admin program lists them; anything else among them is not passed on.
+    c.adminResult.missing = [...uses, { document: 'no project' }, 'text'];
+    const result = await restoreWorkspace(c.deps, c.input);
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.deepEqual(result.missing, uses);
+    assert.ok(result.notices.includes('files_missing'));
   });
 
   test('over a workspace sets it aside, unchanged', async (t) => {
