@@ -22,13 +22,12 @@ Var pid
 ; database that crashed leaves its postmaster.pid behind.
 !define HOSTING_LOOK `try { $$p = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $$_.ExecutablePath }); $$n = 10; if ($$p | Where-Object { $$_.Name -eq 'postgres.exe' -and $$_.ExecutablePath.IndexOf('\${HOSTING_FOLDER}\', [StringComparison]::OrdinalIgnoreCase) -ge 0 }) { $$n += 1 }; if ($$p | Where-Object { $$_.ExecutablePath -eq $$env:RC_USER_APP }) { $$n += 2 }; if ($$p | Where-Object { $$_.ExecutablePath -eq $$env:RC_MACHINE_APP }) { $$n += 4 }; exit $$n } catch { exit 1 }`
 
-; $3: whether our database runs. $4, $5: whether the app of this user, or of everyone, does.
+; $3: whether our database runs, -1 if it could not be told. $4, $5: whether the app of this user, or
+; of everyone, does; as last known if it could not be told.
 !macro hostingLook
   nsExec::Exec /TIMEOUT=30000 `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -C "${HOSTING_LOOK}"`
   Pop $0
-  StrCpy $3 0
-  StrCpy $4 0
-  StrCpy $5 0
+  StrCpy $3 -1
   ${If} $0 >= 10
   ${AndIf} $0 <= 17
     IntOp $0 $0 - 10
@@ -64,6 +63,16 @@ Var pid
     Push $6
     Push $7
 
+    ; Most people never host: without the folder there is nothing to look for. Not where this runs
+    ; elevated, as the one who hosts may have another account.
+    ${IfNot} ${UAC_IsAdmin}
+      ReadEnvStr $0 LOCALAPPDATA
+      ${If} $0 != ""
+      ${AndIfNot} ${FileExists} "$0\${HOSTING_FOLDER}\*.*"
+        Goto done
+      ${EndIf}
+    ${EndIf}
+
     ; Only a program the registry says redcolumn is installed as is ever started.
     ReadRegStr $1 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
     ${If} $1 != ""
@@ -76,9 +85,13 @@ Var pid
     System::Call 'kernel32::SetEnvironmentVariable(t "RC_USER_APP", t r1)'
     System::Call 'kernel32::SetEnvironmentVariable(t "RC_MACHINE_APP", t r2)'
 
+    ; Where it cannot be told at first, nobody is kept from installing. Once the database was seen,
+    ; only a look that finds it gone will do.
+    StrCpy $4 0
+    StrCpy $5 0
+    !insertmacro hostingLook
+    IntCmp $3 0 done done
     attempt:
-      !insertmacro hostingLook
-      StrCmp $3 0 done
       ; No app to ask: waiting would change nothing.
       IntOp $0 $4 + $5
       StrCmp $0 0 stuck
@@ -102,8 +115,11 @@ Var pid
       Banner::destroy
       StrCmp $3 0 done
     stuck:
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(hostingStillRunning)" /SD IDCANCEL IDRETRY attempt
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(hostingStillRunning)" /SD IDCANCEL IDRETRY retry
       Quit
+    retry:
+      !insertmacro hostingLook
+      StrCmp $3 0 done attempt
 
     done:
     Pop $7

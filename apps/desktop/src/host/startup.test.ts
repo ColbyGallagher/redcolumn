@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createLoginItem, isStopRequest, startPlan, type LoginApi } from './startup';
+import { asksToStop, createLoginItem, isStopRequest, startPlan, type LoginApi } from './startup';
 
 test('a start without --hosting opens a window, offered or not', () => {
   assert.equal(startPlan(['redcolumn.exe'], false), 'window');
@@ -27,6 +27,13 @@ test('the installer’s request is the flag alone, so no link or file name can m
   // A run from source names the app’s folder first, and a test names its profile.
   assert.equal(isStopRequest(['electron.exe', '.', '--user-data-dir=x', '--stop-hosting'], false), true);
   assert.equal(isStopRequest(['electron.exe', '.', 'redcolumn:x', '--stop-hosting'], false), false);
+});
+
+test('a second copy asks to stop hosting only by saying exactly that', () => {
+  assert.equal(asksToStop({ stopHosting: true }), true);
+  for (const data of [undefined, null, 'stopHosting', 1, {}, { stopHosting: false }, { stopHosting: 1 }, { stopHosting: 'true' }]) {
+    assert.equal(asksToStop(data), false, JSON.stringify(data));
+  }
 });
 
 /** Windows' own list: an entry per program, which Task Manager can switch off. */
