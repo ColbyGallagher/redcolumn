@@ -1535,6 +1535,51 @@ describe('document uploads & PDF inspection (Postgres 17)', { skip: !DATABASE_UR
     assert.deepEqual(row.rows[0], { state: 'failed', error_message: 'forbidden' });
   });
 
+  const archive = () => dbHandle.pool.query('UPDATE projects SET archived_at = now() WHERE id = $1', [projectId]);
+
+  it('takes nothing for an archived project, from a member or a server admin', async () => {
+    await createLocalUser(dbHandle.db, {
+      email: 'keeper@harbour.example',
+      name: 'Sam Keeper',
+      password: 'fictional-password-78',
+      role: 'admin',
+    });
+    const admin = await login(baseUrl, 'keeper@harbour.example', 'fictional-password-78');
+    const pdf = buildPdfBytes([{ width: 612, height: 792 }]);
+    const unfinished = await newUpload(cookie, pdf);
+    await archive();
+
+    for (const as of [cookie, admin]) {
+      const started = await uploadCall(as, 'POST', '', uploadRequest(pdf));
+      assert.equal(started.status, 404);
+      assert.deepEqual(await started.json(), { error: 'project_not_found' });
+    }
+    assert.equal((await uploadCall(cookie, 'PUT', `/${unfinished}/chunks`, undefined, pdf)).status, 404);
+    assert.equal((await uploadCall(cookie, 'POST', `/${unfinished}/complete`)).status, 404);
+    assert.equal(await countOf('document_uploads'), 1);
+    assert.equal(await countOf('documents'), 0);
+  });
+
+  it('adds nothing when the project is archived while the server is checking the file', async () => {
+    const pdf = buildPdfBytes([{ width: 612, height: 792 }]);
+    const uploadId = await newUpload(cookie, pdf);
+    assert.equal((await uploadCall(cookie, 'PUT', `/${uploadId}/chunks`, undefined, pdf)).status, 200);
+
+    const finalize = server.blobStore.finalizeUpload;
+    server.blobStore.finalizeUpload = async (...args) => {
+      const committed = await finalize.apply(server.blobStore, args);
+      await archive();
+      return committed;
+    };
+    try {
+      assert.equal((await uploadCall(cookie, 'POST', `/${uploadId}/complete`)).status, 403);
+    } finally {
+      server.blobStore.finalizeUpload = finalize;
+    }
+    assert.equal(await countOf('documents'), 0);
+    assert.equal(await countOf('revisions'), 0);
+  });
+
   it('still lets a server admin upload to a project they are not a member of', async () => {
     await createLocalUser(dbHandle.db, {
       email: 'admin@harbour.example',
