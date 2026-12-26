@@ -753,6 +753,8 @@
 .server-register-table-wrap {
   overflow: auto;
   max-height: max(240px, 100cqh - 96px);
+  /* The height of the heading row, so that nothing is scrolled to a place under it, as by Shift+Tab. */
+  scroll-padding-block-start: 32px;
   border: 1px solid var(--border);
   border-radius: 6px;
 }

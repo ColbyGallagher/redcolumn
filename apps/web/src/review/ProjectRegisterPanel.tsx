@@ -715,7 +715,7 @@ export function ProjectRegisterPanel({
             : msg('No register items match the current filters.')}
         </p>
       ) : (
-        <div className="server-register-table-wrap">
+        <div className="server-register-table-wrap" role="region" aria-label={msg('Register table')}>
           <table className="server-register-table">
             <thead>
               <tr>
@@ -857,7 +857,7 @@ export function ProjectRegisterPanel({
                               {wfItem.actions.canSubmit && (
                                 <button
                                   type="button"
-                                  className="link"
+                                  className="btn small"
                                   disabled={workflowBusy || !!offline}
                                   onClick={() => void runCheckingAction('submit', [{ kind: wfItem.kind, id: wfItem.id }])}
                                 >
@@ -867,7 +867,7 @@ export function ProjectRegisterPanel({
                               {wfItem.actions.canApprove && (
                                 <button
                                   type="button"
-                                  className="link"
+                                  className="btn small"
                                   disabled={workflowBusy || !!offline}
                                   onClick={() => void runCheckingAction('approve', [{ kind: wfItem.kind, id: wfItem.id }])}
                                 >
@@ -877,7 +877,7 @@ export function ProjectRegisterPanel({
                               {wfItem.actions.canReturn && (
                                 <button
                                   type="button"
-                                  className="link"
+                                  className="btn small"
                                   disabled={workflowBusy || !!offline}
                                   onClick={() => {
                                     setReturnNote('');
@@ -890,7 +890,7 @@ export function ProjectRegisterPanel({
                               {wfItem.actions.canRelease && workflow.gates.length > 0 && (
                                 <button
                                   type="button"
-                                  className="link"
+                                  className="btn small"
                                   disabled={workflowBusy || !!offline}
                                   onClick={() => setReleaseTargets([{ kind: wfItem.kind, id: wfItem.id }])}
                                 >

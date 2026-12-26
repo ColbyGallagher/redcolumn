@@ -1,11 +1,12 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 /**
  * Text cut to three lines, with a button for the rest when there is more. All of it is in the page
  * either way, so a screen reader reads it whole. The button's clicks do not reach a row under it.
  */
 export function ClampedText({ text }: { text: string }) {
+  const id = useId();
   const body = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [clipped, setClipped] = useState(false);
@@ -23,7 +24,7 @@ export function ClampedText({ text }: { text: string }) {
 
   return (
     <>
-      <div ref={body} className={open ? 'server-register-text' : 'server-register-text is-clamped'} title={clipped && !open ? text : undefined}>
+      <div id={id} ref={body} className={open ? 'server-register-text' : 'server-register-text is-clamped'} title={clipped && !open ? text : undefined}>
         {text}
       </div>
       {(clipped || open) && (
@@ -31,6 +32,7 @@ export function ClampedText({ text }: { text: string }) {
           type="button"
           className="link server-register-more"
           aria-expanded={open}
+          aria-describedby={id}
           onClick={(e) => {
             e.stopPropagation();
             setOpen((v) => !v);

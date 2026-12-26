@@ -27637,6 +27637,10 @@ msgstr ""
 msgid "Register for {name}"
 msgstr ""
 
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Register table"
+msgstr ""
+
 #: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Release"
 msgstr ""

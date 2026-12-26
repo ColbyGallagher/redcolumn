@@ -83,6 +83,7 @@ test('the register uses the window, cuts long comments and keeps its headings', 
 
   // The full text on demand, by keyboard, without opening the drawing.
   const more = row.getByRole('button', { name: 'Show more' });
+  await expect(more).toHaveAccessibleDescription(/^Item 1: check/);
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await more.press('Enter');
   await expect(row.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
@@ -100,6 +101,21 @@ test('the register uses the window, cuts long comments and keeps its headings', 
   const heading = (await table.getByRole('columnheader', { name: 'Comment' }).boundingBox())!;
   expect(Math.abs(heading.y - (await wrap.boundingBox())!.y)).toBeLessThan(3);
   await page.screenshot({ path: info.outputPath('register.png') });
+  await expect(view.getByRole('region', { name: 'Register table' })).toHaveClass('server-register-table-wrap');
+
+  // Going back up by keyboard, no control is left under the headings.
+  const headingBottom = async () => {
+    const at = (await table.getByRole('columnheader', { name: 'Comment' }).boundingBox())!;
+    return at.y + at.height;
+  };
+  await table.locator('tbody tr').last().locator('.server-register-open').focus();
+  const hidden: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Shift+Tab');
+    const top = await page.evaluate(() => (document.activeElement?.closest('tbody') ? document.activeElement.getBoundingClientRect().top : null));
+    if (top !== null && top < (await headingBottom()) - 1) hidden.push(`press ${i + 1}: ${Math.round(top)}`);
+  }
+  expect(hidden).toEqual([]);
 
   // A narrow window: the view still does not scroll sideways, only the table in its box.
   await page.setViewportSize({ width: 900, height: 700 });
