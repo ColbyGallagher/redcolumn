@@ -60,6 +60,8 @@ export interface CommandActions {
   fromCamera: () => void;
   combine: () => void;
   stapler: () => void;
+  /** Sets this computer up to host, or shows what hosting is doing. */
+  hostThisComputer: () => void;
   close: () => void;
   closeAll: () => void;
   reopenClosedTab: () => void;
@@ -318,6 +320,8 @@ export interface CommandState {
   libraryCount: number;
   /** Library documents marked as templates. */
   templateCount: number;
+  /** This computer can host and the app offers it (the desktop bridge is there). */
+  hosting?: boolean;
   /** Copies may be saved (downloaded, exported, printed); a collaboration host can forbid it for attendees. */
   canSaveCopy: boolean;
   selectionCount: number;
@@ -481,6 +485,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('file.open', 'File', msg('Open…'), a.open),
     cmd('file.combine', 'File', msg('Combine…'), a.combine),
     cmd('file.stapler', 'File', msg('Stapler…'), a.stapler),
+    ...(s.hosting ? [cmd('server.host', 'File', msg('Host on This Computer…'), a.hostThisComputer)] : []),
     cmd('file.close', 'File', msg('Close'), a.close, doc || !!s.viewInFront || !!s.modelOpen),
     cmd('file.closeAll', 'File', msg('Close All'), a.closeAll, doc || !!s.viewInFront || !!s.modelOpen),
     cmd('tab.reopenClosed', 'File', msg('Reopen Closed Tab'), a.reopenClosedTab, !!s.hasClosedTabs),

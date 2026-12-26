@@ -4,6 +4,7 @@ import type { AppConfig } from '../connect/config';
 import type { UnsentWork } from './serverText';
 import { projectsTabSections } from './projectsTabSections';
 import { ServerProjects } from './ServerProjects';
+import { HostEntry } from '../hosting/HostEntry';
 
 interface Props {
   config: AppConfig;
@@ -22,5 +23,11 @@ export function ProjectsTab({ config, desktop, projects, unsentChanges }: Props)
   // `projectsTabSections` gives one section or the other, which is the side panel's content itself,
   // sized and scrolled by the panel. For the desktop app to reach a server it would have to give
   // both, and they would need a wrapper here that shares the panel's height between them.
-  return <>{server ?? local}</>;
+  return (
+    <>
+      {/* With no server chosen, this computer can become one. */}
+      {!server && <HostEntry />}
+      {server ?? local}
+    </>
+  );
 }

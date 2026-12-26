@@ -349,6 +349,8 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             </Submenu>
             <Cmd id="file.combine" />
             <Cmd id="file.stapler" />
+            {/* Only where this computer can host. */}
+            {commands.has('server.host') && <Cmd id="server.host" />}
             <Sep />
             <Cmd id="file.close" />
             <Cmd id="file.closeAll" />

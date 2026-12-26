@@ -209,6 +209,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'help.downloads': { skip: 'opens an external site' },
   'help.home': { skip: 'opens an external site' },
   'help.install': { spec: 'app-commands' },
+  'server.host': { spec: 'hosting' },
   'help.logs': { spec: 'app-commands' },
   'help.suggest': { skip: 'opens an external site' },
   'help.support': { skip: 'opens an external site' },

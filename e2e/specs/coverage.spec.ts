@@ -6,6 +6,8 @@ import { expect, test } from '../support/app.ts';
 // Commands that exist in one app only (desktop() in apps/web/src/desktop/host.ts decides).
 const WEB_ONLY = new Set(['help.install']);
 const DESKTOP_ONLY = new Set<string>([]);
+// Only where this computer can host, which no test run does unasked (hosting.spec.ts runs it).
+const HOSTING_ONLY = ['server.host'];
 
 test('every command is in coverage.ts', async ({ app }, info) => {
   await app.open('plan.pdf');
@@ -14,7 +16,7 @@ test('every command is in coverage.ts', async ({ app }, info) => {
   expect(missing, 'Commands with no entry in e2e/coverage.ts: add a test, or list them as todo or skip').toEqual([]);
 
   const elsewhere = info.project.name === 'desktop' ? WEB_ONLY : DESKTOP_ONLY;
-  const gone = Object.keys(COVERAGE).filter((id) => !live.has(id) && !elsewhere.has(id));
+  const gone = Object.keys(COVERAGE).filter((id) => !live.has(id) && !elsewhere.has(id) && !HOSTING_ONLY.includes(id));
   expect(gone, 'e2e/coverage.ts lists commands the app no longer has').toEqual([]);
 });
 
