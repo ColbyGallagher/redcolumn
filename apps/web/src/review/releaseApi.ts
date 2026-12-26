@@ -1,4 +1,4 @@
-import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
+import { getJson, responseError, type FetchLike } from './documentsApi.ts';
 
 /*
  * Client-side types and API calls for checking (submit, approve, return) and bulk release
@@ -182,7 +182,7 @@ export interface CheckerDeleteResult {
 
 const projectBase = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}`;
 
-async function postJson<T>(path: string, body: unknown, fetchImpl: FetchLike = defaultFetch): Promise<T> {
+async function postJson<T>(path: string, body: unknown, fetchImpl: FetchLike): Promise<T> {
   const res = await fetchImpl(path, {
     method: 'POST',
     credentials: 'same-origin',
@@ -196,8 +196,8 @@ async function postJson<T>(path: string, body: unknown, fetchImpl: FetchLike = d
 
 export function getWorkflowItems(
   projectId: string,
-  scopeId?: string,
-  fetchImpl: FetchLike = defaultFetch,
+  scopeId: string | undefined,
+  fetchImpl: FetchLike,
 ): Promise<WorkflowOverview> {
   const query = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
   return getJson<WorkflowOverview>(`${projectBase(projectId)}/workflow/items${query}`, fetchImpl);
@@ -206,7 +206,7 @@ export function getWorkflowItems(
 export function submitCheckingItems(
   projectId: string,
   input: { scopeId?: string; items: readonly WorkflowItemRef[] },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<{ results: CheckingItemResult[] }> {
   return postJson<{ results: CheckingItemResult[] }>(`${projectBase(projectId)}/checking/submit`, input, fetchImpl);
 }
@@ -214,7 +214,7 @@ export function submitCheckingItems(
 export function approveCheckingItems(
   projectId: string,
   input: { scopeId?: string; gateId?: string; items: readonly WorkflowItemRef[] },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<{ results: CheckingItemResult[] }> {
   return postJson<{ results: CheckingItemResult[] }>(`${projectBase(projectId)}/checking/approve`, input, fetchImpl);
 }
@@ -222,7 +222,7 @@ export function approveCheckingItems(
 export function returnCheckingItems(
   projectId: string,
   input: { scopeId?: string; gateId?: string; note?: string; items: readonly WorkflowItemRef[] },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<{ results: CheckingItemResult[] }> {
   return postJson<{ results: CheckingItemResult[] }>(`${projectBase(projectId)}/checking/return`, input, fetchImpl);
 }
@@ -239,7 +239,7 @@ export function checkEditItem(
     note?: string;
     expectedRev?: number;
   },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<CheckerEditResult> {
   return postJson<CheckerEditResult>(`${projectBase(projectId)}/checking/edit`, input, fetchImpl);
 }
@@ -248,7 +248,7 @@ export function checkEditItem(
 export function checkDeleteItem(
   projectId: string,
   input: { scopeId?: string; itemKind: CheckerItemKind; itemId: string; gateId?: string; note?: string; expectedRev?: number },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<CheckerDeleteResult> {
   return postJson<CheckerDeleteResult>(`${projectBase(projectId)}/checking/delete`, input, fetchImpl);
 }
@@ -257,7 +257,7 @@ export function checkDeleteItem(
 export function getCheckerHistory(
   projectId: string,
   input: { itemKind: CheckerItemKind; itemId: string; scopeId?: string },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<CheckerHistory> {
   const query = input.scopeId ? `?scopeId=${encodeURIComponent(input.scopeId)}` : '';
   return getJson<CheckerHistory>(
@@ -269,7 +269,7 @@ export function getCheckerHistory(
 export function previewReleaseItems(
   projectId: string,
   input: { scopeId?: string; gateId: string; targetLaneIds?: readonly string[]; items: readonly WorkflowItemRef[] },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<ReleasePreviewResult> {
   return postJson<ReleasePreviewResult>(`${projectBase(projectId)}/releases/preview`, input, fetchImpl);
 }
@@ -284,7 +284,7 @@ export function startReleaseBatchRequest(
     items: readonly ReleaseItemInput[];
     retryFailed?: boolean;
   },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<ReleaseBatchView> {
   return postJson<ReleaseBatchView>(`${projectBase(projectId)}/releases`, input, fetchImpl);
 }
@@ -292,7 +292,7 @@ export function startReleaseBatchRequest(
 export function getReleaseBatchStatus(
   projectId: string,
   batchId: string,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<ReleaseBatchView> {
   return getJson<ReleaseBatchView>(
     `${projectBase(projectId)}/releases/batches/${encodeURIComponent(batchId)}`,
@@ -303,7 +303,7 @@ export function getReleaseBatchStatus(
 export interface PollBatchOptions {
   intervalMs?: number;
   maxAttempts?: number;
-  fetchImpl?: FetchLike;
+  fetchImpl: FetchLike;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   signal?: AbortSignal;
   onUpdate?: (batch: ReleaseBatchView) => void;
@@ -336,11 +336,11 @@ const defaultSleep = (ms: number, signal?: AbortSignal) =>
 export async function pollReleaseBatch(
   projectId: string,
   batchId: string,
-  options: PollBatchOptions = {},
+  options: PollBatchOptions,
 ): Promise<ReleaseBatchView> {
   const intervalMs = options.intervalMs ?? 250;
   const maxAttempts = options.maxAttempts ?? 120;
-  const fetchImpl = options.fetchImpl ?? defaultFetch;
+  const fetchImpl = options.fetchImpl;
   const sleep = options.sleep ?? defaultSleep;
   const { signal } = options;
 

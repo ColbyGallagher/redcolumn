@@ -118,6 +118,24 @@ test('loadDesktopServerConfig reads remote /config.json and falls back gracefull
   });
 });
 
+test('a hosted server\'s name and addresses are taken only when they are about the key held', async () => {
+  const id = 'A'.repeat(43);
+  const answering = (claimed: string) => async () =>
+    new Response(
+      JSON.stringify({ mode: 'server', version: '1', auth: { local: true }, host: { id: claimed, name: 'Studio PC', addresses: ['studio-pc:47321'] } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  const hosted = (storageKey: string) => ({ storageKey, origin: 'https://studio-pc:47321', relocate: async () => undefined });
+  const mine = await loadDesktopServerConfig(hosted(`host:${id}`), answering(id));
+  assert.equal(mine.name, 'Studio PC');
+  assert.deepEqual(mine.host?.addresses, ['studio-pc:47321']);
+  const other = await loadDesktopServerConfig(hosted(`host:${id}`), answering('B'.repeat(43)));
+  assert.equal(other.name, undefined);
+  assert.equal(other.host, undefined);
+  // An ordinary server cannot give itself another name.
+  assert.equal((await loadDesktopServerConfig('https://review.example.com', answering(id))).name, undefined);
+});
+
 test('a token that could not be got is no answer from the server, never a 401', async () => {
   const signedIn = { accessToken: 'tok-1', expiresAt: 0, user: { id: 'u1', email: 'alex@example.test', name: 'Alex', role: 'user' as const, isAdmin: false } };
   const noAnswer = async (): Promise<never> => {
@@ -129,4 +147,22 @@ test('a token that could not be got is no answer from the server, never a 401', 
   await assert.rejects(createDesktopServerFetch('https://review.example.com', noAnswer, refused)('/auth/me'), TypeError);
   const later = async (forceRefresh?: boolean) => (forceRefresh ? noAnswer() : signedIn);
   await assert.rejects(createDesktopServerFetch('https://review.example.com', later, refused)('/auth/me'), TypeError);
+});
+
+test('createDesktopServerFetch sends the token nowhere but to a path on its server', async () => {
+  const asked: string[] = [];
+  const desktopFetch = createDesktopServerFetch(
+    'https://review.example.com',
+    async () => ({ accessToken: 'tok' }) as never,
+    async (input) => {
+      asked.push(String(input));
+      return new Response('{}');
+    },
+  );
+  for (const input of ['https://elsewhere.example.test/api/sessions', '//elsewhere.example.test/x', '/\\elsewhere.example.test/x', 'api/sessions', '']) {
+    await assert.rejects(desktopFetch(input), /path/, JSON.stringify(input));
+  }
+  assert.deepEqual(asked, []);
+  await desktopFetch('/api/sessions');
+  assert.deepEqual(asked, ['https://review.example.com/api/sessions']);
 });

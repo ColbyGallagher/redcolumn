@@ -125,7 +125,7 @@ export interface CertificateRequest {
 /**
  * A self-signed X.509 v3 server certificate, as PEM. Valid for 397 days from a day before `now`.
  * Clients trust it by its pin only. It is not a CA, and passing it as `ca` to node:tls works in Node
- * but not in Electron, whose BoringSSL refuses it.
+ * but not in Electron, whose BoringSSL refuses it without `allowPartialTrustChain`.
  */
 export function issueCertificate(request: CertificateRequest): string {
   const key = privateKeyOf(request.privateKey);

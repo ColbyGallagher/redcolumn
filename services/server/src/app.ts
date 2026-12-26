@@ -23,6 +23,7 @@ import {
   registerDesktopAuthRoutes,
 } from './desktopAuth.ts';
 import { registerDesktopDirectRoutes } from './desktopDirectAuth.ts';
+import type { HostIdentity } from './hostIdentity.ts';
 import { registerAccountRoutes } from './accountRoutes.ts';
 import { httpPlacementProvider, type PlacementProvider } from './aiPlacement.ts';
 import { registerAiPlacementRoute } from './aiPlacementRoute.ts';
@@ -114,6 +115,11 @@ export interface BuildServerOptions {
   emailTransport?: EmailTransport;
   /** Stands in for the HTTP AI placement provider (used in tests). Unused unless `config.aiPlacement` is set. */
   placementProvider?: PlacementProvider;
+  /**
+   * Set only by the entry the desktop app starts (hostIdentity.ts). Read on each request, so it can
+   * change while the server runs.
+   */
+  hostIdentity?: () => HostIdentity | null;
   /** PEM key and certificate. With them the server speaks HTTPS and wss, TLS 1.2 or later. */
   tls?: { key: string; cert: string };
   /** The time a client has to send a whole request, body and all. Without it there is no limit. */
@@ -326,6 +332,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
 
   app.get('/config.json', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
+    const host = options.hostIdentity?.();
     return {
       mode: 'server' as const,
       origin: resolveRequestOrigin(request, config),
@@ -335,6 +342,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       authProviders: config.oidc
         ? [{ id: config.oidc.providerId, kind: 'oidc' as const, name: config.oidc.displayName }]
         : [],
+      ...(host ? { host: { id: host.id, name: host.name, addresses: host.addresses } } : {}),
     };
   });
 
