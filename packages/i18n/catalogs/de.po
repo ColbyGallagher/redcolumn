@@ -4743,7 +4743,7 @@ msgstr "Katalogposition für {value}"
 msgid "Checkmark column (1 or 0)"
 msgstr "Häkchenspalte (1 oder 0)"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolChest.tsx
 msgid "Columns"
 msgstr "Spalten"
 
@@ -7725,7 +7725,7 @@ msgstr ""
 msgid "Show the Quick Access Toolbar"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/ExportDialog.tsx
 msgid "Tab"
 msgstr ""
 
@@ -8426,6 +8426,14 @@ msgid "Browse for a folder"
 msgstr "Ordner suchen"
 
 #: apps/web/src/components/ExportDialog.tsx
+msgid "CSV delimiter"
+msgstr ""
+
+#: apps/web/src/components/ExportDialog.tsx
+msgid "Comma (,)"
+msgstr ""
+
+#: apps/web/src/components/ExportDialog.tsx
 msgid "Could not read that file."
 msgstr "Diese Datei konnte nicht gelesen werden."
 
@@ -8528,6 +8536,10 @@ msgstr "Speichern…"
 #: apps/web/src/components/ExportDialog.tsx
 msgid "Select all columns"
 msgstr "Alle Spalten auswählen"
+
+#: apps/web/src/components/ExportDialog.tsx
+msgid "Semicolon (;)"
+msgstr ""
 
 #: apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/studio/chrome.tsx
 msgid "Sort By"
@@ -10153,7 +10165,7 @@ msgstr "Ebene löschen"
 msgid "Dial"
 msgstr "Wählscheibe"
 
-#: apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolChest.tsx
 msgid "Drag to resize; double-click to reset"
 msgstr "Ziehen zum Ändern der Größe; Doppelklick zum Zurücksetzen"
 
@@ -10217,7 +10229,7 @@ msgstr "{name} drucken"
 msgid "Reset Layers"
 msgstr "Ebenen zurücksetzen"
 
-#: apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolChest.tsx
 msgid "Resize the {label} column"
 msgstr "Spalte {label} in der Größe ändern"
 
@@ -11189,7 +11201,7 @@ msgstr ""
 msgid "Reply by {author}"
 msgstr "Antwort von {author}"
 
-#: apps/web/src/components/MarkupList.tsx
+#: apps/web/src/components/MarkupList.tsx apps/web/src/components/ToolChest.tsx
 msgid "Reset Column Layout"
 msgstr "Spaltenlayout zurücksetzen"
 

@@ -4493,10 +4493,15 @@ export function App() {
                 return t;
               };
               if (command.format === 'csv') {
-                const lines = rowsToCsv(rows, cols, true).split('\r\n');
-                const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-                if (!csv.length) csv.push(`File,${lines[0]}`);
-                for (const line of lines.slice(1)) csv.push(`${cell(cur.file.name)},${line}`);
+                // Prepend File as a real column rather than splitting serialized CSV on \r\n (which breaks multiline comments).
+                const fileCols = [{ key: '__file', label: msg('File'), defaultWidth: 160 }, ...cols];
+                const fileRows = rows.map((r) => ({ ...r, cells: { ...r.cells, __file: { text: cur.file.name, num: null } } }));
+                const built = rowsToCsv(fileRows, fileCols, true);
+                if (!csv.length) csv.push(built);
+                else {
+                  const firstBreak = built.indexOf('\r\n');
+                  if (firstBreak >= 0) csv.push(built.slice(firstBreak + 2));
+                }
               } else if (command.format === 'xml') {
                 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
                 xml.push(`  <File name="${esc(cur.file.name)}" pages="${cur.doc.pages.length}">`);

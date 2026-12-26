@@ -1,7 +1,7 @@
 import { msg } from '@nb/i18n';
 import { isMeasureKind, reviewedOnly, type Assembly, type AssemblyItem, type CustomColumn, type Markup } from '@nb/markup';
 import { evalFormula, formulaRefs, FormulaError, type Value } from '../columns/formula';
-import { BUILT_IN_COLUMNS, cellsFor, customKey, formatNumber, type Cell, type CellContext } from '../columns/listColumns';
+import { BUILT_IN_COLUMNS, cellsFor, csvCell, customKey, formatNumber, type Cell, type CellContext } from '../columns/listColumns';
 
 /**
  * Takeoff quantities from assemblies. Each item's formula is worked out per measurement from what
@@ -226,8 +226,6 @@ export function rollup(markups: readonly Markup[], assemblies: readonly Assembly
   if (by === 'page') out.sort((a, b) => Number(a.key.split('\u0000')[0]) - Number(b.key.split('\u0000')[0]));
   return out;
 }
-
-const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
 /** Rolled-up quantities as CSV (the caller adds a BOM for Excel). */
 export function rollupToCsv(rows: readonly RollupRow[], by: RollupBy): string {
