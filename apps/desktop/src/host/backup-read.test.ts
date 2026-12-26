@@ -11,7 +11,7 @@ import { BackupError, type BackupErrorCode } from './backup-error';
 import { sealer } from './backup-format';
 import { defaultIo, writeNewFile, writeSealed } from './backup-io';
 import type { Snapshot } from './backup-manifest';
-import { listBackups, restoreBackup, verifyBackups } from './backup-read';
+import { listBackups, readSnapshot, restoreBackup, verifyBackups } from './backup-read';
 import { findRepositories, openWithRecoveryKey, type BackupRepo } from './backup-repo';
 import { recoveryKeyGroups } from './recovery-key';
 import { writeBackup } from './backup-write';
@@ -409,6 +409,22 @@ test('an empty chunk after a full one is not the format, even when authentic', a
   const sealed = sealer(repo.keys, 'object', object, Buffer.alloc(32, 1));
   await writeFile(objectPath(repo, object), Buffer.concat([sealed.header, sealed.seal(dump, 0, false), sealed.seal(Buffer.alloc(0), 1, true)]));
   assert.equal((await verifyBackups(repo, [name])).backups[0]!.problem, 'damaged');
+});
+
+test('a check cancelled after it last read a file does not answer', async (t) => {
+  const { repo, source } = await backedUp(t);
+  await backUp(repo, source, 2);
+  const names = (await listBackups(repo)).map((b) => b.name);
+  assert.equal(names.length, 2);
+  let objects = 0;
+  await verifyBackups(repo, [names[0]!], undefined, () => objects++);
+  // At the last object of the first backup: the second has the same files, so none is read again.
+  for (const asked of [names, [names[0]!]]) {
+    const abort = new AbortController();
+    let good = 0;
+    await assert.rejects(verifyBackups(repo, asked, abort.signal, () => ++good === objects && abort.abort()), code('cancelled'));
+  }
+  await assert.rejects(readSnapshot(repo, names[0]!, AbortSignal.abort()), code('cancelled'));
 });
 
 test('a folder without its repo.json is not listed, and checking can be cancelled', async (t) => {

@@ -76,22 +76,22 @@ function parseSnapshot(name: string, text: string): { snapshot: Snapshot; files:
  * A snapshot's text, decrypted into one buffer of about its size: collecting the chunks and joining them
  * would hold it twice. The buffer is let go of on return.
  */
-async function snapshotText(repo: BackupRepo, name: string): Promise<string> {
+async function snapshotText(repo: BackupRepo, name: string, signal?: AbortSignal): Promise<string> {
   const path = join(repo.dir, SNAPSHOTS, name);
   // The file is a little longer than its content. readSealed refuses one that is too long, or not there.
   const stored = (await lstatOrNull(repo.io, path))?.size ?? 0;
   const buffer = Buffer.allocUnsafe(Math.min(stored, SNAPSHOT_MAX_BYTES));
   let length = 0;
-  for await (const chunk of readSealed(repo.io, repo.keys, 'snapshot', name, path, SNAPSHOT_MAX_BYTES)) {
+  for await (const chunk of readSealed(repo.io, repo.keys, 'snapshot', name, path, SNAPSHOT_MAX_BYTES, signal)) {
     if (length + chunk.length > buffer.length) throw new BackupError('damaged');
     length += chunk.copy(buffer, length);
   }
   return buffer.toString('utf8', 0, length);
 }
 
-export async function readSnapshot(repo: BackupRepo, name: string) {
+export async function readSnapshot(repo: BackupRepo, name: string, signal?: AbortSignal) {
   if (!isSnapshotName(name)) throw new BackupError('missing');
-  return parseSnapshot(name, await snapshotText(repo, name));
+  return parseSnapshot(name, await snapshotText(repo, name, signal));
 }
 
 /**
@@ -215,10 +215,15 @@ export async function verifyBackups(
   const missing = new Set<string>();
   const checked = new Map<string, BackupErrorCode | null>();
   const backups: VerifyResult['backups'] = [];
+  // Files that an earlier backup had are not read again, so reading alone would not notice a cancel.
+  const goOn = () => {
+    if (signal?.aborted) throw new BackupError('cancelled');
+  };
   for (const name of wanted) {
+    goOn();
     let problem: BackupErrorCode | null = null;
     try {
-      const { snapshot, files } = await readSnapshot(repo, name);
+      const { snapshot, files } = await readSnapshot(repo, name, signal);
       for (const file of files) {
         const parts = snapshot.parts[file.sha256]!;
         const key = `${file.sha256} ${parts.map((p) => p.object).join()}`;
@@ -253,6 +258,7 @@ export async function verifyBackups(
     }
     backups.push({ name, problem });
   }
+  goOn();
   return { backups, damaged: [...damaged], missing: [...missing] };
 }
 
