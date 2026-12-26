@@ -54,6 +54,17 @@ describe('the server process', () => {
     assert.deepEqual(serverEnv({}, s.options.pgBinDir).PATH!.split(path.delimiter)[0], s.options.pgBinDir);
   });
 
+  test('says who it is in the start message, and again when told', () => {
+    const s = setup();
+    const identity = { id: 'h'.repeat(43), name: 'Studio PC', addresses: ['studio-pc:47321'] };
+    const server = startServerProcess({ ...s.options, settings: {}, tls: { key: 'k', cert: 'c' }, identity });
+    server.setIdentity({ ...identity, addresses: ['10.0.0.7:47321'] });
+    assert.deepEqual(s.child.sent, [
+      { type: 'start', env: {}, tls: { key: 'k', cert: 'c' }, identity },
+      { type: 'identity', ...identity, addresses: ['10.0.0.7:47321'] },
+    ]);
+  });
+
   test('is ready, then stops by itself', async () => {
     const s = setup();
     const server = start(s);

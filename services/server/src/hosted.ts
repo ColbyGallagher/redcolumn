@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { ConfigError, loadConfig } from './config.ts';
 import { connectionLimit, throttled } from './connectionLimit.ts';
 import { createPool } from './db.ts';
+import { createHostIdentity } from './hostIdentity.ts';
 import { parseToServer, type FailureCode, type FromServer, type HostTls, type ToServer } from './hostMessages.ts';
 import { watchDatabase } from './hostWatch.ts';
 import { createLogger } from './logger.ts';
@@ -83,6 +84,10 @@ const SignInClient = scramClient((reason) => fail('database_sign_in_refused', re
 let started: Promise<void> | null = null;
 let server: Awaited<ReturnType<typeof startServer>> | null = null;
 let tls: HostTls | null = null;
+/** What /config.json says about this computer, as the app last told it. */
+const identity = createHostIdentity();
+/** The app repeats it every minute: a bad one is warned about once, until a good one comes. */
+let identityRefused = false;
 /** The values in the start message, kept out of the log. */
 let sent: string[] = [];
 let ending: Promise<void> | null = null;
@@ -259,6 +264,7 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
     if (aborted.signal.aborted) return;
     server = await startServer(env, {
       tls: used,
+      hostIdentity: identity.get,
       Client: SignInClient,
       logger,
       signal: aborted.signal,
@@ -305,12 +311,17 @@ function onMessage(value: unknown): void {
   }
   const { message } = parsed;
   if (message.type === 'start') {
+    if (message.identity && !started) identity.set(message.identity);
     started ??= start(message);
   } else if (message.type === 'stop') {
     void end(0, { type: 'stopped' });
   } else if (message.type === 'status') {
     if (server) void send({ type: 'status', ...server.ws.counts() });
-  } else {
+  } else if (message.type === 'identity') {
+    const taken = identity.set(message);
+    if (!taken && !identityRefused) logger.warn('Saying nothing about where this computer is, or what was said before: the app sent nothing usable');
+    identityRefused = !taken;
+  } else if (message.type === 'tls') {
     const next = { key: message.key, cert: message.cert };
     if (!usable(next)) {
       logger.warn('Kept the old certificate: the new one cannot be used');

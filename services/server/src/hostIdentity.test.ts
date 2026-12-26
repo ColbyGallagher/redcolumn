@@ -68,3 +68,12 @@ test('a message that is not an identity keeps the one in force', () => {
   assert.equal(identity.set({ ...good, addresses: ['10.0.0.2:47321'] }), true);
   assert.deepEqual(identity.get()?.addresses, ['10.0.0.2:47321']);
 });
+
+test('the same computer with no address left to give says nothing more about itself', () => {
+  for (const addresses of [[], ['example.com:47321']]) {
+    const identity = createHostIdentity();
+    identity.set(good);
+    assert.equal(identity.set({ ...good, addresses }), false);
+    assert.equal(identity.get(), null);
+  }
+});

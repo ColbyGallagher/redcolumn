@@ -8,9 +8,17 @@ export interface HostTls {
   cert: string;
 }
 
+/** What the server says about itself in /config.json. hostIdentity.ts decides what is usable. */
+export interface HostIdentityMessage {
+  id: string;
+  name: string;
+  addresses: string[];
+}
+
 export type ToServer =
-  | { type: 'start'; env: Record<string, string>; tls: HostTls }
+  | { type: 'start'; env: Record<string, string>; tls: HostTls; identity?: HostIdentityMessage }
   | ({ type: 'tls' } & HostTls)
+  | ({ type: 'identity' } & HostIdentityMessage)
   | { type: 'status' }
   | { type: 'stop' };
 
@@ -58,13 +66,25 @@ function isPem(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith('-----BEGIN ') && value.length <= 16 * MAX_VALUE_LENGTH;
 }
 
-/** Null for a message of an unknown type, which is ignored. */
+/** The three fields, or null when they are not the right shape. */
+function identityOf(value: unknown): HostIdentityMessage | null {
+  if (!isRecord(value)) return null;
+  const { id, name, addresses } = value;
+  if (typeof id !== 'string' || typeof name !== 'string' || !Array.isArray(addresses) || addresses.length > 64) return null;
+  return addresses.every((a) => typeof a === 'string') ? { id, name, addresses } : null;
+}
+
+/** Null for a message of an unknown type, or a bad identity, which are ignored. */
 export function parseToServer(value: unknown): Parsed {
   if (!isRecord(value)) return null;
   switch (value.type) {
     case 'status':
     case 'stop':
       return { message: { type: value.type } };
+    case 'identity': {
+      const identity = identityOf(value);
+      return identity && { message: { type: 'identity', ...identity } };
+    }
     case 'tls': {
       const { key, cert } = value;
       if (!isPem(key) || !isPem(cert)) return { invalid: 'tls', reason: 'The key and certificate must be PEM text.' };
@@ -86,7 +106,9 @@ export function parseToServer(value: unknown): Parsed {
       const missing = REQUIRED_SETTINGS.find((name) => !settings[name]?.trim());
       if (missing) return invalid(`${missing} is required.`);
       if (!isRecord(tls) || !isPem(tls.key) || !isPem(tls.cert)) return invalid('The key and certificate must be PEM text.');
-      return { message: { type: 'start', env: settings, tls: { key: tls.key, cert: tls.cert } } };
+      // A bad one is no reason not to host: the server then says nothing about itself.
+      const identity = identityOf(value.identity);
+      return { message: { type: 'start', env: settings, tls: { key: tls.key, cert: tls.cert }, ...(identity ? { identity } : {}) } };
     }
     default:
       return null;

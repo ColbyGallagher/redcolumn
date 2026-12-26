@@ -64,14 +64,25 @@ export function parseHostIdentity(value: unknown): HostIdentity | null {
   return usable.length ? { id, name: shown, addresses: usable.slice(0, MAX_ADDRESSES) } : null;
 }
 
+/** An identity whose key and name are right, whatever its addresses are. */
+function isWellNamed(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const { id, name, addresses } = value as Record<string, unknown>;
+  return typeof id === 'string' && HOST_ID.test(id) && hostName(name) !== null && Array.isArray(addresses);
+}
+
 /** The identity in force, replaced while the server runs. */
 export function createHostIdentity(): { set(value: unknown): boolean; get(): HostIdentity | null } {
   let current: HostIdentity | null = null;
   return {
-    /** False, keeping what there was, when `value` is not an identity. */
+    /**
+     * False when `value` is not an identity. What there was is kept, unless the computer itself says
+     * that it has no usable address any more: an old one would be given out for good.
+     */
     set(value) {
       const next = parseHostIdentity(value);
       if (next) current = next;
+      else if (isWellNamed(value)) current = null;
       return next !== null;
     },
     get: () => current,
