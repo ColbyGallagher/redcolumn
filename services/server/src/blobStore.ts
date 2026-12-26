@@ -677,10 +677,11 @@ export class LocalDiskBlobStore implements BlobStore {
 /** Whether there is a plain file there with this content. One that cannot be read now does not count. */
 async function holds(path: string, sha256: string): Promise<boolean> {
   try {
-    if (!(await lstat(path)).isFile()) return false;
     const hash = createHash('sha256');
     const fh = await open(path, 'r');
     try {
+      // Looked at once it is open, so that what is checked is what is read. A link does not count.
+      if (!(await fh.stat()).isFile() || (await lstat(path)).isSymbolicLink()) return false;
       for await (const chunk of fh.createReadStream({ autoClose: false })) hash.update(chunk as Buffer);
     } finally {
       await fh.close();
