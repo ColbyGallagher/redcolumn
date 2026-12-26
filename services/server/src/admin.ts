@@ -684,16 +684,21 @@ async function whileHeld(action: () => Promise<void>): Promise<void> {
   }
 }
 
-/** Moves a restored file into its place. One that cannot be moved is copied there, and the copy checked. */
-export async function moveFile(from: string, to: string, sha256: string, move: typeof rename = rename): Promise<void> {
+/**
+ * Moves a restored file into its place. One that cannot be moved is copied there, and the copy checked.
+ * `seen` is shared by the files of one restore: once one had to be copied, the others are tried once, as a
+ * wait of seconds for each of thousands of files would be hours.
+ */
+export async function moveFile(from: string, to: string, sha256: string, move: typeof rename = rename, seen = { copied: false }): Promise<void> {
   try {
-    await whileHeld(() => move(from, to));
+    await (seen.copied ? move(from, to) : whileHeld(() => move(from, to)));
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code ?? '';
     // EXDEV: another disk, where there is no moving.
     if (code !== 'EXDEV' && !HELD_CODES.has(code)) throw err;
     await whileHeld(() => copyFile(from, to));
     if ((await hashFileSha256(to)).sha256 !== sha256) throw new Error('The copy of a restored file is not the file');
+    seen.copied = true;
   }
 }
 
@@ -757,11 +762,12 @@ export async function runRestore(options: {
 
   await mkdir(blobDir, { recursive: true });
   const blobsRoot = join(fromDir, BLOBS_SUBDIR);
+  const seen = { copied: false };
   for (const entry of manifest.blobs) {
     const src = safeResolveUnder(blobsRoot, entry.path);
     const dst = safeResolveUnder(blobDir, entry.path);
     await mkdir(dirname(dst), { recursive: true });
-    if (options.moveBlobs) await moveFile(src, dst, entry.sha256);
+    if (options.moveBlobs) await moveFile(src, dst, entry.sha256, rename, seen);
     else await copyFile(src, dst);
   }
 
