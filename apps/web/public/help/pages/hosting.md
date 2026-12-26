@@ -40,6 +40,10 @@ While it hosts, redcolumn has an icon in the notification area, next to the cloc
 
 Quitting redcolumn while it hosts asks first and says how many other people are connected. Questions about unsaved changes come first. Shutting Windows down or signing out stops hosting without asking.
 
+## Updates
+
+An update never installs while redcolumn keeps hosting. It installs when you quit, which asks first, or when you choose to restart and update. Restarting to update asks first and says how many other people are connected. Hosting stops before the installer starts, and starts again when redcolumn opens after the update. If the update installed because you quit, choose **Start hosting** again, unless hosting starts when you sign in.
+
 ## Privacy
 
 Everything hosted stays on your computer. Whoever can use your Windows account can read it, and so can whoever runs the computer. Nothing is sent to the redcolumn project.

@@ -11,6 +11,7 @@ import { HostBridge } from './bridge';
 import { POSTGRES_PACKAGE } from './component';
 import { electronDownloadFetch, type NetRequestLike } from './download';
 import { HostController } from './controller';
+import { createQuitHold, type QuitHoldOptions } from './lifecycle';
 import { hostOffer } from './offer';
 import { ownHost, type OwnServers } from './ownSignIn';
 import { createHostParts } from './parts';
@@ -25,6 +26,8 @@ export interface HostIpcOptions {
   servers: OwnServers;
   /** The app's own windows: the only pages that are answered or told of changes. */
   windows: () => Iterable<WebContents>;
+  /** What the quit needs to know of an update waiting to be installed. */
+  updates: Pick<QuitHoldOptions, 'installsOnQuit' | 'callOffInstall'>;
 }
 
 /**
@@ -113,36 +116,24 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
     for (const contents of options.windows()) if (!contents.isDestroyed()) contents.send('host:changed', view);
   });
 
-  // will-quit: the windows have closed, so a quit that the unsaved-changes question stopped never
-  // gets here. The quit is held until the server and the database have stopped, or the wait is up.
-  // Past that the server ends with the app (its channel closes), and the next start takes over the
-  // database.
-  let stopped = false;
-  let stopping = false;
-  // Meanwhile there is no window and this copy still holds the single-instance lock, so opening the
-  // app or a file starts a copy that hands over to this one and ends. What it was asked for is kept,
-  // and the app starts again with it once everything has stopped.
-  let again: string[] | null = null;
+  // Only after the windows have closed, so a quit that the unsaved-changes question stopped never
+  // gets here. Past the wait the server ends with the app (its channel closes), and the next start
+  // takes over the database.
+  const hold = createQuitHold({
+    ...options.updates,
+    shutdown: () => bridge.shutdown(),
+    quit: () => app.quit(),
+    relaunch: (args) => app.relaunch({ args }),
+    log: (outcome) => log('quit', outcome),
+  });
   app.on('second-instance', (_event, argv, workingDirectory) => {
-    if (!stopping) return;
-    const args = argv.slice(1).map((arg) => {
-      const file = path.resolve(workingDirectory, arg);
-      return !arg.startsWith('-') && existsSync(file) ? file : arg;
-    });
-    // A second launch adds what it names to what an earlier one did.
-    again = again ? [...again, ...args.filter((arg) => !again!.includes(arg))] : args;
+    hold.secondInstance(
+      argv.slice(1).map((arg) => {
+        const file = path.resolve(workingDirectory, arg);
+        return !arg.startsWith('-') && existsSync(file) ? file : arg;
+      }),
+    );
   });
-  app.on('will-quit', (event) => {
-    if (stopped) return;
-    event.preventDefault();
-    if (stopping) return;
-    stopping = true;
-    void bridge.shutdown().then((outcome) => {
-      if (outcome !== 'stopped') log('quit', outcome);
-      stopped = true;
-      if (again) app.relaunch({ args: again });
-      app.quit();
-    });
-  });
+  app.on('will-quit', (event) => hold.willQuit(event));
   return bridge;
 }
