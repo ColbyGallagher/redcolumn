@@ -7,10 +7,61 @@ const at = (x: number, pageIndex = 0): PointerPlace => ({ pageIndex, x, y: 10, r
 const person = (connectionId: string, userId: string, name: string): PresenceUser => ({ connectionId, userId, name, pageIndex: 0 });
 
 function sender(t: TestContext) {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000_000 });
+  let steady = 1000;
+  t.mock.method(performance, 'now', () => steady);
   const sent: (PointerPlace | null)[] = [];
-  return { sent, pointer: new PointerSender((p) => sent.push(p)), tick: (ms: number) => t.mock.timers.tick(ms) };
+  const link = { open: true };
+  const pointer = new PointerSender((p) => {
+    if (link.open) sent.push(p);
+    return link.open;
+  });
+  const tick = (ms: number) => {
+    for (let i = 0; i < ms; i++) {
+      steady += 1;
+      t.mock.timers.tick(1);
+    }
+  };
+  return { sent, pointer, link, tick, stepWallClockBack: () => t.mock.timers.setTime(Date.now() - 3_600_000) };
 }
+
+test('goes on sending after the wall clock is put back', (t) => {
+  const { sent, pointer, tick, stepWallClockBack } = sender(t);
+  pointer.move(at(1));
+  stepWallClockBack();
+  tick(CURSOR_SEND_INTERVAL_MS);
+  pointer.move(at(2));
+  assert.deepEqual(sent, [at(1), at(2)]);
+});
+
+test('sends a place that could not go once it can, and never says it went before', (t) => {
+  const { sent, pointer, link, tick } = sender(t);
+  link.open = false;
+  pointer.move(at(1));
+  tick(CURSOR_SEND_INTERVAL_MS * 3);
+  assert.deepEqual(sent, []);
+  link.open = true;
+  tick(CURSOR_SEND_INTERVAL_MS);
+  assert.deepEqual(sent, [at(1)]);
+  link.open = false;
+  pointer.move(at(2));
+  tick(CURSOR_SEND_INTERVAL_MS);
+  pointer.leave();
+  link.open = true;
+  tick(CURSOR_SEND_INTERVAL_MS * 2);
+  assert.deepEqual(sent, [at(1)]);
+});
+
+test('says a resting place again when asked, once', (t) => {
+  const { sent, pointer, tick } = sender(t);
+  pointer.move(at(1));
+  tick(CURSOR_SEND_INTERVAL_MS);
+  pointer.repeat();
+  pointer.move(at(1));
+  tick(CURSOR_SEND_INTERVAL_MS);
+  pointer.move(at(1));
+  assert.deepEqual(sent, [at(1), at(1)]);
+});
 
 test('sends at most 20 moves a second, ending on the last place', (t) => {
   const { sent, pointer, tick } = sender(t);
@@ -104,6 +155,15 @@ test('fades a pointer that stays still, then drops it', () => {
   assert.equal(cursors.frame(CURSOR_IDLE_MS + CURSOR_FADE_MS / 4, false).cursors[0]!.opacity, 0.75);
   const gone = cursors.frame(CURSOR_IDLE_MS + CURSOR_FADE_MS, false);
   assert.deepEqual([gone.cursors, gone.next], [[], null]);
+});
+
+test('asks for no further frame for a cursor on a page that is not shown', () => {
+  const cursors = remote();
+  cursors.apply([{ connectionId: 'c-ben', at: at(0, 1) }], 'rev-1', 0);
+  cursors.apply([{ connectionId: 'c-ben', at: at(100, 1) }], 'rev-1', 0);
+  const hidden = cursors.frame(16, false, (page) => page === 0);
+  assert.deepEqual([hidden.cursors, hidden.next], [[], null]);
+  assert.equal(cursors.frame(32, false, () => true).cursors[0]!.x, 100);
 });
 
 /** WCAG contrast of white text on a `#rrggbb` colour. */

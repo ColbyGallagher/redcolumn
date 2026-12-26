@@ -1,6 +1,6 @@
 import type { PointerPlace } from '@nb/sync';
 import { useEffect } from 'react';
-import { PointerSender, RemoteCursors, type DrawnCursor } from './cursors';
+import { CURSOR_IDLE_MS, PointerSender, RemoteCursors, type DrawnCursor } from './cursors';
 import type { ReviewDocument } from './ReviewDocument';
 import { settings } from '../settings/settings';
 import type { TileViewer } from '../viewer/TileViewer';
@@ -45,15 +45,24 @@ export function attachLiveCursors(viewer: TileViewer, canvas: HTMLCanvasElement,
   let timer = 0;
   /** Where this pointer is in the window, while it is over the canvas. */
   let own: { x: number; y: number } | null = null;
+  let movedAt = -Infinity;
+  /** The connections that were here last time, to tell who has joined. */
+  let here = new Set<string>();
 
   const report = () => {
     const allowed =
       settings.get().showMyCursor &&
       doc.sync.connection === 'connected' &&
+      doc.pointersSupported &&
       document.visibilityState === 'visible' &&
       doc.others.some((u) => u.userId !== doc.info.userId);
+    // Nothing to send: the canvas is not measured, as this runs on every move and view change.
+    if (!allowed || !own) {
+      sender.leave();
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
-    const over = allowed && own && own.x >= rect.left && own.x <= rect.right && own.y >= rect.top && own.y <= rect.bottom;
+    const over = own.x >= rect.left && own.x <= rect.right && own.y >= rect.top && own.y <= rect.bottom;
     const pageIndex = over ? viewer.pageAtClient(own!.x, own!.y) : null;
     const size = pageIndex === null ? null : viewer.pageSize(pageIndex);
     if (pageIndex !== null && size) {
@@ -72,22 +81,23 @@ export function attachLiveCursors(viewer: TileViewer, canvas: HTMLCanvasElement,
     window.cancelAnimationFrame(frame);
     window.clearTimeout(timer);
     frame = 0;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const { cursors, next } = remote.frame(performance.now(), reduce);
-    const shown = settings.get().showOtherCursors ? cursors : [];
-    // Everything is measured before anything is written.
-    const rect = canvas.getBoundingClientRect();
-    const places = shown.map((c) => {
-      if (!viewer.isPlaced(c.pageIndex)) return null;
-      const [x, y] = viewer.pageToClient([c.x, c.y], c.pageIndex);
-      return { x: x - rect.left, y: y - rect.top };
-    });
-    const box = { left: canvas.offsetLeft, top: canvas.offsetTop, width: canvas.clientWidth, height: canvas.clientHeight };
-    layer.style.cssText = `inset-inline-start:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`;
+    const { cursors, next } = settings.get().showOtherCursors
+      ? remote.frame(performance.now(), window.matchMedia('(prefers-reduced-motion: reduce)').matches, (page) => viewer.isPlaced(page))
+      : { cursors: [], next: null };
+    // Everything is measured before anything is written, and nothing when there is nothing to show.
+    let places: { x: number; y: number }[] = [];
+    if (cursors.length) {
+      const rect = canvas.getBoundingClientRect();
+      places = cursors.map((c) => {
+        const [x, y] = viewer.pageToClient([c.x, c.y], c.pageIndex);
+        return { x: x - rect.left, y: y - rect.top };
+      });
+      const box = { left: canvas.offsetLeft, top: canvas.offsetTop, width: canvas.clientWidth, height: canvas.clientHeight };
+      layer.style.cssText = `inset-inline-start:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`;
+    }
     const kept = new Set<string>();
-    shown.forEach((cursor, i) => {
-      const place = places[i];
-      if (!place) return;
+    cursors.forEach((cursor, i) => {
+      const place = places[i]!;
       kept.add(cursor.connectionId);
       let el = elements.get(cursor.connectionId);
       if (!el) {
@@ -111,7 +121,7 @@ export function attachLiveCursors(viewer: TileViewer, canvas: HTMLCanvasElement,
 
   /** Several moves in one frame are drawn once. */
   const redraw = () => {
-    if (!frame) frame = window.requestAnimationFrame(draw);
+    if (!frame && (settings.get().showOtherCursors || elements.size)) frame = window.requestAnimationFrame(draw);
   };
 
   const onStatus = () => {
@@ -120,12 +130,17 @@ export function attachLiveCursors(viewer: TileViewer, canvas: HTMLCanvasElement,
       sender.reset();
     }
     remote.setPeople(doc.others, doc.info.userId);
+    const joined = doc.others.some((u) => u.userId !== doc.info.userId && !here.has(u.connectionId));
+    here = new Set(doc.others.map((u) => u.connectionId));
+    // The server keeps no pointer, so one that rests is said again for them.
+    if (joined && performance.now() - movedAt < CURSOR_IDLE_MS) sender.repeat();
     report();
     redraw();
   };
   const onMove = (e: PointerEvent) => {
     // A finger on the glass is scrolling the drawing more often than pointing at it.
     own = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY };
+    movedAt = performance.now();
     report();
   };
   const onLeave = () => {
@@ -146,8 +161,9 @@ export function attachLiveCursors(viewer: TileViewer, canvas: HTMLCanvasElement,
     doc.subscribeStatus(onStatus),
     // The drawing moved under a pointer that did not: both kinds of cursor are placed again.
     viewer.onViewFollow(() => {
-      draw();
+      // Read first: the other way round, what `draw` wrote would be laid out to be read.
       report();
+      draw();
     }),
     settings.subscribe(() => {
       report();

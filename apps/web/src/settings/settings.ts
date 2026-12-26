@@ -867,6 +867,23 @@ function applyDefaultScale(s: Settings) {
 }
 applyDefaultScale(current);
 
+/** What others are shown of this person: turned off in one window, it is off in all of them at once. */
+const SHARED_BETWEEN_WINDOWS = ['showMyCursor', 'showOtherCursors'] as const;
+
+globalThis.window?.addEventListener?.('storage', (e: StorageEvent) => {
+  if (e.key !== KEY || !e.newValue) return;
+  let saved: Partial<Settings>;
+  try {
+    saved = JSON.parse(e.newValue) as Partial<Settings>;
+  } catch {
+    return;
+  }
+  const changed = SHARED_BETWEEN_WINDOWS.filter((k) => typeof saved[k] === 'boolean' && saved[k] !== current[k]);
+  if (!changed.length) return;
+  current = { ...current, ...Object.fromEntries(changed.map((k) => [k, saved[k]])) };
+  listeners.forEach((l) => l());
+});
+
 export const settings = {
   get: (): Settings => current,
   subscribe(l: () => void) {

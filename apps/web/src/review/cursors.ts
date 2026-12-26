@@ -25,30 +25,35 @@ export function cursorColour(userId: string): string {
 
 const samePlace = (a: PointerPlace, b: PointerPlace) => a.pageIndex === b.pageIndex && a.x === b.x && a.y === b.y;
 
-/** Sends this pointer's moves no faster than the rate, the last of a burst included. */
+/**
+ * Sends this pointer's moves no faster than the rate, the last of a burst included. Times itself by
+ * the steady clock: the wall clock can be put back.
+ */
 export class PointerSender {
-  private readonly send: (at: PointerPlace | null) => void;
+  private readonly send: (at: PointerPlace | null) => boolean;
   /** What the others were last told; `null` when they were told of none. */
   private told: PointerPlace | null = null;
   private waiting: PointerPlace | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private sentAt = -Infinity;
+  private again = false;
 
-  constructor(send: (at: PointerPlace | null) => void) {
+  /** `send` says whether the place went; one that did not is tried again. */
+  constructor(send: (at: PointerPlace | null) => boolean) {
     this.send = send;
   }
 
   move(at: PointerPlace): void {
     this.waiting = at;
     if (this.timer !== null) return;
-    const wait = this.sentAt + CURSOR_SEND_INTERVAL_MS - Date.now();
+    const wait = this.sentAt + CURSOR_SEND_INTERVAL_MS - performance.now();
     if (wait <= 0) this.flush();
-    else {
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        this.flush();
-      }, wait);
-    }
+    else this.schedule(wait);
+  }
+
+  /** The next move is sent even where nothing moved, for someone who has only just joined. */
+  repeat(): void {
+    this.again = true;
   }
 
   /** There is no pointer to show: says so at once, if the others were told of one. */
@@ -64,15 +69,30 @@ export class PointerSender {
     this.timer = null;
     this.waiting = null;
     this.told = null;
+    this.again = false;
+  }
+
+  private schedule(wait: number): void {
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.flush();
+    }, wait);
   }
 
   private flush(): void {
     const at = this.waiting;
+    if (!at || (!this.again && this.told && samePlace(at, this.told))) {
+      this.waiting = null;
+      return;
+    }
+    this.sentAt = performance.now();
+    if (!this.send(at)) {
+      this.schedule(CURSOR_SEND_INTERVAL_MS);
+      return;
+    }
     this.waiting = null;
-    if (!at || (this.told && samePlace(at, this.told))) return;
     this.told = at;
-    this.sentAt = Date.now();
-    this.send(at);
+    this.again = false;
   }
 }
 
@@ -129,9 +149,10 @@ export class RemoteCursors {
 
   /**
    * The cursors at `now`, and when to ask again: at the next frame while one is gliding or fading,
-   * after `wait` ms when one is due to start fading, or not until something arrives.
+   * after `wait` ms when one is due to start fading, or not until something arrives. A cursor on a
+   * page that is not `shown` is left out, and asks for nothing.
    */
-  frame(now: number, reduceMotion: boolean): { cursors: DrawnCursor[]; next: 'frame' | { wait: number } | null } {
+  frame(now: number, reduceMotion: boolean, shown: (pageIndex: number) => boolean = () => true): { cursors: DrawnCursor[]; next: 'frame' | { wait: number } | null } {
     const elapsed = Math.max(0, now - this.framedAt);
     this.framedAt = now;
     const step = reduceMotion ? 1 : 1 - Math.exp(-elapsed / SMOOTHING_MS);
@@ -142,6 +163,12 @@ export class RemoteCursors {
       const idle = now - c.movedAt;
       if (idle >= CURSOR_IDLE_MS + CURSOR_FADE_MS) {
         this.cursors.delete(connectionId);
+        continue;
+      }
+      if (!shown(c.to.pageIndex)) {
+        // It is where its owner is when the page comes into view.
+        c.x = c.to.x;
+        c.y = c.to.y;
         continue;
       }
       c.x += (c.to.x - c.x) * step;
