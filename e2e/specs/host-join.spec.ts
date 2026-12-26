@@ -15,7 +15,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createHostKey, issueCertificate } from '../../apps/desktop/src/host/certificate.ts';
 import { buildJoinLink } from '../../apps/web/src/connect/joinLink.ts';
-import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
+import { escapeRegExp, makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
 /** The part of the desktop bridge used here (apps/web/src/desktop/host.ts). */
 interface Bridge {
@@ -127,7 +127,7 @@ async function startHosted(blobDir: string, email: string, identity: object): Pr
 }
 
 /** A project of the administrator's, and an invite to it for each address given. */
-async function invite(port: number, admin: string, project: string, emails: string[]): Promise<string[]> {
+async function invite(port: number, admin: string, project: string, emails: string[], role = 'reviewer'): Promise<string[]> {
   const at = `http://127.0.0.1:${port}`;
   let cookie = '';
   const post = async (path: string, body: object) => {
@@ -140,7 +140,7 @@ async function invite(port: number, admin: string, project: string, emails: stri
   const made = (await post('/api/projects', { name: project })) as { project: { id: string } };
   const tokens: string[] = [];
   for (const email of emails) {
-    tokens.push(((await post(`/api/projects/${made.project.id}/invites`, { email, role: 'reviewer' })) as { token: string }).token);
+    tokens.push(((await post(`/api/projects/${made.project.id}/invites`, { email, role })) as { token: string }).token);
   }
   return tokens;
 }
@@ -222,7 +222,7 @@ test('a new person joins from a pasted link: nothing is sent before Join, Cancel
   let host: Awaited<ReturnType<typeof listenAs>> | null = null;
   let running: Awaited<ReturnType<typeof launch>> | null = null;
   try {
-    const [token] = await invite(server.port, admin, project, [person]);
+    const [token] = await invite(server.port, admin, project, [person], 'project_admin');
     const link = buildJoinLink({ hostId: hostIdOf(key), addresses, token: token! })!;
     host = await listenAs(key, relayPort, server.port);
     running = await launch(profile);
@@ -280,7 +280,26 @@ test('a new person joins from a pasted link: nothing is sent before Join, Cancel
     await shot(page, 'join-4-joined');
     expect((await servers(page)).map((s) => [s.hostId, s.name, s.user?.email])).toEqual([[hostIdOf(key), 'Studio PC', person]]);
 
-    // The same link again, opened this time.
+    // Someone invited from here is given a link for the app, with where the computer says it is.
+    await page.getByRole('button', { name: 'Members' }).click();
+    const members = page.getByRole('dialog', { name: 'Members' });
+    await members.getByRole('button', { name: 'Create invite link' }).click();
+    const shared = members.getByLabel('Shareable single-use invite link');
+    await expect(shared).toHaveValue(new RegExp(`^redcolumn://join/\\?v=1&k=${escapeRegExp(hostIdOf(key))}&a=${escapeRegExp(HOST)}:${escapeRegExp(String(relayPort))}&t=[A-Za-z0-9_-]+$`));
+    await expect(members.getByText(/must be on the same network/)).toBeVisible();
+    const made = await shared.inputValue();
+    await shot(page, 'join-7-members');
+    await members.getByRole('button', { name: 'Close' }).first().click();
+    await expect(members).toHaveCount(0);
+    // Opened here, by someone signed in there already.
+    await openLink(app, made);
+    await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(dialog.getByText(`You are signed in there as Sam Example (${person}).`)).toBeVisible({ timeout: 30_000 });
+    await shot(page, 'join-8-signed-in');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // The first link again.
     await openLink(app, link);
     await dialog.getByRole('button', { name: 'Join', exact: true }).click();
     await expect(dialog.getByText('This link has already been used. If you joined with it, sign in.')).toBeVisible({ timeout: 30_000 });

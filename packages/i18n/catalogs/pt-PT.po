@@ -27974,8 +27974,16 @@ msgid "Role for {name}"
 msgstr "Função de {name}"
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Send this link only to the person it is for. They need redcolumn installed and must be on the same network as the hosting computer."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Shareable single-use invite link"
 msgstr "Ligação de convite partilhável, de uso único"
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "The hosting computer did not say where it can be reached, so there is no link to share. Ask the person hosting to update redcolumn."
+msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "This invitation is no longer pending."
