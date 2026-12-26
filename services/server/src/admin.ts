@@ -640,11 +640,31 @@ export async function runBackup(options: {
   return manifest;
 }
 
-async function moveFile(from: string, to: string): Promise<void> {
-  await rename(from, to).catch((err: NodeJS.ErrnoException) => {
-    if (err.code !== 'EXDEV') throw err;
-    return copyFile(from, to);
-  });
+/** How an antivirus or indexer that is reading a new file makes moving it fail, for a moment or longer. */
+const HELD_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
+
+async function whileHeld(action: () => Promise<void>): Promise<void> {
+  for (let wait = 50; ; wait *= 2) {
+    try {
+      return await action();
+    } catch (err) {
+      if (wait > 1600 || !HELD_CODES.has((err as NodeJS.ErrnoException).code ?? '')) throw err;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+}
+
+/** Moves a restored file into its place. One that cannot be moved is copied there, and the copy checked. */
+export async function moveFile(from: string, to: string, sha256: string, move: typeof rename = rename): Promise<void> {
+  try {
+    await whileHeld(() => move(from, to));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? '';
+    // EXDEV: another disk, where there is no moving.
+    if (code !== 'EXDEV' && !HELD_CODES.has(code)) throw err;
+    await whileHeld(() => copyFile(from, to));
+    if ((await hashFileSha256(to)).sha256 !== sha256) throw new Error('The copy of a restored file is not the file');
+  }
 }
 
 export async function runRestore(options: {
@@ -710,7 +730,7 @@ export async function runRestore(options: {
     const src = safeResolveUnder(blobsRoot, entry.path);
     const dst = safeResolveUnder(blobDir, entry.path);
     await mkdir(dirname(dst), { recursive: true });
-    if (options.moveBlobs) await moveFile(src, dst);
+    if (options.moveBlobs) await moveFile(src, dst, entry.sha256);
     else await copyFile(src, dst);
   }
 

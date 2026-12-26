@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
+  moveFile,
   BACKUP_MANIFEST_VERSION,
   DATABASE_DUMP_FILENAME,
   MANIFEST_FILENAME,
@@ -27,7 +28,7 @@ import { authenticateLocalUser, createLocalUser, createSession, lookupSession } 
 import { runCli } from './cli.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
-import { makeTempDir, escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
+import { makeTempDir, removeTempDir, escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
 const DEPLOY_DIR = fileURLToPath(new URL('../deploy', import.meta.url));
@@ -238,6 +239,62 @@ describe('backup manifest and checksum verification', () => {
     assert.equal(env.pgservice, undefined);
     assert.equal(env.PGSSLROOTCERT, '/fictional/root.crt');
     assert.equal(env.PGHOST, 'db.internal');
+  });
+});
+
+/** As antivirus does while it reads a new file: the rename is refused. */
+describe('moving a restored file into place', () => {
+  const content = Buffer.from('a fictional restored sheet');
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  const refused = (code: string) => Object.assign(new Error(code), { code });
+
+  async function files() {
+    const dir = makeTempDir('rc-move-');
+    const from = join(dir, 'from');
+    const to = join(dir, 'to');
+    await writeFile(from, content);
+    return { dir, from, to };
+  }
+
+  for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+    it(`tries again after ${code}`, async () => {
+      const { dir, from, to } = await files();
+      try {
+        let tries = 0;
+        await moveFile(from, to, sha256, async (a, b) => {
+          if (++tries < 3) throw refused(code);
+          await rename(a, b);
+        });
+        assert.equal(tries, 3);
+        assert.deepEqual(await readFile(to), content);
+        await assert.rejects(readFile(from), { code: 'ENOENT' });
+      } finally {
+        removeTempDir(dir);
+      }
+    });
+  }
+
+  it('copies the file, and checks the copy, where it cannot be moved at all', async () => {
+    const { dir, from, to } = await files();
+    try {
+      await moveFile(from, to, sha256, async () => Promise.reject(refused('EPERM')));
+      assert.deepEqual(await readFile(to), content);
+      // A copy that is not the file is not taken for it.
+      await assert.rejects(moveFile(from, join(dir, 'other'), '0'.repeat(64), async () => Promise.reject(refused('EXDEV'))), /not the file/);
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it('fails at once for any other reason', async () => {
+    const { dir, from, to } = await files();
+    try {
+      let tries = 0;
+      await assert.rejects(moveFile(from, to, sha256, async () => (tries++, Promise.reject(refused('ENOSPC')))), { code: 'ENOSPC' });
+      assert.equal(tries, 1);
+    } finally {
+      removeTempDir(dir);
+    }
   });
 });
 
