@@ -7332,19 +7332,30 @@ td > :not(.photo-badge):has(+ .photo-badge) {
   overflow-y: auto;
 }
 .font-picker-group {
-  padding: 4px 6px 2px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  height: 22px;
+  padding-block: 0 2px;
+  padding-inline: 6px;
   color: var(--muted);
   font-size: 11px;
+  line-height: 1;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 .font-picker-option {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 6px 3px 8px;
+  height: 28px;
+  padding-block: 0;
+  padding-inline: 8px 6px;
   border-radius: 3px;
   font-size: 14px;
+  line-height: 1.2;
+  overflow: hidden;
   cursor: pointer;
 }
 .font-picker-option-label {
