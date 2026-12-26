@@ -12741,7 +12741,7 @@ export function App() {
                     doc={activeOpen.store}
                     pageIndex={pageIndex}
                     selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null}
-                    fetchImpl={serverWorkspace.fetch}
+                    fetchImpl={(activeOpen.store as ReviewDocument).serverFetch}
                     onExportAnnotatedPdf={async () => {
                       try {
                         const { annotatedPdfExportFileName } = await import('./review/annotatedPdfExport');
