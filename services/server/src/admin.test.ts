@@ -286,6 +286,22 @@ describe('moving a restored file into place', () => {
     }
   });
 
+  it('tries a rename once for each file after one that had to be copied', async () => {
+    const { dir, from, to } = await files();
+    try {
+      const seen = { copied: false };
+      let tries = 0;
+      const held = async () => (tries++, Promise.reject(refused('EPERM')));
+      await moveFile(from, to, sha256, held, seen);
+      const first = tries;
+      await moveFile(from, join(dir, 'next'), sha256, held, seen);
+      assert.equal(tries - first, 1);
+      assert.deepEqual(await readFile(join(dir, 'next')), content);
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
   it('fails at once for any other reason', async () => {
     const { dir, from, to } = await files();
     try {
