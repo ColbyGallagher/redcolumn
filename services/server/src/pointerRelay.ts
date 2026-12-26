@@ -6,7 +6,7 @@ import type { PointerMove, PointerPlace, ServerFrame } from '@nb/sync';
  * per person, for no longer than it takes to send it.
  */
 
-/** Surplus moves beyond this rate are dropped. A client sends at most 20 a second. */
+/** Moves beyond this rate wait, only the newest of them. A client sends at most 20 a second. */
 export const POINTER_RATE_PER_SECOND = 30;
 /** How many may arrive at once, as after a stall on the way here. */
 export const POINTER_BURST = 40;
@@ -25,7 +25,8 @@ export class Allowance {
   private readonly perSecond: number;
   private readonly burst: number;
 
-  constructor(perSecond = POINTER_RATE_PER_SECOND, burst = POINTER_BURST, now: () => number = Date.now) {
+  // A clock that only goes forwards: the wall clock can be put back, which would stop everything.
+  constructor(perSecond = POINTER_RATE_PER_SECOND, burst = POINTER_BURST, now: () => number = () => performance.now()) {
     this.perSecond = perSecond;
     this.burst = burst;
     this.now = now;
@@ -40,6 +41,66 @@ export class Allowance {
     if (this.tokens < 1) return false;
     this.tokens -= 1;
     return true;
+  }
+
+  /** How long after a refused `take` the next one can pass, in milliseconds. */
+  waitMs(): number {
+    return Math.max(1, Math.ceil(((1 - this.tokens) / this.perSecond) * 1000));
+  }
+}
+
+/**
+ * A sender's moves, passed on as the allowance lets them. Those that find none left are not lost:
+ * the newest of each key waits for room, so a pointer always arrives where it came to rest.
+ */
+export class PointerThrottle<K> {
+  private readonly held = new Map<K, PointerPlace>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly allowance: Allowance;
+  private readonly pass: (key: K, at: PointerPlace) => void;
+
+  constructor(allowance: Allowance, pass: (key: K, at: PointerPlace) => void) {
+    this.allowance = allowance;
+    this.pass = pass;
+  }
+
+  /** Whether no place waits and no timer runs. */
+  get idle(): boolean {
+    return !this.held.size && this.timer === null;
+  }
+
+  move(key: K, at: PointerPlace): void {
+    this.held.set(key, at);
+    this.drain();
+  }
+
+  forget(key: K): void {
+    this.held.delete(key);
+    if (!this.held.size) this.stop();
+  }
+
+  dispose(): void {
+    this.held.clear();
+    this.stop();
+  }
+
+  private stop(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private drain(): void {
+    for (const [key, at] of this.held) {
+      if (!this.allowance.take()) break;
+      this.held.delete(key);
+      this.pass(key, at);
+    }
+    if (!this.held.size) this.stop();
+    else
+      this.timer ??= setTimeout(() => {
+        this.timer = null;
+        this.drain();
+      }, this.allowance.waitMs());
   }
 }
 
@@ -70,7 +131,7 @@ export class PointerOutbox {
   private readonly options: PointerOutboxOptions;
   private readonly pending = new Map<string, Map<string, PointerPlace | null>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private sentAt = 0;
+  private sentAt = -Infinity;
 
   constructor(options: PointerOutboxOptions) {
     this.options = options;
@@ -84,7 +145,7 @@ export class PointerOutbox {
     }
     moves.set(connectionId, at);
     if (this.timer !== null) return;
-    const wait = this.sentAt + POINTER_FLUSH_MS - Date.now();
+    const wait = this.sentAt + POINTER_FLUSH_MS - performance.now();
     if (wait > 0) this.schedule(wait);
     else this.flush();
   }
@@ -116,7 +177,7 @@ export class PointerOutbox {
       this.schedule(POINTER_FLUSH_MS);
       return;
     }
-    this.sentAt = Date.now();
+    this.sentAt = performance.now();
     for (const [streamId, byConnection] of this.pending) {
       const moves: PointerMove[] = [...byConnection].map(([connectionId, at]) => ({ connectionId, at }));
       if (moves.length) this.options.send({ type: 'pointers', streamId, moves });
