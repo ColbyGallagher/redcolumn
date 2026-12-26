@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, questionPending, quitQuestion, type HostPhase, type QuitGateOptions } from './lifecycle';
+import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, questionPending, quitQuestion, stopFromTray, type HostPhase, type QuitGateOptions } from './lifecycle';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const english = (text: string) => text;
@@ -276,4 +276,27 @@ test('the computer is kept awake only while others are served and it is wanted',
   await to('running');
   await to('running', false);
   assert.deepEqual(log, ['start', ['stop', 7], 'start', ['stop', 7]]);
+});
+
+function trayStop(people: number, ask: () => Promise<boolean>) {
+  const log: string[] = [];
+  const done = stopFromTray({ people, ask, stop: async () => void log.push('stop'), after: () => log.push('after') });
+  return { log, done };
+}
+
+test('stopping from the icon asks only where others are connected', async () => {
+  const alone = trayStop(0, async () => assert.fail('nothing to ask'));
+  await alone.done;
+  assert.deepEqual(alone.log, ['stop', 'after']);
+  for (const [answer, log] of [[true, ['stop', 'after']], [false, []]] as const) {
+    const g = trayStop(2, async () => answer);
+    await g.done;
+    assert.deepEqual(g.log, log);
+  }
+});
+
+test('stopping from the icon: a question that cannot be shown is a no', async () => {
+  const g = trayStop(2, async () => Promise.reject(new Error('no dialog')));
+  await g.done;
+  assert.deepEqual(g.log, []);
 });

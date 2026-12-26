@@ -83,6 +83,13 @@ export function createQuitGate(options: QuitGateOptions) {
   };
 }
 
+/** "Stop hosting" at the icon. With others connected it asks first, and a question that fails is a no. */
+export async function stopFromTray(options: { people: number; ask: () => Promise<boolean>; stop: () => Promise<unknown>; after: () => void }): Promise<void> {
+  if (options.people && !(await options.ask().catch(() => false))) return;
+  await options.stop();
+  options.after();
+}
+
 /** A shutdown that has not happened by now was called off. */
 export const SESSION_RESUME_MS = 60_000;
 
