@@ -3595,6 +3595,10 @@ aside.panel.side > section.dock-stack.collapsed {
   border-top: 1px solid var(--border);
 }
 
+.props-section.collapsed {
+  margin-bottom: 8px;
+}
+
 .props-section:first-child {
   border-top: 0;
   padding-top: 0;
@@ -3607,6 +3611,44 @@ aside.panel.side > section.dock-stack.collapsed {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.props-section.collapsed h4 {
+  margin-bottom: 0;
+}
+
+.props-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.props-section-toggle:hover {
+  color: var(--text);
+}
+
+.props-section-toggle svg {
+  flex: none;
+  transition: transform 0.12s ease;
+}
+
+.props-section-toggle svg.shut {
+  transform: rotate(-90deg);
+}
+
+[dir='rtl'] .props-section-toggle svg.shut {
+  transform: rotate(90deg);
 }
 
 .props-style {
