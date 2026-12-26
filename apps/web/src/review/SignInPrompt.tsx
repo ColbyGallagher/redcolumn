@@ -1,6 +1,7 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { describeNoAppSignIn, describeSignOutFailure } from '../connect/authErrors';
+import { browserSignIn } from '../connect/desktopServer';
 import type { ServerModeConfig } from '../connect/config';
 import { signInMethod } from '../connect/directSignIn';
 import { DirectSignInForm } from '../connect/DirectSignInForm';
@@ -48,9 +49,10 @@ export function SignInPrompt({ config, workspace, focusButton = false, onSignedI
     setSigningIn(true);
     try {
       // Named by its key, not `config.origin`: a hosted server may have left that address.
-      const result = await desktopServers.signIn(workspace.storageKey);
+      const signedIn = await browserSignIn(workspace, desktopServers);
+      if (!signedIn) return;
       onSignedIn?.();
-      workspace.signedIn(result.user);
+      workspace.signedIn(signedIn);
     } catch (err) {
       setDesktopError(err instanceof Error ? err.message : msg('Sign-in failed.'));
     } finally {

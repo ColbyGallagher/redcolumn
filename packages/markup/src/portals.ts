@@ -1,11 +1,17 @@
 import { boundsOf, type Markup, type Point } from './model';
 import { markupSegments, pointInPolygon } from './geometry';
+import { applyTransform, canClip, clipMarkup, composeTransforms, invertTransform, isIdentity, transformMarkup, transformScale, twoPointTransform, usableTransform, IDENTITY_TRANSFORM, MIN_TRANSFORM_SCALE, type PortalTransform } from './portalGeometry';
 
 /**
- * Portals (Experimental): an area that is the same on several sheets (a typical floor). A markup
- * drawn wholly inside it on one of its pages is mirrored onto every other page at the same page
- * coordinates, and the copies stay in sync: each is a real markup on its page (so it counts once
- * per page and exports as an ordinary annotation), joined to the others by `Markup.portalLink`.
+ * Portals: an area that is the same on several sheets (a typical floor). A markup
+ * drawn inside it on one of its pages is mirrored onto every other page, and the copies stay in
+ * sync: each is a real markup on its page (so it counts once per page and exports as an ordinary
+ * annotation), joined to the others by `Markup.portalLink`.
+ *
+ * Where the drawing sits on each page can differ (a typical floor plotted a little offset or at
+ * another size): `align` says, per page, where the portal's coordinates land on it. A path, area
+ * or count crossing the portal's edge is mirrored cut at the edge (the copies are `clipped`).
+ * A portal can also link pages of other documents (`peers`); the app passes changes between them.
  *
  * This module is the pure part: which markups mirror, and what one edit means for the others.
  * `MarkupStore` runs it after each local edit, in the same undo step.
@@ -13,18 +19,53 @@ import { markupSegments, pointInPolygon } from './geometry';
 export interface Portal {
   id: string;
   name: string;
-  /** The outline, in page coordinates (the same on every linked page). */
+  /** The outline, in the portal's coordinates (those of the page it was drawn on). */
   points: Point[];
   /** The linked pages (0-based), the page it was drawn on included. */
   pages: number[];
   /** The page it was drawn on: its scale is the one the others are checked against. */
   sourcePage: number;
+  /**
+   * Per linked page (keyed by page index), where the portal's coordinates land on that page, for
+   * a sheet whose drawing is offset, scaled or turned. A page not listed is registered the same.
+   */
+  align?: Record<string, PortalTransform>;
+  /** This document's key, for a portal that links pages of other documents. */
+  doc?: string;
+  /** The other documents it links: their keys and file names (each keeps its own linked pages). */
+  peers?: PortalPeer[];
+  /** The key of the document it was outlined in, whose `sourcePage` gives the portal's coordinates (unset: this one). */
+  home?: string;
+}
+
+export interface PortalPeer {
+  doc: string;
+  name: string;
 }
 
 /** Joins the copies of one mirrored markup: the portal they are in, and an id they share. */
 export interface PortalLink {
   portalId: string;
   linkId: string;
+  /** This copy is the part inside the portal of a markup that crosses its edge. */
+  clipped?: boolean;
+}
+
+/** Where the portal's coordinates land on a page. */
+export function pageTransform(portal: Pick<Portal, 'align'>, page: number): PortalTransform {
+  return portal.align?.[String(page)] ?? IDENTITY_TRANSFORM;
+}
+
+/** The portal's outline as it sits on a linked page (empty when the page's alignment is unusable). */
+export function outlineOn(portal: Pick<Portal, 'points' | 'align'>, page: number): Point[] {
+  const t = portal.align?.[String(page)];
+  if (!t || isIdentity(t)) return portal.points;
+  return usableTransform(t) ? portal.points.map((p) => applyTransform(t, p)) : [];
+}
+
+/** Whether a portal mirrors anything: two linked pages, or one and another document. */
+export function portalLinks(portal: Pick<Portal, 'pages' | 'peers'>): boolean {
+  return portal.pages.length > 1 || (portal.pages.length > 0 && !!portal.peers?.length);
 }
 
 /**
@@ -98,10 +139,72 @@ export function markupInside(m: Markup, outline: readonly Point[]): boolean {
   return true;
 }
 
-/** The portal a newly drawn markup is mirrored through: one linking its page (and another) that holds it wholly. */
+/** Fields that say where a markup is: on a page whose drawing sits elsewhere they are moved, not copied. */
+const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['points', 'holes', 'bulges', 'holeBulges', 'curves', 'holeCurves', 'rotation', 'pointsTurn', 'arcAngles', 'measureScale']);
+
+/** A markup in the portal's coordinates (undoing its page's alignment); null when that cannot be undone. */
+export function toPortalCoords(m: Markup, portal: Pick<Portal, 'align'>): Markup | null {
+  const t = pageTransform(portal, m.pageIndex);
+  if (isIdentity(t)) return m;
+  const back = invertTransform(t);
+  return back ? transformMarkup(m, back) : null;
+}
+
+/** What of an item (in the portal's coordinates) the portal holds: all of it, or the pieces inside its edge. */
+export interface PortalPieces {
+  inside: boolean;
+  /** In the portal's coordinates. */
+  pieces: Markup[];
+}
+
+/** The item wholly inside, or (a path, area or count crossing the edge) cut at the edge; null when nothing of it is mirrored. */
+export function piecesOf(item: Markup, portal: Pick<Portal, 'points'>): PortalPieces | null {
+  if (!canMirror(item)) return null;
+  if (markupInside(item, portal.points)) return { inside: true, pieces: [item] };
+  const cut = clipMarkup(item, portal.points);
+  if (!cut?.length) return null;
+  return {
+    inside: false,
+    pieces: cut.map((c) => {
+      const piece: Markup = { ...item, points: c.points };
+      delete piece.bulges;
+      delete piece.holeBulges;
+      // Only straight sides are cut (canClip), so any curve lists left are empty and no longer fit.
+      delete piece.curves;
+      delete piece.holeCurves;
+      if (c.holes?.length) piece.holes = c.holes;
+      else delete piece.holes;
+      return piece;
+    }),
+  };
+}
+
+/** A markup on a linked page, as the portal mirrors it (null when it does not). */
+export function placementsOf(m: Markup, portal: Portal): PortalPieces | null {
+  const item = toPortalCoords(m, portal);
+  return item ? piecesOf(item, portal) : null;
+}
+
+/** The pieces where they sit on a page; null when the page's alignment cannot place them (leave that page alone). */
+function placedOn(pieces: readonly Markup[], portal: Pick<Portal, 'align'>, page: number): Markup[] | null {
+  const t = pageTransform(portal, page);
+  const out: Markup[] = [];
+  for (const p of pieces) {
+    const placed = transformMarkup(p, t);
+    if (!placed) return null;
+    out.push({ ...placed, pageIndex: page });
+  }
+  return out;
+}
+
+/**
+ * The portal a newly drawn markup is mirrored through: one linking its page (and another) that
+ * holds it wholly, or that it crosses when it can be cut at the edge (a path, area or count).
+ */
 export function portalFor(m: Markup, portals: readonly Portal[]): Portal | null {
   if (!canMirror(m)) return null;
-  return portals.find((p) => p.pages.length > 1 && p.pages.includes(m.pageIndex) && markupInside(m, p.points)) ?? null;
+  const linked = portals.filter((p) => portalLinks(p) && p.pages.includes(m.pageIndex));
+  return linked.find((p) => markupInside(m, outlineOn(p, m.pageIndex))) ?? linked.find((p) => canClip(m) && placementsOf(m, p) !== null) ?? null;
 }
 
 /**
@@ -137,7 +240,41 @@ function applyPatch(m: Markup, patch: Record<string, unknown>, at: number): Mark
 export function mirrorCopy(src: Markup, pageIndex: number, id: string, link: PortalLink, at: number): Markup {
   const copy: Record<string, unknown> = structuredClone({ ...src });
   for (const k of ['pdfAnnot', 'groupId', 'capture', 'photos', 'statusHistory', 'replies', 'seq', 'checked', 'flagged']) delete copy[k];
-  return { ...(copy as unknown as Markup), id, pageIndex, portalLink: link, createdAt: at, modifiedAt: at };
+  return { ...(copy as unknown as Markup), id, pageIndex, portalLink: { ...link }, createdAt: at, modifiedAt: at };
+}
+
+/** An existing copy given a piece's shared fields and geometry; it keeps its own review state. */
+function rebuilt(member: Markup, piece: Markup, link: PortalLink, at: number): Markup {
+  const next: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(piece)) if (!PORTAL_LOCAL_FIELDS.has(k)) next[k] = structuredClone(v);
+  for (const [k, v] of Object.entries(member)) if (PORTAL_LOCAL_FIELDS.has(k)) next[k] = v;
+  return { ...(next as unknown as Markup), portalLink: { ...link }, modifiedAt: at };
+}
+
+const linkFor = (link: PortalLink, clipped: boolean): PortalLink => (clipped ? { portalId: link.portalId, linkId: link.linkId, clipped: true } : { portalId: link.portalId, linkId: link.linkId });
+const byAge = (a: Markup, b: Markup) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+interface Writes {
+  set: Map<string, Markup>;
+  remove: Set<string>;
+}
+
+/**
+ * One page's copies of an item made to match `targets` (the pieces as they sit on the page):
+ * existing copies are reused in order, extra ones deleted and missing ones made.
+ */
+function fillPage(members: readonly Markup[], targets: readonly Markup[], clipped: boolean, link: PortalLink, page: number, newId: () => string, at: number, out: Writes) {
+  const sorted = [...members].sort(byAge);
+  const l = linkFor(link, clipped);
+  targets.forEach((t, i) => {
+    const m = sorted[i];
+    if (m) out.set.set(m.id, rebuilt(out.set.get(m.id) ?? m, t, l, at));
+    else {
+      const copy = mirrorCopy(t, page, newId(), l, at);
+      out.set.set(copy.id, copy);
+    }
+  });
+  for (const m of sorted.slice(targets.length)) out.remove.add(m.id);
 }
 
 /** One markup's change in a local edit: `was` before it (unset when added), `now` after (unset when deleted). */
@@ -163,20 +300,7 @@ export interface PortalSyncInput {
   mayEdit?: (m: Markup) => boolean;
 }
 
-/**
- * Works out how the other copies follow one local edit:
- * - a markup added wholly inside a portal on one of its pages is copied to its other pages (a
- *   pasted or duplicated copy of a linked markup starts a link of its own);
- * - an edit to a linked markup's shared fields is copied to its other copies;
- * - deleting a linked markup deletes its other copies;
- * - a linked markup moved to another page, or whose link was removed (Break Link), is left alone.
- * The plan's own writes are not edits (the store applies them under another origin), so they never
- * set off another round.
- */
-export function planPortalSync({ changes, markups, portals, newId, at = Date.now(), mayEdit = () => true }: PortalSyncInput): PortalSyncPlan {
-  const set = new Map<string, Markup>();
-  const remove = new Set<string>();
-  if (!changes.length) return { set: [], remove: [] };
+function groupByLink(markups: Iterable<Markup>): Map<string, Markup[]> {
   const byLink = new Map<string, Markup[]>();
   for (const m of markups) {
     const l = m.portalLink?.linkId;
@@ -185,6 +309,26 @@ export function planPortalSync({ changes, markups, portals, newId, at = Date.now
     if (list) list.push(m);
     else byLink.set(l, [m]);
   }
+  return byLink;
+}
+
+/**
+ * Works out how the other copies follow one local edit:
+ * - a markup added inside a portal on one of its pages is copied to its other pages, where the
+ *   portal's drawing sits on each (a pasted or duplicated copy of a linked markup starts a link of
+ *   its own); a path, area or count crossing the edge is copied cut at the edge;
+ * - an edit to a linked markup's shared fields is copied to its other copies (its shape placed,
+ *   and cut, on each page);
+ * - deleting a linked markup deletes its other copies;
+ * - a linked markup moved to another page, out of the portal, or (a box) across its edge, and a
+ *   cut copy reshaped by hand, leave the link; so does one whose link was removed (Break Link).
+ * The plan's own writes are not edits (the store applies them under another origin), so they never
+ * set off another round.
+ */
+export function planPortalSync({ changes, markups, portals, newId, at = Date.now(), mayEdit = () => true }: PortalSyncInput): PortalSyncPlan {
+  const out: Writes = { set: new Map(), remove: new Set() };
+  if (!changes.length) return { set: [], remove: [] };
+  const byLink = groupByLink(markups);
   // Markups the edit itself changed: theirs is the newer word, so they are not overwritten.
   const touched = new Set<string>();
   for (const c of changes) {
@@ -215,19 +359,23 @@ export function planPortalSync({ changes, markups, portals, newId, at = Date.now
     if (group.length < 2) continue;
     const first = group[0]!;
     const portal = portalFor(first, portals);
-    const members = portal ? group.filter((m) => portal.pages.includes(m.pageIndex) && markupInside(m, portal.points)) : [];
+    const members = portal ? group.filter((m) => portal.pages.includes(m.pageIndex) && markupInside(m, outlineOn(portal, m.pageIndex))) : [];
     const onPages = new Set(members.map((m) => m.pageIndex));
     // Two pasted on one page are two items, not two copies of one: those are judged one by one.
     if (!portal || members.length !== group.length || onPages.size !== members.length) continue;
+    const item = placementsOf(first, portal);
+    if (!item) continue;
     const link: PortalLink = { portalId: portal.id, linkId: newId() };
     for (const m of members) {
       grouped.add(m.id);
-      set.set(m.id, { ...m, portalLink: link });
+      out.set.set(m.id, { ...m, portalLink: link });
     }
     for (const page of portal.pages) {
       if (onPages.has(page)) continue;
-      const copy = mirrorCopy(first, page, newId(), link, at);
-      set.set(copy.id, copy);
+      for (const piece of placedOn(item.pieces, portal, page) ?? []) {
+        const copy = mirrorCopy(piece, page, newId(), link, at);
+        out.set.set(copy.id, copy);
+      }
     }
   }
   for (const { was, now } of changes) {
@@ -235,22 +383,25 @@ export function planPortalSync({ changes, markups, portals, newId, at = Date.now
       if (grouped.has(now.id)) continue;
       // New: a carried-over link (paste, duplicate) is not a copy of anything here.
       const portal = portalFor(now, portals);
-      if (portal) {
+      const item = portal ? placementsOf(now, portal) : null;
+      if (portal && item) {
         const link: PortalLink = { portalId: portal.id, linkId: newId() };
-        set.set(now.id, { ...now, portalLink: link });
+        out.set.set(now.id, { ...now, portalLink: link });
         for (const page of portal.pages) {
           if (page === now.pageIndex) continue;
-          const copy = mirrorCopy(now, page, newId(), link, at);
-          set.set(copy.id, copy);
+          for (const piece of placedOn(item.pieces, portal, page) ?? []) {
+            const copy = mirrorCopy(piece, page, newId(), linkFor(link, !item.inside), at);
+            out.set.set(copy.id, copy);
+          }
         }
-      } else if (now.portalLink) set.set(now.id, unlinked(now));
+      } else if (now.portalLink) out.set.set(now.id, unlinked(now));
       continue;
     }
     if (was && !now) {
       const link = was.portalLink?.linkId;
       const portal = liveIn(was);
       if (!link || !portal) continue;
-      for (const other of byLink.get(link) ?? []) if (other.id !== was.id && !touched.has(other.id) && liveIn(other) === portal && mayEdit(other)) remove.add(other.id);
+      for (const other of byLink.get(link) ?? []) if (other.id !== was.id && !touched.has(other.id) && liveIn(other) === portal && mayEdit(other)) out.remove.add(other.id);
       continue;
     }
     if (!was || !now) continue;
@@ -258,36 +409,58 @@ export function planPortalSync({ changes, markups, portals, newId, at = Date.now
     if (!link || was.portalLink?.linkId !== link) continue;
     const portal = liveIn(was);
     if (!portal) continue;
-    if (was.pageIndex !== now.pageIndex || !markupInside(now, portal.points)) {
-      // Moved to another page, or out of the portal (wholly or across its edge): no longer one of
-      // the copies. It moves alone; the others stay where they are.
-      set.set(now.id, unlinked(now));
+    if (was.pageIndex !== now.pageIndex) {
+      // Moved to another page: no longer one of the copies. It moves alone.
+      out.set.set(now.id, unlinked(now));
       continue;
     }
     const patch = sharedPatch(was, now);
     if (!patch) continue;
-    for (const other of byLink.get(link) ?? []) {
-      if (other.id === now.id || touched.has(other.id) || remove.has(other.id) || liveIn(other) !== portal || !mayEdit(other)) continue;
-      set.set(other.id, applyPatch(set.get(other.id) ?? other, patch, at));
+    const reshaped = Object.keys(patch).some((k) => GEOMETRY_FIELDS.has(k));
+    const others = (byLink.get(link) ?? []).filter((o) => o.id !== now.id && !out.remove.has(o.id) && liveIn(o) === portal);
+    if (!reshaped) {
+      for (const other of others) if (!touched.has(other.id) && mayEdit(other)) out.set.set(other.id, applyPatch(out.set.get(other.id) ?? other, patch, at));
+      continue;
+    }
+    // A cut copy is the part of another inside the edge: reshaped by hand, it is a markup of its own.
+    const item = was.portalLink?.clipped ? null : placementsOf(now, portal);
+    // Moved out of the portal (wholly, or a box across its edge): it leaves; the others stay.
+    if (!item) {
+      out.set.set(now.id, unlinked(now));
+      continue;
+    }
+    // Every other page gets the item placed and, crossing the edge, cut there.
+    const l = now.portalLink!;
+    for (const page of portal.pages) {
+      const onPage = others.filter((o) => o.pageIndex === page);
+      if (onPage.some((o) => touched.has(o.id) || !mayEdit(o))) continue;
+      const targets = page === now.pageIndex ? [] : placedOn(item.pieces, portal, page);
+      if (targets) fillPage(onPage, targets, !item.inside, l, page, newId, at, out);
     }
   }
-  return { set: [...set.values()], remove: [...remove] };
+  for (const id of out.remove) out.set.delete(id);
+  return { set: [...out.set.values()], remove: [...out.remove] };
 }
 
 /**
- * What changing a portal's linked pages does to its copies (Portals…): each linked item is copied
- * onto a page newly linked (when it has no copy there yet), and copies on a page no longer linked
- * become ordinary markups. `was` unset is a new portal (nothing to change).
+ * What changing a portal's linked pages or alignment does to its copies (Portals…): each linked
+ * item is copied onto a page newly linked (when it has no copy there yet), copies on a page no
+ * longer linked become ordinary markups, and copies on a page aligned anew move to where the
+ * drawing now sits. `was` unset is a new portal (nothing to change).
  */
 export interface RelinkPlan {
-  /** Markups to write: new copies, adopted local markups and unlinked copies. */
+  /** Markups to write: new copies, adopted local markups, moved copies and unlinked copies. */
   set: Markup[];
+  /** Copies no longer needed (a cut copy whose piece is gone after aligning). */
+  remove: string[];
   /** New copies made on newly linked pages. */
   copied: number;
   /** Local markups on a newly linked page that already matched an item, joined to it instead of copied. */
   adopted: number;
   /** Copies on unlinked pages that became ordinary markups. */
   unlinked: number;
+  /** Copies moved because their page was aligned anew. */
+  moved: number;
 }
 
 /** How close two points must be (page points) for a hand-drawn markup to count as the same as a mirrored one. */
@@ -312,12 +485,15 @@ export function sameItem(a: Markup, b: Markup): boolean {
   return patch === null;
 }
 
+const sameTransform = (a: readonly number[], b: readonly number[]) => a.every((v, i) => Math.abs(v - b[i]!) < 1e-9);
+
 export function relinkPlan(was: Portal | undefined, now: Portal, markups: Iterable<Markup>, newId: () => string, at = Date.now(), mayEdit: (m: Markup) => boolean = () => true): RelinkPlan {
-  const plan: RelinkPlan = { set: [], copied: 0, adopted: 0, unlinked: 0 };
+  const plan: RelinkPlan = { set: [], remove: [], copied: 0, adopted: 0, unlinked: 0, moved: 0 };
   if (!was) return plan;
   const added = now.pages.filter((p) => !was.pages.includes(p));
   const dropped = new Set(was.pages.filter((p) => !now.pages.includes(p)));
-  if (!added.length && !dropped.size) return plan;
+  const realigned = new Set(now.pages.filter((p) => was.pages.includes(p) && !sameTransform(pageTransform(was, p), pageTransform(now, p))));
+  if (!added.length && !dropped.size && !realigned.size) return plan;
   const groups = new Map<string, Markup[]>();
   /** Unlinked markups on newly linked pages that could be adopted, by page. */
   const local = new Map<number, Markup[]>();
@@ -345,24 +521,51 @@ export function relinkPlan(was: Portal | undefined, now: Portal, markups: Iterab
     else groups.set(m.portalLink.linkId, [m]);
   }
   const taken = new Set<string>();
+  const out: Writes = { set: new Map(), remove: new Set() };
   for (const group of groups.values()) {
-    const from = group.find((m) => m.pageIndex === now.sourcePage) ?? group[0]!;
+    // The item as drawn: a whole copy (not one cut at the edge), on the portal's own page if it can.
+    const wholes = group.filter((m) => !m.portalLink!.clipped);
+    const from = wholes.find((m) => m.pageIndex === now.sourcePage && !realigned.has(m.pageIndex)) ?? wholes.find((m) => !realigned.has(m.pageIndex)) ?? wholes[0];
+    if (!from) continue;
+    // Where it is in the portal's coordinates, by the alignment it was placed with.
+    const whole = toPortalCoords(from, was);
+    const item = whole ? piecesOf(whole, now) : null;
+    if (!whole || !item) continue;
+    const link = from.portalLink!;
+    for (const page of realigned) {
+      const onPage = group.filter((m) => m.pageIndex === page);
+      if (!onPage.length || onPage.some((m) => !mayEdit(m))) continue;
+      // The item's own page keeps it whole; the others hold what is inside the edge.
+      const own = page === from.pageIndex;
+      const targets = placedOn(own ? [whole] : item.pieces, now, page);
+      if (!targets) continue;
+      fillPage(onPage, targets, own ? false : !item.inside, link, page, newId, at, out);
+      plan.moved += onPage.length;
+    }
     for (const page of added) {
       if (group.some((m) => m.pageIndex === page)) continue;
+      const targets = placedOn(item.pieces, now, page);
+      if (!targets) continue;
       // The same item drawn there by hand already: it joins the item rather than being doubled.
       // The nearest of several matches.
       let match: Markup | undefined;
-      for (const m of local.get(page) ?? []) if (!taken.has(m.id) && sameItem(m, from) && (!match || pointDistance(m, from) < pointDistance(match, from))) match = m;
+      if (item.inside) for (const m of local.get(page) ?? []) if (!taken.has(m.id) && sameItem(m, targets[0]!) && (!match || pointDistance(m, targets[0]!) < pointDistance(match, targets[0]!))) match = m;
       if (match) {
         taken.add(match.id);
-        plan.set.push({ ...match, portalLink: { ...from.portalLink! }, modifiedAt: at });
+        out.set.set(match.id, { ...match, portalLink: { portalId: link.portalId, linkId: link.linkId }, modifiedAt: at });
         plan.adopted++;
       } else {
-        plan.set.push(mirrorCopy(from, page, newId(), from.portalLink!, at));
-        plan.copied++;
+        for (const t of targets) {
+          const copy = mirrorCopy(t, page, newId(), linkFor(link, !item.inside), at);
+          out.set.set(copy.id, copy);
+          plan.copied++;
+        }
       }
     }
   }
+  for (const id of out.remove) out.set.delete(id);
+  plan.set.push(...out.set.values());
+  plan.remove = [...out.remove];
   return plan;
 }
 
@@ -375,7 +578,8 @@ export function orphanedLinks(markups: Iterable<Markup>, portals: readonly Porta
   const out: Markup[] = [];
   for (const m of markups) {
     if (!m.portalLink) continue;
-    if (byId.get(m.portalLink.portalId)?.pages.includes(m.pageIndex)) continue;
+    const link = sanitizePortalLink(m.portalLink);
+    if (link && byId.get(link.portalId)?.pages.includes(m.pageIndex)) continue;
     const { portalLink: _drop, ...rest } = m;
     out.push(rest as Markup);
   }
@@ -397,46 +601,312 @@ export function scaleMismatches(portal: Pick<Portal, 'pages' | 'sourcePage'>, sc
   return portal.pages.filter((p) => p !== portal.sourcePage && scaleKey(p) !== own);
 }
 
+// ---- Portals across documents -------------------------------------------------------------------
+
 /**
- * Follows page operations: each linked page moves to its new index (`to` gives null for deleted
- * pages); a portal left with fewer than two pages is dropped.
+ * A change to one mirrored item, passed to the other documents a portal links. `item` is in the
+ * portal's coordinates: a whole copy (placed, and cut, on each of their pages) or, when only a cut
+ * copy changed, one whose shared fields (not its shape) are taken; null when the item was deleted.
  */
-export function remapPortals(portals: readonly Portal[], to: (page: number) => number | null): Portal[] {
-  return portals.flatMap((p) => {
-    const pages = [...new Set(p.pages.flatMap((i) => { const n = to(i); return n === null ? [] : [n]; }))].sort((a, b) => a - b);
-    if (pages.length < 2) return [];
-    const source = to(p.sourcePage);
-    return [{ ...p, pages, sourcePage: source ?? pages[0]! }];
+export interface PortalPeerChange {
+  portalId: string;
+  linkId: string;
+  item: Markup | null;
+  whole: boolean;
+}
+
+/**
+ * What a local edit (with its portal sync done) means for the other documents: each mirrored item
+ * it touched, as it is now. A copy unlinked (moved out, Break Link) tells them nothing.
+ * `changes`' `now` must be the markups as they are after the sync (with their new links).
+ */
+export function peerChangesFor(changes: readonly MarkupChange[], markups: Iterable<Markup>, portals: readonly Portal[]): PortalPeerChange[] {
+  const shared = new Map(portals.filter((p) => p.peers?.length).map((p) => [p.id, p]));
+  if (!shared.size) return [];
+  const links = new Map<string, { portal: Portal; deleted: boolean; changed: Set<string> }>();
+  for (const { was, now } of changes)
+    for (const m of [was, now]) {
+      const portal = m?.portalLink ? shared.get(m.portalLink.portalId) : undefined;
+      if (!m || !portal) continue;
+      const entry = links.get(m.portalLink!.linkId) ?? { portal, deleted: false, changed: new Set<string>() };
+      entry.changed.add(m.id);
+      if (was && !now) entry.deleted = true;
+      links.set(m.portalLink!.linkId, entry);
+    }
+  if (!links.size) return [];
+  const byLink = groupByLink(markups);
+  const out: PortalPeerChange[] = [];
+  for (const [linkId, { portal, deleted, changed }] of links) {
+    const members = (byLink.get(linkId) ?? []).filter((m) => m.portalLink!.portalId === portal.id && portal.pages.includes(m.pageIndex));
+    if (!members.length) {
+      if (deleted) out.push({ portalId: portal.id, linkId, item: null, whole: false });
+      continue;
+    }
+    const rep = members.find((m) => changed.has(m.id) && !m.portalLink!.clipped) ?? members.find((m) => !m.portalLink!.clipped) ?? members.find((m) => changed.has(m.id)) ?? members[0]!;
+    const whole = !rep.portalLink!.clipped;
+    const item = whole ? toPortalCoords(rep, portal) : rep;
+    // A null item means "deleted" to the other documents: one that cannot be placed is not sent.
+    if (item) out.push({ portalId: portal.id, linkId, item, whole });
+  }
+  return out;
+}
+
+/** How this document's copies follow changes made in another document the portal links. */
+export function planPeerChanges(incoming: readonly PortalPeerChange[], markups: Iterable<Markup>, portals: readonly Portal[], newId: () => string, at = Date.now(), mayEdit: (m: Markup) => boolean = () => true): PortalSyncPlan {
+  const out: Writes = { set: new Map(), remove: new Set() };
+  const byLink = groupByLink(markups);
+  const byId = new Map(portals.map((p) => [p.id, p]));
+  for (const ch of incoming) {
+    // Another document's file supplied this: a malformed change is ignored, not applied.
+    if (!isId(ch.linkId) || (ch.item && !placeable(ch.item))) continue;
+    const portal = byId.get(ch.portalId);
+    if (!portal?.pages.length) continue;
+    const members = (byLink.get(ch.linkId) ?? []).filter((m) => m.portalLink!.portalId === portal.id && portal.pages.includes(m.pageIndex));
+    if (!ch.item) {
+      for (const m of members) if (mayEdit(m)) out.remove.add(m.id);
+      continue;
+    }
+    if (!ch.whole) {
+      // Only a cut copy changed there: its shared fields, not its shape.
+      for (const m of members) {
+        if (!mayEdit(m)) continue;
+        const patch = sharedPatch(m, ch.item);
+        if (!patch) continue;
+        for (const k of GEOMETRY_FIELDS) delete patch[k];
+        if (Object.keys(patch).length) out.set.set(m.id, applyPatch(m, patch, at));
+      }
+      continue;
+    }
+    const item = piecesOf({ ...ch.item, pageIndex: -1 }, portal);
+    const link: PortalLink = { portalId: portal.id, linkId: ch.linkId };
+    for (const page of portal.pages) {
+      const onPage = members.filter((m) => m.pageIndex === page);
+      if (onPage.some((m) => !mayEdit(m))) continue;
+      const targets = item ? placedOn(item.pieces, portal, page) : [];
+      if (targets) fillPage(onPage, targets, !item?.inside, link, page, newId, at, out);
+    }
+  }
+  for (const id of out.remove) out.set.delete(id);
+  return { set: [...out.set.values()], remove: [...out.remove] };
+}
+
+/**
+ * The portal with a page aligned to the drawing where it sits there: `onPage` maps points of the
+ * reference page (the portal's own page, whose alignment is `reference`) to the same points on the
+ * page. Null when it is not a usable alignment.
+ */
+export function withPageAligned(portal: Portal, page: number, onPage: readonly number[], reference: readonly number[] = pageTransform(portal, portal.sourcePage)): Portal | null {
+  if (onPage.length !== 6 || !usableTransform(onPage) || reference.length !== 6 || !usableTransform(reference)) return null;
+  const t = tidy(composeTransforms(onPage, reference));
+  if (!isAlignment(t)) return null;
+  const align: Record<string, PortalTransform> = { ...portal.align };
+  if (isIdentity(t)) delete align[String(page)];
+  else align[String(page)] = t;
+  const next: Portal = { ...portal, align };
+  if (!Object.keys(align).length) delete next.align;
+  return next;
+}
+
+/** Two-point alignment: two features picked on the portal's page, and the same two on the page being aligned. */
+export function alignedByPoints(portal: Portal, page: number, onSource: readonly [Point, Point], onPage: readonly [Point, Point]): Portal | null {
+  const t = twoPointTransform(onSource, onPage);
+  return t ? withPageAligned(portal, page, t) : null;
+}
+
+/**
+ * A page's alignment after its drawing moved on the page; null when the result cannot be stored
+ * (the move and what the page had already add up to no usable alignment).
+ */
+export function movedAlignment(portal: Pick<Portal, 'align'>, page: number, move: PortalTransform): PortalTransform | null {
+  const t = tidy(composeTransforms(move, pageTransform(portal, page)));
+  return isAlignment(t) ? t : null;
+}
+
+/** Linked pages whose drawing moved on the page (`moves`: page → how): their alignment follows it. */
+export function realignedPortals(portals: readonly Portal[], moves: ReadonlyMap<number, PortalTransform>): Portal[] {
+  return portals.map((p) => {
+    if (!p.pages.some((i) => moves.has(i))) return p;
+    const align: Record<string, PortalTransform> = { ...p.align };
+    for (const i of p.pages) {
+      const m = moves.get(i);
+      const t = m && movedAlignment(p, i, m);
+      if (!t) continue;
+      if (isIdentity(t)) delete align[String(i)];
+      else align[String(i)] = t;
+    }
+    const next: Portal = { ...p, align };
+    if (!Object.keys(align).length) delete next.align;
+    return next;
   });
 }
 
-const isPoint = (v: unknown): v is Point => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+/** How a page operation turns a page: a key that is the same for pages turned alike, and the turn itself. */
+export interface PageTurns {
+  /** Equal for two pages whose points the operation moves the same way ('' when not turned). */
+  key: (page: number) => string;
+  /** Where a point on the page (old index) ends up. */
+  point: (page: number, p: Point) => Point;
+}
 
-/** Limits on what a file or a peer may hand over: beyond them, a portal is dropped. */
-export const PORTAL_LIMITS = { portals: 200, points: 2000, pages: 5000 } as const;
+/** The turn of a page as a transform, from where it sends three points. */
+function turnTransform(turns: PageTurns, page: number): PortalTransform {
+  const o = turns.point(page, [0, 0]);
+  const x = turns.point(page, [1, 0]);
+  const y = turns.point(page, [0, 1]);
+  return [x[0] - o[0], x[1] - o[1], y[0] - o[0], y[1] - o[1], o[0], o[1]];
+}
 
 /**
- * Portals read from a file or a peer: anything malformed is left out. With `pageCount`, linked
- * pages past the document's end are dropped; a portal left with fewer than two pages, an
- * outline of more than PORTAL_LIMITS.points corners or more than PORTAL_LIMITS.pages pages is
- * dropped, and at most PORTAL_LIMITS.portals are kept.
+ * Follows page operations: each linked page moves to its new index (`to` gives null for deleted
+ * pages), and its alignment with it. With `turns`, a rotation turns the outline with its pages; a
+ * linked page turned differently from the portal's page leaves the portal (its copies no longer
+ * sit where the others do). A portal left linking nothing (one page, and no other document) is dropped.
+ * The other documents hold the outline's coordinates too, so a portal with peers keeps them, and a
+ * rotation goes into its pages' alignment instead.
  */
-export function sanitizePortals(raw: unknown, pageCount?: number): Portal[] {
+export function remapPortals(portals: readonly Portal[], to: (page: number) => number | null, turns?: PageTurns): Portal[] {
+  return portals.flatMap((p) => {
+    const kept = p.pages.filter((i) => to(i) !== null);
+    // The portal's page, or (deleted) the linked page that comes first now.
+    const ref = kept.includes(p.sourcePage) ? p.sourcePage : [...kept].sort((a, b) => to(a)! - to(b)!)[0];
+    if (ref === undefined) return [];
+    const alike = turns ? kept.filter((i) => turns.key(i) === turns.key(ref)) : kept;
+    const pages = [...new Set(alike.map((i) => to(i)!))].sort((a, b) => a - b);
+    if (!portalLinks({ pages, peers: p.peers })) return [];
+    const turned = !!(turns && turns.key(ref));
+    const rebased = turned && !p.peers?.length;
+    const points = rebased ? p.points.map((pt): Point => { const [x, y] = turns!.point(ref, pt); return [x + 0, y + 0]; }) : p.points;
+    // Each page's alignment follows it: R(page) ∘ T(page), then ∘ R(ref)⁻¹ when the outline turned.
+    const back = rebased ? invertTransform(turnTransform(turns!, ref)) : null;
+    // A turn with no inverse places nothing: the portal cannot follow it.
+    if (rebased && !back) return [];
+    const align: Record<string, PortalTransform> = {};
+    for (const i of alike) {
+      let t = pageTransform(p, i);
+      if (turned) t = composeTransforms(turnTransform(turns!, i), t);
+      if (back) t = composeTransforms(t, back);
+      t = tidy(t);
+      if (!isIdentity(t)) align[String(to(i)!)] = t;
+    }
+    const next: Portal = { ...p, points, pages, sourcePage: to(ref)! };
+    if (Object.keys(align).length) next.align = align;
+    else delete next.align;
+    return [next];
+  });
+}
+
+/**
+ * Limits on what a file or a peer may hand over. More portals are left out; an id or document key
+ * longer than `id`, or a coordinate (points, alignment offsets) past `coordinate`, is malformed.
+ */
+export const PORTAL_LIMITS = { portals: 200, points: 2000, pages: 5000, peers: 50, id: 100, coordinate: 1e7 } as const;
+
+/** Finite, and not -0 (which JSON does not keep, so a saved file would not read back the same). */
+const isNumber = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && !Object.is(n, -0);
+const isCoordinate = (n: unknown): n is number => isNumber(n) && Math.abs(n) <= PORTAL_LIMITS.coordinate;
+const isPoint = (v: unknown): v is Point => Array.isArray(v) && v.length === 2 && v.every(isCoordinate);
+const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= PORTAL_LIMITS.id;
+const isPageIndex = (n: unknown): n is number => isNumber(n) && Number.isSafeInteger(n) && n >= 0;
+const shortText = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+/** A transform rounded for storing; `+ 0` turns a negative zero into 0. */
+const tidy = (t: readonly number[]) => t.map((v) => Math.round(v * 1e9) / 1e9 + 0) as PortalTransform;
+
+/**
+ * Whether a page's alignment can be used: a usable transform (see portalGeometry) that only moves,
+ * turns and scales alike in every direction (no shear or mirroring), of a sensible size.
+ */
+function isAlignment(v: unknown): v is PortalTransform {
+  if (!Array.isArray(v) || v.length !== 6 || !v.every(isNumber) || !usableTransform(v)) return false;
+  const [a, b, c, d, e, f] = v as PortalTransform;
+  const k = transformScale(v);
+  // Room for the rounding `tidy` does.
+  const slack = 1e-6 * k + 2e-9;
+  return k <= 1 / MIN_TRANSFORM_SCALE && isCoordinate(e) && isCoordinate(f) && Math.abs(a - d) <= slack && Math.abs(b + c) <= slack;
+}
+
+/** A markup from another document whose geometry can be placed. */
+function placeable(m: Markup): boolean {
+  const near = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Math.abs(n) <= PORTAL_LIMITS.coordinate);
+  const ring = (r: unknown) => Array.isArray(r) && r.every(near);
+  // A curve is its two control points; null is a straight side.
+  const curves = (l: unknown) => Array.isArray(l) && l.every((c) => c === null || (ring(c) && (c as unknown[]).length === 2));
+  return (
+    ring(m.points) &&
+    (m.holes === undefined || (Array.isArray(m.holes) && m.holes.every(ring))) &&
+    (m.curves === undefined || curves(m.curves)) &&
+    (m.holeCurves === undefined || (Array.isArray(m.holeCurves) && m.holeCurves.every((h) => h === null || curves(h))))
+  );
+}
+
+/** A markup's portal link as read from a file: both ids must be sound; null otherwise. */
+export function sanitizePortalLink(raw: unknown): PortalLink | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { portalId, linkId, clipped } = raw as Record<string, unknown>;
+  if (!isId(portalId) || !isId(linkId)) return null;
+  return clipped === true ? { portalId, linkId, clipped: true } : { portalId, linkId };
+}
+
+/** The markup with its portal link checked: a malformed one is removed, stray fields in it dropped. */
+export function withSafeLink(m: Markup): Markup {
+  if (m.portalLink === undefined) return m;
+  const link = sanitizePortalLink(m.portalLink);
+  const raw = m.portalLink as unknown as Record<string, unknown>;
+  if (link && Object.keys(raw).length === Object.keys(link).length && raw.clipped === link.clipped) return m;
+  const { portalLink: _drop, ...rest } = m;
+  return link ? { ...(rest as Markup), portalLink: link } : (rest as Markup);
+}
+
+/**
+ * Portals read from a file or a peer: anything malformed is left out. A portal is dropped for a bad
+ * or repeated id, an outline with any bad corner, fewer than 3 or more than PORTAL_LIMITS.points
+ * corners, more than PORTAL_LIMITS.pages pages, an `align` that is not an object, or when it links
+ * nothing (fewer than two pages and no other document). A bad page index is dropped, as are (with
+ * `pageCount`) pages past the document's end, and pages whose alignment is unusable: copies must not
+ * be placed where the drawing is not. At most PORTAL_LIMITS.portals are kept. `keepUnlinked` keeps
+ * an otherwise sound portal that links nothing, for telling that apart from a malformed one.
+ */
+export function sanitizePortals(raw: unknown, pageCount?: number, keepUnlinked = false): Portal[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: Portal[] = [];
   for (const r of raw as Record<string, unknown>[]) {
     if (out.length >= PORTAL_LIMITS.portals) break;
     if (!r || typeof r !== 'object') continue;
-    const id = typeof r.id === 'string' ? r.id.slice(0, 100) : '';
-    if (!id || seen.has(id)) continue;
-    if (!Array.isArray(r.points) || r.points.length > PORTAL_LIMITS.points || !Array.isArray(r.pages) || r.pages.length > PORTAL_LIMITS.pages) continue;
-    const points = (r.points as unknown[]).filter(isPoint).map((p) => [p[0], p[1]] as Point);
-    const pages = [...new Set((r.pages as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 0 && (pageCount === undefined || (n as number) < pageCount)))].sort((a, b) => a - b);
-    if (points.length < 3 || pages.length < 2) continue;
-    const sourcePage = Number.isInteger(r.sourcePage) && pages.includes(r.sourcePage as number) ? (r.sourcePage as number) : pages[0]!;
+    const id = r.id;
+    if (!isId(id) || seen.has(id)) continue;
+    if (!Array.isArray(r.points) || r.points.length < 3 || r.points.length > PORTAL_LIMITS.points || !(r.points as unknown[]).every(isPoint)) continue;
+    if (!Array.isArray(r.pages) || r.pages.length > PORTAL_LIMITS.pages) continue;
+    if (r.align !== undefined && (!r.align || typeof r.align !== 'object' || Array.isArray(r.align))) continue;
+    const given = (r.align ?? {}) as Record<string, unknown>;
+    const align: Record<string, PortalTransform> = {};
+    const pages = [...new Set((r.pages as unknown[]).filter((n): n is number => isPageIndex(n) && (pageCount === undefined || n < pageCount)))]
+      .filter((page) => {
+        const key = String(page);
+        if (!Object.hasOwn(given, key)) return true;
+        const t = given[key];
+        if (!isAlignment(t)) return false;
+        if (!isIdentity(t)) align[key] = [...t] as PortalTransform;
+        return true;
+      })
+      .sort((a, b) => a - b);
+    const doc = isId(r.doc) ? r.doc : '';
+    const peers: PortalPeer[] = [];
+    if (doc && Array.isArray(r.peers))
+      for (const q of (r.peers as Record<string, unknown>[]).slice(0, PORTAL_LIMITS.peers)) {
+        const key = q && typeof q === 'object' && isId(q.doc) ? q.doc : '';
+        if (key && key !== doc && !peers.some((x) => x.doc === key)) peers.push({ doc: key, name: shortText(q.name, 300) });
+      }
+    if (!keepUnlinked && !portalLinks({ pages, peers })) continue;
+    const sourcePage = isPageIndex(r.sourcePage) && pages.includes(r.sourcePage) ? r.sourcePage : pages[0]!;
     seen.add(id);
-    out.push({ id, name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 200) : 'Portal', points, pages, sourcePage });
+    const portal: Portal = { id, name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 200) : 'Portal', points: (r.points as Point[]).map((p) => [p[0], p[1]]), pages, sourcePage };
+    if (Object.keys(align).length) portal.align = align;
+    if (doc && peers.length) {
+      portal.doc = doc;
+      portal.peers = peers;
+      if (isId(r.home) && r.home !== doc && peers.some((q) => q.doc === r.home)) portal.home = r.home;
+    }
+    out.push(portal);
   }
   return out;
 }

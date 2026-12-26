@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -16,17 +16,17 @@ test('hosting is resumed once, after an update that came soon enough', async () 
     await marker.set();
     now += RESUME_LIMIT_MS - 1;
     assert.equal(await marker.take(), true);
-    assert.equal(existsSync(file), false);
+    assert.deepEqual(readdirSync(dir), []);
     assert.equal(await marker.take(), false);
     await marker.set();
     now += RESUME_LIMIT_MS;
     assert.equal(await marker.take(), false);
-    assert.equal(existsSync(file), false);
+    assert.deepEqual(readdirSync(dir), []);
     // A note from the future (the clock was put back) is not one to act on.
     await marker.set();
     now -= 1;
     assert.equal(await marker.take(), false);
-    assert.equal(existsSync(file), false);
+    assert.deepEqual(readdirSync(dir), []);
     await marker.set();
     await marker.clear();
     assert.equal(await marker.take(), false);

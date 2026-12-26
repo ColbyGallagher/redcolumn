@@ -60,7 +60,7 @@ It exits `0` when all checks pass and non-zero if any problem is found.
    ```bash
    ./restore.sh /srv/backups/redcolumn-2026-11-28-0200 --yes
    ```
-   `redcolumn-admin restore` validates `manifest.json` and every SHA-256 checksum before touching the database, runs `pg_restore --clean --if-exists`, restores the blobs into `BLOB_DIR`, and automatically runs `verify` at the end.
+   `redcolumn-admin restore` validates `manifest.json` and every SHA-256 checksum before touching the database, runs `pg_restore --clean --if-exists`, restores the blobs into `BLOB_DIR`, and automatically runs `verify` at the end. The script then restarts the server, so that every app loads its documents again, and waits until it is healthy before verifying once more. If you run `redcolumn-admin restore` yourself, run `docker compose restart server` afterwards.
 3. Start Caddy again:
    ```bash
    docker compose start caddy

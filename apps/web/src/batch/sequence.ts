@@ -169,6 +169,15 @@ export function readSequencesFile(text: string, newId: () => string): { sequence
   return { sequences, dropped: read.reduce((n, r) => n + (r?.dropped ?? 0), 0) };
 }
 
+/** A URL's host, for showing where a step's time stamps come from. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
 /** What a step will do, in a few words: `OCR · 300 dpi`. */
 export function describeStep(step: BatchCommand, names: { stamp?: (id: string) => string | undefined } = {}): string {
   const label = batchLabel(step.kind);
@@ -186,6 +195,9 @@ export function describeStep(step: BatchCommand, names: { stamp?: (id: string) =
         return names.stamp?.(step.stampId) ?? null;
       case 'script':
         return step.name || null;
+      case 'sign':
+        // An imported step can name any server: show which before it is run.
+        return step.sign.timestampUrl ? msg('time stamp from {host}', { host: hostOf(step.sign.timestampUrl) }) : null;
       default:
         return null;
     }
@@ -219,9 +231,16 @@ export interface SequenceRunContext {
 export type StepRunner = (step: BatchCommand, fileIds: string[], onResult: (r: BatchResult) => void, ctx: SequenceRunContext) => Promise<void>;
 
 /**
+ * Steps that make their output (a report, a ZIP, a print job) after the last file: a file they
+ * reported as done is not done until the step has ended.
+ */
+const OUTPUT_KINDS: ReadonlySet<BatchKind> = new Set(['summary', 'print', 'split', 'download']);
+
+/**
  * Runs `steps` in order on `files`, each step on every file that has not failed yet. Progress is the
  * steps' together (step k's part out of k of n). A step that fails as a whole (a stamp no longer
- * in the library, say) fails every file it was run on. Cancel stops between files: the log says how
+ * in the library, say) fails every file it had not reported; one that makes its output at the end
+ * fails the files it had reported as done too, as they got no output. Cancel stops between files: the log says how
  * far each file got, and `onLog` hears it after each result.
  */
 export async function runSequence(steps: readonly BatchCommand[], files: readonly { id: string; name: string }[], runStep: StepRunner, ctx: SequenceRunContext, onLog?: (log: SequenceLog) => void): Promise<SequenceLog> {
@@ -262,9 +281,21 @@ export async function runSequence(steps: readonly BatchCommand[], files: readonl
     } catch (err) {
       if (isAbort(err) || ctx.signal.aborted) {
         aborted = true;
+        // Stopped before the output was made: the step was not done on any file.
+        if (OUTPUT_KINDS.has(step.kind)) for (const l of logs.values()) l.steps = l.steps.filter((s) => s.step !== k || !s.ok);
         break;
       }
       const message = err instanceof Error ? err.message : String(err);
+      if (OUTPUT_KINDS.has(step.kind)) {
+        for (const l of logs.values()) {
+          const done = l.steps.find((s) => s.step === k && s.ok);
+          if (!done) continue;
+          l.steps[l.steps.indexOf(done)] = { step: k, ok: false, message };
+          l.outcome = 'failed';
+          failed.add(l.fileId);
+        }
+        onLog?.(log());
+      }
       for (const id of going) if (!reported.has(id)) record({ fileId: id, name: logs.get(id)!.name, ok: false, message });
     }
   }
