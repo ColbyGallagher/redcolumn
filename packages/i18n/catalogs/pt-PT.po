@@ -413,7 +413,7 @@ msgstr "Sentido horário"
 msgid "Clockwise 90°"
 msgstr "Sentido horário 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fechar"
 
@@ -22026,7 +22026,7 @@ msgstr "Nome da sessão{input}"
 msgid "Start a New Session"
 msgstr "Iniciar uma nova sessão"
 
-#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/jobs/jobQueue.ts
+#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/jobs/jobQueue.ts
 msgid "Starting…"
 msgstr "A iniciar…"
 
@@ -24544,10 +24544,6 @@ msgid "Setup was cancelled and nothing is running. Finished steps are kept, so s
 msgstr ""
 
 #: apps/web/src/hosting/HostDialog.tsx
-msgid "This computer is set up to host."
-msgstr ""
-
-#: apps/web/src/hosting/HostDialog.tsx
 msgid "Your details"
 msgstr ""
 
@@ -24555,7 +24551,7 @@ msgstr ""
 msgid "At least 8 characters. You will use it to sign in."
 msgstr ""
 
-#: apps/web/src/hosting/SetupScreens.tsx
+#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
 msgid "Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too."
 msgstr ""
 
@@ -24647,7 +24643,7 @@ msgstr ""
 msgid "Set up the database"
 msgstr ""
 
-#: apps/web/src/hosting/SetupScreens.tsx
+#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
 msgid "Start hosting"
 msgstr ""
 
@@ -24721,6 +24717,70 @@ msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "redcolumn is still busy with the last request. Wait a moment, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Checking your data after an unexpected stop…"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Hosting stopped unexpectedly. Trying again…"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Hosting works on this computer only for now. Quitting redcolumn or closing its last window stops it."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Hosting. Nobody is connected yet."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Hosting. {count, plural, one {# person connected.} other {# people connected.}}"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Keep hosting"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Nobody is connected. Stop hosting?"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Not hosting. Others can keep working on documents they have opened, and their changes will sync when you start again."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Others can keep working on documents they have opened. Their changes are kept on their computers and sync when you start again."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Sign this app in"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Signing this app in to it…"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Stop hosting"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Stopping…"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "This app is not signed in to it."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "Updating your data for this version of redcolumn…"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "{count, plural, one {# person is connected.} other {# people are connected.}} Stop hosting?"
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts

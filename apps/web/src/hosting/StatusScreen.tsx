@@ -1,0 +1,86 @@
+// What hosting is doing, with Start and Stop (plan 6.3). A failure has its own screen (Failed.tsx).
+import { msg } from '@nb/i18n';
+import { useEffect, useRef } from 'react';
+import type { DesktopHostState } from '../desktop/host';
+import { canStop, statusKind } from './model';
+
+export function statusText(state: DesktopHostState): string {
+  switch (statusKind(state)) {
+    case 'hosting':
+      return msg('Hosting. {count, plural, one {# person connected.} other {# people connected.}}', { count: state.people ?? 0 });
+    case 'nobody':
+      return msg('Hosting. Nobody is connected yet.');
+    case 'starting':
+      return msg('Starting…');
+    case 'recovering':
+      return msg('Checking your data after an unexpected stop…');
+    case 'retrying':
+      return msg('Hosting stopped unexpectedly. Trying again…');
+    case 'updating':
+      return msg('Updating your data for this version of redcolumn…');
+    case 'stopping':
+      return msg('Stopping…');
+    case 'stopped':
+      return msg('Not hosting. Others can keep working on documents they have opened, and their changes will sync when you start again.');
+  }
+}
+
+export function Status({ state, busy, onStart, onStop, onConnect, onClose }: { state: DesktopHostState; busy: boolean; onStart: () => void; onStop: () => void; onConnect: () => void; onClose: () => void }) {
+  const signedOut = state.phase === 'running' && (state.ownHost === 'needs_sign_in' || state.ownHost === 'failed');
+  return (
+    <>
+      <p role="status" className="host-now">
+        {statusText(state)}
+      </p>
+      {state.phase === 'running' && state.ownHost === 'connecting' && <p role="status">{msg('Signing this app in to it…')}</p>}
+      {signedOut && (
+        <p>
+          {msg('This app is not signed in to it.')}{' '}
+          <button type="button" className="btn small" disabled={busy} onClick={onConnect}>
+            {msg('Sign this app in')}
+          </button>
+        </p>
+      )}
+      <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
+      <p>{msg('Hosting works on this computer only for now. Quitting redcolumn or closing its last window stops it.')}</p>
+      <div className="actions">
+        <button type="button" className="btn" onClick={onClose}>
+          {msg('Close')}
+        </button>
+        {canStop(state) ? (
+          <button type="button" className="btn" disabled={busy} onClick={onStop}>
+            {msg('Stop hosting')}
+          </button>
+        ) : (
+          <button type="button" className="btn primary" disabled={busy || state.phase === 'stopping'} onClick={onStart}>
+            {msg('Start hosting')}
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Asked before stopping: who is connected, and what happens to their work. */
+export function ConfirmStop({ people, busy, onStop, onKeep }: { people: number; busy: boolean; onStop: () => void; onKeep: () => void }) {
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => keep.current?.focus(), []);
+  return (
+    <div role="group" aria-labelledby="host-stop-question" aria-describedby="host-stop-effect">
+      <p id="host-stop-question" className="host-now">
+        {people
+          ? msg('{count, plural, one {# person is connected.} other {# people are connected.}} Stop hosting?', { count: people })
+          : msg('Nobody is connected. Stop hosting?')}
+      </p>
+      <p id="host-stop-effect">{msg('Others can keep working on documents they have opened. Their changes are kept on their computers and sync when you start again.')}</p>
+      <div className="actions">
+        <button type="button" className="btn" ref={keep} onClick={onKeep}>
+          {msg('Keep hosting')}
+        </button>
+        <button type="button" className="btn primary" disabled={busy} onClick={onStop}>
+          {msg('Stop hosting')}
+        </button>
+      </div>
+    </div>
+  );
+}
