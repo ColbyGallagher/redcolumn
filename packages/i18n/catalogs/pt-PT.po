@@ -29694,6 +29694,10 @@ msgid "OneDrive gave an unexpected address, so redcolumn did not {what}."
 msgstr "O OneDrive deu um endereço inesperado, pelo que o redcolumn não conseguiu {what}."
 
 #: apps/web/src/studio/drive/onedrive.ts
+msgid "OneDrive sharing is switched off, so redcolumn did not {what}."
+msgstr ""
+
+#: apps/web/src/studio/drive/onedrive.ts
 msgid "People with the link"
 msgstr "Pessoas com a ligação"
 
@@ -29720,6 +29724,10 @@ msgstr "Não foi possível ler as alterações pendentes da sessão."
 #: apps/web/src/studio/drive/pending.ts
 msgid "Could not save pending session changes."
 msgstr "Não foi possível guardar as alterações pendentes da sessão."
+
+#: apps/web/src/studio/drive/sharepoint.ts
+msgid "That is not a SharePoint link. Open the library folder in SharePoint, choose Copy link, and paste that link."
+msgstr ""
 
 #: apps/web/src/studio/projects/Project.ts
 msgid "A folder cannot be moved into itself."
