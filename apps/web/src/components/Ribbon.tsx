@@ -328,6 +328,9 @@ Object.assign(ICONS, {
   'batch.sign': ICONS['tools.sign'],
   'batch.summary': MENU_ICONS.summary,
   'batch.print': MENU_ICONS.print,
+  'batch.download': ic('M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 13.5h11'),
+  'batch.sequences': ic('M2.5 3h2v2h-2zM2.5 7h2v2h-2zM2.5 11h2v2h-2zM6.5 4h7M6.5 8h7M6.5 12h7'),
+  'batch.script': ic('M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4'),
 });
 
 /** Each tool's toolbar icon. */
@@ -568,6 +571,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   'Headers & Stamps': ICONS['batch.headerFooter'],
   Redact: ICONS['tools.bulkRedact'],
   Sign: ICONS['batch.sign'],
+  Automate: ICONS['batch.sequences'],
   Zoom: ICONS['view.fitPage'],
   'Page Layout': ICONS['view.singlePage'],
   Split: ICONS['view.split'],
@@ -2153,6 +2157,13 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
             </Group>
             <Group id="Sign" label={msg('Sign')}>
               <Cmd id="batch.sign" size="large" />
+            </Group>
+            <Group id="Automate" label={msg('Automate')}>
+              <Cmd id="batch.sequences" size="large" />
+              <Stack>
+                <Cmd id="batch.script" />
+                <Cmd id="batch.download" />
+              </Stack>
             </Group>
             <Group id="Output" label={msg('Output')}>
               <Stack>

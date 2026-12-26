@@ -19,7 +19,8 @@ import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOu
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
 import { DEV_ORIGIN, isDev } from './dev';
 import { openIntoWindow } from './open-file';
-import { captureOpenFiles, LaunchQueue, type LaunchItem } from './launch';
+import { captureOpenFiles, joinLinks, LaunchQueue, type LaunchItem } from './launch';
+import { isJoinLink, redactJoinLinks } from './joinLink';
 import { LINK_SCHEME } from './links';
 import { createCertificateVerifier, PinStore } from './pins';
 import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowlist, restoreLastDir, startDir } from './paths';
@@ -38,6 +39,7 @@ import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, office
 import { pdfArguments, staplerArguments } from './pdf-args';
 import { installPdfService, pdfServiceApp } from './pdf-service';
 import { createUpdater } from './updater';
+import { quickActionsApp, refreshQuickActions } from './finder-actions';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
 
@@ -53,9 +55,12 @@ const noteArgv = (argv: readonly string[]) => {
     const office = officeArguments(argv);
     if (office.length) void openOfficeFiles(office);
   }
+  // A Finder Quick Action while every window is closed (macOS keeps the app running) needs one.
+  if (appStarted && !quitting && !focusedLaunches() && staplerArguments(argv)?.files.length) createWindow();
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
-  else waitingArgv.push([...argv]);
+  // Without its join links, which hold a token and already wait in `joinLinks`.
+  else waitingArgv.push(argv.filter((a) => !isJoinLink(a)));
 };
 /** True once the first window has been made: from then on a file goes to a window, or to a new one when all were closed. */
 let appStarted = false;
@@ -143,7 +148,10 @@ if (!app.requestSingleInstanceLock()) {
     app.exit(1);
   } else app.quit();
 } else {
+  // The start command line's join link first: one a listener below brings is newer and replaces it.
+  joinLinks.receive(process.argv);
   app.on('second-instance', (_event, argv) => {
+    joinLinks.receive(argv);
     noteArgv(argv);
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -154,6 +162,7 @@ if (!app.requestSingleInstanceLock()) {
   // macOS hands a clicked comment link to the running app (or the starting one) as an event.
   app.on('open-url', (event, url) => {
     event.preventDefault();
+    joinLinks.receive([url]);
     noteArgv([url]);
   });
   // Managed policy (policy.ts) is read while Electron starts, and everything below waits for it.
@@ -623,10 +632,15 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     const timing = checkHotFolderTiming(value);
     if (timing) hot?.configure(timing);
   });
+  // Finder Quick Actions (Combine, Convert, Open in redcolumn) for the installed Mac app, written in
+  // the interface language once the page has sent its translations (it does so at every start).
+  const finderApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : quickActionsApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    if (setStrings(strings)) writePdfService();
+    if (!setStrings(strings)) return;
+    writePdfService();
+    if (finderApp) void refreshQuickActions(app.getPath('home'), finderApp, t).catch((err) => console.warn('Finder Quick Actions:', err));
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {
@@ -829,11 +843,11 @@ function smokeTest(win: BrowserWindow) {
         poll();
       })`)
       .then((info: { rendered: boolean }) => {
-        console.log(JSON.stringify({ ...info, errors }));
+        console.log(JSON.stringify({ ...info, errors: errors.map(redactJoinLinks) }));
         app.exit(info.rendered && !errors.length ? 0 : 1);
       })
       .catch((err) => {
-        console.error(err);
+        console.error(redactJoinLinks(String(err instanceof Error ? err.stack : err)));
         app.exit(1);
       });
   });
