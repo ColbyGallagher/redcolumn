@@ -45,6 +45,7 @@ describe('notifications web helpers', () => {
     assert.equal(notificationKindLabel('checker_deleted'), 'Removed by checker');
     assert.equal(notificationKindLabel('lane_join'), 'Side membership');
     assert.equal(notificationKindLabel('project_admin_assigned'), 'Project admin');
+    assert.equal(notificationKindLabel('future_unknown_kind' as never), 'Notification');
   });
 
   it('updates local notification state when marking one or all read', () => {

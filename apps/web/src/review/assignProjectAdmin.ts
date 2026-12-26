@@ -34,16 +34,25 @@ export function shouldRefreshOnAssignAdminError(err: unknown): boolean {
   );
 }
 
+/** Whether the assign-admin form may be submitted in its current state. */
+export function canSubmitAssignAdmin(state: {
+  submitting: boolean;
+  refused: boolean;
+  selectedUserId: string;
+}): boolean {
+  return !state.submitting && !state.refused && state.selectedUserId.trim().length > 0;
+}
+
 /** Plain-language confirmation explaining what happens when a person is made admin. */
 export function assignAdminConfirmText(projectName: string, chosenName: string | null): string {
   if (chosenName) {
     return msg(
-      'Everyone active on {project} will be notified that you made {name} an admin. If they are not on the project yet, they will be added as an admin.',
+      'Everyone active on {project} will be notified that you made {name} an admin. If they are not on the project yet, they will be added as an admin. On a project with more than one side, they will still have to be added to a side in Process to see documents and comments.',
       { project: projectName, name: chosenName },
     );
   }
   return msg(
-    'Choose an active account on this server. Everyone active on {project} will be notified when you make them an admin.',
+    'Choose an active account on this server. Everyone active on {project} will be notified when you make them an admin. On a project with more than one side, a new member will still have to be added to a side in Process to see documents and comments.',
     { project: projectName },
   );
 }

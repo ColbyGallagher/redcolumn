@@ -20,7 +20,9 @@ import {
   askForProjectAdmin,
   canAssignProjectAdmin,
   describeListError,
+  needsSideNotice,
   projectHasNoAdmin,
+  projectNeedsSide,
   sessionStateLabel,
   viewTitle,
 } from './serverText';
@@ -175,6 +177,16 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
                 </>
               ) : (
                 <span>{askForProjectAdmin(list)}</span>
+              )}
+            </div>
+          )}
+          {projectNeedsSide(project) && (
+            <div className="project-home-notice" role="status">
+              <span>{needsSideNotice(project)}</span>
+              {project.role === 'project_admin' && section !== 'process' && (
+                <button type="button" className="btn small" onClick={() => setSection('process')}>
+                  {msg('Open Process')}
+                </button>
               )}
             </div>
           )}

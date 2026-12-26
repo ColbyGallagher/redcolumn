@@ -28,6 +28,8 @@ export interface ServerProjectSummary {
   hasActiveAdmin?: boolean;
   /** True only when this server lets this person assign an admin to this project right now. */
   canAssignAdmin?: boolean;
+  /** True when the signed-in member is not on any side of this project yet. Absent on older servers. */
+  needsSide?: boolean;
   createdAt: string;
 }
 

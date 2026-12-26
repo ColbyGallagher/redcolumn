@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import { PROTOCOL_VERSION } from '@nb/ops';
+import WebSocket from 'ws';
 import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser } from './auth.ts';
 import { loadConfig, type ServerConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
-import { InMemoryNotificationSink } from './notifications.ts';
+import { InMemoryNotificationSink, type NotificationMessage, type NotificationSink } from './notifications.ts';
+import type { EmailTransport } from './smtpMailer.ts';
+import { ensureReaderRole, READER_ROLE } from './syncFeed.ts';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
 const REQUIRE_POSTGRES = process.env.REQUIRE_POSTGRES_TESTS === '1';
@@ -61,8 +66,15 @@ describe('project admin rescue (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE
   before(async () => {
     dbHandle = createDb(DATABASE_URL!);
     await runMigrations(dbHandle.pool);
+    await ensureReaderRole(dbHandle.pool);
     sink = new InMemoryNotificationSink();
-    server = buildServer({ config: makeConfig(), db: dbHandle.db, pool: dbHandle.pool, notifications: sink });
+    server = buildServer({
+      config: makeConfig(),
+      db: dbHandle.db,
+      pool: dbHandle.pool,
+      notifications: sink,
+      readerRole: READER_ROLE,
+    });
     await server.app.listen({ host: '127.0.0.1', port: 0 });
     const addr = server.app.server.address();
     assert.ok(addr && typeof addr === 'object');
@@ -77,7 +89,7 @@ describe('project admin rescue (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE
   beforeEach(async () => {
     sink.clear();
     await dbHandle.pool.query(
-      'TRUNCATE user_notifications, events, streams, invites, lane_members, lanes, scopes, statuses, project_members, projects, workspace_members, workspaces, sessions, users CASCADE',
+      'TRUNCATE user_notifications, item_access, item_versions, issues, markups, placements, pages, revisions, documents, group_members, groups, parties, events, streams, invites, lane_members, lanes, scopes, statuses, project_members, projects, workspace_members, workspaces, sessions, users CASCADE',
     );
   });
 
@@ -625,6 +637,650 @@ describe('project admin rescue (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE
     } finally {
       await client.query('ROLLBACK').catch(() => undefined);
       client.release();
+    }
+  });
+
+  it('clears stale party, group and lane rows for a previously removed member on a two-sided project, while keeping an active member on their side', async () => {
+    const serverAdmin = await createLocalUser(dbHandle.db, {
+      email: 'sasha@northbridge.example',
+      name: 'Sasha Server',
+      password: 'fictional-password-1',
+      role: 'admin',
+    });
+    const formerAdmin = await createLocalUser(dbHandle.db, {
+      email: 'ada@northbridge.example',
+      name: 'Ada Former',
+      password: 'fictional-password-2',
+    });
+    const removedFirmMember = await createLocalUser(dbHandle.db, {
+      email: 'ben@northbridge.example',
+      name: 'Ben Removed',
+      password: 'fictional-password-3',
+    });
+    const activeClientMember = await createLocalUser(dbHandle.db, {
+      email: 'cleo@northbridge.example',
+      name: 'Cleo Client',
+      password: 'fictional-password-4',
+    });
+
+    const serverAdminCookie = await login(baseUrl, serverAdmin.email, 'fictional-password-1');
+    const formerAdminCookie = await login(baseUrl, formerAdmin.email, 'fictional-password-2');
+    const removedCookie = await login(baseUrl, removedFirmMember.email, 'fictional-password-3');
+    const clientCookie = await login(baseUrl, activeClientMember.email, 'fictional-password-4');
+
+    const project = await createProjectViaApi(baseUrl, formerAdminCookie, 'Two-Sided Tower');
+    const scope = await dbHandle.db
+      .selectFrom('scopes')
+      .select('id')
+      .where('project_id', '=', project.id)
+      .executeTakeFirstOrThrow();
+    const laneA = await dbHandle.db
+      .selectFrom('lanes')
+      .select('id')
+      .where('project_id', '=', project.id)
+      .executeTakeFirstOrThrow();
+    const laneBId = randomUUID();
+    await dbHandle.db
+      .insertInto('lanes')
+      .values({
+        id: laneBId,
+        project_id: project.id,
+        scope_id: scope.id,
+        name: 'Client',
+        position: 1,
+        default_draft_visibility: 'lane',
+        party_visibility_mode: 'open',
+        lead_party_id: null,
+      })
+      .execute();
+
+    const partyAId = randomUUID();
+    const partyBId = randomUUID();
+    await dbHandle.db
+      .insertInto('parties')
+      .values([
+        { id: partyAId, project_id: project.id, company_id: null, name: 'Firm A', contract_role: 'architect' },
+        { id: partyBId, project_id: project.id, company_id: null, name: 'Client B', contract_role: 'client' },
+      ])
+      .execute();
+
+    const groupAId = randomUUID();
+    const groupBId = randomUUID();
+    await dbHandle.db
+      .insertInto('groups')
+      .values([
+        { id: groupAId, workspace_id: null, project_id: project.id, party_id: partyAId, linked_group_id: null, name: 'Firm Team' },
+        { id: groupBId, workspace_id: null, project_id: project.id, party_id: partyBId, linked_group_id: null, name: 'Client Team' },
+      ])
+      .execute();
+
+    // Removed member still carries stale party_id, group_members, direct lane_members, and a Lane-A notification.
+    await dbHandle.db
+      .insertInto('project_members')
+      .values([
+        { project_id: project.id, user_id: removedFirmMember.id, party_id: partyAId, role: 'reviewer', state: 'removed' },
+        { project_id: project.id, user_id: activeClientMember.id, party_id: partyBId, role: 'reviewer', state: 'active' },
+      ])
+      .execute();
+    await dbHandle.db
+      .insertInto('group_members')
+      .values([
+        { group_id: groupAId, user_id: removedFirmMember.id },
+        { group_id: groupBId, user_id: activeClientMember.id },
+      ])
+      .execute();
+    await dbHandle.db
+      .insertInto('lane_members')
+      .values([
+        { lane_id: laneA.id, subject_kind: 'user', subject_id: removedFirmMember.id },
+        { lane_id: laneA.id, subject_kind: 'party', subject_id: partyAId },
+        { lane_id: laneA.id, subject_kind: 'group', subject_id: groupAId },
+        { lane_id: laneBId, subject_kind: 'user', subject_id: activeClientMember.id },
+      ])
+      .execute();
+
+    // Seed a private Lane-A issue with RLS access row and a private Lane-A notification for removedFirmMember.
+    const docId = randomUUID();
+    const revId = randomUUID();
+    const streamId = randomUUID();
+    const issueId = randomUUID();
+    await dbHandle.db
+      .insertInto('documents')
+      .values({ id: docId, project_id: project.id, number: 'A-101', title: 'Secret Plan', discipline: null })
+      .execute();
+    await dbHandle.db
+      .insertInto('revisions')
+      .values({
+        id: revId,
+        document_id: docId,
+        label: 'Rev 1',
+        file_sha256: 'a'.repeat(64),
+        file_size: '100',
+        page_count: 1,
+        processing_status: 'ready',
+      })
+      .execute();
+    await dbHandle.db.insertInto('streams').values({ id: streamId, kind: 'document', seq: '1', project_id: project.id }).execute();
+    await dbHandle.db
+      .insertInto('issues')
+      .values({
+        id: issueId,
+        project_id: project.id,
+        scope_id: scope.id,
+        origin_lane_id: laneA.id,
+        owner_user_id: formerAdmin.id,
+        owner_party_id: partyAId,
+        owner_group_id: null,
+        title: 'CANARY-FIRM-PRIVATE-ISSUE',
+        number: 1,
+        rev: 1,
+        deleted: false,
+        record_json: JSON.stringify({ id: issueId, title: 'CANARY-FIRM-PRIVATE-ISSUE' }),
+      })
+      .execute();
+    await dbHandle.db
+      .insertInto('item_access')
+      .values({
+        item_kind: 'issue',
+        item_id: issueId,
+        version_rev: 1,
+        lane_id: laneA.id,
+        kind: 'internal',
+        owner_party_id: partyAId,
+      })
+      .execute();
+    await dbHandle.db
+      .insertInto('user_notifications')
+      .values({
+        id: randomUUID(),
+        recipient_user_id: removedFirmMember.id,
+        project_id: project.id,
+        scope_id: scope.id,
+        lane_id: laneA.id,
+        kind: 'item_submitted',
+        item_kind: 'issue',
+        item_id: issueId,
+        title: 'CANARY-FIRM-PRIVATE-NOTIF',
+        body: 'Private lane A detail',
+        read_at: null,
+      })
+      .execute();
+
+    // Deactivate formerAdmin so the project has no active admin.
+    await dbHandle.db.updateTable('users').set({ disabled_at: new Date() }).where('id', '=', formerAdmin.id).execute();
+
+    // Rescue-assign removedFirmMember.
+    const rescueRes = await fetch(`${baseUrl}/api/projects/${project.id}/assign-admin`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: serverAdminCookie, origin: baseUrl },
+      body: JSON.stringify({ userId: removedFirmMember.id }),
+    });
+    assert.equal(rescueRes.status, 200);
+
+    // 1. Stale party_id, group_members, and lane_members must all be cleared.
+    const memberRow = await dbHandle.db
+      .selectFrom('project_members')
+      .select(['party_id', 'role', 'state'])
+      .where('project_id', '=', project.id)
+      .where('user_id', '=', removedFirmMember.id)
+      .executeTakeFirstOrThrow();
+    assert.equal(memberRow.party_id, null);
+    assert.equal(memberRow.role, 'project_admin');
+    assert.equal(memberRow.state, 'active');
+
+    const staleGroups = await dbHandle.db
+      .selectFrom('group_members')
+      .select('group_id')
+      .where('user_id', '=', removedFirmMember.id)
+      .where('group_id', 'in', [groupAId, groupBId])
+      .execute();
+    assert.equal(staleGroups.length, 0);
+
+    const staleLanes = await dbHandle.db
+      .selectFrom('lane_members')
+      .select('lane_id')
+      .where('subject_kind', '=', 'user')
+      .where('subject_id', '=', removedFirmMember.id)
+      .where('lane_id', 'in', [laneA.id, laneBId])
+      .execute();
+    assert.equal(staleLanes.length, 0);
+
+    // 2. RLS (ReviewStore) and register must not expose Lane A's private issue.
+    const visibleItems = await server.reviewStore!.listItems(scope.id, removedFirmMember.id);
+    assert.equal(visibleItems.length, 0);
+
+    const regRes = await fetch(`${baseUrl}/api/projects/${project.id}/register`, {
+      headers: { cookie: removedCookie },
+    });
+    if (regRes.status === 200) {
+      assert.doesNotMatch(await regRes.text(), /CANARY-FIRM-PRIVATE-ISSUE/);
+    } else {
+      assert.equal(regRes.status, 404);
+    }
+
+    // 3. Notifications list must NOT reveal the old Lane A notification, only the admin rescue one.
+    const notifRes = await fetch(`${baseUrl}/api/notifications`, { headers: { cookie: removedCookie } });
+    assert.equal(notifRes.status, 200);
+    const notifBody = (await notifRes.json()) as { notifications: { kind: string; title: string }[] };
+    assert.equal(
+      notifBody.notifications.some((n) => n.title.includes('CANARY-FIRM-PRIVATE-NOTIF')),
+      false,
+    );
+    assert.equal(
+      notifBody.notifications.some((n) => n.kind === 'project_admin_assigned'),
+      true,
+    );
+
+    // 4. GET /api/sessions marks needsSide: true for the newly-assigned admin on a multi-sided project.
+    const benSess = (await (await fetch(`${baseUrl}/api/sessions`, { headers: { cookie: removedCookie } })).json()) as {
+      projects: { id: string; needsSide?: boolean }[];
+    };
+    assert.equal(benSess.projects.find((p) => p.id === project.id)?.needsSide, true);
+
+    // 5. Now remove Ben and promote activeClientMember (already active on Lane B): they MUST keep party, group, and lane.
+    await dbHandle.db
+      .updateTable('project_members')
+      .set({ state: 'removed' })
+      .where('project_id', '=', project.id)
+      .where('user_id', '=', removedFirmMember.id)
+      .execute();
+
+    const promoteActiveRes = await fetch(`${baseUrl}/api/projects/${project.id}/assign-admin`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: serverAdminCookie, origin: baseUrl },
+      body: JSON.stringify({ userId: activeClientMember.id }),
+    });
+    assert.equal(promoteActiveRes.status, 200);
+
+    const cleoMember = await dbHandle.db
+      .selectFrom('project_members')
+      .select(['party_id', 'role', 'state'])
+      .where('project_id', '=', project.id)
+      .where('user_id', '=', activeClientMember.id)
+      .executeTakeFirstOrThrow();
+    assert.equal(cleoMember.party_id, partyBId);
+    assert.equal(cleoMember.role, 'project_admin');
+
+    const cleoGroups = await dbHandle.db
+      .selectFrom('group_members')
+      .select('group_id')
+      .where('user_id', '=', activeClientMember.id)
+      .where('group_id', '=', groupBId)
+      .execute();
+    assert.equal(cleoGroups.length, 1);
+
+    const cleoLanes = await dbHandle.db
+      .selectFrom('lane_members')
+      .select('lane_id')
+      .where('subject_kind', '=', 'user')
+      .where('subject_id', '=', activeClientMember.id)
+      .where('lane_id', '=', laneBId)
+      .execute();
+    assert.equal(cleoLanes.length, 1);
+
+    const cleoSess = (await (await fetch(`${baseUrl}/api/sessions`, { headers: { cookie: clientCookie } })).json()) as {
+      projects: { id: string; needsSide?: boolean }[];
+    };
+    assert.equal(cleoSess.projects.find((p) => p.id === project.id)?.needsSide, undefined);
+  });
+
+  it('adds a new admin to the single unambiguous lane with audit event and lane-join notice, and exposes register', async () => {
+    const serverAdmin = await createLocalUser(dbHandle.db, {
+      email: 'sasha@northbridge.example',
+      name: 'Sasha Server',
+      password: 'fictional-password-1',
+      role: 'admin',
+    });
+    const formerAdmin = await createLocalUser(dbHandle.db, {
+      email: 'ada@northbridge.example',
+      name: 'Ada Former',
+      password: 'fictional-password-2',
+    });
+    const reviewer = await createLocalUser(dbHandle.db, {
+      email: 'ben@northbridge.example',
+      name: 'Ben Reviewer',
+      password: 'fictional-password-3',
+    });
+    const outsider = await createLocalUser(dbHandle.db, {
+      email: 'dev@northbridge.example',
+      name: 'Dev Outsider',
+      password: 'fictional-password-4',
+    });
+
+    const serverAdminCookie = await login(baseUrl, serverAdmin.email, 'fictional-password-1');
+    const formerAdminCookie = await login(baseUrl, formerAdmin.email, 'fictional-password-2');
+    const outsiderCookie = await login(baseUrl, outsider.email, 'fictional-password-4');
+
+    const project = await createProjectViaApi(baseUrl, formerAdminCookie, 'Single-Lane Bridge');
+    const lane = await dbHandle.db
+      .selectFrom('lanes')
+      .select(['id', 'name', 'scope_id'])
+      .where('project_id', '=', project.id)
+      .executeTakeFirstOrThrow();
+
+    await dbHandle.db
+      .insertInto('project_members')
+      .values({ project_id: project.id, user_id: reviewer.id, party_id: null, role: 'reviewer', state: 'active' })
+      .execute();
+    await dbHandle.db
+      .insertInto('lane_members')
+      .values({ lane_id: lane.id, subject_kind: 'user', subject_id: reviewer.id })
+      .execute();
+    await dbHandle.db.updateTable('users').set({ disabled_at: new Date() }).where('id', '=', formerAdmin.id).execute();
+
+    const res = await fetch(`${baseUrl}/api/projects/${project.id}/assign-admin`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: serverAdminCookie, origin: baseUrl },
+      body: JSON.stringify({ userId: outsider.id }),
+    });
+    assert.equal(res.status, 200);
+
+    // Outsider was added to the single lane
+    const joinedLane = await dbHandle.db
+      .selectFrom('lane_members')
+      .select('lane_id')
+      .where('lane_id', '=', lane.id)
+      .where('subject_kind', '=', 'user')
+      .where('subject_id', '=', outsider.id)
+      .executeTakeFirst();
+    assert.ok(joinedLane);
+
+    // lane.member_joined audit event was recorded
+    const joinEvents = await dbHandle.db
+      .selectFrom('events')
+      .select(['actor_id', 'entity_id', 'lane_id', 'payload_json'])
+      .where('stream_id', '=', project.id)
+      .where('op_type', '=', 'lane.member_joined')
+      .execute();
+    assert.equal(joinEvents.length, 1);
+    assert.equal(joinEvents[0]!.actor_id, serverAdmin.id);
+    assert.equal(joinEvents[0]!.entity_id, outsider.id);
+    assert.equal(joinEvents[0]!.lane_id, lane.id);
+
+    // Existing lane member (Ben) received a lane_join notification, while Dev (the joiner) did not
+    const laneJoinNotifs = await dbHandle.db
+      .selectFrom('user_notifications')
+      .select(['recipient_user_id', 'kind', 'lane_id'])
+      .where('project_id', '=', project.id)
+      .where('kind', '=', 'lane_join')
+      .execute();
+    assert.deepEqual(
+      laneJoinNotifs.map((n) => n.recipient_user_id),
+      [reviewer.id],
+    );
+
+    // Outsider can immediately read the register (200) and GET /api/sessions has no needsSide
+    const regRes = await fetch(`${baseUrl}/api/projects/${project.id}/register`, {
+      headers: { cookie: outsiderCookie },
+    });
+    assert.equal(regRes.status, 200);
+    const devSess = (await (await fetch(`${baseUrl}/api/sessions`, { headers: { cookie: outsiderCookie } })).json()) as {
+      projects: { id: string; needsSide?: boolean }[];
+    };
+    assert.equal(devSess.projects.find((p) => p.id === project.id)?.needsSide, undefined);
+  });
+
+  it('pushes the new role to a live WebSocket of a promoted member via onMembershipChanged', async () => {
+    const serverAdmin = await createLocalUser(dbHandle.db, {
+      email: 'sasha@northbridge.example',
+      name: 'Sasha Server',
+      password: 'fictional-password-1',
+      role: 'admin',
+    });
+    const formerAdmin = await createLocalUser(dbHandle.db, {
+      email: 'ada@northbridge.example',
+      name: 'Ada Former',
+      password: 'fictional-password-2',
+    });
+    const reviewer = await createLocalUser(dbHandle.db, {
+      email: 'ben@northbridge.example',
+      name: 'Ben Reviewer',
+      password: 'fictional-password-3',
+    });
+
+    const serverAdminCookie = await login(baseUrl, serverAdmin.email, 'fictional-password-1');
+    const formerAdminCookie = await login(baseUrl, formerAdmin.email, 'fictional-password-2');
+    const reviewerCookie = await login(baseUrl, reviewer.email, 'fictional-password-3');
+
+    const project = await createProjectViaApi(baseUrl, formerAdminCookie, 'Live Socket Project');
+    const lane = await dbHandle.db
+      .selectFrom('lanes')
+      .select('id')
+      .where('project_id', '=', project.id)
+      .executeTakeFirstOrThrow();
+    await dbHandle.db
+      .insertInto('project_members')
+      .values({ project_id: project.id, user_id: reviewer.id, party_id: null, role: 'reviewer', state: 'active' })
+      .execute();
+    await dbHandle.db
+      .insertInto('lane_members')
+      .values({ lane_id: lane.id, subject_kind: 'user', subject_id: reviewer.id })
+      .execute();
+
+    const docId = randomUUID();
+    const revId = randomUUID();
+    const streamId = docId;
+    await dbHandle.db
+      .insertInto('documents')
+      .values({ id: docId, project_id: project.id, number: 'S-101', title: 'Framing Plan', discipline: null })
+      .execute();
+    await dbHandle.db
+      .insertInto('revisions')
+      .values({
+        id: revId,
+        document_id: docId,
+        label: 'Rev 1',
+        file_sha256: 'b'.repeat(64),
+        file_size: '100',
+        page_count: 1,
+        processing_status: 'ready',
+      })
+      .execute();
+    await dbHandle.db.insertInto('streams').values({ id: streamId, kind: 'document', seq: '0', project_id: project.id }).execute();
+
+    // Open a live WebSocket for Ben, handshake, and open the document stream
+    const wsUrl = `${baseUrl.replace(/^http/, 'ws')}/ws`;
+    const ws = new WebSocket(wsUrl, { headers: { cookie: reviewerCookie, origin: baseUrl } });
+    const frames: Record<string, unknown>[] = [];
+    try {
+      await new Promise<void>((resolve, reject) => {
+        ws.once('open', () => resolve());
+        ws.once('error', reject);
+      });
+      ws.on('message', (data) => {
+        frames.push(JSON.parse(data.toString()) as Record<string, unknown>);
+      });
+      const waitUntil = async (pred: () => boolean, label: string) => {
+        const deadline = Date.now() + 5000;
+        while (!pred()) {
+          if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}`);
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      };
+
+      ws.send(JSON.stringify({ type: 'hello', protocol: { min: PROTOCOL_VERSION, max: PROTOCOL_VERSION } }));
+      await waitUntil(() => frames.some((f) => f.type === 'welcome'), 'welcome');
+      ws.send(JSON.stringify({ type: 'open', streamId }));
+      await waitUntil(
+        () => frames.some((f) => f.type === 'access' && f.streamId === streamId && f.role === 'reviewer'),
+        'initial reviewer access frame',
+      );
+
+      // Deactivate formerAdmin and rescue-promote Ben
+      await dbHandle.db.updateTable('users').set({ disabled_at: new Date() }).where('id', '=', formerAdmin.id).execute();
+      const res = await fetch(`${baseUrl}/api/projects/${project.id}/assign-admin`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: serverAdminCookie, origin: baseUrl },
+        body: JSON.stringify({ userId: reviewer.id }),
+      });
+      assert.equal(res.status, 200);
+
+      // Live WebSocket must receive the updated role frame
+      await waitUntil(
+        () => frames.some((f) => f.type === 'access' && f.streamId === streamId && f.role === 'project_admin'),
+        'access frame with project_admin',
+      );
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('rolls back membership, audit event, and notifications together if either insert fails', async () => {
+    const serverAdmin = await createLocalUser(dbHandle.db, {
+      email: 'sasha@northbridge.example',
+      name: 'Sasha Server',
+      password: 'fictional-password-1',
+      role: 'admin',
+    });
+    const formerAdmin = await createLocalUser(dbHandle.db, {
+      email: 'ada@northbridge.example',
+      name: 'Ada Former',
+      password: 'fictional-password-2',
+    });
+    const candidate = await createLocalUser(dbHandle.db, {
+      email: 'ben@northbridge.example',
+      name: 'Ben Candidate',
+      password: 'fictional-password-3',
+    });
+
+    const serverAdminCookie = await login(baseUrl, serverAdmin.email, 'fictional-password-1');
+    const formerAdminCookie = await login(baseUrl, formerAdmin.email, 'fictional-password-2');
+    const project = await createProjectViaApi(baseUrl, formerAdminCookie, 'Atomic Project');
+    await dbHandle.db.updateTable('users').set({ disabled_at: new Date() }).where('id', '=', formerAdmin.id).execute();
+
+    for (const table of ['user_notifications', 'events'] as const) {
+      await dbHandle.pool.query(`
+        CREATE OR REPLACE FUNCTION fail_test_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          RAISE EXCEPTION 'simulated % failure', TG_TABLE_NAME;
+        END;
+        $$;
+        CREATE TRIGGER trg_fail_test_insert BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION fail_test_insert();
+      `);
+      try {
+        const res = await fetch(`${baseUrl}/api/projects/${project.id}/assign-admin`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie: serverAdminCookie, origin: baseUrl },
+          body: JSON.stringify({ userId: candidate.id }),
+        });
+        assert.equal(res.status, 500, `expected 500 when ${table} insert fails`);
+      } finally {
+        await dbHandle.pool.query(`DROP TRIGGER IF EXISTS trg_fail_test_insert ON ${table}; DROP FUNCTION IF EXISTS fail_test_insert();`);
+      }
+
+      // Nothing was persisted
+      const member = await dbHandle.db
+        .selectFrom('project_members')
+        .select('user_id')
+        .where('project_id', '=', project.id)
+        .where('user_id', '=', candidate.id)
+        .executeTakeFirst();
+      assert.equal(member, undefined, `project_members must roll back when ${table} fails`);
+      const events = await dbHandle.db.selectFrom('events').select('op_id').where('stream_id', '=', project.id).execute();
+      assert.equal(events.length, 0, `events must roll back when ${table} fails`);
+      const notifs = await dbHandle.db
+        .selectFrom('user_notifications')
+        .select('id')
+        .where('project_id', '=', project.id)
+        .execute();
+      assert.equal(notifs.length, 0, `user_notifications must roll back when ${table} fails`);
+    }
+  });
+
+  it('returns 200 and still notifies other recipients when sink or email transport throws after commit, and sets Cache-Control: no-store on GET', async () => {
+    const sinkDelivered: NotificationMessage[] = [];
+    let sinkCalls = 0;
+    const flakySink: NotificationSink = {
+      send(msg) {
+        sinkCalls += 1;
+        if (sinkCalls === 1) throw new Error('sink boom');
+        sinkDelivered.push(msg);
+      },
+    };
+    const emailsDelivered: Parameters<EmailTransport['send']>[0][] = [];
+    let emailCalls = 0;
+    const flakyEmail: EmailTransport = {
+      async send(msg) {
+        emailCalls += 1;
+        if (emailCalls === 1) throw new Error('smtp boom');
+        emailsDelivered.push(msg);
+      },
+    };
+
+    const customServer = buildServer({
+      config: makeConfig(),
+      db: dbHandle.db,
+      pool: dbHandle.pool,
+      notifications: flakySink,
+      emailTransport: flakyEmail,
+    });
+    await customServer.app.listen({ host: '127.0.0.1', port: 0 });
+    const addr = customServer.app.server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const customUrl = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      const serverAdmin = await createLocalUser(dbHandle.db, {
+        email: 'sasha@northbridge.example',
+        name: 'Sasha Server',
+        password: 'fictional-password-1',
+        role: 'admin',
+      });
+      const formerAdmin = await createLocalUser(dbHandle.db, {
+        email: 'ada@northbridge.example',
+        name: 'Ada Former',
+        password: 'fictional-password-2',
+      });
+      const member1 = await createLocalUser(dbHandle.db, {
+        email: 'ben@northbridge.example',
+        name: 'Ben Member',
+        password: 'fictional-password-3',
+      });
+      const member2 = await createLocalUser(dbHandle.db, {
+        email: 'cleo@northbridge.example',
+        name: 'Cleo Member',
+        password: 'fictional-password-4',
+      });
+
+      const serverAdminCookie = await login(customUrl, serverAdmin.email, 'fictional-password-1');
+      const formerAdminCookie = await login(customUrl, formerAdmin.email, 'fictional-password-2');
+      const project = await createProjectViaApi(customUrl, formerAdminCookie, 'Resilient Project');
+      await dbHandle.db
+        .insertInto('project_members')
+        .values([
+          { project_id: project.id, user_id: member1.id, party_id: null, role: 'reviewer', state: 'active' },
+          { project_id: project.id, user_id: member2.id, party_id: null, role: 'viewer', state: 'active' },
+        ])
+        .execute();
+      await dbHandle.db.updateTable('users').set({ disabled_at: new Date() }).where('id', '=', formerAdmin.id).execute();
+
+      // GET must carry Cache-Control: no-store
+      const getRes = await fetch(`${customUrl}/api/projects/${project.id}/assign-admin`, {
+        headers: { cookie: serverAdminCookie },
+      });
+      assert.equal(getRes.status, 200);
+      assert.equal(getRes.headers.get('cache-control'), 'no-store');
+
+      // POST must still return 200 even though sink & email throw on the first recipient
+      const postRes = await fetch(`${customUrl}/api/projects/${project.id}/assign-admin`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: serverAdminCookie, origin: customUrl },
+        body: JSON.stringify({ userId: member1.id }),
+      });
+      assert.equal(postRes.status, 200);
+
+      // Both active members have DB notifications, and the second recipient still received sink & email
+      const notifRows = await dbHandle.db
+        .selectFrom('user_notifications')
+        .select('recipient_user_id')
+        .where('project_id', '=', project.id)
+        .where('kind', '=', 'project_admin_assigned')
+        .execute();
+      assert.equal(notifRows.length, 2);
+      assert.ok(sinkDelivered.length >= 1, 'remaining recipients still receive sink notification');
+      assert.ok(emailsDelivered.length >= 1, 'remaining recipients still receive email notification');
+    } finally {
+      await customServer.app.close();
     }
   });
 });

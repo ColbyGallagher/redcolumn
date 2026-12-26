@@ -27902,6 +27902,10 @@ msgid "No review sessions yet."
 msgstr "Ainda não há sessões de revisão."
 
 #: apps/web/src/review/ProjectHome.tsx
+msgid "Open Process"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
 msgid "Project sections"
 msgstr "Secções do projeto"
 
@@ -28750,7 +28754,7 @@ msgid "{name} sees more firms on {side} ({count, plural, one {# existing shared 
 msgstr ""
 
 #: apps/web/src/review/assignProjectAdmin.ts
-msgid "Choose an active account on this server. Everyone active on {project} will be notified when you make them an admin."
+msgid "Choose an active account on this server. Everyone active on {project} will be notified when you make them an admin. On a project with more than one side, a new member will still have to be added to a side in Process to see documents and comments."
 msgstr ""
 
 #: apps/web/src/review/assignProjectAdmin.ts
@@ -28758,7 +28762,7 @@ msgid "Could not assign project admin ({code})."
 msgstr ""
 
 #: apps/web/src/review/assignProjectAdmin.ts
-msgid "Everyone active on {project} will be notified that you made {name} an admin. If they are not on the project yet, they will be added as an admin."
+msgid "Everyone active on {project} will be notified that you made {name} an admin. If they are not on the project yet, they will be added as an admin. On a project with more than one side, they will still have to be added to a side in Process to see documents and comments."
 msgstr ""
 
 #: apps/web/src/review/assignProjectAdmin.ts
@@ -29035,6 +29039,10 @@ msgstr ""
 
 #: apps/web/src/review/notifications.ts
 msgid "Edited by checker"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Notification"
 msgstr ""
 
 #: apps/web/src/review/notifications.ts
@@ -29447,6 +29455,14 @@ msgstr ""
 
 #: apps/web/src/review/serverText.ts
 msgid "This project has no admin. Ask {name} or a server admin to assign one."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "You are not on a side in this project yet. Ask a project Admin to add you to a side in Process so you can see its documents and comments."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "You are not on a side in this project yet. Open Process and add yourself to a side to see its documents and comments."
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts

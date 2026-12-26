@@ -10,6 +10,7 @@ import type {
 } from '../connect/client';
 import {
   assignAdminConfirmText,
+  canSubmitAssignAdmin,
   describeAssignAdminError,
   formatCandidateOption,
   shouldRefreshOnAssignAdminError,
@@ -36,14 +37,27 @@ export function AssignProjectAdminDialog({
   const [accounts, setAccounts] = useState<AssignAdminCandidate[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [refused, setRefused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const onRefusedRef = useRef(onRefused);
   onRefusedRef.current = onRefused;
+  const formRef = useRef<HTMLFormElement>(null);
+  const selectRef = useRef<HTMLSelectElement>(null);
+
+  // Move focus into the dialog on open, and restore it to the opener when it closes.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    formRef.current?.focus();
+    return () => {
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setRefused(false);
     setAccounts([]);
     setSelectedUserId('');
     void client
@@ -54,7 +68,10 @@ export function AssignProjectAdminDialog({
       .catch((err: unknown) => {
         if (cancelled) return;
         setError(describeAssignAdminError(err));
-        if (shouldRefreshOnAssignAdminError(err)) onRefusedRef.current?.();
+        if (shouldRefreshOnAssignAdminError(err)) {
+          setRefused(true);
+          onRefusedRef.current?.();
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -64,10 +81,19 @@ export function AssignProjectAdminDialog({
     };
   }, [client, project.id]);
 
+  // Once active accounts have loaded, move focus to the person selector.
+  useEffect(() => {
+    if (!loading && accounts.length > 0) {
+      selectRef.current?.focus();
+    }
+  }, [loading, accounts.length]);
+
   const chosen = accounts.find((a) => a.id === selectedUserId) ?? null;
+  const maySubmit = canSubmitAssignAdmin({ submitting, refused, selectedUserId });
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting || refused) return;
     if (!selectedUserId) {
       setError(msg('Please choose a person to make admin.'));
       return;
@@ -79,15 +105,23 @@ export function AssignProjectAdminDialog({
       onAssigned(result);
     } catch (err) {
       setError(describeAssignAdminError(err));
-      if (shouldRefreshOnAssignAdminError(err)) onRefused?.();
+      if (shouldRefreshOnAssignAdminError(err)) {
+        setRefused(true);
+        onRefusedRef.current?.();
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
   return createPortal(
-    <Dialog title={msg('Assign a project admin')} className="assign-admin-dialog" onClose={onClose}>
-      <form className="review-form" onSubmit={handleSubmit}>
+    <Dialog
+      title={msg('Assign a project admin')}
+      className="assign-admin-dialog"
+      closeDisabled={submitting}
+      onClose={submitting ? () => {} : onClose}
+    >
+      <form ref={formRef} tabIndex={-1} className="review-form" onSubmit={handleSubmit}>
         <p className="connect-muted">{msg('Project: {name}', { name: project.name })}</p>
         {loading ? (
           <p className="connect-muted">{msg('Loading…')}</p>
@@ -96,8 +130,9 @@ export function AssignProjectAdminDialog({
             <label className="connect-field">
               <span>{msg('Person')}</span>
               <select
+                ref={selectRef}
                 value={selectedUserId}
-                disabled={submitting}
+                disabled={submitting || refused}
                 onChange={(e) => setSelectedUserId(e.target.value)}
               >
                 <option value="">{msg('Choose a person…')}</option>
@@ -122,7 +157,7 @@ export function AssignProjectAdminDialog({
 
         <div className="connect-actions">
           {accounts.length > 0 && (
-            <button type="submit" className="btn primary" disabled={submitting || !selectedUserId}>
+            <button type="submit" className="btn primary" disabled={!maySubmit}>
               {submitting ? msg('Assigning…') : msg('Make admin')}
             </button>
           )}

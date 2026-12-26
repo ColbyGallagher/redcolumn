@@ -3,12 +3,19 @@ import { describe, it } from 'node:test';
 import { createServerClient, ServerClientError, type ServerProjectSummary } from '../connect/client.ts';
 import {
   assignAdminConfirmText,
+  canSubmitAssignAdmin,
   describeAssignAdminError,
   formatCandidateOption,
   shouldRefreshOnAssignAdminError,
 } from './assignProjectAdmin.ts';
 import { notificationKindLabel } from './notifications.ts';
-import { askForProjectAdmin, canAssignProjectAdmin, projectHasNoAdmin } from './serverText.ts';
+import {
+  askForProjectAdmin,
+  canAssignProjectAdmin,
+  needsSideNotice,
+  projectHasNoAdmin,
+  projectNeedsSide,
+} from './serverText.ts';
 
 const baseProject: ServerProjectSummary = {
   id: 'proj-1',
@@ -43,23 +50,43 @@ describe('project admin rescue UI helpers', () => {
     );
   });
 
-  it('explains that everyone active on the project will be notified', () => {
+  it('explains that everyone active on the project will be notified and mentions Process on multi-sided projects', () => {
     assert.equal(
       assignAdminConfirmText('Harbour Bridge', null),
-      'Choose an active account on this server. Everyone active on Harbour Bridge will be notified when you make them an admin.',
+      'Choose an active account on this server. Everyone active on Harbour Bridge will be notified when you make them an admin. On a project with more than one side, a new member will still have to be added to a side in Process to see documents and comments.',
     );
     assert.equal(
       assignAdminConfirmText('Harbour Bridge', 'Ben Example'),
-      'Everyone active on Harbour Bridge will be notified that you made Ben Example an admin. If they are not on the project yet, they will be added as an admin.',
+      'Everyone active on Harbour Bridge will be notified that you made Ben Example an admin. If they are not on the project yet, they will be added as an admin. On a project with more than one side, they will still have to be added to a side in Process to see documents and comments.',
     );
   });
 
-  it('formats candidate options and notification label clearly', () => {
+  it('reports when a member is not on any side yet and locks submit after refusal', () => {
+    assert.equal(projectNeedsSide(baseProject), false);
+    assert.equal(projectNeedsSide({ ...baseProject, needsSide: false }), false);
+    assert.equal(projectNeedsSide({ ...baseProject, needsSide: true }), true);
+    assert.equal(
+      needsSideNotice({ ...baseProject, role: 'project_admin', needsSide: true }),
+      'You are not on a side in this project yet. Open Process and add yourself to a side to see its documents and comments.',
+    );
+    assert.equal(
+      needsSideNotice({ ...baseProject, role: 'reviewer', needsSide: true }),
+      'You are not on a side in this project yet. Ask a project Admin to add you to a side in Process so you can see its documents and comments.',
+    );
+
+    assert.equal(canSubmitAssignAdmin({ submitting: false, refused: false, selectedUserId: 'u-1' }), true);
+    assert.equal(canSubmitAssignAdmin({ submitting: false, refused: false, selectedUserId: '  ' }), false);
+    assert.equal(canSubmitAssignAdmin({ submitting: true, refused: false, selectedUserId: 'u-1' }), false);
+    assert.equal(canSubmitAssignAdmin({ submitting: false, refused: true, selectedUserId: 'u-1' }), false);
+  });
+
+  it('formats candidate options and notification labels including unknown fallback', () => {
     assert.equal(
       formatCandidateOption({ id: 'u1', name: 'Ben Example', email: 'ben@northbridge.example' }),
       'Ben Example (ben@northbridge.example)',
     );
     assert.equal(notificationKindLabel('project_admin_assigned'), 'Project admin');
+    assert.equal(notificationKindLabel('unknown_future_kind'), 'Notification');
   });
 
   it('maps refusal errors to plain language and flags stale-list errors for refresh', () => {

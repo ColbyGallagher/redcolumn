@@ -10,7 +10,7 @@ export function formatUnreadBadge(unreadCount: number): string | null {
 }
 
 /** Human-readable category label for a notification kind. */
-export function notificationKindLabel(kind: UserNotificationKind): string {
+export function notificationKindLabel(kind: UserNotificationKind | (string & {})): string {
   switch (kind) {
     case 'item_submitted':
       return msg('Submitted');
@@ -26,6 +26,8 @@ export function notificationKindLabel(kind: UserNotificationKind): string {
       return msg('Side membership');
     case 'project_admin_assigned':
       return msg('Project admin');
+    default:
+      return msg('Notification');
   }
 }
 

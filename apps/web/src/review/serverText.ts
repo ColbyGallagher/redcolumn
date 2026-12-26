@@ -38,6 +38,19 @@ export function askForProjectAdmin(list: ServerSessionsResponse): string {
     : msg('This project has no admin. Ask a server admin to assign one.');
 }
 
+/** Whether the server reported that the signed-in member is not on any side of this project yet. */
+export function projectNeedsSide(project: ServerProjectSummary): boolean {
+  return project.needsSide === true;
+}
+
+/** Plain-language notice for a member who is not on any side of a project yet. */
+export function needsSideNotice(project: ServerProjectSummary): string {
+  if (project.role === 'project_admin') {
+    return msg('You are not on a side in this project yet. Open Process and add yourself to a side to see its documents and comments.');
+  }
+  return msg('You are not on a side in this project yet. Ask a project Admin to add you to a side in Process so you can see its documents and comments.');
+}
+
 export function sessionStateLabel(state: ServerSessionSummary['state']): string {
   if (state === 'open') return msg('Open');
   if (state === 'locked') return msg('Locked');
