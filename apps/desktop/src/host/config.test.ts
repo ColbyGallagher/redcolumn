@@ -142,6 +142,12 @@ describe('host.json', () => {
       assert.deepEqual(await fs.readdir(paths.instance), ['host.json']);
     }));
 
+  test('keeps that hosting carrying on has been said', () =>
+    within(async (paths) => {
+      await writeHostConfig(paths, { ...config, saidStillHosting: true });
+      assert.equal((await readHostConfig(paths))?.saidStillHosting, true);
+    }));
+
   const bad: [string, unknown][] = [
     ['hostId', 'short'],
     ['hostId', `${'a'.repeat(42)}/`],

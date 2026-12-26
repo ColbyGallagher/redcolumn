@@ -144,6 +144,8 @@ let windowStateStore: WindowStateStore | null = null;
 let lifecycle: ReturnType<typeof hostLifecycle> | null = null;
 /** The app was asked for again while it was still starting at sign-in, so it opens a window after all. */
 let askedForWindow = false;
+/** A start at sign-in came before hosting was made ready here. */
+let askedToHost = false;
 /** The app is ending: nothing opens a window any more. */
 let leaving = false;
 app.on('will-quit', () => (leaving = true));
@@ -170,11 +172,17 @@ if (!app.requestSingleInstanceLock()) {
   joinLinks.receive(process.argv);
   app.on('second-instance', (_event, argv) => {
     joinLinks.receive(argv);
+    // The start at sign-in, come to an app opened by hand just before it: hosting is started, as
+    // the person asked, and no window is raised. Where hosting is not offered it is any other start.
+    if (argv.includes(HOSTING_ARG) && !(appStarted && !lifecycle)) {
+      if (lifecycle) void lifecycle.startIfStopped();
+      else askedToHost = true;
+      return;
+    }
     // Hosting with no window: what was asked for gets one, made before the files named are noted.
-    // Not for a start at sign-in that came while the app was already running.
-    const reopen = appStarted && !leaving && !windows.size && !!lifecycle?.background() && !argv.includes(HOSTING_ARG);
+    const reopen = appStarted && !leaving && !windows.size && !!lifecycle?.background();
     if (reopen) createWindow();
-    else if (!appStarted && !argv.includes(HOSTING_ARG)) askedForWindow = true;
+    else if (!appStarted) askedForWindow = true;
     noteArgv(argv);
     if (!reopen) focusWindow();
   });
@@ -273,6 +281,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
         for (const state of windows.values()) state.confirmed = false;
       },
     });
+    if (askedToHost) void lifecycle.startIfStopped();
   }
   ipcMain.on('desktop:info', (event) => {
     event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
@@ -704,8 +713,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    if (lifecycle) void saveStrings(stringsFile, strings).catch(() => undefined);
-    else setStrings(strings);
+    if (!lifecycle) return void setStrings(strings);
+    // The words are taken at once, before the file is written.
+    void saveStrings(stringsFile, strings).catch(() => undefined);
+    lifecycle.redraw();
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {

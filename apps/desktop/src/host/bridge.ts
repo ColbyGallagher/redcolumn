@@ -345,6 +345,12 @@ export class HostBridge {
     return this.signBackIn(this.answer(() => this.options.controller.start()));
   }
 
+  /** Starts a host that is set up and not running; anything else is left as it is. */
+  async startIfStopped(): Promise<void> {
+    await this.ready;
+    if (!this.firstStart && this.options.controller.state().phase === 'stopped') await this.start();
+  }
+
   /** Also how a setup that is under way is cancelled. */
   stop(): Promise<HostView> {
     this.asks++;

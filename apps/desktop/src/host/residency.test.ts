@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HostView } from './bridge';
-import { createResidency, trayModel, type TrayModel } from './residency';
+import { createResidency, quittingModel, trayModel, type TrayModel } from './residency';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const english = (text: string) => text;
@@ -18,7 +18,7 @@ test('the menu says what hosting is doing and offers what can be done', () => {
 });
 
 function residency(first: HostView = { phase: 'not-set-up' }) {
-  const state = { view: first, windows: 1, ending: false, said: false };
+  const state = { view: first, windows: 1, ending: false, resuming: false, said: false };
   const log: string[] = [];
   let tray: TrayModel | null = null;
   const made = createResidency({
@@ -29,6 +29,7 @@ function residency(first: HostView = { phase: 'not-set-up' }) {
     firstStillHosting: async () => !state.said && (state.said = true),
     quit: () => log.push('quit'),
     ending: () => state.ending,
+    resuming: () => state.resuming,
     background: (on) => log.push(on ? 'background' : 'foreground'),
     t: english,
   });
@@ -151,4 +152,72 @@ test('once the app is leaving, hosting stopping neither draws the icon again nor
   r.to({ phase: 'stopping' });
   r.to({ phase: 'stopped' });
   assert.deepEqual(r.log, []);
+});
+
+test('a window that is open keeps the app from being ended under it', () => {
+  const r = residency();
+  r.to({ phase: 'running' });
+  r.close();
+  // A window has appeared that nobody has told of yet.
+  r.state.windows = 1;
+  r.log.length = 0;
+  r.to({ phase: 'stopped' });
+  assert.deepEqual(r.log, []);
+});
+
+test('hosting that is off only while a called-off shutdown is waited out is still wanted', () => {
+  const r = residency();
+  r.to({ phase: 'running' });
+  r.state.resuming = true;
+  r.state.ending = true;
+  r.to({ phase: 'stopped' });
+  assert.equal(r.close(), true);
+  assert.ok(r.tray());
+  // The wait is over and hosting is being started again; a slow stop is still reported meanwhile.
+  r.state.ending = false;
+  r.log.length = 0;
+  r.made.update();
+  assert.deepEqual(r.log, []);
+  r.state.resuming = false;
+  r.to({ phase: 'running' });
+  assert.ok(r.tray());
+});
+
+test('a stop that was under way when Windows spoke is taken up once the wait is over', () => {
+  const r = residency();
+  r.to({ phase: 'running' });
+  r.close();
+  r.to({ phase: 'stopping' });
+  r.state.ending = true;
+  r.to({ phase: 'stopped' });
+  r.log.length = 0;
+  r.state.ending = false;
+  r.made.update();
+  assert.equal(r.tray(), null);
+  assert.deepEqual(r.log, ['quit']);
+});
+
+test('the icon can be drawn again, for another language', () => {
+  const words: Record<string, string> = {};
+  let tray: TrayModel | null = null;
+  const made = createResidency({
+    view: () => ({ phase: 'running', people: 0 }),
+    windows: () => 1,
+    tray: (model) => (tray = model),
+    notify: () => {},
+    firstStillHosting: async () => false,
+    quit: () => {},
+    ending: () => false,
+    resuming: () => false,
+    background: () => {},
+    t: (english) => words[english] ?? english,
+  });
+  made.update();
+  words.Quit = 'Beenden';
+  made.redraw();
+  assert.equal(tray!.actions.at(-1)!.label, 'Beenden');
+});
+
+test('while the app is quitting the icon says so and offers nothing', () => {
+  assert.deepEqual(quittingModel(english), { status: 'Stopping…', actions: [] });
 });

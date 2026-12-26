@@ -9,14 +9,17 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { driver } from '../support/driver.ts';
 import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
+import { freePort } from '../support/freePort.ts';
+import { reapIfKilled } from '../support/reap.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const PG_BIN = process.env.RC_PG_BIN;
 const PASSWORD = 'correct horse battery staple';
 const run = promisify(execFile);
 
-type Menu = { status: string; actions: { id: string }[] } | null;
+type Menu = { status: string; actions: { id: string; label: string }[] } | null;
 type Tray = { model: () => Menu; click: (id: string) => void };
 
 /** Kept from the launch: Playwright forgets an app that has ended. */
@@ -50,10 +53,50 @@ const answer = (app: ElectronApplication, response: number) =>
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const options = args[args.length - 1] as { message: string; detail?: string };
       asked.push(`${options.message} | ${options.detail?.split('\n')[0]}`);
+      // The window the question belongs to, as it was when asked.
+      if (args.length > 1) (globalThis as unknown as { __askedMinimised?: boolean }).__askedMinimised = (args[0] as { isMinimized: () => boolean }).isMinimized();
       return { response: choice, checkboxChecked: false };
     }) as typeof dialog.showMessageBox;
   }, response);
 const asked = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { __asked?: string[] }).__asked ?? []);
+
+const baseWindows = (app: ElectronApplication) => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length);
+/** Waits for the app to have this many windows, and says so when it does not. */
+const expectWindows = (app: ElectronApplication, count: number, why: string) => expect.poll(() => windows(app), { message: why, timeout: 30_000 }).toBe(count);
+/** The one window there is, once its page is up. */
+async function onlyWindow(app: ElectronApplication, why: string): Promise<Page> {
+  await expectWindows(app, 1, why);
+  await expect.poll(() => app.windows().filter((w) => !w.isClosed()).length, { message: why }).toBe(1);
+  return ready(app.windows().find((w) => !w.isClosed())!);
+}
+const minimise = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.minimize());
+const minimised = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isMinimized());
+/** How many holds on the computer's sleep the app has, counted from when this is first called. */
+const holds = (app: ElectronApplication) =>
+  app.evaluate(({ powerSaveBlocker }) => {
+    const g = globalThis as unknown as { __holds?: Set<number> };
+    if (!g.__holds) {
+      const held = (g.__holds = new Set<number>());
+      const { start, stop } = powerSaveBlocker;
+      powerSaveBlocker.start = (type) => {
+        const id = start.call(powerSaveBlocker, type);
+        held.add(id);
+        return id;
+      };
+      powerSaveBlocker.stop = (id) => {
+        held.delete(id);
+        return stop.call(powerSaveBlocker, id);
+      };
+    }
+    return g.__holds.size;
+  });
+const RUNNING = expect.objectContaining({ status: 'Hosting. Nobody else is connected yet.' });
+const secondStart = (app: ElectronApplication, ...args: string[]) => app.evaluate(({ app }, argv) => void app.emit('second-instance', {}, ['redcolumn.exe', ...argv], process.cwd()), args);
+/** Windows says it may shut down, or that it is, to every window that listens. */
+const sessionSays = (app: ElectronApplication, ...events: string[]) =>
+  app.evaluate(({ BaseWindow }, names) => {
+    for (const win of BaseWindow.getAllWindows()) for (const name of names) (win.emit as (event: string, details: unknown) => void)(name, { reasons: ['shutdown'] });
+  }, events);
 
 /** The processes started by `pid`, and by those, as Windows lists them now. */
 async function descendants(pid: number): Promise<number[]> {
@@ -116,7 +159,8 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
   const bundle = makeTempDir('rc-e2e-bundle-');
   const data = makeTempDir('rc-e2e-hostdata-');
   const profile = makeTempDir('rc-e2e-tray-');
-  const env = { RECOLUMN_HOSTING: '1', RECOLUMN_HOST_DIR: bundle, RECOLUMN_HOST_DATA: data, RECOLUMN_HOST_NODE: process.execPath, RECOLUMN_HOST_PG_BIN: PG_BIN! };
+  reapIfKilled([bundle, data, profile], PG_BIN!);
+  const env = { RECOLUMN_HOSTING: '1', RECOLUMN_HOST_DIR: bundle, RECOLUMN_HOST_DATA: data, RECOLUMN_HOST_NODE: process.execPath, RECOLUMN_HOST_PG_BIN: PG_BIN!, RECOLUMN_HOST_PORT: String(await freePort()) };
   const pgdata = join(data, 'redcolumn-host', 'instance', 'pgdata');
   let app: ElectronApplication | null = null;
   try {
@@ -126,6 +170,7 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     let page = await ready(await app.firstWindow());
     // Not set up: no icon.
     expect(await menu(app)).toBeNull();
+    expect(await holds(app)).toBe(0);
     await page.evaluate(() => window.__nb.commands().get('server.host')!.run());
     const dialog = page.getByRole('dialog').filter({ has: page.locator('#host-title') });
     await dialog.getByLabel('I agree to these terms for Microsoft’s files').check();
@@ -139,10 +184,56 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     await expect(dialog.getByRole('heading', { name: 'Hosting is ready' })).toBeVisible({ timeout: 300_000 });
     await expect.poll(() => menu(app!)).toEqual(expect.objectContaining({ status: 'Hosting. Nobody else is connected yet.' }));
     expect((await menu(app))!.actions.map((a) => a.id)).toEqual(['open', 'stop', 'quit']);
+    await expect.poll(() => holds(app!), { message: 'the computer is held awake while hosting' }).toBe(1);
+
+    // Another language reaches the icon at once.
+    await page.evaluate(() => (window as unknown as { redcolumn: { setInterfaceStrings: (s: Record<string, string>) => void } }).redcolumn.setInterfaceStrings({ Quit: 'Beenden' }));
+    await expect.poll(async () => (await menu(app!))!.actions.at(-1)!.label, { message: 'the icon is drawn again' }).toBe('Beenden');
+
+    // A question about unsaved changes comes before the one about hosting.
+    await page.keyboard.press('Escape');
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
+    }, join(ROOT, 'e2e/fixtures/plan.pdf'));
+    await page.evaluate(() => window.__nb.commands().get('file.open')!.run());
+    const drawing = driver(page);
+    await expect.poll(async () => (await drawing.documents()).length).toBe(1);
+    await drawing.tool('rect');
+    await drawing.drag([300, 450], [520, 560]);
+    await expect.poll(async () => (await drawing.raw()).length).toBe(1);
+    await answer(app, 1);
+    await click(app, 'quit');
+    const save = page.getByRole('dialog', { name: 'Save changes?' });
+    await expect(save).toBeVisible();
+    expect(await asked(app), 'nothing about hosting until the changes are dealt with').toEqual([]);
+    await save.getByRole('button', { name: 'Cancel' }).click();
+    await expect(save).toBeHidden();
+
+    // Stopped with a window open, then a start at sign-in finds the app running: hosting starts and
+    // the window stays where it was put.
+    await click(app, 'stop');
+    await expect.poll(() => menu(app!), { timeout: 60_000 }).toBeNull();
+    await expect.poll(() => holds(app!), { message: 'sleep is let go once hosting stops' }).toBe(0);
+    await minimise(app);
+    await secondStart(app, '--hosting');
+    await expect.poll(() => menu(app!), { message: 'a second start at sign-in starts hosting', timeout: 120_000 }).toEqual(RUNNING);
+    expect(await minimised(app), 'no window is raised').toBe(true);
+
+    // Asked while the window is minimised, the question comes with it in front.
+    await answer(app, 1);
+    await click(app, 'quit');
+    await expect(save).toBeVisible();
+    await save.getByRole('button', { name: "Don't Save" }).click();
+    await expect.poll(() => asked(app!), { message: 'then the question about hosting' }).toHaveLength(1);
+    await minimise(app);
+    await click(app, 'quit');
+    await expect.poll(() => asked(app!)).toHaveLength(2);
+    expect(await app.evaluate(() => (globalThis as unknown as { __askedMinimised?: boolean }).__askedMinimised)).toBe(false);
+    await app.evaluate(() => void ((globalThis as unknown as { __asked: string[] }).__asked.length = 0));
 
     // The last window closes: the app, the server and the database stay.
     await closeWindow(app);
-    await expect.poll(() => windows(app!)).toBe(0);
+    await expectWindows(app, 0, 'the last window closes');
     await new Promise((done) => setTimeout(done, 3000));
     expect(exited(app)).toBe(false);
     const running = await descendants(pid(app));
@@ -150,16 +241,14 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     expect(existsSync(join(pgdata, 'postmaster.pid'))).toBe(true);
 
     // Opened again from the icon, then, closed again, by starting the app a second time.
-    let next = app.waitForEvent('window');
     await click(app, 'open');
-    await ready(await next);
+    await onlyWindow(app, 'the icon opens a window');
     await closeWindow(app);
-    await expect.poll(() => windows(app!)).toBe(0);
-    next = app.waitForEvent('window');
-    await app.evaluate(({ app }) => void app.emit('second-instance', {}, ['redcolumn.exe'], process.cwd()));
-    page = await ready(await next);
+    await expectWindows(app, 0, 'closed again');
+    await secondStart(app);
+    await onlyWindow(app, 'a second start opens a window');
     await closeWindow(app);
-    await expect.poll(() => windows(app!)).toBe(0);
+    await expectWindows(app, 0, 'closed again');
 
     // Quit asks; keeping on hosting changes nothing.
     await answer(app, 1);
@@ -169,6 +258,8 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     await answer(app, 0);
     const all = await descendants(pid(app));
     await click(app, 'quit');
+    // The server and the database take a moment to stop, and the icon says so meanwhile.
+    await expect.poll(() => menu(app!), { intervals: [50] }).toEqual({ status: 'Stopping…', actions: [] });
     await expect.poll(() => exited(app!), { timeout: 100_000 }).toBe(true);
     await expect.poll(() => all.filter(alive), { timeout: 30_000 }).toEqual([]);
     expect(existsSync(join(pgdata, 'postmaster.pid'))).toBe(false);
@@ -181,22 +272,33 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
 
     // As the login item starts it: no window, hosting starts.
     app = await launch(profile, env, ['--hosting']);
-    await expect.poll(() => menu(app!), { timeout: 120_000 }).toEqual(expect.objectContaining({ status: 'Hosting. Nobody else is connected yet.' }));
+    await expect.poll(() => menu(app!), { timeout: 120_000 }).toEqual(RUNNING);
     expect(await windows(app)).toBe(0);
+    await expect.poll(() => baseWindows(app!), { message: 'a window that is never shown listens for Windows' }).toBe(1);
+    // A shutdown that is called off: hosting stops, and comes back after the wait.
+    await sessionSays(app, 'query-session-end');
+    await expect.poll(() => existsSync(join(pgdata, 'postmaster.pid')), { timeout: 60_000 }).toBe(false);
+    await expect.poll(() => menu(app!), { message: 'hosting comes back', timeout: 150_000, intervals: [2000] }).toEqual(RUNNING);
     const started = await descendants(pid(app));
     // Windows says the session is ending, to the window that is there for that: nothing is asked.
     await answer(app, 1);
-    await app.evaluate(({ BaseWindow }) => {
-      for (const win of BaseWindow.getAllWindows()) {
-        win.emit('query-session-end', { reasons: ['shutdown'] });
-        win.emit('session-end', { reasons: ['shutdown'] });
-      }
-    });
+    await sessionSays(app, 'query-session-end', 'session-end');
     await expect.poll(() => existsSync(join(pgdata, 'postmaster.pid')), { timeout: 60_000 }).toBe(false);
     expect(exited(app)).toBe(false);
     await app.evaluate(({ app }) => void setImmediate(() => app.quit())).catch(() => {});
     await expect.poll(() => exited(app!), { timeout: 100_000 }).toBe(true);
     await expect.poll(() => started.filter(alive), { timeout: 30_000 }).toEqual([]);
+
+    // Stopped from the icon just as Windows asks, with no window: once the wait is over the app,
+    // with nothing to stay for, ends.
+    app = await launch(profile, env, ['--hosting']);
+    await expect.poll(() => menu(app!), { timeout: 120_000 }).toEqual(RUNNING);
+    await app.evaluate(({ BaseWindow }) => {
+      (globalThis as unknown as { __rcTray: Tray }).__rcTray.click('stop');
+      // The stop is under way, and the question has not been answered by Windows.
+      setImmediate(() => BaseWindow.getAllWindows().forEach((win) => (win.emit as (event: string, details: unknown) => void)('query-session-end', { reasons: ['shutdown'] })));
+    });
+    await expect.poll(() => exited(app!), { message: 'no icon is left saying Stopping', timeout: 150_000, intervals: [2000] }).toBe(true);
   } finally {
     // Only this test's own app and database.
     if (app && !exited(app)) kill(app);

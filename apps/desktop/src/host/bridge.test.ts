@@ -442,3 +442,12 @@ test('counts what is asked of hosting, but not quitting', async () => {
   await b.shutdown();
   assert.equal(b.askCount(), 4);
 });
+
+test('a sign-in start that finds the app running starts hosting only where it is set up and stopped', async () => {
+  for (const [phase, starts] of [['stopped', true], ['not-set-up', false], ['running', false], ['failed', false]] as const) {
+    const controller = fake(phase);
+    const b = bridge(controller);
+    await b.startIfStopped();
+    assert.equal(controller.calls.includes('start'), starts, phase);
+  }
+});
