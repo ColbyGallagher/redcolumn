@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import type { Markup } from '@nb/markup';
 import { useState } from 'react';
 import { filesIn } from '../capture/photoFiles';
+import { PropsSection } from './PropsSection';
 
 export interface PhotoActions {
   /** Pick picture files to add. */
@@ -22,8 +23,10 @@ export function MarkupPhotos({ markup: m, readOnly, actions }: { markup: Markup;
   const [over, setOver] = useState(false);
   const photos = m.photos ?? [];
   return (
-    <section
-      className={`props-section markup-photos${over ? ' drop-over' : ''}`}
+    <PropsSection
+      id="photos"
+      title={msg('Photos')}
+      className={`markup-photos${over ? ' drop-over' : ''}`}
       tabIndex={0}
       aria-label={msg('Photos')}
       onDragOver={(e) => {
@@ -50,7 +53,6 @@ export function MarkupPhotos({ markup: m, readOnly, actions }: { markup: Markup;
         if (!readOnly) actions.addFiles(m.id, files);
       }}
     >
-      <h4>{msg('Photos')}</h4>
       {photos.length ? (
         <div className="photo-thumbs">
           {photos.map((p, i) => (
@@ -71,6 +73,6 @@ export function MarkupPhotos({ markup: m, readOnly, actions }: { markup: Markup;
           {msg('Take Photo…')}
         </button>
       </div>
-    </section>
+    </PropsSection>
   );
 }

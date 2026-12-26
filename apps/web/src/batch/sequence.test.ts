@@ -168,6 +168,46 @@ test('a step that fails as a whole fails every file it had not reported, and sto
   assert.deepEqual(second.calls, [['ocr', ['f1', 'f2', 'f3']]]);
 });
 
+test('a step that fails making its output after the last file fails every file it had reported as done', async () => {
+  for (const step of [{ kind: 'download' }, { kind: 'summary', format: 'pdf' }, { kind: 'print', content: 'all' }, { kind: 'split', by: 'count', count: 1, maxMb: 10, naming: { mode: 'suffix', pattern: 'Part-#' } }] as BatchCommand[]) {
+    const calls: string[] = [];
+    const run: StepRunner = async (s, ids, onResult) => {
+      calls.push(s.kind);
+      for (const id of ids) onResult({ fileId: id, name: id, ok: true, message: 'ok' });
+      if (s.kind === step.kind) throw new Error('Out of memory');
+    };
+    const log = await runSequence([step, { kind: 'repair' }], FILES.slice(0, 2), run, ctx());
+    assert.deepEqual(
+      log.files.map((f) => [f.outcome, f.steps]),
+      [0, 1].map(() => ['failed', [{ step: 0, ok: false, message: 'Out of memory' }]]),
+      step.kind,
+    );
+    // Nothing is left to run the next step on.
+    assert.deepEqual(calls, [step.kind]);
+  }
+});
+
+test('Cancel before an output step ends leaves none of its files marked done', async () => {
+  const run: StepRunner = async (_s, ids, onResult) => {
+    onResult({ fileId: ids[0]!, name: '', ok: true, message: 'ok' });
+    throw new DOMException('Cancelled', 'AbortError');
+  };
+  const log = await runSequence([{ kind: 'download' }], FILES.slice(0, 2), run, ctx());
+  assert.deepEqual(
+    log.files.map((f) => [f.outcome, f.steps]),
+    [
+      ['stopped', []],
+      ['stopped', []],
+    ],
+  );
+});
+
+test('describeStep shows the host a Sign & Seal step takes its time stamps from', () => {
+  const sign = (SIGN as Extract<BatchCommand, { kind: 'sign' }>).sign;
+  assert.equal(describeStep({ kind: 'sign', sign: { ...sign, timestampUrl: 'https://tsa.example:8080/ts' } }), 'Sign & Seal · time stamp from tsa.example:8080');
+  assert.equal(describeStep(SIGN), 'Sign & Seal');
+});
+
 test('Cancel stops the sequence: what was done is kept and said, files not finished are marked stopped', async () => {
   const abort = new AbortController();
   const calls: string[] = [];
