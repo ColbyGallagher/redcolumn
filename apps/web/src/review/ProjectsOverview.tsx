@@ -75,6 +75,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
   const { list, listing, listError, offline, refreshes } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
   const [assigningProject, setAssigningProject] = useState<ServerProjectSummary | null>(null);
+  /** The form was open when the list came to say no: whom to ask is said in its place. */
+  const [refused, setRefused] = useState(false);
+  if (creating && list && !mayCreateProjects(list)) {
+    setCreating(false);
+    setRefused(true);
+  }
   const cards = useRef<HTMLUListElement>(null);
   const projects = list?.projects ?? [];
   const summaries = useProjectSummaries(workspace, userId, projects.filter((p) => p.role).map((p) => p.id));
@@ -157,6 +163,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
         <div className="connect-error" role="alert">
           {describeListError(listError)}
         </div>
+      )}
+      {/* With no projects, the empty list below already says it. */}
+      {refused && list && !mayCreateProjects(list) && projects.length > 0 && (
+        <p role="status" className="connect-muted">
+          {askForProject(list)}
+        </p>
       )}
       {creating && (
         <div className="server-view-create">

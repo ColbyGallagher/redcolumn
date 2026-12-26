@@ -231,7 +231,7 @@ export function ProjectDocumentsPanel({
 }: ProjectDocumentsPanelProps) {
   // An unissued draft is issued from its own tab, not imported as a new document.
   const openLocalDocuments = openDocuments.filter((d) => !isDerivedDraftId(d.id));
-  const { refreshes, uploads, uploaded, opening, offline, user } = useServerWorkspace(workspace);
+  const { refreshes, uploads, uploaded, opening, offline } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
   const finished = uploaded[project.id] ?? 0;
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
@@ -654,7 +654,7 @@ export function ProjectDocumentsPanel({
                         exporting={exportingId === fileId}
                         offline={!!offline}
                         onOpen={() => open(target)}
-                        onDerive={onMakeDerivedRevision && mayDerive(project.role, user) ? () => void derive(target) : null}
+                        onDerive={onMakeDerivedRevision && mayDerive(project.role) ? () => void derive(target) : null}
                         onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
                         onSheets={
                           revision.sheetMatch

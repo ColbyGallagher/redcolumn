@@ -18,7 +18,7 @@ import {
 
 /**
  * Matching a later revision's pages to its document's sheets. Any project member may read the
- * proposal; only someone who manages the project's documents (a project admin, or a server admin)
+ * proposal; only someone who manages the project's documents (a project admin)
  * may confirm it, and only once. Confirming writes the new revision's pages and may add sheets: no
  * earlier revision, page or sheet changes.
  */
@@ -85,7 +85,6 @@ async function projectViewer(
 
 /** Whether the viewer may confirm a match right now. With a transaction, their role is held until it ends. */
 async function mayConfirm(db: Kysely<Database> | Transaction<Database>, session: SessionInfo, projectId: string, lock = false): Promise<boolean> {
-  if (session.user.isAdmin) return true;
   let query = db
     .selectFrom('project_members')
     .select(['role', 'state'])
@@ -252,6 +251,8 @@ export function registerSheetMatchRoutes(app: FastifyInstance, options: SheetMat
     const params = request.params;
     const viewer = await projectViewer(db, config, request, reply, params.projectId);
     if (!viewer) return;
+    // Only a server admin gets this far without a role, and may read but not confirm.
+    if (viewer.role === null) return reply.code(404).send({ error: 'project_not_found' });
     if (!(await findMatch(db, params))) return reply.code(404).send({ error: 'sheet_match_not_found' });
     if (!(await mayConfirm(db, viewer.session, params.projectId))) return reply.code(403).send({ error: 'forbidden' });
     const raw = request.body && typeof request.body === 'object' ? (request.body as { rows?: unknown }).rows : undefined;

@@ -52,7 +52,7 @@ test('an older server, which does not say, offers projects to everyone', async (
   await expect(view(page).getByRole('button', { name: 'New project' })).toBeVisible();
 });
 
-test('a refusal has its own message, and the offer goes once the list is read again', async ({ page }) => {
+test('a refusal takes the form and the offer away once the list is read again', async ({ page }) => {
   let allowed = true;
   await page.route('**/api/projects', async (route) => {
     // The setting was changed after this page read its list.
@@ -63,7 +63,25 @@ test('a refusal has its own message, and the offer goes once the list is read ag
   await view(page).getByRole('button', { name: 'New project' }).click();
   await view(page).getByLabel('Project name').fill('Harbour Library');
   await view(page).getByRole('button', { name: 'Create project' }).click();
-  await expect(view(page).getByRole('alert')).toHaveText('Only server admins can create projects on this server. Ask a server admin to create it and invite you.');
+  // The refusal reads the list again, which takes the form away and says whom to ask.
+  await expect(view(page).getByText(/^Ask a project's Admin to invite you/)).toBeVisible();
+  await expect(view(page).getByRole('button', { name: 'Create project' })).toHaveCount(0);
   await expect(panel(page).getByRole('button', { name: 'New project' })).toHaveCount(0);
   await expect(view(page).getByRole('button', { name: 'New project' })).toHaveCount(0);
+});
+
+test('an open form goes when Refresh finds that projects may no longer be created', async ({ page }) => {
+  let allowed = true;
+  // One project, so that the reason is not the empty list's.
+  const project = { id: 'p-harbour', name: 'Harbour Library', number: null, role: null, createdAt: '2030-01-01T00:00:00.000Z' };
+  await signIn(page, () => ({ projects: [project], sessions: [], canCreateProjects: allowed, serverAdminName: 'Ada Example' }));
+  await panel(page).getByRole('button', { name: 'New project' }).click();
+  await view(page).getByRole('button', { name: 'New project' }).click();
+  await expect(page.getByRole('button', { name: 'Create project' })).toHaveCount(2);
+  allowed = false;
+  await view(page).getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('button', { name: 'Create project' })).toHaveCount(0);
+  const ask = "Ask a project's Admin to invite you, or ask Ada Example or a server admin to create a project.";
+  await expect(view(page).getByRole('status').filter({ hasText: ask })).toBeVisible();
+  await expect(panel(page).getByRole('status').filter({ hasText: ask })).toBeVisible();
 });

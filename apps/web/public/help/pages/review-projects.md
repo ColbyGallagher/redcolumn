@@ -65,7 +65,7 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 
 ### Server admins
 
-A **server admin** looks after the server itself, and is not a project role. Server admins are made with the server's `create-admin` command or by the hosting setup. A server admin is listed every project that is not archived. On a project they are not on, they can still add documents and revisions, issue edited revisions and confirm sheet matches, and must be added to it to open its documents, register or members.
+A **server admin** looks after the server itself, and is not a project role. Server admins are made with the server's `create-admin` command or by the hosting setup. A server admin is listed every project that is not archived. On a project they are not on, a server admin cannot add documents or revisions, issue edited revisions or confirm sheet matches, and must be added to it to open its documents, register or members.
 
 If a project has no active Admin — for example, because its only Admin left or their account was deactivated — a server admin sees this in the **Projects** panel and can click **Assign admin** to choose an active account on the server (including themselves, an existing member, or someone not yet on the project) to become its Admin. Everyone active on the project is notified, and the change is recorded in the project's history. Assigning an admin gives a server admin no other access to the project, and as soon as the project has an active Admin, **Assign admin** is no longer available. Members of a project with no Admin are told whom to ask.
 

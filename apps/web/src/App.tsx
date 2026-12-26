@@ -22,6 +22,7 @@ import { editorContext } from './markup/editorContext';
 import { markupsFromJson } from './markup/readMarkupJson';
 import { cutoutBlocker, cutoutTargetOf } from './markup/cutoutTarget';
 import { parseRotationInput } from './markup/rotationInput';
+import { isMarkupClip, markupClipText, pasteSource } from './markupClipboard';
 import { isMarkupTool, MarkupTools, toolLabel, type FormWidgetHit, type TableDraft, type Tool } from './markup/MarkupTools';
 import { applyStitching, stitchSourceSheets } from './documents/bulkStitch';
 import { useAssemblies, useEstimating, useResolvedAssemblies, useBookmarks, useColumnSet, useLinks, usePlaces, useViewports, useManualStitch, useMarkups, useScales, useSheets, useStitch, useToolsState, useGeoRegions } from './markup/hooks';
@@ -579,9 +580,6 @@ function turnMarkups(store: AppDocument, ms: readonly Markup[], degrees: number,
     }
   });
 }
-
-/** Text written to the system clipboard when markups are copied, so pasting knows they are ours. */
-const MARKUP_CLIP = 'redcolumn markups';
 
 /** The drawing standard a document is read with, from this profile (none when it has none, or it was deleted here). */
 function standardOf(store: AppDocument): DrawingStandard | null {
@@ -1764,6 +1762,8 @@ export function App() {
   const lastPointer = useRef<{ x: number; y: number; viewer: TileViewer } | null>(null);
   /** Markups copied or cut, pasted into any open document. */
   const clipboard = useRef<Markup[]>([]);
+  /** The copy last written to the system clipboard; unlike `clipboard` when that write was refused. */
+  const systemCopy = useRef<Markup[] | null>(null);
   /** Pages cut or copied from the thumbnails, as a PDF of just those pages and what was on them, for Paste Pages. */
   const pageClipboard = useRef<{ bytes: ArrayBuffer; clips: PageClip[] } | null>(null);
   /** How many markups are on the clipboard; state so menus and shortcuts see copies at once. */
@@ -1788,6 +1788,7 @@ export function App() {
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
   const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
   const pasteImageRef = useRef<(file: Blob, at?: { pane: Pane; x: number; y: number }) => void>(() => {});
+  const pasteTextRef = useRef<(text: string) => void>(() => {});
   /** Images dropped on an open document, at a point on screen (Preferences › Images › Image Drag/Drop Behaviour). */
   const dropImagesRef = useRef<(pane: Pane, files: File[], x: number, y: number) => void>(() => {});
   /** The markups the Markups list's filter keeps (null: not filtering). */
@@ -6583,14 +6584,23 @@ export function App() {
     window.addEventListener('keydown', onAppKey);
     const onPaste = (e: ClipboardEvent) => {
       clearTimeout(pasteFallback);
-      // Already taken by what had the focus (the Photos box).
-      if (e.defaultPrevented || isTypingTarget(e.target)) return;
+      // Already taken by what had the focus (the text editor, or the Photos box).
+      if (e.defaultPrevented) return;
       const data = e.clipboardData;
       const text = data?.getData('text/plain') ?? '';
+      if (isTypingTarget(e.target)) {
+        if (isMarkupClip(text)) e.preventDefault();
+        return;
+      }
       const image = [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));
       e.preventDefault();
-      if (image && !text.startsWith(MARKUP_CLIP)) pasteImageRef.current(image);
-      else {
+      const source = pasteSource(
+        { text, hasImage: !!image },
+        { hasMarkups: clipboard.current.length > 0, copyReachedSystem: systemCopy.current === clipboard.current },
+      );
+      if (source === 'image') pasteImageRef.current(image!);
+      else if (source === 'text') pasteTextRef.current(text);
+      else if (source === 'markups') {
         const paste = commandsRef.current.get('edit.paste');
         if (paste?.enabled) paste.run();
       }
@@ -7060,13 +7070,15 @@ export function App() {
         modifiedAt: now,
       };
       // Also on the app's own clipboard, so pasting works where the system clipboard is off limits.
-      clipboard.current = [markup];
+      const copied = [markup];
+      clipboard.current = copied;
       // Pasted back from the system clipboard, the picture is recognised by its pixel size and placed
       // at the size it was captured, not at a size that depends on the zoom.
       lastSnapshot.current = { width: canvas.width, height: canvas.height, markup };
       setClipboardCount(1);
       try {
         await inputWindow().navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        systemCopy.current = copied;
         setNotice(msg('Snapshot copied to the clipboard. Ctrl+V pastes it as an image.'));
       } catch {
         setNotice(msg('Snapshot copied. Ctrl+V pastes it as an image here.'));
@@ -7115,6 +7127,52 @@ export function App() {
         const m: Markup = { id: 'pasted', type: 'image', pageIndex: page, points: [[0, 0], [w, h]], style: { ...DEFAULT_STYLES.image }, image, status: 'none', author: authorRef.current, createdAt: now, modifiedAt: now };
         c.tools.paste([m], page, [centre[0] - w / 2, centre[1] - h / 2]);
       });
+  };
+  // Plain text pasted onto the page becomes a text box markup at the pointer (or the view's centre).
+  pasteTextRef.current = (raw) => {
+    const text = raw.replace(/\r\n?/g, '\n');
+    if (!text.trim()) return;
+    const pane: Pane = activePaneRef.current;
+    const { c, o } = paneParts(pane);
+    if (!c || !o || o.store.readOnly) return;
+    const viewer = c.viewer;
+    const at = lastPointer.current?.viewer === viewer ? lastPointer.current : null;
+    const page = at ? viewer.pageNearClient(at.x, at.y) : viewer.currentPageIndex;
+    const r = (pane === 'b' ? canvasBRef.current : canvasRef.current)?.getBoundingClientRect();
+    const centre = at ? viewer.clientToPage(at.x, at.y, page) : r ? viewer.clientToPage(r.left + r.width / 2, r.top + r.height / 2, page) : ([0, 0] as PagePoint);
+    const size = o.doc.pages[page];
+    const state = c.tools.getState();
+    const style = { ...state.styles.text };
+    const toolDef = state.defaults.text;
+    const maxW = Math.max(80, Math.min(320, size ? size.width * 0.6 : 320));
+    const now = Date.now();
+    const draft: Markup = {
+      id: 'pasted',
+      type: 'text',
+      pageIndex: page,
+      points: [[0, 0], [maxW, 40]],
+      style,
+      text,
+      ...(toolDef?.subject ? { subject: toolDef.subject } : {}),
+      ...(toolDef?.label ? { label: toolDef.label } : {}),
+      ...(toolDef?.layer ? { layer: toolDef.layer } : {}),
+      status: 'none',
+      author: authorRef.current,
+      createdAt: now,
+      modifiedAt: now,
+    };
+    const ctx = document.createElement('canvas').getContext('2d');
+    const measure = ctx ? textMeasurer(ctx, style) : null;
+    const fitted = measure ? autoSizedPoints(draft, (s) => measure(s, !!style.bold, !!style.italic)) : null;
+    const pts = fitted ?? draft.points;
+    const w = Math.max(24, pts[1]![0] - pts[0]![0]);
+    const h = Math.max(16, pts[1]![1] - pts[0]![1]);
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    if (size) {
+      centre[0] = clamp(centre[0], w / 2, Math.max(w / 2, size.width - w / 2));
+      centre[1] = clamp(centre[1], h / 2, Math.max(h / 2, size.height - h / 2));
+    }
+    c.tools.paste([{ ...draft, points: [[0, 0], [w, h]] }], page, [centre[0] - w / 2, centre[1] - h / 2]);
   };
   dropImagesRef.current = (pane, files, x, y) => {
     const { c, o } = paneParts(pane);
@@ -9196,7 +9254,10 @@ export function App() {
       clipboard.current = copied;
       setClipboardCount(copied.length);
       // Mark the system clipboard, so a later paste takes these rather than an older picture there.
-      void inputWindow().navigator.clipboard?.writeText(`${MARKUP_CLIP} (${copied.length})`).catch(() => {});
+      void inputWindow().navigator.clipboard?.writeText(markupClipText(copied.length)).then(
+        () => (systemCopy.current = copied),
+        () => {},
+      );
     }
     return copied.length > 0;
   };
@@ -12802,7 +12863,7 @@ export function App() {
                     doc={activeOpen.store}
                     pageIndex={pageIndex}
                     selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null}
-                    fetchImpl={serverWorkspace.fetch}
+                    fetchImpl={(activeOpen.store as ReviewDocument).serverFetch ?? serverWorkspace.fetch}
                     onExportAnnotatedPdf={async () => {
                       try {
                         const { annotatedPdfExportFileName } = await import('./review/annotatedPdfExport');
