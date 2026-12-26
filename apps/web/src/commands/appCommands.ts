@@ -88,6 +88,7 @@ export interface CommandActions {
   exportSummary: () => void;
   print: () => void;
   preferences: () => void;
+  joinWorkspace: () => void;
   manageProfiles: () => void;
   migrateRevu: () => void;
   shortcuts: () => void;
@@ -507,6 +508,8 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('file.print', 'File', msg('Print…'), a.print, doc && s.canSaveCopy),
     cmd('file.preferences', 'File', msg('Preferences…'), a.preferences),
     cmd('file.manageProfiles', 'File', msg('Manage Profiles…'), a.manageProfiles),
+    // Workspaces hosted on someone's computer are joined by the desktop app.
+    ...(desktop() ? [cmd('server.join', 'File', msg('Join a Shared Workspace…'), a.joinWorkspace)] : []),
     cmd('file.migrateRevu', 'File', msg('Migrate from Revu…'), a.migrateRevu),
     cmd('file.shortcuts', 'File', msg('Keyboard Shortcuts…'), a.shortcuts),
     cmd('file.about', 'File', msg('About redcolumn'), a.about),

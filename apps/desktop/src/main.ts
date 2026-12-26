@@ -741,6 +741,16 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   app.on('web-contents-created', (_event, contents) => harden(contents));
   createWindow();
   appStarted = true;
+  // Invite links, the one the app was started with included. The window asks what to show as it loads.
+  joinLinks.listen((result) => {
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+    const owner = joinPages!.opened(result, mainWindow!.webContents);
+    const win = [...windows.values()].find((w) => w.win.webContents === owner)?.win;
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
   // open-file from here on (Finder Open With on a running app): to the front window, or a new one if all were closed.
   openFiles.start((filePath) => {
     if (isOfficeFile(filePath)) void openOfficeFiles([filePath]);

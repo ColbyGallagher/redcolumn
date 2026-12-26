@@ -3,7 +3,7 @@ import { keyed } from './i18n/keyed';
 import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
-import { desktopServerConnection, loadDesktopServerConfig, onDesktopServerChanged, unlessServerChanged, type ServerSelection } from './connect/desktopServer';
+import { desktopServerConnection, loadDesktopServerConfig, notifyDesktopServerChanged, onDesktopServerChanged, unlessServerChanged, type ServerSelection } from './connect/desktopServer';
 import { serverAddress } from './connect/serverAddress';
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -312,7 +312,9 @@ import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
 import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, sameFile, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
 import { nameApartFrom } from './storage/exportName';
-import { desktop, type UpdateState } from './desktop/host';
+import { desktop, type DesktopJoinView, type UpdateState } from './desktop/host';
+import { joinChanged, onJoinRequested } from './connect/joinRequest';
+import { watchOnlyCopy } from './review/onlyCopy';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
 import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
@@ -344,6 +346,7 @@ import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink
 /** Dialogs whose code loads the first time they open, keeping them out of the start-up bundle. */
 const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
 const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
+const JoinDialog = lazyComponent(() => import('./connect/JoinDialog').then((m) => m.JoinDialog));
 const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
 const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog').then((m) => m.SheetSyncDialog));
 const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').then((m) => m.ColumnsDialog));
@@ -1705,6 +1708,33 @@ export function App() {
   /** The current Tool Library tool runner and whether it may run, for the Quick Tools keys. */
   const useToolItemRef = useRef<(item: ToolChestItem) => void>(() => {});
   const [prefsOpen, setPrefsOpen] = useState(false);
+  /** The Join a Shared Workspace dialog, while it is up (desktop only). */
+  const [joinView, setJoinView] = useState<DesktopJoinView | null>(null);
+  const openJoin = useCallback(() => {
+    void desktop()
+      ?.join?.state()
+      .then((view) => {
+        setPrefsOpen(false);
+        setJoinView(view);
+      });
+  }, []);
+  useEffect(() => {
+    const join = desktop()?.join;
+    if (!join) return;
+    let live = true;
+    // A link opened while the app runs; one that started it is waiting to be asked for.
+    const stopLinks = join.onChange((view) => setJoinView(view.step === 'none' ? null : view));
+    const stopRequests = onJoinRequested(openJoin);
+    void join.state().then((view) => {
+      if (live && view.step !== 'none') setJoinView(view);
+    });
+    return () => {
+      live = false;
+      stopLinks();
+      stopRequests();
+    };
+  }, [openJoin]);
+  useEffect(() => joinChanged(), [joinView]);
   const [prefsCategory, setPrefsCategory] = useState<{ category: PrefCategory; tab?: string; query?: string } | undefined>();
   useEffect(() => {
     const open = () => {
@@ -5561,6 +5591,13 @@ export function App() {
     const offs = [...stores.map((t) => t.store.subscribe(report)), ...sessions.map((s) => s.subscribe(report))];
     return () => offs.forEach((off) => off());
   }, [tabsA, tabsB, savedTick, sessions]);
+  // The desktop app can also load the window again, which would lose changes held only in it.
+  useEffect(() => {
+    const host = desktop();
+    if (!host?.setHoldsOnlyCopy) return;
+    const docs = pdfTabs([...tabsA, ...tabsB]).flatMap((t) => (isReviewDocument(t.store) ? [t.store] : []));
+    return watchOnlyCopy(docs, heldDocuments, (on) => host.setHoldsOnlyCopy!(on));
+  }, [tabsA, tabsB]);
   // In a browser, leaving or refreshing the page while documents have unsaved changes asks first
   // (the browser shows its own Leave / Reload site? prompt). The desktop app asks above instead.
   useEffect(() => {
@@ -10321,6 +10358,7 @@ export function App() {
       setPrefsCategory(undefined);
       setPrefsOpen(true);
     },
+    joinWorkspace: openJoin,
     manageProfiles: () => setProfilesOpen(true),
     migrateRevu: () => setRevuMigrationOpen(true),
     shortcuts: () => setShortcutsOpen(true),
@@ -14648,6 +14686,28 @@ export function App() {
       )}
       {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
+      {joinView && desktop()?.join && (
+        <JoinDialog
+          bridge={desktop()!.join!}
+          view={joinView}
+          onView={setJoinView}
+          onClose={() => setJoinView(null)}
+          onJoined={async (joined) => {
+            const bridge = desktop()!;
+            notifyDesktopServerChanged(await bridge.servers!.list());
+            await serverWorkspace.check();
+            const userId = serverWorkspace.userId;
+            if (!userId || serverWorkspace.storageKey !== joined.server) return false;
+            setJoinView(null);
+            await bridge.join!.cancel();
+            updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+            showPanel('projects');
+            if (joined.projectId) serverWorkspace.showNewProject(userId, joined.projectId);
+            else serverWorkspace.showView(OVERVIEW);
+            return true;
+          }}
+        />
+      )}
       {profilesOpen && (
         <ProfilesDialog
           documentColumns={activeOpen ? columnSet : null}
