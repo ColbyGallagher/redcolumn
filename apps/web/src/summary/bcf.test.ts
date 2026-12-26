@@ -57,7 +57,10 @@ test('BatchConfig.bcf is Revu JSON version 3 with the saved columns, sort and ou
   assert.equal(config.IncludeReplies, true);
   assert.equal(config.IncludeContent, true);
   assert.equal(config.IncludeTotals, true);
-  assert.equal(includeMode(config), 'both');
+  assert.equal(config.IncludeTotalsStyle, 0);
+  // In Revu 21, IncludeTotalsStyle 0 means Markups only for CSV even though PDF's IncludeTotals is true.
+  assert.equal(includeMode(config), 'markups');
+  assert.equal(includeMode({ ...config, ExportFormat: 2 }), 'both');
   assert.equal(config.IncludeHeaders, true);
   assert.equal(config.IncludeIDColumn, true);
   assert.equal(config.OpenDocument, true);
@@ -96,6 +99,7 @@ test('a basic filter is an OR of Equals, and [All] writes no Filter', () => {
   assert.deepEqual(readFilter(undefined), { values: null, custom: false });
   assert.equal(readFilter({ AndConditions: [{ OrConditions: [{ Test: 2, Value: 'x' }] }] }).custom, true);
   assert.equal(includeMode(applyIncludeMode(defaultBcf('t', []), 'totals')), 'totals');
+  assert.equal(includeMode(applyIncludeMode(defaultBcf('t', []), 'both')), 'both');
   assert.equal(includeMode(applyIncludeMode(defaultBcf('t', []), 'markups')), 'markups');
 });
 
@@ -147,9 +151,8 @@ function source(markups: Markup[], scope: SummarySource['scope'] = { kind: 'all'
   return { id: 'f', fileName: 'bluebeam-sample-do-not-edit.pdf', pageCount: 2, currentPage: 1, scope, markups, ctx };
 }
 
-test('CSV export follows columns, filters, sort, ids, replies, status and empty columns', () => {
+test('CSV export follows columns, filters, sort, ids, replies, status and keeps chosen empty columns', () => {
   const config = parseBcf(real);
-  config.IncludeTotals = false;
   config.Columns = config.Columns.map((c) => (c.Key === 'Subject' ? { ...c, Filter: filterFromValues(['Line']) } : c));
   config.Sorts = [{ Item1: 'Subject', Item2: false }];
   const markups = [
@@ -172,10 +175,12 @@ test('CSV export follows columns, filters, sort, ids, replies, status and empty 
   const csv = file?.text ?? '';
   const lines = csv.split('\r\n');
   assert.match(lines[0]!, /^ID,Parent,Subject,/);
-  assert.equal(lines[0]!.includes('Layer'), false);
-  assert.equal(lines[0]!.includes('Space'), false);
+  // Chosen columns with no values are kept in CSV even when ShowEmptyColumns is false, matching Revu 21.
+  assert.equal(lines[0]!.includes('Layer'), true);
+  assert.equal(lines[0]!.includes('Space'), true);
   assert.match(lines[0]!, /CUSTOM COLUMN 1/);
   assert.match(lines[0]!, /CUSTOM COLUMN NUMBER/);
+  // IncludeTotalsStyle: 0 exports markups only (header + 2 Line markups, no total rows).
   assert.equal(lines.length, 3);
   assert.match(lines[1]!, /DSFSDFDG/);
   assert.match(lines[1]!, /7\.00/);
@@ -315,7 +320,7 @@ test('feet and inches stay whole under IncludeUnits: one unit ft, one total', ()
 test('totals read the numbers the way the number locale writes them', async () => {
   const { setNumberLocale } = await import('@nb/i18n');
   const cols: CustomColumn[] = [{ id: 'cost', name: 'Cost', type: 'number', decimals: 2, total: 'sum' }];
-  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:cost'])), IncludeTotals: true, IncludeContent: true, FormatNumbers: true };
+  const config: BcfConfig = { ...applyIncludeMode(defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:cost'])), 'both'), FormatNumbers: true };
   const src = source([markup({ id: 'a', subject: 'Door', fields: { cost: '10.5' } }), markup({ id: 'b', subject: 'Door', fields: { cost: '2.25' } })]);
   src.ctx = { ...src.ctx, columns: cols };
   try {
@@ -393,4 +398,52 @@ test('a cell without a number does not set the decimals of a total', () => {
   };
   // 10 + 20 = 30 with no decimals; "v1.2345" is not a number (it made 30.0000).
   assert.deepEqual(sumRows('Wall', table, [0, 1, 2], 0, 'en-US').map((r) => r.texts), [['Wall', '30']]);
+});
+
+test('a Revu CSV .bcf with IncludeTotalsStyle 0 and ShowEmptyColumns false keeps all chosen columns, populates Page Index and writes no total rows', () => {
+  const bcf = parseBcf(
+    JSON.stringify({
+      Version: 3,
+      Columns: [
+        { Key: 'Subject', Name: 'Subject', Type: 0, FilterOnly: false },
+        { Key: 'Comments', Name: 'Comments', Type: 0, FilterOnly: false },
+        { Key: 'Page Index', Name: 'Page Index', Type: 6, FilterOnly: false },
+        { Key: 'Measurement', Name: 'Measurement', Type: 5, FilterOnly: false },
+        { Key: 'Depth', Name: 'Depth', Type: 6, FilterOnly: false },
+        { Key: 'Status', Name: 'Status', Type: 7, FilterOnly: false },
+        { Key: 'Count', Name: 'Count', Type: 6, FilterOnly: false },
+        { Key: 'Legend', Name: 'Legend', Type: 0, FilterOnly: false },
+        { Key: 'Page', Name: 'Page Label', Type: 0, FilterOnly: false },
+      ],
+      Sorts: [{ Item1: 'Subject', Item2: true }],
+      ExportFormat: 0,
+      Title: 'Document1',
+      IncludeContent: true,
+      IncludeTotals: true,
+      IncludeTotalsStyle: 0,
+      IncludeHeaders: true,
+      IncludeIDColumn: true,
+      IncludeUnits: true,
+      ShowEmptyColumns: false,
+    }),
+  );
+  const markups = [
+    markup({ id: 'a', seq: 1, subject: 'Wall', type: 'length', pageIndex: 0 }),
+    markup({ id: 'b', seq: 2, subject: 'Floor', type: 'area', pageIndex: 1, points: [[0, 0], [10, 0], [10, 10], [0, 10]] }),
+  ];
+  const lines = (buildSummary(bcf, [source(markups)])[0]?.text ?? '').split('\r\n');
+  const header = lines[0]!.split(',');
+  // Header + 2 markups only: no group total rows, no Grand Total row.
+  assert.equal(lines.length, 3);
+  assert.equal(lines.some((l) => l.includes('total') || l.includes('Grand Total')), false);
+  // Every chosen column is present even when empty (Comments, Depth, Status, Count, Legend).
+  for (const name of ['ID', 'Parent', 'Subject', 'Comments', 'Page Index', 'Measurement', 'Unit', 'Depth', 'Status', 'Count', 'Legend', 'Page Label']) {
+    assert.ok(header.includes(name), `expected column ${name} in ${header.join(', ')}`);
+  }
+  // "Page Index" (with a space) maps to the 1-based page number.
+  const pageIdx = header.indexOf('Page Index');
+  const floorRow = lines.find((l) => l.includes(',Floor,'))!.split(',');
+  const wallRow = lines.find((l) => l.includes(',Wall,'))!.split(',');
+  assert.equal(wallRow[pageIdx], '1');
+  assert.equal(floorRow[pageIdx], '2');
 });

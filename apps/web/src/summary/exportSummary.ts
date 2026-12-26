@@ -7,7 +7,7 @@ import type { ColumnTotal, Markup, MarkupStatusDef, StatusChange } from '@nb/mar
 import { cellsFor, compareCells, statusName, type Cell, type CellContext } from '../columns/listColumns';
 import { formatFixed, numberLocale } from '@nb/i18n';
 import { averageText, columnTotal, cellDecimals, cellTextLocale, combine, splitQuantity, unitOf } from '../columns/subtotals';
-import { catalogColumns, describeColumn, includeMode, measureColumn, pagesInScope, readFilter, type BcfConfig, type PageScope, type SummaryColumnInfo } from './bcf';
+import { catalogColumns, describeColumn, EXPORT_FORMAT, includeMode, measureColumn, pagesInScope, readFilter, type BcfConfig, type PageScope, type SummaryColumnInfo } from './bcf';
 
 export interface SummarySource {
   id: string;
@@ -189,7 +189,8 @@ function outputColumns(config: BcfConfig, resolved: Map<string, Resolved>, rows:
   for (const column of chosen) {
     const info = resolved.get(column.Key);
     if (!info) continue;
-    if (!config.ShowEmptyColumns) {
+    // In Revu, ShowEmptyColumns controls the Columns tab list; CSV always keeps every chosen column so its schema stays stable.
+    if (!config.ShowEmptyColumns && config.ExportFormat !== EXPORT_FORMAT.CSV) {
       const any = rows.some((row) => {
         const shown = displayText(row, info, config);
         return shown.text !== '' || shown.unit !== '';
