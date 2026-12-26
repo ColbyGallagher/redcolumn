@@ -11,6 +11,7 @@ import { makeTempDir, removeTempDir } from '../safe';
 import type { Dump } from './backup-dump';
 import { listBackups } from './backup-read';
 import { openWithRecoveryKey } from './backup-repo';
+import { BackupClient } from './backup-client';
 import { RunnerError } from './backup-reason';
 import { folderLabel, HostBackups } from './backup-service';
 import { HostError, hostPaths } from './config';
@@ -47,7 +48,7 @@ function heldStore() {
   };
 }
 
-async function host(t: TestContext, { empty = false } = {}) {
+async function host(t: TestContext, { empty = false, isEmpty = async () => empty }: { empty?: boolean; isEmpty?: () => Promise<boolean> } = {}) {
   const store = heldStore();
   const root = makeTempDir('redcolumn-service-test-');
   const paths = hostPaths(root);
@@ -89,7 +90,7 @@ async function host(t: TestContext, { empty = false } = {}) {
     admin: { node: process.execPath, args: [path.join(root, 'host-admin.mjs')] },
     cipher: testCipher,
     now: () => new Date(world.clock.now()),
-    isEmpty: async () => empty,
+    isEmpty,
     log: (event, code) => logged.push(`${event} ${code ?? ''}`),
   });
   const service = open();
@@ -591,6 +592,138 @@ describe('workspaces set aside', () => {
     world.stranger = 'yes';
     assert.deepEqual(await service.putBack(ASIDE), { ok: false, code: 'host_running' });
     assert.equal(await labelOf('instance'), 'Studio PC');
+  });
+});
+
+describe('moving workspaces and everything else that goes on', () => {
+  const ASIDE = 'instance.before-restore-20260102T030405Z-0011aabb';
+  const RESTORED = 'instance.restoring-0011aabbccddeeff';
+  async function withWorkspace(t: TestContext, name = ASIDE, options: Parameters<typeof host>[1] = {}) {
+    const h = await host(t, options);
+    for (const [folder, label] of [['instance', 'Studio PC'], [name, 'Old PC']] as const) {
+      const at = path.join(h.paths.root, folder);
+      await fs.mkdir(path.join(at, 'pgdata'), { recursive: true });
+      await fs.writeFile(path.join(at, 'host.json'), JSON.stringify({ displayName: label }));
+      await fs.writeFile(path.join(at, 'pgdata', 'PG_VERSION'), '17');
+    }
+    return h;
+  }
+
+  /** Asks for a start the moment the stop before a move or a restore has ended, and says how it went. */
+  function startRightAfterStop(t: TestContext, service: HostBackups) {
+    const { controller } = service;
+    const stop = controller.stop.bind(controller);
+    const answers: string[] = [];
+    t.mock.method(controller, 'stop', async () => {
+      const state = await stop();
+      await controller.start().then(() => answers.push('started'), (err: { code: string }) => answers.push(err.code));
+      return state;
+    });
+    return answers;
+  }
+
+  const moves: [string, string, (h: { paths: { root: string }; service: HostBackups }) => Promise<unknown>][] = [
+    ['a put back', ASIDE, (h) => h.service.putBack(ASIDE)],
+    ['a chosen restore', RESTORED, async (h) => {
+      await fs.writeFile(path.join(h.paths.root, 'restore.json'), 'not a record');
+      return h.service.chooseRestore(RESTORED);
+    }],
+  ];
+  for (const [what, name, move] of moves) {
+    test(`${what} holds hosting from before it stops it`, async (t) => {
+      const h = await withWorkspace(t, name);
+      await h.service.controller.start();
+      const answers = startRightAfterStop(t, h.service);
+      assert.deepEqual(await move(h), { ok: true });
+      assert.deepEqual(answers, ['busy']);
+      assert.equal(h.world.processes, 0);
+      // And lets it go.
+      assert.equal((await h.service.controller.start()).phase, 'running');
+    });
+  }
+
+  test('a restore holds hosting from before it stops it', async (t) => {
+    const h = await host(t);
+    await h.service.controller.start();
+    const answers = startRightAfterStop(t, h.service);
+    const result = await h.service.restore({ folder: h.drive, store: 'none', name: 'none', recoveryKey: 'mistyped', confirmOldHostOff: true });
+    assert.deepEqual(result, { ok: false, code: 'recovery_key_typo' });
+    assert.deepEqual(answers, ['busy']);
+    assert.equal((await h.service.controller.start()).phase, 'running');
+  });
+
+  test('a stop or a close that fails leaves hosting free to start', async (t) => {
+    const h = await withWorkspace(t);
+    const stop = t.mock.method(h.service.controller, 'stop', async () => { throw new Error('no'); });
+    assert.equal((await h.service.putBack(ASIDE)).ok, false);
+    assert.equal((await h.service.restore({ folder: h.drive, store: 'none', name: 'none', recoveryKey: 'mistyped', confirmOldHostOff: true })).ok, false);
+    stop.mock.restore();
+    let failed = false;
+    const close = BackupClient.prototype.close;
+    t.mock.method(BackupClient.prototype, 'close', async function (this: BackupClient) {
+      await close.call(this);
+      if (!failed) {
+        failed = true;
+        throw new Error('no');
+      }
+    });
+    assert.equal((await h.service.putBack(ASIDE)).ok, false);
+    assert.ok(failed);
+    assert.equal((await h.service.controller.start()).phase, 'running');
+  });
+
+  test('a move forgets why the workspace that left was refused an update', async (t) => {
+    const h = await withWorkspace(t);
+    h.world.behaviours = [{ kind: 'migrations-pending', count: 2 }];
+    await h.service.controller.start();
+    assert.equal((await h.service.status()).updateRefused, 'no_folder');
+    // Deleting another one changes nothing about this one.
+    await fs.cp(path.join(h.paths.root, ASIDE), path.join(h.paths.root, ASIDE.replace('0011aabb', '0022aabb')), { recursive: true });
+    assert.deepEqual(await h.service.deleteSetAside(ASIDE.replace('0011aabb', '0022aabb')), { ok: true });
+    assert.equal((await h.service.status()).updateRefused, 'no_folder');
+    assert.deepEqual(await h.service.putBack(ASIDE), { ok: true });
+    assert.equal((await h.service.status()).updateRefused, null);
+  });
+
+  test('files are not accepted while an update is under way, or once the app is quitting', async (t) => {
+    let reach!: () => void;
+    let go!: () => void;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const let_ = new Promise<void>((resolve) => (go = resolve));
+    const h = await host(t, { isEmpty: async () => (reach(), await let_, false) });
+    h.world.behaviours = [{ kind: 'migrations-pending', count: 2 }];
+    const starting = h.service.controller.start();
+    await reached;
+    assert.deepEqual(await h.service.acceptLeftOut([]), { ok: false, code: 'busy' });
+    go();
+    await starting;
+    await h.service.shutdown();
+    assert.deepEqual(await h.service.acceptLeftOut([]), { ok: false, code: 'cancelled' });
+  });
+
+  test('a list asked for just before a move began does not run beside it', async (t) => {
+    const h = await withWorkspace(t);
+    const read = h.world.parts.readSecrets.bind(h.world.parts);
+    let reach!: () => void;
+    let go!: () => void;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const let_ = new Promise<void>((resolve) => (go = resolve));
+    let first = true;
+    t.mock.method(h.world.parts, 'readSecrets', async () => {
+      if (first) {
+        first = false;
+        reach();
+        await let_;
+      }
+      return read();
+    });
+    const listing = h.service.list();
+    await reached;
+    // The move has said it is changing before this returns.
+    const moving = h.service.putBack(ASIDE);
+    go();
+    assert.deepEqual(await listing, { ok: false, code: 'busy' });
+    assert.deepEqual(await moving, { ok: true });
   });
 });
 

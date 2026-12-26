@@ -20,6 +20,9 @@
 // - acceptLeftOut takes `filesLeftOut` entries as they were shown. `files_changed`: one is worse or used
 //   somewhere more since; ask status again and show it.
 //
+// For the wiring: quitting, an update and a Windows shutdown must go through HostBackups.shutdown(), so
+// that a running restore is stopped and waited for. controller.mayStillRun() alone does not see it.
+//
 // The ways out of each state:
 // - warning no_folder, or updateRefused no_folder: chooseFolder.
 // - warning recovery_key_unconfirmed: recoveryKey to show it, confirmRecoveryKey.
@@ -246,12 +249,13 @@ export class HostBackups {
     let release: (() => void) | undefined;
     if (stop) this.cancelVerify();
     try {
+      // Before the stop: a start that came after it would take the lock, and the move would run beside it.
+      if (stop) release = this.controller.hold();
       // Also lets go of the lock that a set up or running host holds.
       if (stop) await this.controller.stop();
       // What the backup process still does would save the record of the workspace that leaves over the
       // record of the one that comes.
       if (stop) await this.client.close();
-      if (stop) release = this.controller.hold();
       const done = await this.controller.locked(async () => {
         if (stop && (await liveDatabaseRunning(parts))) return false;
         // Nothing here starts a database in a workspace it moves or deletes.
@@ -259,10 +263,13 @@ export class HostBackups {
         return true;
       });
       release?.();
+      // Why the workspace that left was refused an update says nothing about the one that came.
+      if (stop && done) this.refused = null;
       if (stop) await this.controller.initialize();
       return done ? { ok: true } : fail('host_running');
     } catch (err) {
       log?.('restore_failed', codeOf(err));
+      release?.();
       if (stop) await this.controller.initialize().catch(() => undefined);
       return fail(codeOf(err) === 'instance_locked' ? 'host_running' : codeOf(err));
     } finally {
@@ -375,7 +382,8 @@ export class HostBackups {
 
   /** The person says to go on without these files, named as `status` lists them. */
   async acceptLeftOut(shown: ShownFile[]): Promise<BackupAction> {
-    if (this.changing || this.client.backingUp) return fail('busy');
+    if (this.closed) return fail('cancelled');
+    if (this.changing || this.updating || this.client.backingUp) return fail('busy');
     try {
       const { leftOut } = await this.client.accept(shown.map(({ sha256, reason, uses }) => ({ sha256, reason, uses })));
       // An update that was refused for them may be tried again.
@@ -528,14 +536,20 @@ export class HostBackups {
 
   private async restoreStopped(input: RestoreInput, signal: AbortSignal, onProgress?: (step: RestoreStep) => void): Promise<RestoreResult> {
     const { parts, cipher, log } = this.options;
-    try {
-      // Cancels a running backup and waits for it. A failed host, such as a damaged one, can be restored over.
-      await this.controller.stop();
-    } catch {
-      return { ok: false, code: 'busy' };
-    }
+    // Before the stop, so that no start comes between it and the restore.
     const release = this.controller.hold();
-    const result = await restoreWorkspace({ parts, client: this.client, cipher, log }, input, { signal, onProgress }).finally(release);
+    let result: RestoreResult;
+    try {
+      try {
+        // Cancels a running backup and waits for it. A failed host, such as a damaged one, can be restored over.
+        await this.controller.stop();
+      } catch {
+        return { ok: false, code: 'busy' };
+      }
+      result = await restoreWorkspace({ parts, client: this.client, cipher, log }, input, { signal, onProgress });
+    } finally {
+      release();
+    }
     if (result.ok) this.refused = null;
     // What is on disk now, either way.
     await this.controller.initialize().catch((err) => log?.('restore_failed', codeOf(err)));
