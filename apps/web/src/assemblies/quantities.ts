@@ -46,18 +46,21 @@ function lookupFor(m: Markup, cells: Readonly<Record<string, Cell>>, columns: re
   return (name: string): Value | undefined => {
     const key = name.trim().toLowerCase();
     if (key in special) return special[key] ?? 0;
+    // The assembly's own variables (and per-measurement inputs) win over a built-in column of the
+    // same name (e.g. a footing's Width or wall's Height variable).
+    const v = assembly.variables.find((x) => x.name.trim().toLowerCase() === key);
+    if (v) {
+      const own = inputs.get(key);
+      const value = own ?? v.value;
+      return v.type === 'boolean' ? (value ? 1 : 0) : value;
+    }
     const col = byName.get(key);
     if (col) {
       const c = cells[col];
       if (c?.error) throw new FormulaError(`[${name}]: ${c.error}`);
       return c?.num ?? c?.text ?? 0;
     }
-    const v = assembly.variables.find((x) => x.name.trim().toLowerCase() === key);
-    if (!v) return undefined;
-    // This measurement's own input, else the variable's default.
-    const own = inputs.get(key);
-    const value = own ?? v.value;
-    return v.type === 'boolean' ? (value ? 1 : 0) : value;
+    return undefined;
   };
 }
 

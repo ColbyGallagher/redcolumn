@@ -193,7 +193,8 @@ function outputColumns(config: BcfConfig, resolved: Map<string, Resolved>, rows:
   for (const column of chosen) {
     const info = resolved.get(column.Key);
     if (!info) continue;
-    if (!config.ShowEmptyColumns) {
+    // In Revu, ShowEmptyColumns controls the Columns tab list; CSV always keeps every chosen column so its schema stays stable.
+    if (!config.ShowEmptyColumns && config.ExportFormat !== EXPORT_FORMAT.CSV) {
       const any = rows.some((row) => {
         const shown = displayText(row, info, config);
         return shown.text !== '' || shown.unit !== '';
@@ -202,8 +203,8 @@ function outputColumns(config: BcfConfig, resolved: Map<string, Resolved>, rows:
     }
     const measure = info.info.measure || measureColumn(info.key);
     const custom = info.info.custom;
-    const total = !measure && custom ? columnTotal(custom).total : undefined;
-    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || custom?.type === 'number' || custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(total ? { total } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
+    const total = !measure && custom ? columnTotal(custom).total : info.key === 'count' ? 'sum' : undefined;
+    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || info.key === 'count' || custom?.type === 'number' || custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(total ? { total } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
     if (config.IncludeUnits && measure) {
       // Just "Unit": the column beside it says what it is the unit of (a narrow header cut "Measurement Unit" to "Measurement").
       cols.push({ id: `${column.Key}\u0000unit`, label: 'Unit', width: 50 });
