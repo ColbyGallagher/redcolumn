@@ -27894,6 +27894,10 @@ msgid "You are not a member of this project."
 msgstr "Não é membro deste projeto."
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Admin"
 msgstr "Administração"
 
@@ -27920,6 +27924,10 @@ msgstr "Expira em {date}"
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Invite member"
 msgstr "Convidar membro"
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses."
+msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Link-only invitation"
@@ -27954,6 +27962,10 @@ msgid "Project members"
 msgstr "Membros do projeto"
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Reviewer"
 msgstr "Revisor"
 
@@ -27983,6 +27995,10 @@ msgstr "Ligação de convite partilhável, de uso único"
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "The hosting computer did not say where it can be reached, so there is no link to share. Ask the person hosting to update redcolumn."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx

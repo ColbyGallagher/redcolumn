@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   ServerClientError,
   type PendingProjectInvite,
@@ -44,6 +44,20 @@ export function projectRoleLabel(role: ProjectRole): string {
   }
 }
 
+/** What the role may and may not do, shown where one is chosen. The help page has the full table. */
+function projectRoleSummary(role: ProjectRole): string {
+  switch (role) {
+    case 'project_admin':
+      return msg('Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses.');
+    case 'reviewer':
+      return msg('Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members.');
+    case 'viewer':
+      return msg('Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker.');
+  }
+}
+
+const CHOOSABLE_ROLES: readonly ProjectRole[] = ['project_admin', 'reviewer', 'viewer'];
+
 function describeMemberError(err: unknown): string {
   if (err instanceof ServerClientError) {
     switch (err.code) {
@@ -80,6 +94,7 @@ export function ProjectMembersPanel({
   onClose,
   onProjectAccessLost,
 }: ProjectMembersPanelProps) {
+  const roleGuideId = useId();
   const [loading, setLoading] = useState(true);
   const [callerRole, setCallerRole] = useState<ProjectRole>(project.role ?? 'viewer');
   const [members, setMembers] = useState<ProjectMember[]>([]);
@@ -287,6 +302,21 @@ export function ProjectMembersPanel({
         <>
           <div className="review-subsection">
             <h4>{msg('Members ({count})', { count: String(members.length) })}</h4>
+            {isAdmin && (
+              <div className="review-role-guide">
+                <dl>
+                  {CHOOSABLE_ROLES.map((role) => (
+                    <div key={role}>
+                      <dt>{projectRoleLabel(role)}</dt>
+                      <dd id={`${roleGuideId}-${role}`}>{projectRoleSummary(role)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="connect-muted">
+                  {msg("The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close.")}
+                </p>
+              </div>
+            )}
             <ul className="connect-list">
               {members.map((m) => (
                 <li key={m.userId} className="connect-list-item">
@@ -303,6 +333,7 @@ export function ProjectMembersPanel({
                         <select
                           className="review-select"
                           aria-label={msg('Role for {name}', { name: m.name })}
+                          aria-describedby={`${roleGuideId}-${m.role}`}
                           value={m.role}
                           disabled={busyUserId === m.userId}
                           onChange={(e) => void handleRoleChange(m.userId, e.target.value as ProjectRole)}
@@ -347,6 +378,7 @@ export function ProjectMembersPanel({
                   <select
                     className="review-select"
                     value={inviteRole}
+                    aria-describedby={`${roleGuideId}-${inviteRole}`}
                     onChange={(e) => setInviteRole(e.target.value as ProjectRole)}
                   >
                     <option value="project_admin">{msg('Admin')}</option>
@@ -358,6 +390,10 @@ export function ProjectMembersPanel({
                   {inviting ? msg('Creating…') : msg('Create invite link')}
                 </button>
               </form>
+              {/* The chosen role's description again, beside the choice; the select already reads it out. */}
+              <p className="connect-muted" aria-hidden="true">
+                {projectRoleSummary(inviteRole)}
+              </p>
 
               {hosted && generatedLink && (
                 <p className="connect-muted">
