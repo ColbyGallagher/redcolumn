@@ -23526,11 +23526,11 @@ msgstr ""
 msgid "Could not sign out."
 msgstr ""
 
-#: apps/web/src/connect/ServersPrefs.tsx
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerSwitch.tsx
 msgid "Could not switch server."
 msgstr ""
 
-#: apps/web/src/connect/ServersPrefs.tsx
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerSwitch.tsx
 msgid "Disconnect"
 msgstr ""
 
@@ -28951,6 +28951,10 @@ msgstr ""
 
 #: apps/web/src/review/ServerProjects.tsx
 msgid "Server projects"
+msgstr ""
+
+#: apps/web/src/review/ServerSwitch.tsx
+msgid "Connect to {server}"
 msgstr ""
 
 #: apps/web/src/review/ServerViewTabs.tsx
