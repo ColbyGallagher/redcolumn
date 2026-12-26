@@ -193,6 +193,64 @@ test('starting or stopping hosting during the wait is the last word', async (t) 
   assert.equal(s.end.ending(), true);
 });
 
+/** Hosting whose stop takes until `stopped()` is called: it is off from the moment it is asked. */
+function slowSession() {
+  const log: string[] = [];
+  let hosting = true;
+  let asks = 0;
+  let stopped = () => {};
+  const end = createSessionEnd({
+    hosting: () => hosting,
+    stop: () => {
+      asks++;
+      hosting = false;
+      log.push('stop');
+      return new Promise<void>((resolve) => (stopped = resolve));
+    },
+    start: async () => {
+      asks++;
+      hosting = true;
+      log.push('start');
+    },
+    shutdown: async () => void log.push('shutdown'),
+    asks: () => asks,
+    limitMs: 1000,
+  });
+  return { log, end, stopped: () => stopped(), hosting: () => hosting };
+}
+
+test('asked again while a called-off shutdown is still to be made good: hosting is started once, after the second is called off', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = slowSession();
+  s.end.query();
+  t.mock.timers.tick(1000);
+  // Windows asks again before the first stop has ended.
+  s.end.query();
+  assert.equal(s.end.resuming(), true);
+  s.stopped();
+  await settle();
+  assert.equal(s.end.ending(), true);
+  assert.deepEqual(s.log, ['stop'], 'nothing starts while Windows is asking');
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.deepEqual(s.log, ['stop', 'start']);
+  assert.equal(s.hosting(), true);
+  assert.equal(s.end.resuming(), false);
+});
+
+test('asked again while a called-off shutdown is still to be made good, and it happens: hosting is never started', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = slowSession();
+  s.end.query();
+  t.mock.timers.tick(1000);
+  s.end.query();
+  s.end.end();
+  s.stopped();
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.deepEqual(s.log, ['stop', 'shutdown']);
+});
+
 test('the computer is kept awake only while others are served and it is wanted', async () => {
   const log: unknown[] = [];
   let phase: HostPhase = 'stopped';
