@@ -413,7 +413,7 @@ msgstr "Sens horaire"
 msgid "Clockwise 90°"
 msgstr "Sens horaire 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fermer"
 
@@ -1234,7 +1234,7 @@ msgstr ""
 msgid "Multiply…"
 msgstr "Multiplier…"
 
-#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/InlineName.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/InlineName.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Name"
 msgstr "Nom"
 
@@ -1554,7 +1554,7 @@ msgstr ""
 msgid "Parent"
 msgstr "Parent"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
+#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/SignInForm.tsx
 msgid "Password"
 msgstr "Mot de passe"
 
@@ -3651,9 +3651,13 @@ msgstr "Installer l’application…"
 msgid "Items…"
 msgstr "Articles…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/SessionsPanel.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/SessionsPanel.tsx apps/web/src/connect/JoinDialog.tsx
 msgid "Join"
 msgstr "Joindre"
+
+#: apps/web/src/commands/appCommands.ts apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectsTab.tsx
+msgid "Join a Shared Workspace…"
+msgstr ""
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Keep View Between Pages"
@@ -4427,7 +4431,7 @@ msgstr "Ajuste l’image sélectionnée. Annuler la rétablit."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "S’applique aux {count} images sélectionnées ; la première est affichée."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -18204,7 +18208,7 @@ msgstr "Se termine le {date}"
 msgid "Connected"
 msgstr "Connecté"
 
-#: apps/web/src/components/SessionsPanel.tsx apps/web/src/review/syncText.ts
+#: apps/web/src/components/SessionsPanel.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/review/syncText.ts
 msgid "Connecting…"
 msgstr "Connexion…"
 
@@ -21970,7 +21974,7 @@ msgstr "Rejoindre une session OneDrive"
 msgid "Join Session"
 msgstr "Rejoindre la session"
 
-#: apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/JoinDialog.tsx
 msgid "Joining…"
 msgstr "Connexion en cours…"
 
@@ -23142,7 +23146,7 @@ msgstr ""
 msgid "Confirm and turn on"
 msgstr ""
 
-#: apps/web/src/connect/AccountSecurityPanel.tsx
+#: apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/JoinDialog.tsx
 msgid "Continue"
 msgstr ""
 
@@ -23298,11 +23302,11 @@ msgstr ""
 msgid "Display name"
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/SignInForm.tsx
 msgid "Email"
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx
 msgid "I already have an account"
 msgstr ""
 
@@ -23382,7 +23386,7 @@ msgstr ""
 msgid "Signed in as {name} ({email})."
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/SignInForm.tsx
 msgid "Two-factor authentication is on for this account."
 msgstr ""
 
@@ -23396,6 +23400,122 @@ msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
 msgid "or"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Could not join"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Create account and join"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "I am new here"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Join a Shared Workspace"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Join a workspace on {computer}?"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Join link"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Join {computer}?"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Later"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Opening the project…"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Paste another link"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Paste the link the person hosting the workspace sent you."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Reload to finish"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Reload to finish. Save any open documents first."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Sign in and join"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/SignInForm.tsx
+msgid "Start again"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "The project could not be opened. Open it from the Projects panel."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "There are changes that are not saved yet. Choose Later, save them (or sign in again so that they can be sent), then open File > Join a Shared Workspace… to finish."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "This invite is for {invited}, and you are signed in there as {email}. Sign in as {invited} to accept it."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "This link has already been used. If you joined with it, sign in."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "This makes an account on {computer}. The password you type is sent to that computer, so use one you do not use anywhere else."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "This name comes from the link, so it does not prove whose computer it is. Nothing has been sent to it yet. Join only if someone you know told you to expect this link."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
+msgid "Try again"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Use another account"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Verify and join"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "You are signed in there as {name} ({email})."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "You have joined {computer}"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "You were invited to a project."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "You were invited to {project}."
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Your password is sent to {computer}. Use the one you chose for this workspace."
 msgstr ""
 
 #: apps/web/src/connect/MfaCodeField.tsx
@@ -23420,6 +23540,18 @@ msgstr ""
 
 #: apps/web/src/connect/MfaCodeField.tsx
 msgid "Use an authenticator code instead"
+msgstr ""
+
+#: apps/web/src/connect/ReloadNotice.tsx
+msgid "Reload now"
+msgstr ""
+
+#: apps/web/src/connect/ReloadNotice.tsx
+msgid "Reload redcolumn to allow connections to the newly added server."
+msgstr ""
+
+#: apps/web/src/connect/ReloadNotice.tsx
+msgid "There are changes that are not saved yet. Save them, or sign in again so that they can be sent, then reload."
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
@@ -23471,14 +23603,6 @@ msgid "Only review servers approved by your organisation can be added."
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
-msgid "Reload now"
-msgstr ""
-
-#: apps/web/src/connect/ServersPrefs.tsx
-msgid "Reload redcolumn to allow connections to the newly added server."
-msgstr ""
-
-#: apps/web/src/connect/ServersPrefs.tsx
 msgid "Reload required before connecting. Choose Reload now above."
 msgstr ""
 
@@ -23508,10 +23632,6 @@ msgstr ""
 
 #: apps/web/src/connect/SignInForm.tsx
 msgid "Signing in…"
-msgstr ""
-
-#: apps/web/src/connect/SignInForm.tsx
-msgid "Start again"
 msgstr ""
 
 #: apps/web/src/connect/SignInForm.tsx
@@ -23684,6 +23804,118 @@ msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
 msgid "Your single sign-on session expired. Try signing in again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Another workspace on this computer already uses that address. Remove it in Preferences › Servers, then open the link again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Could not reach {computer}. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Enter a valid email address."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Enter your name."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Someone else is signed in there now. Check who it is, then join."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "That code is not right. Try again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "That did not work. Try again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "That took too long. Sign in again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "The email or password is not right."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "The invite does not say which part of the project you are joining. Ask for a new link."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "The redcolumn on {computer} cannot take this sign-in. Ask the person hosting to update it and to check that it allows signing in from the app."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "There is already an account for this email. Sign in to it instead."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This computer already has as many shared workspaces as redcolumn keeps. Remove one in Preferences › Servers, then open the link again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This invite is for a different email address."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This is not a redcolumn join link. Copy the whole link and try again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This is not the computer the link was made for, so redcolumn did not connect. Ask for a new link."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This link has already been used. Ask for a new one."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This link has been turned off. Ask for a new one."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This link has been used, and your account is not on a project on {computer}. Ask for a new link."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This link has expired. Ask for a new one."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "This link was made by a newer redcolumn. Update redcolumn on this computer and open the link again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Too many attempts. Wait a few minutes, then try again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Two-factor sign-in is not available on {computer} right now. Ask the person hosting."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Use a password of at least 8 characters."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "You have joined, but this computer could not save it. Check that its disk is not full, then try again."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "Your organisation does not allow this server."
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "that computer"
+msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "{computer} does not know this link. Ask for a new one."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -27097,10 +27329,6 @@ msgstr ""
 msgid "To make it again, set it again on the markup."
 msgstr ""
 
-#: apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
-msgid "Try again"
-msgstr ""
-
 #: apps/web/src/review/NotificationsPopover.tsx
 msgid "Could not load notifications."
 msgstr ""
@@ -27746,7 +27974,15 @@ msgid "Role for {name}"
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Send this link only to the person it is for. They need redcolumn installed and must be on the same network as the hosting computer."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Shareable single-use invite link"
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "The hosting computer did not say where it can be reached, so there is no link to share. Ask the person hosting to update redcolumn."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx

@@ -15,7 +15,7 @@ import { acquireRecoveryLock, recoverInterruptedWork } from './recovery.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 
 export interface StartOptions
-  extends Pick<BuildServerOptions, 'blobStore' | 'pdfReading' | 'tls' | 'frontPage' | 'requestTimeoutMs' | 'maxConnections'> {
+  extends Pick<BuildServerOptions, 'blobStore' | 'pdfReading' | 'tls' | 'frontPage' | 'requestTimeoutMs' | 'maxConnections' | 'hostIdentity'> {
   logger?: Logger;
   /** The pg client every connection is made with. */
   Client?: typeof pg.Client;
