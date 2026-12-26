@@ -13,6 +13,7 @@ import type { ServerView } from './serverViews';
 import { serverWorkspace, type ServerWorkspace } from './serverWorkspace';
 import { SignInPrompt } from './SignInPrompt';
 import { useServerWorkspace } from './useServerWorkspace';
+import { useUnreachableText } from './useUnreachableText';
 import './review.css';
 
 export interface ServerViewAreaProps {
@@ -40,6 +41,7 @@ const keepPageKeys = (e: KeyboardEvent) => {
  */
 export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onMakeDerivedRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
   const { phase, user, list } = useServerWorkspace(workspace);
+  const unreachable = useUnreachableText(workspace);
   const headingId = useId();
   const area = useRef<HTMLElement>(null);
 
@@ -87,7 +89,7 @@ export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments
             {phase === 'unreachable' ? (
               <>
                 <div className="connect-error" role="alert">
-                  {msg('Could not reach the server. Check your connection and try again.')}
+                  {unreachable}
                 </div>
                 <div className="server-view-actions">
                   <button type="button" className="btn" onClick={() => void workspace.refreshAll()}>

@@ -1,10 +1,13 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useOnline } from '../offline/network';
 import type { FetchLike } from './documentsApi';
 import { HistoryPanel } from './HistoryPanel';
 import { InboxPanel } from './InboxPanel';
 import type { ReviewDocument } from './ReviewDocument';
 import { syncSummary } from './syncText';
+import { serverWorkspace } from './serverWorkspace';
+import { useUnreachableText } from './useUnreachableText';
 import './review.css';
 
 export interface SyncStatusBarProps {
@@ -25,6 +28,7 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, fetchIm
     (listener) => doc.subscribeStatus(listener),
     () => doc.statusVersion,
   );
+  const online = useOnline();
   const [showRejected, setShowRejected] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -39,6 +43,7 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, fetchIm
   }
   const summary = syncSummary(connection, pendingCount, doc.sessionEnded);
   const offline = connection === 'disconnected' && !doc.sessionEnded;
+  const unreachable = useUnreachableText(serverWorkspace, doc.info.projectId);
 
   return (
     <div className="sync-status" data-sync-state={summary.state}>
@@ -89,6 +94,8 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, fetchIm
           ))}
         </ul>
       )}
+      {/* With no network at all it is not the server's doing. */}
+      {offline && online && <p className="sync-copy-note">{unreachable}</p>}
       {offline && doc.openedFromCopySavedAt !== null && (
         <p className="sync-copy-note">
           {msg('Opened from the copy saved on this device. Changes are kept here and sent when the server can be reached.')}

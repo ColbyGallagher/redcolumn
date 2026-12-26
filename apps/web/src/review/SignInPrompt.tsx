@@ -10,6 +10,7 @@ import '../connect/connect.css';
 import { desktop } from '../desktop/host';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
+import { useUnreachableText } from './useUnreachableText';
 import './review.css';
 
 export interface SignInPromptProps {
@@ -24,6 +25,7 @@ export interface SignInPromptProps {
 /** What the Projects panel and the server's views show while nobody is signed in. */
 export function SignInPrompt({ config, workspace, focusButton = false, onSignedIn }: SignInPromptProps) {
   const { signOutFailed, needsServer } = useServerWorkspace(workspace);
+  const unreachable = useUnreachableText(workspace);
   const [signingIn, setSigningIn] = useState(false);
   const [desktopError, setDesktopError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -74,6 +76,7 @@ export function SignInPrompt({ config, workspace, focusButton = false, onSignedI
       )}
       {needsServer && (
         <div className="server-offline" role="status" data-testid="offline-sign-in">
+          <p>{unreachable}</p>
           {msg("Offline. You can't sign in until the server can be reached. Changes not yet sent stay on this device until the same person signs in again.")}
         </div>
       )}

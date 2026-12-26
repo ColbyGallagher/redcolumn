@@ -2426,7 +2426,9 @@ export function App() {
         focusTarget();
       } catch (err) {
         // How another person's request failed is not for whoever is signed in now.
-        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err));
+        const { unreachableNow } = await import('./review/useUnreachableText');
+        const unreachable = await unreachableNow(serverWorkspace, target.projectId);
+        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err, unreachable));
       }
     },
     [openStored, ctl, ctlB],

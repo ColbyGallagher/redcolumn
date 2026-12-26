@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createHostKey, issueCertificate } from '../../apps/desktop/src/host/certificate.ts';
+import { createDb } from '../../services/server/src/db.ts';
 import { buildJoinLink } from '../../apps/web/src/connect/joinLink.ts';
 import { escapeRegExp, makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
@@ -98,11 +99,11 @@ async function listenAs(key: string, port: number, to: number | null, name = HOS
 }
 
 /** A hosted redcolumn server on a plain port of its own, with an administrator. */
-async function startHosted(blobDir: string, email: string, identity: object): Promise<{ port: number; child: ChildProcess }> {
+async function startHosted(blobDir: string, email: string, identity: object, database = DATABASE_URL!): Promise<{ port: number; child: ChildProcess }> {
   const port = await freePort();
   const env = {
     ...process.env,
-    DATABASE_URL: DATABASE_URL!,
+    DATABASE_URL: database,
     HOST: '127.0.0.1',
     PORT: String(port),
     BLOB_DIR: blobDir,
@@ -484,22 +485,27 @@ test('from a server that cannot be reached, the panel joins another, and what wa
   const made: { child: ChildProcess }[] = [];
   const relays: Awaited<ReturnType<typeof listenAs>>[] = [];
   let running: Awaited<ReturnType<typeof launch>> | null = null;
+  // A hosted server's database is its own, and who hosts it is read there as its first administrator.
+  const database = `rc_e2e_join_${id}`;
+  const admin = createDb(DATABASE_URL!);
+  await admin.pool.query(`CREATE DATABASE ${database}`);
+  const ownDatabase = Object.assign(new URL(DATABASE_URL!), { pathname: `/${database}` }).href;
   /** A hosted workspace called `computer`, reached as `name`, with an invite of Sam's to a project. */
-  const workspace = async (name: string, computer: string, project: string) => {
+  const workspace = async (name: string, computer: string, project: string, databaseUrl?: string) => {
     const key = createHostKey();
-    const admin = `alex-${name}-${id}@example.test`;
+    const email = `alex-${name}-${id}@example.test`;
     const person = `sam-${name}-${id}@example.test`;
     const port = await freePort();
-    const server = await startHosted(blobDir, admin, { id: hostIdOf(key), name: computer, addresses: [`${name}:${port}`] });
+    const server = await startHosted(blobDir, email, { id: hostIdOf(key), name: computer, addresses: [`${name}:${port}`] }, databaseUrl);
     made.push(server);
-    const [token] = await invite(server.port, admin, project, [person], 'project_admin');
+    const [token] = await invite(server.port, email, project, [person], 'project_admin');
     const link = buildJoinLink({ hostId: hostIdOf(key), addresses: [`${name}:${port}`], token: token! })!;
     const relay = await listenAs(key, port, server.port, name);
     relays.push(relay);
     return { key, port, server, relay, link };
   };
   try {
-    const first = await workspace(HOST, 'Studio PC', `Kestrel Road ${id}`);
+    const first = await workspace(HOST, 'Studio PC', `Kestrel Road ${id}`, ownDatabase);
     const second = await workspace('site-pc', 'Site PC', `Quay Offices ${id}`);
     running = await launch(profile, [HOST, 'site-pc']);
     const { app, page } = running;
@@ -543,6 +549,10 @@ test('from a server that cannot be reached, the panel joins another, and what wa
     // The panel learns of it when it next asks, as after a restart.
     await panel.getByRole('button', { name: 'Refresh' }).click();
     await expect(panel.getByRole('button', { name: 'Disconnect' })).toBeVisible({ timeout: 60_000 });
+    // Who to ask, from the copy kept while the computer answered: in the panel and at the document.
+    const help = `Studio PC cannot be reached. It is hosted by Alex Example (alex-${HOST}-${id}@example.test). Ask them whether that computer is on, awake and hosting, and that you are on the same network.`;
+    await expect(panel.getByTestId('offline-notice')).toContainText(help);
+    await expect(page.locator('.sync-status')).toContainText(help);
     await shot(page, 'join-12-unreachable');
     await panel.getByRole('button', { name: 'Join a Shared Workspace…' }).click();
     await dialog.getByLabel('Join link').fill(second.link);
@@ -568,6 +578,8 @@ test('from a server that cannot be reached, the panel joins another, and what wa
     await running?.close();
     for (const relay of relays) await relay.close().catch(() => {});
     for (const server of made) server.child.kill();
+    await admin.pool.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await admin.close();
     remove([profile, blobDir]);
   }
 });
