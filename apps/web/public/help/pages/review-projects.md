@@ -29,24 +29,27 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 | Change or delete your own comments | Yes | Yes | No |
 | Change or delete other people's comments | Yes | No | No |
 | Reply, change a status and tick | Yes | Yes | No |
-| Close an issue | Yes | Only if the Process settings name them | No |
+| Close an issue | Only where the Process settings allow it | Only where the Process settings allow it | No |
 | Add PDFs and new revisions | Yes | Yes | No |
 | Issue an edited copy of a revision as a new revision | Yes | No | No |
 | Confirm which sheets of a new revision match the old ones | Yes | No | No |
 | Add document revisions to a review session | Yes | No | No |
-| Approve or return other people's comments in a check | Yes | Only if the Process settings name them as a checker | No |
-| Send comments to another side | Yes | Yes | No |
+| Approve or return other people's comments in a check | Only for their own group's comments, or as a named checker | Only as a named checker | Only as a named checker |
+| Send comments to another side | Only from a side that sends comments | Only from a side that sends comments | No |
 | Change the Process settings | Yes | No | No |
 | Invite people, set roles and remove members | Yes | No | No |
 
-- The table is what a project allows to start with. Its **Process** settings can change what a reviewer may do: they can name reviewers to close issues or to check comments, require a check before comments are sent, and put a person on a side that only replies and does not start comments.
+- **Yes** and **No** hold however the **Process** settings are set. **Only …** depends on them, and on which side a person is on.
+- **Who can close a comment?** in the Process settings decides who closes issues. A new project has one side, where Admins close issues. **Firm and client (2 sides)** gives closing to the Client side, any Reviewer there included, and **Certified review (3 sides)** gives closing to the Certifier side. Admins on other sides then cannot close, not even issues they raised. A list that names particular people stops everyone else, Admins included.
+- The Process settings can name anyone on a side, a Viewer included, as a checker of what that side sends, and can require a check before it is sent.
+- A side that only replies, with no route that carries comments, is not stopped from adding markups and raising issues, but those cannot be sent to the other side.
 - Where a project has more than one side, no role shows or changes another side's comments before they have been sent over.
-- A locked or closed review session takes no changes from anybody.
+- A locked or closed review session takes no new comments, replies or status changes. Uploads and invitations still work.
 - A project always keeps at least one Admin.
 
 ### Server admins
 
-A **server admin** looks after the server itself, and is not a project role. An account becomes a server admin when it is made with the server's `create-admin` command or from an invitation for an admin account. A server admin is listed every project that is not archived, but to open its documents, register or members they have to be added to the project like anybody else.
+A **server admin** looks after the server itself, and is not a project role. Server admins are made with the server's `create-admin` command or by the hosting setup. A server admin is listed every project that is not archived. On a project they are not on, they can still add documents and revisions, issue edited revisions and confirm sheet matches, and must be added to it to open its documents, register or members.
 
 ## Review a document
 

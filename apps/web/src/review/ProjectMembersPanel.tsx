@@ -42,11 +42,11 @@ export function projectRoleLabel(role: ProjectRole): string {
 function projectRoleSummary(role: ProjectRole): string {
   switch (role) {
     case 'project_admin':
-      return msg('Does everything a reviewer does, and invites and removes people, sets roles and the Process, closes issues and issues edited revisions.');
+      return msg('Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses.');
     case 'reviewer':
-      return msg('Adds PDFs and revisions, marks up, comments, replies and changes statuses. To start with, cannot close issues, change the comments of other people or manage members.');
+      return msg('Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members.');
     case 'viewer':
-      return msg('Reads and exports what they are shown. Cannot add, change or reply to anything.');
+      return msg('Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker.');
   }
 }
 
@@ -310,7 +310,7 @@ export function ProjectMembersPanel({
                   ))}
                 </dl>
                 <p className="connect-muted">
-                  {msg("The project's Process settings can change what a reviewer may do, for instance who may close issues or check comments, and which side only replies.")}
+                  {msg("The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close.")}
                 </p>
               </div>
             )}
