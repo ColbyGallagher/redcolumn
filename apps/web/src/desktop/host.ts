@@ -115,7 +115,11 @@ export interface DesktopHostState {
   /** Why the request this answers was not carried out. */
   refused?: DesktopHostRefusal;
   /** How signing this app in to its own server went. Absent where that was never tried. */
-  ownHost?: 'connecting' | 'connected' | 'needs_sign_in' | 'failed';
+  ownHost?: 'connecting' | 'connected' | 'needs_sign_in' | 'failed' | 'address_in_use' | 'not_allowed';
+  /** `host:<hostId>` of this computer's own server, once signing in to it has been tried. */
+  /** While running: whether other computers are told where it is. */
+  reachable?: boolean;
+  server?: string;
 }
 
 export type DesktopHostRefusal =

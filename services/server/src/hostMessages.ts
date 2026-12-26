@@ -19,7 +19,8 @@ export type ToServer =
   | { type: 'start'; env: Record<string, string>; tls: HostTls; identity?: HostIdentityMessage }
   | ({ type: 'tls' } & HostTls)
   | ({ type: 'identity' } & HostIdentityMessage)
-  | { type: 'status' }
+  /** `except`: a user id, whose connections are not counted: the host's own app, to the person hosting. */
+  | { type: 'status'; except?: string }
   | { type: 'stop' };
 
 export type FailureCode =
@@ -78,9 +79,12 @@ function identityOf(value: unknown): HostIdentityMessage | null {
 export function parseToServer(value: unknown): Parsed {
   if (!isRecord(value)) return null;
   switch (value.type) {
-    case 'status':
+    case 'status': {
+      const { except } = value;
+      return { message: { type: 'status', ...(typeof except === 'string' && except && except.length <= 100 ? { except } : {}) } };
+    }
     case 'stop':
-      return { message: { type: value.type } };
+      return { message: { type: 'stop' } };
     case 'identity': {
       const identity = identityOf(value);
       return identity && { message: { type: 'identity', ...identity } };

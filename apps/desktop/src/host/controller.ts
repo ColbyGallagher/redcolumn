@@ -655,6 +655,11 @@ export class HostController {
     void every(ADDRESSES_EVERY_MS, () => this.refreshAddresses());
   }
 
+  /** Whether the running server says where it is to other computers. */
+  reachable(): boolean {
+    return this.running?.reachable ?? false;
+  }
+
   /** Reissues the certificate, without a restart, when the addresses change or it nears its end. */
   async refreshAddresses(): Promise<void> {
     const running = this.running;

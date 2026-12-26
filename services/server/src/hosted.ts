@@ -316,7 +316,7 @@ function onMessage(value: unknown): void {
   } else if (message.type === 'stop') {
     void end(0, { type: 'stopped' });
   } else if (message.type === 'status') {
-    if (server) void send({ type: 'status', ...server.ws.counts() });
+    if (server) void send({ type: 'status', ...server.ws.counts(message.except) });
   } else if (message.type === 'identity') {
     const taken = identity.set(message);
     if (!taken && !identityRefused) logger.warn('Saying nothing about where this computer is, or what was said before: the app sent nothing usable');
