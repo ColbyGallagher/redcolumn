@@ -54,6 +54,11 @@ export type RestoreNotice =
   | 'access_as_of_backup'
   /** Files that were lost before the backup was made are not in it: `missing` says where they were used. */
   | 'files_missing'
+  /**
+   * Files that could not be read when the backup was made are not in it: `unreadable` says where they were
+   * used. The old computer, or the workspace set aside, may still have them.
+   */
+  | 'files_unreadable'
   /** Work synced after the backup was made is not in it. */
   | 'later_work_lost'
   /** The old computer must not host this workspace again: it has the same identity. */
@@ -75,6 +80,9 @@ export type RestoreResult =
       missing?: FileUse[];
       /** How many there are in all, more than `missing` holds where that was cut short. */
       missingCount?: number;
+      /** With the notice `files_unreadable`, and how many there are in all. */
+      unreadable?: FileUse[];
+      unreadableCount?: number;
       /** The same for `admins`, and there only when they are cut short. */
       adminCount?: number;
       notices: RestoreNotice[];
@@ -172,8 +180,8 @@ function fileUses(listed: unknown): FileUse[] | undefined {
 async function leftOutFiles(dir: string): Promise<LeftOutFile[]> {
   const listed: unknown = await fs.readFile(path.join(dir, 'left-out.json'), 'utf8').then(JSON.parse).catch(() => []);
   return (Array.isArray(listed) ? listed : []).flatMap((entry) => {
-    const { sha256, uses } = (entry ?? {}) as Partial<LeftOutFile>;
-    const file = { sha256, reason: 'missing', uses, accepted: false };
+    const { sha256, reason, uses } = (entry ?? {}) as Partial<LeftOutFile>;
+    const file = { sha256, reason, uses, accepted: false };
     return isLeftOut([file]) && /^[0-9a-f]{64}$/.test(file.sha256!) ? [file as LeftOutFile] : [];
   });
 }
@@ -314,6 +322,8 @@ export async function restoreWorkspace(
     const kept = await Promise.all([aside.hostJson, aside.pgdata, aside.blobs].map((p) => fs.stat(p).then(() => true, () => false)));
     const missing = fileUses(restored.missing);
     const missingCount = count(restored.missingCount);
+    const unreadable = fileUses(restored.unreadable);
+    const unreadableCount = count(restored.unreadableCount);
     const adminCount = count(restored.adminCount);
     return {
       ok: true,
@@ -323,8 +333,10 @@ export async function restoreWorkspace(
       admins: adminAccounts(restored.admins),
       ...(missing && { missing }),
       ...(missingCount !== undefined && { missingCount }),
+      ...(unreadable && { unreadable }),
+      ...(unreadableCount !== undefined && { unreadableCount }),
       ...(adminCount !== undefined && { adminCount }),
-      notices: [...(missing ? ['files_missing' as const] : []), 'later_work_lost', 'access_as_of_backup', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
+      notices: [...(missing ? ['files_missing' as const] : []), ...(unreadable ? ['files_unreadable' as const] : []), 'later_work_lost', 'access_as_of_backup', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
     };
   } catch (err) {
     let code = codeOf(err);

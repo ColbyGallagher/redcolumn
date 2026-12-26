@@ -82,7 +82,7 @@ async function computer(t: TestContext, source: Source, { hosting = false } = {}
   const paths = hostPaths(root);
   const world = new FakeHost();
   const { log } = world;
-  const adminResult: { error?: string; crash?: boolean; restore?: (fromDir: string) => Promise<void>; missing?: unknown; counts?: { missingCount?: number; adminCount?: number } } = {};
+  const adminResult: { error?: string; crash?: boolean; restore?: (fromDir: string) => Promise<void>; missing?: unknown; counts?: { missingCount?: number; adminCount?: number; unreadable?: unknown; unreadableCount?: number } } = {};
   const lockedByApp = { held: false };
   const stopStaging = async () => void log.push('stopStaging');
   const parts: HostParts = {
@@ -253,13 +253,30 @@ describe('restoring a backup', () => {
     const c = await computer(t, source);
     const uses = [{ project: 'Fictional Tower', document: 'A-101 Ground floor plan' }];
     const gone = sha('a sheet that is gone');
+    const shut = sha('a sheet that could not be read');
     c.adminResult.missing = uses;
     c.adminResult.restore = (fromDir) =>
-      fs.writeFile(path.join(fromDir, 'left-out.json'), JSON.stringify([{ sha256: gone, uses }, { sha256: 'not one', uses }, 'text']));
+      fs.writeFile(path.join(fromDir, 'left-out.json'), JSON.stringify([
+        { sha256: gone, reason: 'missing', uses },
+        { sha256: shut, reason: 'unreadable', uses },
+        { sha256: 'not one', reason: 'missing', uses },
+        'text',
+      ]));
     assert.ok((await restoreWorkspace(c.deps, c.input)).ok);
     const state = (await stateStore(path.join(c.paths.instance, 'backup-state.json')).load())!;
-    assert.deepEqual(state.leftOut, [{ sha256: gone, reason: 'missing', uses, accepted: false }]);
-    assert.equal(state.lostFiles, 1);
+    assert.deepEqual(state.leftOut, [{ sha256: gone, reason: 'missing', uses, accepted: false }, { sha256: shut, reason: 'unreadable', uses, accepted: false }]);
+    assert.deepEqual([state.badFiles, state.lostFiles, state.unreadableFiles], [2, 1, 1]);
+  });
+
+  test('says apart which files could not be read, as the old computer may still have them', async (t) => {
+    const source = await backedUpHost(t);
+    const c = await computer(t, source);
+    const uses = [{ project: 'Fictional Annex', document: 'A-102 Roof plan' }];
+    c.adminResult.counts = { unreadable: uses, unreadableCount: 700 };
+    const result = await restoreWorkspace(c.deps, c.input);
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.deepEqual([result.unreadable, result.unreadableCount, result.missing], [uses, 700, undefined]);
+    assert.ok(result.notices.includes('files_unreadable') && !result.notices.includes('files_missing'));
   });
 
   test('over a workspace sets it aside, unchanged', async (t) => {

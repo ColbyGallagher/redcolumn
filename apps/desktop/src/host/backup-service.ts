@@ -13,7 +13,12 @@
 //   restorable: the same for any folder, with a typed recovery key, for a restore.
 // - verify: reads every backup in full and says which have a problem.
 // - backUpNow, remove, decide, acceptLeftOut, chooseFolder, confirmRecoveryKey, restore, putBack,
-//   chooseRestore, deleteSetAside: what a person can do. `busy`: something else is at work; ask again later.
+//   chooseRestore, deleteSetAside: what a person can do. `busy`: a backup is being made, or the workspace
+//   or its folder is being changed; ask again later. A call made while a list or a check runs waits for it.
+// - cancelVerify: stops a check, which answers `cancelled`, as it also does when an update, a restore or a
+//   change of workspace stops it. It can be asked for again.
+// - acceptLeftOut takes `filesLeftOut` entries as they were shown. `files_changed`: one is worse or used
+//   somewhere more since; ask status again and show it.
 //
 // The ways out of each state:
 // - warning no_folder, or updateRefused no_folder: chooseFolder.
@@ -36,7 +41,7 @@ import type { BackupInfo, VerifyResult } from './backup-read';
 import { reasonOf, RunnerError, type ReasonCode } from './backup-reason';
 import { savedStatus, type BackupStatus, type Progress, type RestorableStore, type RunRequest } from './backup-runner';
 import { backupWarnings, BackupScheduler, type Warning } from './backup-schedule';
-import { stateStore, type LeftOutFile } from './backup-state';
+import { stateStore, type LeftOutFile, type ShownFile } from './backup-state';
 import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type SecretCipher } from './config';
 import { HostControlError, HostController, type HostAccess, type HostHooks, type HostParts, type HostState } from './controller';
 import { restoreWorkspace, type RestoreInput, type RestoreResult, type RestoreStep } from './restore';
@@ -151,6 +156,10 @@ export class HostBackups {
   private refused: UpdateRefusal | null = null;
   private closed = false;
   private restoring: { abort: AbortController; done: Promise<unknown> } | null = null;
+  /** A backup before an update is under way. */
+  private updating = false;
+  /** The checks asked for that have not ended. A check can be asked again, so what matters more stops it. */
+  private readonly checks = new Set<AbortController>();
 
   constructor(options: HostBackupsOptions) {
     this.options = options;
@@ -235,9 +244,13 @@ export class HostBackups {
     this.changing = true;
     const { parts, log } = this.options;
     let release: (() => void) | undefined;
+    if (stop) this.cancelVerify();
     try {
       // Also lets go of the lock that a set up or running host holds.
       if (stop) await this.controller.stop();
+      // What the backup process still does would save the record of the workspace that leaves over the
+      // record of the one that comes.
+      if (stop) await this.client.close();
       if (stop) release = this.controller.hold();
       const done = await this.controller.locked(async () => {
         if (stop && (await liveDatabaseRunning(parts))) return false;
@@ -323,7 +336,15 @@ export class HostBackups {
 
   /** Reads everything that every backup needs, which takes as long as that is large. */
   verify(): Promise<BackupCheck> {
-    return this.ask(async (key) => ({ ok: true, result: await this.client.verify(key) }));
+    const abort = new AbortController();
+    this.checks.add(abort);
+    return this.ask<BackupCheck>(async (key) => ({ ok: true, result: await this.client.verify(key, { signal: abort.signal }) }))
+      .finally(() => this.checks.delete(abort));
+  }
+
+  /** Stops the checks: they answer `cancelled`. */
+  cancelVerify(): void {
+    for (const check of this.checks) check.abort();
   }
 
   /** Only on an explicit request that names it. */
@@ -338,9 +359,13 @@ export class HostBackups {
 
   private async ask<T>(work: (backupKey: Buffer) => Promise<T>): Promise<T | { ok: false; code: BackupActionCode }> {
     if (this.closed) return fail('cancelled');
-    if (this.changing || this.client.backingUp) return fail('busy');
+    const busy = () => this.changing || this.updating || this.client.backingUp;
+    if (busy()) return fail('busy');
     try {
-      return await work(await this.backupKey());
+      const key = await this.backupKey();
+      // A workspace may have begun to move while the key was read.
+      if (busy()) return fail('busy');
+      return await work(key);
     } catch (err) {
       return fail(codeOf(err));
     } finally {
@@ -349,12 +374,13 @@ export class HostBackups {
   }
 
   /** The person says to go on without these files, named as `status` lists them. */
-  async acceptLeftOut(files: string[]): Promise<BackupAction> {
+  async acceptLeftOut(shown: ShownFile[]): Promise<BackupAction> {
     if (this.changing || this.client.backingUp) return fail('busy');
     try {
-      await this.client.accept(files);
+      const { leftOut } = await this.client.accept(shown.map(({ sha256, reason, uses }) => ({ sha256, reason, uses })));
       // An update that was refused for them may be tried again.
-      if (this.refused === 'files_lost' || this.refused === 'files_unreadable') this.refused = null;
+      const all = leftOut.every((file) => file.accepted);
+      if (all && (this.refused === 'files_lost' || this.refused === 'files_unreadable')) this.refused = null;
       return { ok: true };
     } catch (err) {
       return fail(codeOf(err));
@@ -369,6 +395,9 @@ export class HostBackups {
    */
   private async beforeMigrate(access: HostAccess & { pending: number }): Promise<void> {
     this.refused = null;
+    // An update does not wait for a check, and none is begun in front of its backup.
+    this.updating = true;
+    this.cancelVerify();
     try {
       const config = await this.controller.config();
       if (!config?.backup.folder) throw new RunnerError('not_set_up');
@@ -382,6 +411,7 @@ export class HostBackups {
       this.options.log?.('update_refused', this.refused);
       throw err;
     } finally {
+      this.updating = false;
       this.client.release();
     }
   }
@@ -485,6 +515,7 @@ export class HostBackups {
     if (this.closed) return Promise.resolve({ ok: false, code: 'cancelled' });
     if (this.changing) return Promise.resolve({ ok: false, code: 'busy' });
     this.changing = true;
+    this.cancelVerify();
     const abort = new AbortController();
     const done = this.restoreStopped(input, abort.signal, onProgress).finally(() => {
       this.changing = false;

@@ -87,10 +87,10 @@ export type HostAdminSuccess =
   | { ok: true; task: 'backup' | 'backupInPlace'; schemaVersion: string | null; blobCount: number }
   /**
    * `admins`: who can administer the restored host, as the backup had them. `missing`: where the files the
-   * backup already lacked are used. Each list may be cut short (`upTo`): `adminCount`, there only then, and
+   * backup already lacked are used, and `unreadable` the same for those it could not read. Each list may be cut short (`upTo`): `adminCount`, there only then, and
    * `missingCount` say how long it is. The whole of `missing`, by file, is written to `left-out.json` in `fromDir`.
    */
-  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[]; adminCount?: number; missing?: FileUse[]; missingCount?: number }
+  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[]; adminCount?: number; missing?: FileUse[]; missingCount?: number; unreadable?: FileUse[]; unreadableCount?: number }
   | { ok: true; task: 'verify' }
   | {
       ok: true;
@@ -445,15 +445,23 @@ async function runTask(
         'SELECT name, email FROM users WHERE is_admin AND disabled_at IS NULL ORDER BY email_lower',
       );
       let missing: FileUse[] | undefined;
-      const leftOut = [...(manifest.lost ?? []), ...(manifest.unreadable ?? [])];
-      if (leftOut.length > 0) {
-        const uses = await usesOfFiles(pool, new Set(leftOut.map((file) => file.path)));
-        const byContent = new Map<string, FileUse[]>();
-        for (const file of leftOut) byContent.set(file.sha256, once([...(byContent.get(file.sha256) ?? []), ...(uses.get(file.path) ?? [])]));
+      let unreadable: FileUse[] | undefined;
+      const { lost = [], unreadable: unread = [] } = manifest;
+      if (lost.length + unread.length > 0) {
+        const uses = await usesOfFiles(pool, new Set([...lost, ...unread].map((file) => file.path)));
+        const usedBy = (files: typeof lost) => once(files.flatMap((file) => uses.get(file.path) ?? []));
+        const byContent = new Map<string, { reason: 'missing' | 'unreadable'; uses: FileUse[] }>();
+        for (const [files, reason] of [[lost, 'missing'], [unread, 'unreadable']] as const) {
+          for (const file of files) {
+            const known = byContent.get(file.sha256)?.uses ?? [];
+            byContent.set(file.sha256, { reason, uses: once([...known, ...(uses.get(file.path) ?? [])]) });
+          }
+        }
         // For the record of backups of the restored host. It does not fit the result's one line.
-        const whole = [...byContent].map(([sha256, used]) => ({ sha256, uses: used }));
+        const whole = [...byContent].map(([sha256, file]) => ({ sha256, ...file }));
         await writeFile(join(fromDir, LEFT_OUT_FILENAME), JSON.stringify(whole), { flag: 'wx', mode: 0o600 });
-        missing = once([...uses.values()].flat());
+        if (lost.length > 0) missing = usedBy(lost);
+        if (unread.length > 0) unreadable = usedBy(unread);
       }
       const shownAdmins = upTo(admins);
       return {
@@ -465,6 +473,7 @@ async function runTask(
         admins: shownAdmins,
         ...(shownAdmins.length < admins.length && { adminCount: admins.length }),
         ...(missing && { missing: upTo(missing), missingCount: missing.length }),
+        ...(unreadable && { unreadable: upTo(unreadable), unreadableCount: unreadable.length }),
       };
     }
     case 'verify': {

@@ -6,6 +6,7 @@ import type { Child } from '../token-ipc';
 import type { BackupInfo, VerifyResult } from './backup-read';
 import { isResult, parseReply, type Call, type Hello, type Op } from './backup-protocol';
 import { RunnerError, type ReasonCode } from './backup-reason';
+import type { ShownFile } from './backup-state';
 import type {
   BackupStatus, Controls, Extracted, ExtractRequest, NewStoreRequest, Progress, RestorableStore, RestoreSource, RunRequest, SetUpRequest, SetUpResult,
 } from './backup-runner';
@@ -268,7 +269,7 @@ export class BackupClient {
     return this.call({ op: 'decide', backupKey, names });
   }
 
-  accept(files: string[]): Promise<BackupStatus> {
+  accept(files: ShownFile[]): Promise<BackupStatus> {
     return this.call({ op: 'accept', files });
   }
 

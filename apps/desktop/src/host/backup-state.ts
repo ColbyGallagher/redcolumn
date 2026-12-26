@@ -116,6 +116,12 @@ const isReason = (v: unknown) => v === null || (isRecord(v) && isText(v.code) &&
 export const isFileUses = (v: unknown): v is FileUse[] =>
   Array.isArray(v) && v.every((use) => isRecord(use) && isText(use.project) && (use.document === undefined || isText(use.document)));
 const isLeftOutReason = (v: unknown) => v === 'missing' || v === 'unreadable';
+/** What of a left-out file a person is shown, and says yes to. */
+export type ShownFile = Pick<LeftOutFile, 'sha256' | 'reason' | 'uses'>;
+
+export const isShownFiles = (v: unknown): v is ShownFile[] =>
+  Array.isArray(v) && v.every((file) => isRecord(file) && isText(file.sha256) && isLeftOutReason(file.reason) && isFileUses(file.uses));
+
 export const isLeftOut = (v: unknown): v is LeftOutFile[] =>
   Array.isArray(v) && v.every((file) => isRecord(file) && isText(file.sha256) && isLeftOutReason(file.reason) && isFileUses(file.uses) && typeof file.accepted === 'boolean' &&
     (file.acceptedAs === undefined || (isRecord(file.acceptedAs) && isLeftOutReason(file.acceptedAs.reason) && isFileUses(file.acceptedAs.uses))));

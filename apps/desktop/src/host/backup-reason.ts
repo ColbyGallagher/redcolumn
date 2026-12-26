@@ -22,6 +22,8 @@ export type ReasonCode =
   | 'files_lost'
   /** The same for files that cannot be read now. */
   | 'files_unreadable'
+  /** A yes to going on without files no longer says all there is: show them again. */
+  | 'files_changed'
   /** The programs that make the dump could not be run. */
   | 'tools_unavailable'
   /** The state file is damaged or from a newer version: nothing is changed until that is put right. */

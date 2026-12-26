@@ -22,7 +22,7 @@ import {
 import { explainReason, reasonOf, RunnerError, type Reason } from './backup-reason';
 import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, openWithRecoveryKey, REPO_FILE, type BackupRepo } from './backup-repo';
 import { verifyShare } from './backup-rotate';
-import { emptyState, isFileUses, reconcile, stateStore, type BackupState, type FileUse, type LeftOutFile, type StateStore } from './backup-state';
+import { emptyState, isFileUses, reconcile, stateStore, type BackupState, type FileUse, type LeftOutFile, type ShownFile, type StateStore } from './backup-state';
 import { writeBackup, type WriteOptions } from './backup-write';
 
 /** How near the store's limits a backup may come before the person is warned. */
@@ -265,9 +265,9 @@ export function wantedFiles(bad: BadFile[], manifest: ManifestFile[]): Map<strin
 }
 
 /** Errors of a file on disk that say it is there and may be read later. */
-const HELD = new Set(['EACCES', 'EPERM', 'EBUSY', 'UNKNOWN']);
-/** Errors that say it is not there, or that the disk cannot give its bytes back. */
-const GONE = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'EIO']);
+const HELD = new Set(['EACCES', 'EPERM', 'EBUSY', 'UNKNOWN', 'EIO']);
+/** Errors that say it is not there. A disk that cannot read it now may yet. */
+const GONE = new Set(['ENOENT', 'ENOTDIR', 'EISDIR']);
 /** The longest wait before a last look at files that are held: about 3 seconds in all, however many. */
 const LAST_WAIT_MS = 1600;
 
@@ -276,8 +276,8 @@ const sameUse = (a: FileUse, b: FileUse) => a.project === b.project && a.documen
 const covers = (yes: LeftOutFile['acceptedAs'], reason: LeftOutReason, uses: FileUse[]) =>
   !!yes && (reason === 'unreadable' || yes.reason === 'missing') && uses.every((use) => yes.uses.some((old) => sameUse(old, use)));
 
-/** A copy that is wrong or not there. Any other failure says nothing of whether there is one. */
-const NO_COPY = new Set(['damaged', 'missing', 'newer_version']);
+/** A copy that is wrong or not there. Any other failure, such as a newer version, says nothing of whether there is one. */
+const NO_COPY = new Set(['damaged', 'missing']);
 
 /** Why these parts do not read back now as the file, or null if they do. Objects that do not are noted. */
 async function readsAs(repo: BackupRepo, file: ManifestFile, parts: Part[], damaged: Set<string>, signal?: AbortSignal) {
@@ -405,8 +405,8 @@ export class BackupRunner {
       return await action(repo, entries);
     } catch (err) {
       if (!this.state.repo) throw err;
-      const { code, at } = await this.explain(err, this.state.repo.dir);
-      throw new RunnerError(code, at);
+      const { code, at, needed, entries } = await this.explain(err, this.state.repo.dir);
+      throw new RunnerError(code, at, needed, entries);
     }
   }
 
@@ -436,7 +436,8 @@ export class BackupRunner {
       // A folder that is not there, or a drive pulled out, is not one that holds no backups.
       if (reason.code === 'missing' && !(await lstatOrNull(this.io, folder).catch(() => null))) reason = { code: 'folder_unreachable', at: 'backup' };
       const { code, at } = await this.explain(reason.at === 'data' ? new RunnerError(reason.code, 'data') : new RunnerError(reason.code), folder);
-      throw new RunnerError(code, err instanceof BackupError && err.at === 'destination' ? 'data' : at, reasonOf(err).needed);
+      const { needed, entries } = reasonOf(err);
+      throw new RunnerError(code, err instanceof BackupError && err.at === 'destination' ? 'data' : at, needed, entries);
     }
   }
 
@@ -512,7 +513,8 @@ export class BackupRunner {
           const repo = await createRepository({ parent, recoveryKey, backupKey, io: this.io, writer: this.writer });
           const createdAt = this.now().toISOString();
           // What the restored data is known to lack, so that it is said before the first backup of it.
-          const filled = { leftOut, lostFiles: leftOut.length, badFiles: leftOut.length };
+          const many = (reason: LeftOutReason) => leftOut.filter((file) => file.reason === reason).length;
+          const filled = { leftOut, lostFiles: many('missing'), unreadableFiles: many('unreadable'), badFiles: leftOut.length };
           await stateStore(stateFile).save({ ...emptyState(), repo: { dir: repo.dir, repoFile: repo.repoFile, createdAt }, ...filled });
           return { folder: repo.dir };
         }),
@@ -659,7 +661,7 @@ export class BackupRunner {
         const reason = signal?.reason instanceof RunnerError ? signal.reason.reason : await this.explain(err, folder, opened);
         // If even this cannot be saved, the reason the backup failed is what matters.
         await this.save({ lastError: reason, running: false }).catch(() => undefined);
-        throw new RunnerError(reason.code, reason.at);
+        throw new RunnerError(reason.code, reason.at, reason.needed, reason.entries);
       } finally {
         signal?.removeEventListener('abort', stopped);
         this.active = false;
@@ -811,8 +813,8 @@ export class BackupRunner {
    */
   private async onDisk(sought: { file: ManifestFile; paths: string[] }[], signal?: AbortSignal) {
     const found = new Map<string, 'held' | 'gone'>();
-    if (sought.length === 0) return found;
     await this.io.readdir(this.deps.paths.blobDir).catch(() => Promise.reject(new RunnerError('io_error', 'data')));
+    if (sought.length === 0) return found;
     let pending = sought;
     for (let wait = 50; pending.length > 0; wait *= 2) {
       const held: typeof sought = [];
@@ -956,13 +958,17 @@ export class BackupRunner {
   }
 
   /**
-   * The person says to go on without these lost files, named by their content. Those not on the list are
+   * The person says to go on without these files, given as they were shown. If one is now worse than
+   * that, or used somewhere more, nothing is accepted: `files_changed`. Those no longer left out are
    * ignored, and one that is found again is forgotten, acceptance and all.
    */
-  accept(files: string[]): Promise<BackupStatus> {
+  accept(shown: ShownFile[]): Promise<BackupStatus> {
     return this.exclusive(async () => {
+      const yes = new Map(shown.map(({ sha256, reason, uses }) => [sha256, { reason, uses }]));
+      const changed = this.state.leftOut.some((file) => yes.has(file.sha256) && !covers(yes.get(file.sha256), file.reason, file.uses));
+      if (changed) throw new RunnerError('files_changed', 'data');
       const leftOut = this.state.leftOut.map((file) =>
-        files.includes(file.sha256) ? { ...file, accepted: true, acceptedAs: { reason: file.reason, uses: file.uses } } : file,
+        yes.has(file.sha256) ? { ...file, accepted: true, acceptedAs: yes.get(file.sha256)! } : file,
       );
       // Why an update was refused is put right: it is not warned about until the next one.
       const code = this.state.lastError?.code;

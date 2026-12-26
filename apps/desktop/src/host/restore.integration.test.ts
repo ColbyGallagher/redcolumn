@@ -217,7 +217,7 @@ describe('restoring a real host', { skip: skipReal, timeout: 900_000 }, () => {
     let status = await service.status();
     assert.deepEqual(status.filesLeftOut, [{ sha256: lostHash, uses, accepted: false, reason: 'missing' }]);
     assert.ok(status.warnings.includes('files_missing'));
-    assert.deepEqual(await service.acceptLeftOut([lostHash]), { ok: true });
+    assert.deepEqual(await service.acceptLeftOut((await service.status()).filesLeftOut), { ok: true });
     status = await service.status();
     assert.ok(!status.warnings.includes('files_missing'));
     const listed = await service.restorable(drive, recoveryKey);

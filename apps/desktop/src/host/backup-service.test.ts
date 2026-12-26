@@ -20,7 +20,35 @@ import { parseRecoveryKey, recoveryKeyGroups } from './recovery-key';
 const INPUT = { displayName: 'Studio PC', name: 'Sam Example', email: 'sam@example.com', password: 'a long password' };
 
 /** A set up host, its real files in a temporary folder, with a folder to back up to. */
+/** Holds what the backup process opens of one folder of the store, until it is told to stop or let go. */
+function heldStore() {
+  let on = '';
+  let wait = Promise.resolve();
+  let release = () => {};
+  return {
+    hold(folder: 'objects' | 'snapshots', atMostMs = 5_000) {
+      let reached!: () => void;
+      const begun = new Promise<void>((resolve) => (reached = resolve));
+      on = folder;
+      let done!: () => void;
+      wait = new Promise<void>((resolve) => (done = resolve));
+      const timer = setTimeout(done, atMostMs);
+      release = () => setImmediate(() => (clearTimeout(timer), done()));
+      this.reached = reached;
+      return begun;
+    },
+    release: () => release(),
+    reached: () => {},
+    async open(path: string) {
+      if (!on || !path.split(/[\\/]/).includes(on)) return;
+      this.reached();
+      await wait;
+    },
+  };
+}
+
 async function host(t: TestContext, { empty = false } = {}) {
+  const store = heldStore();
   const root = makeTempDir('redcolumn-service-test-');
   const paths = hostPaths(root);
   const drive = path.join(root, 'usb');
@@ -38,11 +66,26 @@ async function host(t: TestContext, { empty = false } = {}) {
   const processes = inProcessBackups(async (request, signal) => {
     if (dumping.instead) return dumping.instead(request, signal);
     await makeSource(request.outDir, `dump ${++dumps}`, BLOBS);
-  }, () => new Date(world.clock.now()));
+  }, () => new Date(world.clock.now()), {
+    open: (async (...args: Parameters<typeof fs.open>) => {
+      await store.open(String(args[0]));
+      return fs.open(...args);
+    }) as typeof fs.open,
+  });
   const logged: string[] = [];
   const open = () => new HostBackups({
     parts: world.parts,
-    startProcess: processes.start,
+    // Lets go of what is held once the process is told to stop it.
+    startProcess: () => {
+      const child = processes.start();
+      return {
+        ...child,
+        post: (message) => {
+          child.post(message);
+          if ((message as { op?: string }).op === 'cancel') store.release();
+        },
+      };
+    },
     admin: { node: process.execPath, args: [path.join(root, 'host-admin.mjs')] },
     cipher: testCipher,
     now: () => new Date(world.clock.now()),
@@ -70,7 +113,7 @@ async function host(t: TestContext, { empty = false } = {}) {
     const repo = await openWithRecoveryKey(world.config!.backup.folder!, parsed.key);
     return listBackups(repo);
   };
-  return { open, root, paths, drive, world, service, processes, dumping, logged, shown, chooseAndConfirm, backups };
+  return { store, open, root, paths, drive, world, service, processes, dumping, logged, shown, chooseAndConfirm, backups };
 }
 
 /** A dump that runs until it is told to stop, and says when it has begun. */
@@ -238,7 +281,8 @@ describe('what the screens ask of the backups', () => {
     assert.equal(h.processes.alive, 0);
   });
 
-  test('are not touched while one is being made', async (t) => {
+  // It would hang, not fail, if a call waited for the backup.
+  test('are not touched while one is being made', { timeout: 60_000 }, async (t) => {
     const h = await host(t);
     await h.chooseAndConfirm();
     await h.service.controller.start();
@@ -254,6 +298,90 @@ describe('what the screens ask of the backups', () => {
     await h.service.shutdown();
     await backup;
   });
+});
+
+describe('a check or a list that is under way', () => {
+  const cancelled = { ok: false, code: 'cancelled' };
+  async function backedUp(t: TestContext) {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    await h.service.controller.start();
+    assert.deepEqual(await h.service.backUpNow(), { ok: true });
+    return h;
+  }
+
+  test('is stopped when the person cancels it', async (t) => {
+    const h = await backedUp(t);
+    const begun = h.store.hold('objects');
+    const checking = h.service.verify();
+    await begun;
+    h.service.cancelVerify();
+    assert.deepEqual(await checking, cancelled);
+  });
+
+  test('is stopped for an update, which does not wait for it', async (t) => {
+    const h = await backedUp(t);
+    await h.service.controller.stop();
+    const begun = h.store.hold('objects');
+    const checking = h.service.verify();
+    await begun;
+    h.world.behaviours = [{ kind: 'migrations-pending', count: 2 }];
+    assert.equal((await h.service.controller.start()).phase, 'running');
+    assert.deepEqual(await checking, cancelled);
+  });
+
+  test('is stopped for a restore', async (t) => {
+    const h = await backedUp(t);
+    const begun = h.store.hold('objects');
+    const checking = h.service.verify();
+    await begun;
+    const restoring = h.service.restore({ folder: h.drive, store: 'none', name: 'none', recoveryKey: 'mistyped', confirmOldHostOff: true });
+    assert.deepEqual(await checking, cancelled);
+    await restoring;
+  });
+
+  const ASIDE = 'instance.before-restore-20260102T030405Z-0011aabb';
+  const MARK = '2001-02-03T04:05:06.000Z';
+  /** A second workspace, whose record of backups can be told from the live one's. */
+  async function withAnother(t: TestContext, name = ASIDE) {
+    const h = await backedUp(t);
+    await h.service.controller.stop();
+    // The stand-in host writes no files: a workspace is one with these.
+    await fs.writeFile(path.join(h.paths.instance, 'host.json'), JSON.stringify(h.world.config));
+    await fs.mkdir(path.join(h.paths.instance, 'pgdata'), { recursive: true });
+    await fs.writeFile(path.join(h.paths.instance, 'pgdata', 'PG_VERSION'), '17');
+    const aside = path.join(h.paths.root, name);
+    await fs.cp(h.paths.instance, aside, { recursive: true });
+    const record = path.join(aside, 'backup-state.json');
+    await fs.writeFile(record, JSON.stringify({ ...JSON.parse(await fs.readFile(record, 'utf8')), lastSuccess: MARK }));
+    const mark = async () => (JSON.parse(await fs.readFile(path.join(h.paths.instance, 'backup-state.json'), 'utf8')) as { lastSuccess: string }).lastSuccess;
+    return { ...h, mark };
+  }
+
+  type Another = Awaited<ReturnType<typeof withAnother>>;
+  const RESTORED = 'instance.restoring-0011aabbccddeeff';
+  const moves: [string, string, (h: Another) => Promise<unknown>][] = [
+    ['put back', ASIDE, (h) => h.service.putBack(ASIDE)],
+    ['chosen after a restore that cannot be read', RESTORED, async (h) => {
+      await fs.writeFile(path.join(h.paths.root, 'restore.json'), 'not a record');
+      return h.service.chooseRestore(RESTORED);
+    }],
+  ];
+  for (const [how, name, move] of moves) {
+    for (const [what, folder] of [['check', 'objects'], ['list', 'snapshots']] as const) {
+      test(`a ${what} never writes over the record of a workspace ${how}`, async (t) => {
+        const h = await withAnother(t, name);
+        // Only the test lets it go, or the process being told to.
+        const begun = h.store.hold(folder, 30_000);
+        const asked = what === 'check' ? h.service.verify() : h.service.list();
+        await begun;
+        assert.deepEqual(await move(h), { ok: true });
+        h.store.release();
+        await asked;
+        assert.equal(await h.mark(), MARK);
+      });
+    }
+  }
 });
 
 describe('the backup before an update', () => {
@@ -331,7 +459,11 @@ describe('the backup before an update', () => {
     assert.deepEqual(status.filesLeftOut, [{ sha256: sha(text), uses, accepted: false, reason: 'missing' }]);
     assert.ok(status.warnings.includes('files_missing'));
 
-    assert.deepEqual(await h.service.acceptLeftOut([sha(text)]), { ok: true });
+    // Nothing is accepted by saying yes to nothing.
+    assert.deepEqual(await h.service.acceptLeftOut([]), { ok: true });
+    assert.equal((await h.service.status()).updateRefused, 'files_lost');
+    assert.deepEqual(await h.service.acceptLeftOut(status.filesLeftOut), { ok: true });
+    assert.equal((await h.service.status()).updateRefused, null);
     assert.equal((await h.service.controller.retry()).phase, 'running');
     status = await h.service.status();
     assert.deepEqual([status.filesLeftOut[0]!.accepted, status.updateRefused], [true, null]);

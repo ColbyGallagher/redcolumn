@@ -694,15 +694,17 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       const { result } = await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: join(root, 'restored without many'), fromDir });
       assert.ok(result.ok && result.task === 'restore', JSON.stringify(result).slice(0, 1000));
       assert.ok(JSON.stringify(result).length < 1_000_000, String(JSON.stringify(result).length));
-      assert.equal(result.missingCount, 4000);
-      assert.equal(result.missing!.length, 500);
+      assert.deepEqual([result.missingCount, result.unreadableCount], [2000, 2000]);
+      assert.deepEqual([result.missing!.length, result.unreadable!.length], [500, 500]);
+      assert.equal(result.unreadable![0]!.document!.slice(0, 6), 'L-2001');
       assert.equal(result.missing![0]!.document!.length, 200);
       assert.equal(result.adminCount, 601);
       assert.equal(result.admins.length, 500);
       // Every file and its uses, for the record of backups of the restored host.
       const leftOut = JSON.parse(await readFile(join(fromDir, 'left-out.json'), 'utf8'));
       assert.equal(leftOut.length, 4000);
-      assert.deepEqual(leftOut[0], { sha256: gone[0]!.sha256, uses: [{ project: 'Harbour Street Depot', document: `L-0001 ${title}`.slice(0, 200) }] });
+      assert.deepEqual(leftOut[2000], { sha256: gone[2000]!.sha256, reason: 'unreadable', uses: [{ project: 'Harbour Street Depot', document: `L-2001 ${title}`.slice(0, 200) }] });
+      assert.deepEqual(leftOut[0], { sha256: gone[0]!.sha256, reason: 'missing', uses: [{ project: 'Harbour Street Depot', document: `L-0001 ${title}`.slice(0, 200) }] });
     } finally {
       await handle.pool.query(`DELETE FROM users WHERE id LIKE 'many-%'`);
       await handle.pool.query(`DELETE FROM documents WHERE id LIKE 'many-%'`);
