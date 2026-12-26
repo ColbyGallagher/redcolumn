@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import type { ClientFrame, ServerFrame } from '@nb/sync';
-import type { ServerUser } from '../connect/client.ts';
-import { openRevision } from './openRevision.ts';
+import { ServerClientError, type ServerUser } from '../connect/client.ts';
+import { describeOpenError, openRevision } from './openRevision.ts';
 import type { ReviewDocument } from './ReviewDocument.ts';
 import { serverWorkspace } from './serverWorkspace.ts';
 
@@ -155,6 +155,11 @@ for (const path of ['/open', '/file']) {
     assert.equal(serverWorkspace.userId, 'ben');
   });
 }
+
+test('a document whose file the server no longer has says so, and is not taken for lost access', () => {
+  assert.equal(describeOpenError(new ServerClientError(404, 'file_not_found')), 'The file of this document is missing from the server. Ask whoever hosts the workspace about it.');
+  assert.equal(describeOpenError(new ServerClientError(404, 'revision_not_found')), 'This document is not available. You may no longer have access to it.');
+});
 
 test('someone else signing in between the download and the document starting gives it up', async () => {
   await start();

@@ -64,6 +64,8 @@ export function describeOpenError(err: unknown): string {
   if (err instanceof ServerClientError) {
     if (err.status === 401) return msg('Your session has expired. Please sign in again.');
     if (err.code === 'revision_not_ready') return msg('The server is still reading this PDF. Try again in a moment.');
+    // The host has lost the file: the project and its other documents are as before.
+    if (err.code === 'file_not_found') return msg('The file of this document is missing from the server. Ask whoever hosts the workspace about it.');
     if (err.status === 404) return msg('This document is not available. You may no longer have access to it.');
     return msg('Could not open the document ({code}).', { code: err.code });
   }
