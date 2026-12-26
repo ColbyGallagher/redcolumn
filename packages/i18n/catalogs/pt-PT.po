@@ -26617,6 +26617,14 @@ msgstr ""
 msgid "Wording when removed"
 msgstr ""
 
+#: apps/web/src/review/ClampedText.tsx
+msgid "Show less"
+msgstr ""
+
+#: apps/web/src/review/ClampedText.tsx
+msgid "Show more"
+msgstr ""
+
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "Brief scope or notes for reviewers"
 msgstr "Breve âmbito ou notas para quem revê"
