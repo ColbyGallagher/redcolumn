@@ -25,6 +25,12 @@ If redcolumn says it is not the computer the link was made for, it does not conn
 
 To invite someone to a workspace hosted on your computer, open the project's **Members** and create an invite link. Send it only to the person it is for.
 
+## When the server cannot be reached
+
+redcolumn says who can help, in the Projects panel and above an open document. For a workspace hosted on someone's computer it names the person hosting it: ask them whether that computer is on, awake and hosting, and that you are on the same network. For an organisation's server it names the project's admins.
+
+The names are kept with the copy of your projects on this computer, so they are there only while you are signed in. Signing out removes them. If there are none to show, for example because you joined with an earlier version, the message says whom to ask without naming them. The person hosting is named only if they are on one of your projects.
+
 ## Find your projects
 
 The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one. Open a project to see its sections:

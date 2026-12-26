@@ -569,7 +569,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       if (!session) {
         return reply.code(401).send({ error: 'unauthenticated' });
       }
-      const data = await listAccessibleSessions(db, session.user);
+      const data = await listAccessibleSessions(db, session.user, { hosted: !!options.hostIdentity });
       return reply.code(200).send(data);
     });
 

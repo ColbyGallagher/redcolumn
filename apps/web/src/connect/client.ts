@@ -25,6 +25,8 @@ export interface ServerProjectSummary {
   description?: string | null;
   role?: ProjectRole | null;
   createdAt: string;
+  /** In the list of projects, for one the person is on: its admins. */
+  admins?: ProjectContact[];
 }
 
 export interface ServerSessionSummary {
@@ -37,9 +39,17 @@ export interface ServerSessionSummary {
   createdAt: string;
 }
 
+/** Someone to ask when the server cannot be reached. */
+export interface ProjectContact {
+  name: string;
+  email: string;
+}
+
 export interface ServerSessionsResponse {
   projects: ServerProjectSummary[];
   sessions: ServerSessionSummary[];
+  /** On a server hosted on someone's computer: who hosts it, where they are on one of the projects. */
+  hostedBy?: ProjectContact;
 }
 
 export interface CreateProjectInput {

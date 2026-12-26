@@ -23390,11 +23390,7 @@ msgstr ""
 msgid "Another computer answered at this address, so nothing was sent to it. Ask the person hosting for a new link."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts
-msgid "Could not reach that computer. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
-msgstr ""
-
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -23449,6 +23445,10 @@ msgstr ""
 #: apps/web/src/connect/authErrors.ts
 msgid "That code was not accepted. Check the code and try again."
 msgstr ""
+
+#: apps/web/src/connect/authErrors.ts
+msgid "That computer cannot be reached. Ask the person hosting it whether it is on, awake and hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
+msgstr "Cet ordinateur est injoignable. Demandez à la personne qui l’héberge s’il est allumé, sorti de veille et en cours d’hébergement, et vérifiez que vous êtes sur le même réseau. Si cela échoue encore, son pare-feu bloque peut-être les connexions."
 
 #: apps/web/src/connect/authErrors.ts
 msgid "The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here."
@@ -23535,10 +23535,6 @@ msgid "Another workspace on this computer already uses that address. Remove it i
 msgstr ""
 
 #: apps/web/src/connect/joinWords.ts
-msgid "Could not reach {computer}. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
-msgstr ""
-
-#: apps/web/src/connect/joinWords.ts
 msgid "Enter a valid email address."
 msgstr ""
 
@@ -23553,6 +23549,10 @@ msgstr ""
 #: apps/web/src/connect/joinWords.ts
 msgid "That code is not right. Try again."
 msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "That computer"
+msgstr "Cet ordinateur"
 
 #: apps/web/src/connect/joinWords.ts
 msgid "That did not work. Try again."
@@ -23637,6 +23637,10 @@ msgstr ""
 #: apps/web/src/connect/joinWords.ts
 msgid "that computer"
 msgstr ""
+
+#: apps/web/src/connect/joinWords.ts
+msgid "{computer} cannot be reached. Ask the person hosting it whether that computer is on, awake and hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
+msgstr "{computer} est injoignable. Demandez à la personne qui l’héberge si cet ordinateur est allumé, sorti de veille et en cours d’hébergement, et vérifiez que vous êtes sur le même réseau. Si cela échoue encore, son pare-feu bloque peut-être les connexions."
 
 #: apps/web/src/connect/joinWords.ts
 msgid "{computer} does not know this link. Ask for a new one."
@@ -24547,6 +24551,10 @@ msgstr ""
 msgid "Your details"
 msgstr ""
 
+#: apps/web/src/hosting/HostStatusItem.tsx
+msgid "{state} (open the hosting window)"
+msgstr "{state} (ouvrir la fenêtre d’hébergement)"
+
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "At least 8 characters. You will use it to sign in."
 msgstr ""
@@ -25022,6 +25030,26 @@ msgstr ""
 #: apps/web/src/hosting/microsoftTerms.tsx
 msgid "The download includes three Microsoft Visual C++ runtime files that the database needs. Copyright (c) Microsoft Corporation. You may use them only with redcolumn. You may not reverse engineer or modify them, or use them in a way Microsoft’s licence terms do not allow. They come with no warranty from Microsoft."
 msgstr ""
+
+#: apps/web/src/hosting/statusItem.ts
+msgid "Hosting"
+msgstr "Hébergement actif"
+
+#: apps/web/src/hosting/statusItem.ts
+msgid "Hosting failed"
+msgstr "Échec de l’hébergement"
+
+#: apps/web/src/hosting/statusItem.ts
+msgid "Hosting is starting…"
+msgstr "Démarrage de l’hébergement…"
+
+#: apps/web/src/hosting/statusItem.ts
+msgid "Hosting stopped unexpectedly"
+msgstr "Hébergement arrêté de façon inattendue"
+
+#: apps/web/src/hosting/statusItem.ts
+msgid "Hosting · {count} connected"
+msgstr "Hébergement actif · {count} connecté(s)"
 
 #: apps/web/src/i18n/names.ts
 msgid "Centimetres (cm)"
@@ -29206,14 +29234,6 @@ msgid "Could not open the document."
 msgstr ""
 
 #: apps/web/src/review/openRevision.ts
-msgid "The server cannot be reached, and this document was not saved on this device. Open it once while online to use it offline."
-msgstr ""
-
-#: apps/web/src/review/openRevision.ts
-msgid "The server cannot be reached. Check your connection and try again."
-msgstr ""
-
-#: apps/web/src/review/openRevision.ts
 msgid "The server is still reading this PDF. Try again in a moment."
 msgstr ""
 
@@ -29224,6 +29244,10 @@ msgstr ""
 #: apps/web/src/review/openRevision.ts
 msgid "This document is open in too many windows. Changes made in this one are only kept until it closes."
 msgstr ""
+
+#: apps/web/src/review/openRevision.ts
+msgid "{unreachable} This document was not saved on this device. Open it once while online to use it offline."
+msgstr "{unreachable} Ce document n’a pas été enregistré sur cet appareil. Ouvrez-le une fois en ligne pour l’utiliser hors connexion."
 
 #: apps/web/src/review/processSettings.ts
 msgid "A client, a firm and an independent certifier, with a check before comments leave a side."
@@ -29740,6 +29764,30 @@ msgstr ""
 #: apps/web/src/review/syncText.ts
 msgid "{count} pending"
 msgstr ""
+
+#: apps/web/src/review/whoCanHelp.ts
+msgid "The computer hosting this workspace"
+msgstr "L’ordinateur qui héberge cet espace de travail"
+
+#: apps/web/src/review/whoCanHelp.ts
+msgid "The server cannot be reached. Ask an administrator of the project for help: {people}."
+msgstr "Le serveur est injoignable. Demandez de l’aide à un administrateur du projet : {people}."
+
+#: apps/web/src/review/whoCanHelp.ts
+msgid "The server cannot be reached. Check your connection, or ask an administrator of the project."
+msgstr "Le serveur est injoignable. Vérifiez votre connexion ou adressez-vous à un administrateur du projet."
+
+#: apps/web/src/review/whoCanHelp.ts
+msgid "{computer} cannot be reached. Ask the person hosting it whether that computer is on, awake and hosting, and that you are on the same network."
+msgstr "{computer} est injoignable. Demandez à la personne qui l’héberge si cet ordinateur est allumé, sorti de veille et en cours d’hébergement, et vérifiez que vous êtes sur le même réseau."
+
+#: apps/web/src/review/whoCanHelp.ts
+msgid "{computer} cannot be reached. It is hosted by {name} ({email}). Ask them whether that computer is on, awake and hosting, and that you are on the same network."
+msgstr "{computer} est injoignable. {name} ({email}) l’héberge. Demandez à cette personne si cet ordinateur est allumé, sorti de veille et en cours d’hébergement, et vérifiez que vous êtes sur le même réseau."
+
+#: apps/web/src/review/whoCanHelp.ts
+msgid "{computer} cannot be reached. This computer hosts it: check in the hosting window that hosting is running."
+msgstr "{computer} est injoignable. Cet ordinateur l’héberge : vérifiez dans la fenêtre d’hébergement que l’hébergement est en cours."
 
 #: apps/web/src/sheets/standardsWizard.ts
 msgid "Drag a box around the current revision (the letter or number in the revision box, not the revision table)."

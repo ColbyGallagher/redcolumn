@@ -543,6 +543,10 @@ test('from a server that cannot be reached, the panel joins another, and what wa
     // The panel learns of it when it next asks, as after a restart.
     await panel.getByRole('button', { name: 'Refresh' }).click();
     await expect(panel.getByRole('button', { name: 'Disconnect' })).toBeVisible({ timeout: 60_000 });
+    // Who to ask, from the copy kept while the computer answered: in the panel and at the document.
+    const help = `Studio PC cannot be reached. It is hosted by Alex Example (alex-${HOST}-${id}@example.test). Ask them whether that computer is on, awake and hosting, and that you are on the same network.`;
+    await expect(panel.getByTestId('offline-notice')).toContainText(help);
+    await expect(page.locator('.sync-status')).toContainText(help);
     await shot(page, 'join-12-unreachable');
     await panel.getByRole('button', { name: 'Join a Shared Workspace…' }).click();
     await dialog.getByLabel('Join link').fill(second.link);

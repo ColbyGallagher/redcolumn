@@ -58,9 +58,9 @@ function devicePersistence(): SyncPersistence | null {
 }
 
 /** Why a revision did not open, for the person trying. */
-export function describeOpenError(err: unknown): string {
-  if (err instanceof NotKeptOffline) return msg('The server cannot be reached, and this document was not saved on this device. Open it once while online to use it offline.');
-  if (isUnreachable(err)) return msg('The server cannot be reached. Check your connection and try again.');
+export function describeOpenError(err: unknown, unreachable: string): string {
+  if (err instanceof NotKeptOffline) return msg('{unreachable} This document was not saved on this device. Open it once while online to use it offline.', { unreachable });
+  if (isUnreachable(err)) return unreachable;
   if (err instanceof ServerClientError) {
     if (err.status === 401) return msg('Your session has expired. Please sign in again.');
     if (err.code === 'revision_not_ready') return msg('The server is still reading this PDF. Try again in a moment.');
