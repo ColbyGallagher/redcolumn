@@ -56,6 +56,7 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
     cipher: safeStorage,
     listenOnNetwork: async () => folders.listen === true,
     testAddress: folders.testAddress,
+    serverPort: folders.serverPort,
     fetch: electronDownloadFetch((request) => net.request(request) as unknown as NetRequestLike),
   });
   if (pgBinDir) {

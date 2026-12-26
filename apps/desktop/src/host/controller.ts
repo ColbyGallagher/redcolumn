@@ -55,6 +55,8 @@ export interface HostParts {
   writeDatabasePort(port: number): Promise<void>;
   chooseDatabasePort(): Promise<number>;
   serverPortFree(port: number): Promise<boolean>;
+  /** Development only: where the search for a server port starts, instead of SERVER_PORT. */
+  firstServerPort?: number;
   /** The number on the first line of postmaster.pid, `null` only if there is none, and whether a process still has it. */
   postmasterPid(): Promise<number | null>;
   processAlive(pid: number): boolean;
@@ -418,7 +420,8 @@ export class HostController {
     }
 
     let serverPort: number | undefined;
-    for (let candidate = SERVER_PORT; candidate < SERVER_PORT + SERVER_PORTS_TRIED && serverPort === undefined; candidate++) {
+    const first = parts.firstServerPort ?? SERVER_PORT;
+    for (let candidate = first; candidate < first + SERVER_PORTS_TRIED && serverPort === undefined; candidate++) {
       if (await step(() => parts.serverPortFree(candidate))) serverPort = candidate;
     }
     if (serverPort === undefined) throw new Failure('no_free_port');

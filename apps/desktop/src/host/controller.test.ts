@@ -970,3 +970,11 @@ test('two changes to host.json do not lose one another', async () => {
   assert.equal(world.config!.keepAwake, false);
   assert.equal(world.config!.startWithWindows, true);
 });
+
+test('a development run looks for the server port from where it is told', async () => {
+  const { world, controller } = host();
+  world.parts.firstServerPort = 50123;
+  world.busyPorts.add(50123);
+  await controller.setUp(INPUT);
+  assert.equal(world.config!.port, 50124);
+});

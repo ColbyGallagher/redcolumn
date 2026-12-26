@@ -430,3 +430,15 @@ test('that hosting carries on is said once for a host', async () => {
   assert.equal(await made.firstStillHosting(), true);
   assert.equal(await made.firstStillHosting(), false);
 });
+
+test('counts what is asked of hosting, but not quitting', async () => {
+  const b = bridge();
+  assert.equal(b.askCount(), 0);
+  await b.start();
+  await b.stop();
+  await b.retry();
+  await b.setUp({});
+  assert.equal(b.askCount(), 4);
+  await b.shutdown();
+  assert.equal(b.askCount(), 4);
+});

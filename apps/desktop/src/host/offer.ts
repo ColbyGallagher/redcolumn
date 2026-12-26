@@ -22,6 +22,8 @@ export interface HostFolders {
   listen?: true;
   /** Development only: the one address to give out, so a test can join without listening on the network. */
   testAddress?: string;
+  /** Development only: the first port the server tries, so that a test keeps off the one a real host uses. */
+  serverPort?: number;
 }
 
 export interface OfferInput {
@@ -54,6 +56,7 @@ export function hostOffer(input: OfferInput): HostFolders | null {
   } else {
     // A development run names its own data folder, so that it never touches the installed app's host.
     if (env.RECOLUMN_HOSTING !== '1' || !env.RECOLUMN_HOST_DIR || !env.RECOLUMN_HOST_DATA) return null;
+    const serverPort = Number(env.RECOLUMN_HOST_PORT);
     folders = {
       hostDir: env.RECOLUMN_HOST_DIR,
       nodePath: env.RECOLUMN_HOST_NODE || path.join(appDir, 'assistant', 'node.exe'),
@@ -61,6 +64,7 @@ export function hostOffer(input: OfferInput): HostFolders | null {
       pgBinDir: env.RECOLUMN_HOST_PG_BIN || null,
       ...(env.RECOLUMN_HOST_LISTEN === '1' ? { listen: true as const } : {}),
       ...(env.RECOLUMN_HOST_ADDRESS && isPinnableHost(env.RECOLUMN_HOST_ADDRESS) ? { testAddress: env.RECOLUMN_HOST_ADDRESS } : {}),
+      ...(Number.isInteger(serverPort) && serverPort >= 1024 && serverPort <= 65_000 ? { serverPort } : {}),
     };
   }
   const present = exists(path.join(folders.hostDir, 'dist', 'hosted.mjs')) && exists(folders.nodePath);

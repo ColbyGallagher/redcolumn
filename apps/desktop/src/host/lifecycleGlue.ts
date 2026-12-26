@@ -5,7 +5,7 @@ import { app, BaseWindow, dialog, Menu, powerSaveBlocker, Tray, type BrowserWind
 import path from 'node:path';
 import { t } from '../i18n';
 import type { HostBridge } from './bridge';
-import { createKeepAwake, createQuitGate, createSessionEnd, hostingOn, quitQuestion, serving, stopQuestion, type Question } from './lifecycle';
+import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion, stopQuestion, type Question } from './lifecycle';
 import { createResidency, type TrayAction, type TrayModel } from './residency';
 
 export interface LifecycleHooks {
@@ -22,13 +22,14 @@ export interface LifecycleHooks {
 }
 
 export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
-  const awake = createKeepAwake({ start: () => powerSaveBlocker.start('prevent-app-suspension'), stop: (id) => powerSaveBlocker.stop(id) });
+  keepComputerAwake(bridge, { start: () => powerSaveBlocker.start('prevent-app-suspension'), stop: (id) => powerSaveBlocker.stop(id) });
 
   const session = createSessionEnd({
     hosting: () => hostingOn(bridge.current().phase),
     stop: () => bridge.stop(),
     start: () => bridge.start(),
     shutdown: () => bridge.shutdown(),
+    asks: () => bridge.askCount(),
   });
   /** Windows says it is shutting down to windows only, so each one is listened to. */
   const watch = (win: Pick<BaseWindow, 'on'>): void => {
@@ -104,11 +105,7 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     t,
   });
 
-  bridge.onChange(() => {
-    residency.update();
-    // The phase is looked at again after the file is read, so that a stop meanwhile is not missed.
-    void bridge.settings().then(({ keepAwake }) => awake(keepAwake && serving(bridge.current().phase)));
-  });
+  bridge.onChange(() => residency.update());
 
   const gate = createQuitGate({
     view: () => bridge.current(),

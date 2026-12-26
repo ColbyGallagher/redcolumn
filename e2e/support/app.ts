@@ -2,7 +2,7 @@
 // its own profile folder) plus the driver in driver.ts. Specs use it the same way in both projects.
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { test as base, expect, _electron as electron, type Page } from '@playwright/test';
+import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { driver, type Driver } from './driver.ts';
 import { FAKE_MEDIA } from './media.ts';
@@ -27,6 +27,8 @@ export interface App extends Driver {
   windowCount(): Promise<number>;
   /** Desktop only: the second app window, once it is up and its page is ready. */
   secondWindow(): Promise<Driver>;
+  /** Desktop only: the running app, for what a test does from the main process. */
+  readonly electron?: ElectronApplication;
 }
 
 const pdfPageCount = async (b64: string) => (await PDFDocument.load(Buffer.from(b64, 'base64'), { ignoreEncryption: true })).getPageCount();
@@ -135,6 +137,8 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
         // outside the profile, and must not touch the real app's or another test's.
         env: { ...process.env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile, XDG_CONFIG_HOME: profile, RECOLUMN_POLICY_FILE: policyFile },
       });
+      // Asked for now: a test may quit the app, and there is no asking after that.
+      const proc = electronApp.process();
       try {
         // Save dialogs answer themselves: each file goes into `saves`, under the name the app suggested.
         const saves = join(profile, 'saved');
@@ -206,11 +210,10 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
         await win.waitForSelector('.menubar', { timeout: 30_000 });
         await win.waitForFunction(() => !!window.__nb?.commands);
         const printSettings = () => electronApp.evaluate(() => (globalThis as unknown as { __e2ePrinted: { settings?: unknown }[] }).__e2ePrinted.at(-1)?.settings);
-        await use({ kind: 'desktop', errors, saved, printed, printSettings, answerOpenDialog, windowCount, secondWindow, ...driver(win) });
+        await use({ kind: 'desktop', errors, saved, printed, printSettings, answerOpenDialog, windowCount, secondWindow, electron: electronApp, ...driver(win) });
       } finally {
         // app.exit skips the close handlers, so an unsaved document's "Save changes?" prompt
         // never opens and holds the window (close() would wait on it forever).
-        const proc = electronApp.process();
         const exited = proc.exitCode !== null ? Promise.resolve() : new Promise<void>((done) => proc.once('exit', () => done()));
         await electronApp.evaluate(({ app }) => app.exit(0)).catch(() => {});
         await Promise.race([exited, new Promise((done) => setTimeout(done, 5000))]);
