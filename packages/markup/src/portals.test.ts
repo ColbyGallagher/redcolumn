@@ -409,7 +409,7 @@ test('store: linking a page that already has the item drawn by hand adopts it in
   store.add(rect('other', 2, 400, 400));
   store.checkpoint();
   const result = store.setPortal({ ...PORTAL, pages: [0, 1, 2] });
-  assert.deepEqual(result, { copied: 0, adopted: 1, unlinked: 0 });
+  assert.deepEqual(result, { copied: 0, adopted: 1, unlinked: 0, moved: 0 });
   assert.equal(store.all().length, 4);
   assert.equal(store.all().filter((m) => m.pageIndex === 2).length, 2);
   assert.equal(store.get('hand')!.portalLink?.linkId, store.get('a')!.portalLink?.linkId);
@@ -462,4 +462,59 @@ test('adoption needs every shared field to match, skips markups that cannot mirr
   const plan = widen([far, near]);
   assert.equal(plan.adopted, 1);
   assert.deepEqual(plan.set.map((m) => m.id), ['near']);
+});
+
+// ---- Page operations ----------------------------------------------------------------------
+
+const PAGES_400 = [0, 1, 2].map(() => ({ width: 400, height: 400 }));
+
+test('store: reordering pages keeps every copy linked, and they still follow each other', async () => {
+  const store = await portalStore();
+  store.add(rect('a', 0, 150, 150));
+  store.checkpoint();
+  // The first page moves to the end: old pages 0, 1, 2 become 2, 0, 1.
+  store.remapPages(planPageOps(3, [{ type: 'move', pages: [0], to: 2 }]), PAGES_400);
+  assert.deepEqual(store.portals(), [{ ...PORTAL, pages: [0, 1, 2], sourcePage: 2 }]);
+  assert.ok(store.all().every((m) => m.portalLink));
+  store.checkpoint();
+  store.update('a', { comment: 'after the move' });
+  assert.equal(store.all().filter((m) => m.comment === 'after the move').length, 3);
+  await store.destroy();
+});
+
+test('store: rotating one linked page takes it out of the portal, so an edit elsewhere does not put its copy back unrotated', async () => {
+  const store = await portalStore();
+  store.add(rect('a', 0, 150, 150));
+  store.checkpoint();
+  // A quarter turn on a 400 x 400 page takes (x, y) to (400 - y, x): the copy on page 2 is now at
+  // (250, 150)-(230, 170).
+  store.remapPages(planPageOps(3, [{ type: 'rotate', pages: [1], quarterTurns: 1 }]), PAGES_400);
+  assert.deepEqual(store.portals(), [{ ...PORTAL, pages: [0, 2] }]);
+  const turned = store.all().find((m) => m.pageIndex === 1)!;
+  assert.equal(turned.portalLink, undefined);
+  assert.deepEqual(turned.points, [[250, 150], [230, 170]]);
+  store.checkpoint();
+  store.update('a', { points: [[160, 160], [180, 180]] });
+  assert.deepEqual(store.get(turned.id)!.points, [[250, 150], [230, 170]]);
+  assert.deepEqual(store.all().filter((m) => m.pageIndex !== 1).map((m) => m.points[0]), [[160, 160], [160, 160]]);
+  await store.destroy();
+});
+
+test('store: rotating every linked page turns the outline with them', async () => {
+  const store = await MarkupStore.open('portal-rotate-all', { persist: false });
+  // 200 x 100 at (100, 100); turned a quarter on a 400 x 400 page it is 100 x 200 at (200, 100).
+  store.setPortal({ ...PORTAL, points: [[100, 100], [300, 100], [300, 200], [100, 200]] });
+  store.checkpoint();
+  store.remapPages(planPageOps(3, [{ type: 'rotate', pages: [0, 1, 2], quarterTurns: 1 }]), PAGES_400);
+  assert.deepEqual(store.portals()[0]!.points, [[300, 100], [300, 300], [200, 300], [200, 100]]);
+  store.checkpoint();
+  // Inside the turned outline, outside the old one: mirrored.
+  store.add(rect('in', 0, 210, 250));
+  assert.deepEqual(byPage(store), [0, 1, 2]);
+  store.checkpoint();
+  // Inside the old outline, outside the turned one: stays on its page.
+  store.add(rect('old', 0, 120, 120));
+  assert.equal(store.get('old')!.portalLink, undefined);
+  assert.equal(store.all().length, 4);
+  await store.destroy();
 });

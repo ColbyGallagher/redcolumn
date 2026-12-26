@@ -1,7 +1,7 @@
 import type { CommentGeometry, PlacementSuggestion, Point } from '@nb/align';
 import { ServerClientError } from '../connect/client.ts';
 import { PROTOCOL_VERSION, type MarkupGeometry, type Operation, type PlacementMethod, type PlacementState, type PlacementUnfoundReason } from '@nb/ops';
-import { defaultFetch, getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
+import { getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 
 /**
  * The open comments of earlier revisions on a newer one: what the server lists, how the list is
@@ -345,7 +345,7 @@ export async function askAiPlacement(
   target: RevisionTarget,
   markupId: string,
   body: { oldRegion: Box; oldImage: string; newImage: string },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
   signal?: AbortSignal,
 ): Promise<AiOutcome> {
   const res = await fetchImpl(`${revisionPath(target)}/carry/${encodeURIComponent(markupId)}/ai-suggestion`, {
@@ -358,12 +358,12 @@ export async function askAiPlacement(
   return (await res.json()) as AiOutcome;
 }
 
-export function getCarryList(target: RevisionTarget, fetchImpl: FetchLike = defaultFetch): Promise<CarryList> {
+export function getCarryList(target: RevisionTarget, fetchImpl: FetchLike): Promise<CarryList> {
   return getJson<CarryList>(`${revisionPath(target)}/carry`, fetchImpl);
 }
 
 /** Sends operations on one document's stream: all of them are accepted, or none. */
-export async function sendPlacementOps(projectId: string, streamId: string, ops: readonly Operation[], fetchImpl: FetchLike = defaultFetch): Promise<void> {
+export async function sendPlacementOps(projectId: string, streamId: string, ops: readonly Operation[], fetchImpl: FetchLike): Promise<void> {
   const res = await fetchImpl(`/api/projects/${encodeURIComponent(projectId)}/streams/${encodeURIComponent(streamId)}/ops`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

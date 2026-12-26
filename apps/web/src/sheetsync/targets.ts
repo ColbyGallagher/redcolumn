@@ -1,4 +1,5 @@
-import { desktop, type DesktopExcel } from '../desktop/host';
+import { msg } from '@nb/i18n';
+import { desktop, type DesktopExcel, type ExcelLiveOptions } from '../desktop/host';
 import type { TableCell } from './table';
 import { buildWorkbook, uniqueNames, type SheetSpec } from './xlsx';
 
@@ -54,10 +55,7 @@ export class LocalExcelTarget implements SyncTarget {
 
   async push(table: readonly (readonly TableCell[])[], extras: readonly SheetSpec[] = []): Promise<void> {
     try {
-      const names = uniqueNames([this.sheet, ...extras.map((e) => e.name)]);
-      const xlsx = buildWorkbook([{ name: this.sheet, table }, ...extras]);
-      const copy = (t: readonly (readonly TableCell[])[]) => t.map((row) => [...row]);
-      await this.excel.write(this.id, xlsx, copy(table), extras.length ? extras.map((e, i) => ({ name: names[i + 1]!, table: copy(e.table) })) : undefined);
+      await writeLocal(this.excel, this.id, [{ name: this.sheet, table }, ...extras]);
     } catch (err) {
       // The desktop app forgot this workbook (its settings were reset): only choosing it again helps.
       if (err instanceof Error && /no longer linked/i.test(err.message)) throw new SyncStoppedError(err.message);
@@ -75,7 +73,28 @@ export class LocalExcelTarget implements SyncTarget {
   }
 }
 
-/** Sync to Excel on this computer: only the Windows desktop app has it. */
+/**
+ * Writes the sheets (the first is the main one) to the workbook through the desktop app. Where the
+ * app answers `merge` (a Mac or Linux: a closed workbook with sheets of the person's own), the sheets
+ * are merged into the file as it is on disk, keeping everything else in it, and that is written.
+ */
+export async function writeLocal(excel: DesktopExcel, id: string, sheets: readonly SheetSpec[], live?: ExcelLiveOptions): Promise<'file' | 'live' | 'changed'> {
+  const names = uniqueNames(sheets.map((s) => s.name));
+  const copy = (t: readonly (readonly TableCell[])[]) => t.map((row) => [...row]);
+  const table = copy(sheets[0]!.table);
+  const extra = sheets.length > 1 ? sheets.slice(1).map((s, i) => ({ name: names[i + 1]!, table: copy(s.table) })) : undefined;
+  const answer = await excel.write(id, buildWorkbook(sheets), table, extra, live);
+  if (answer !== 'merge') return answer;
+  const read = await excel.read?.(id);
+  if (read?.kind !== 'file') throw new Error(msg('The workbook could not be read, so your own sheets in it could not be kept. Try again.'));
+  const patch = await (await import('./xlsxPatch')).WorkbookPatch.open(read.bytes);
+  for (const [i, s] of sheets.entries()) await patch.replaceSheet(names[i]!, s.table, s.state, s);
+  const again = await excel.write(id, await patch.bytes(), table, extra, { ...live, merged: true });
+  if (again === 'merge') throw new Error(msg('The workbook changed while it was being updated. It is tried again shortly.'));
+  return again;
+}
+
+/** Sync to Excel on this computer: the desktop app has it. */
 export const localExcel = (): DesktopExcel | null => desktop()?.excel ?? null;
 
 /** The target a saved link points at. */

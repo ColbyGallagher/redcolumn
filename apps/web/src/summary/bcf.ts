@@ -24,14 +24,15 @@
  * - IncludeReplies
  * - Template, LayoutStyle, PreviewSize, Padding (decimal), PageSize, Orientation
  *   — PDF layout; kept even when exporting CSV
- * - IncludeContent — markups rows. With IncludeTotals: Markups, Totals, or both.
- * - AppendToCurrentPDF, IncludeTotals, CreateHyperlinks, IncludeMedia, AttachMedia
+ * - IncludeContent, IncludeTotals — PDF summary options (Markups / Totals).
+ * - AppendToCurrentPDF, CreateHyperlinks, IncludeMedia, AttachMedia
  * - IncludeSpaces, InsertPageBreaks, UseCurrentColumnWidths
- * - FormatNumbers, IncludeTotalsStyle
+ * - FormatNumbers
+ * - IncludeTotalsStyle — CSV/XML Include mode: 0 Markups, 1 Totals, 2 Markups & Totals.
  * - IncludeHeaders (Column Headers), IncludeIDColumn (ID and Parent)
  * - OpenDocument (Open File After Creation), IncludeUnits (measurement unit columns)
  * - IncludeFullStatusHistory, IncludeStatusAuthorAndTime
- * - ShowEmptyColumns, ShowUnselectedColumns (Filter tab “Show All Columns”)
+ * - ShowEmptyColumns (Columns tab), ShowUnselectedColumns (Filter tab “Show All Columns”)
  *
  * The file list above the tabs is not part of the .bcf. Revu saves that separately
  * (`BatchFileHelper`) as XML rooted at BatchMatchSet.
@@ -41,6 +42,7 @@
 
 import type { ColumnType, CustomColumn } from '@nb/markup';
 import { escapeRegExp } from '@nb/i18n';
+import type { CsvDelimiter } from '../csv/csv';
 
 export const BCF_VERSION = 3;
 
@@ -62,6 +64,9 @@ export const COLUMN_TYPE = {
 export const FILTER_TEST = { Equals: 0, NotEquals: 1, Contains: 2, NotContains: 3 } as const;
 
 export const EXPORT_FORMAT = { CSV: 0, XML: 1, PDF: 2, Print: 3 } as const;
+
+/** CSV/XML Include setting in Revu's BatchSummaryConfiguration. */
+export const INCLUDE_TOTALS_STYLE = { Markups: 0, Totals: 1, MarkupsAndTotals: 2 } as const;
 
 export const EXPORT_FORMATS: { value: number; label: string }[] = [
   { value: EXPORT_FORMAT.CSV, label: 'CSV' },
@@ -137,7 +142,14 @@ export interface BcfConfig {
   IncludeStatusAuthorAndTime: boolean;
   ShowEmptyColumns: boolean;
   ShowUnselectedColumns: boolean;
+  /** Optional CSV column delimiter; omitted when comma (the default) so Revu .bcf files stay identical. */
+  CsvDelimiter?: CsvDelimiter;
   [key: string]: unknown;
+}
+
+/** The CSV delimiter a config uses: semicolon or tab when chosen, else comma. */
+export function csvDelimiterOf(config: Pick<BcfConfig, 'CsvDelimiter'>): CsvDelimiter {
+  return config.CsvDelimiter === ';' || config.CsvDelimiter === '\t' ? config.CsvDelimiter : ',';
 }
 
 const ROOT_ORDER = [
@@ -280,6 +292,8 @@ export function parseBcf(text: string): BcfConfig {
     ShowEmptyColumns: asBool(raw.ShowEmptyColumns, false),
     ShowUnselectedColumns: asBool(raw.ShowUnselectedColumns, false),
   };
+  if (raw.CsvDelimiter === ';' || raw.CsvDelimiter === '\t') config.CsvDelimiter = raw.CsvDelimiter;
+  else delete config.CsvDelimiter;
   return orderObject(config, ROOT_ORDER) as BcfConfig;
 }
 
@@ -312,7 +326,9 @@ export function serializeBcf(config: BcfConfig): string {
     return orderObject(column, COLUMN_ORDER);
   });
   const Sorts = config.Sorts.filter((s) => s.Item1).map((s) => orderObject({ ...s }, SORT_ORDER));
-  return JSON.stringify(orderObject({ ...config, Columns, Sorts }, ROOT_ORDER));
+  const out: Record<string, unknown> = { ...config, Columns, Sorts };
+  if (out.CsvDelimiter !== ';' && out.CsvDelimiter !== '\t') delete out.CsvDelimiter;
+  return JSON.stringify(orderObject(out, ROOT_ORDER));
 }
 
 /** A fresh config in the shape Revu saves, with the columns given (all included). */
@@ -361,14 +377,27 @@ export function defaultBcf(title: string, columns: readonly BcfColumn[]): BcfCon
 /** Markups / Totals / Markups & Totals. */
 export type IncludeMode = 'markups' | 'totals' | 'both';
 
-export function includeMode(config: Pick<BcfConfig, 'IncludeContent' | 'IncludeTotals'>): IncludeMode {
+export function includeMode(config: Pick<BcfConfig, 'ExportFormat' | 'IncludeContent' | 'IncludeTotals' | 'IncludeTotalsStyle'>): IncludeMode {
+  if (config.ExportFormat === EXPORT_FORMAT.CSV || config.ExportFormat === EXPORT_FORMAT.XML) {
+    if (config.IncludeTotalsStyle === INCLUDE_TOTALS_STYLE.MarkupsAndTotals) return 'both';
+    if (config.IncludeTotalsStyle === INCLUDE_TOTALS_STYLE.Totals) return 'totals';
+    // Keep older redcolumn configs that set IncludeContent=false, IncludeTotals=true without IncludeTotalsStyle.
+    if (!config.IncludeContent && config.IncludeTotals) return 'totals';
+    return 'markups';
+  }
   if (config.IncludeContent && config.IncludeTotals) return 'both';
   if (config.IncludeTotals) return 'totals';
   return 'markups';
 }
 
 export function applyIncludeMode(config: BcfConfig, mode: IncludeMode): BcfConfig {
-  return { ...config, IncludeContent: mode !== 'totals', IncludeTotals: mode !== 'markups' };
+  const IncludeTotalsStyle =
+    mode === 'totals'
+      ? INCLUDE_TOTALS_STYLE.Totals
+      : mode === 'both'
+        ? INCLUDE_TOTALS_STYLE.MarkupsAndTotals
+        : INCLUDE_TOTALS_STYLE.Markups;
+  return { ...config, IncludeContent: mode !== 'totals', IncludeTotals: mode !== 'markups', IncludeTotalsStyle };
 }
 
 /**
@@ -406,7 +435,7 @@ export interface SummaryColumnInfo {
   width: number;
 }
 
-const MEASURE_KEYS = new Set(['measurement', 'length', 'area', 'volume', 'wallArea', 'depth', 'slope']);
+const MEASURE_KEYS = new Set(['measurement', 'length', 'area', 'volume', 'wallArea', 'width', 'height', 'depth', 'slope']);
 
 /** Built-in summary columns Revu lists, in the order a saved config uses. */
 const BUILTIN: { key: string; bcfKey: string; name: string; type: number; measure?: boolean; align?: 'right'; width: number }[] = [
@@ -430,7 +459,10 @@ const EXTRA: { key: string; bcfKey: string; name: string; type: number; measure?
   { key: 'area', bcfKey: 'Area', name: 'Area', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 100 },
   { key: 'volume', bcfKey: 'Volume', name: 'Volume', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 100 },
   { key: 'wallArea', bcfKey: 'WallArea', name: 'Wall Area', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 100 },
+  { key: 'width', bcfKey: 'Measurement Width', name: 'Width', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 90 },
+  { key: 'height', bcfKey: 'Measurement Height', name: 'Height', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 90 },
   { key: 'depth', bcfKey: 'Depth', name: 'Depth', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 90 },
+  { key: 'count', bcfKey: 'Count', name: 'Count', type: COLUMN_TYPE.Number, align: 'right', width: 70 },
   { key: 'slope', bcfKey: 'Slope', name: 'Slope', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 70 },
   { key: 'checked', bcfKey: 'Checkmark', name: 'Checkmark', type: COLUMN_TYPE.CheckBox, width: 50 },
   { key: 'type', bcfKey: 'MarkupType', name: 'Type', type: COLUMN_TYPE.Text, width: 90 },
@@ -438,7 +470,12 @@ const EXTRA: { key: string; bcfKey: string; name: string; type: number; measure?
   { key: 'capture', bcfKey: 'Capture', name: 'Capture', type: COLUMN_TYPE.Capture, width: 70 },
 ];
 
-const APP_BY_BCF = new Map([...BUILTIN, ...EXTRA].map((c) => [c.bcfKey.toLowerCase(), c.key]));
+const APP_BY_BCF = new Map<string, string>([
+  ...[...BUILTIN, ...EXTRA].map((c): [string, string] => [c.bcfKey.toLowerCase(), c.key]),
+  // Revu 21 writes spaced keys such as "Page Index" in .bcf files.
+  ['page index', 'page'],
+  ['wall area', 'wallArea'],
+]);
 
 function typeLabelFor(type: ColumnType): string {
   switch (type) {

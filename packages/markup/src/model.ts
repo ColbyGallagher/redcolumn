@@ -459,6 +459,17 @@ export interface FieldLink {
   broken?: true;
 }
 
+/** Per-paragraph layout override for text markups (index matches `text.split('\n')`). */
+export interface ParagraphStyle {
+  textAlign?: TextAlign;
+  /** Line spacing as a multiple of the font size. */
+  lineHeight?: number;
+  /** Left indent in points (`margin-left` / `padding-left`). */
+  indent?: number;
+  /** First-line indent in points (`text-indent`). */
+  firstIndent?: number;
+}
+
 export interface Markup {
   id: string;
   /**
@@ -484,6 +495,8 @@ export interface Markup {
    * colour). `text` stays the plain string, so /Contents and other tools read it unchanged.
    */
   spans?: TextSpan[];
+  /** Text markups: per-paragraph layout overrides (alignment, line height, indents), indexed by paragraph. */
+  paragraphs?: (ParagraphStyle | null)[];
   /** Free-form comment shown in the markup list. */
   comment?: string;
   /** Replies to the markup. A reply's `parentId` points at the reply it answers, when it answers one. */
@@ -584,10 +597,10 @@ export interface Markup {
   /** Markups sharing a group id are selected, moved and deleted together. */
   groupId?: string;
   /**
-   * Portals (Experimental): this markup is one of the copies of a markup mirrored across a portal's
+   * Portals: this markup is one of the copies of a markup mirrored across a portal's
    * linked pages (see portals.ts); copies share `linkId` and are kept in sync.
    */
-  portalLink?: { portalId: string; linkId: string };
+  portalLink?: { portalId: string; linkId: string; clipped?: boolean };
   /** The markup layer it is on (Layers panel); exported as a PDF layer of that name. */
   layer?: string;
   /**

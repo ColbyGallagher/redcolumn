@@ -399,6 +399,40 @@ test('hand-placed stitching follows page operations and is undoable', async () =
   }
 });
 
+test('detected stitching is remapped in place on a pure reorder and cleared on destructive edits', async () => {
+  const { planPageOps } = await import('./pages.ts');
+  const store = await MarkupStore.open('test', { persist: false });
+  try {
+    store.setStitch([
+      {
+        placements: [
+          { pageIndex: 0, toWorld: [1, 0, 0, 1, 0, 0], clips: [] },
+          { pageIndex: 2, toWorld: [1, 0, 0, 1, 100, 0], clips: [] },
+        ],
+        edges: [{ a: 0, b: 2, station: null, votes: 5, confidence: 0.9 }],
+      },
+    ]);
+    assert.equal(store.stitchDetected(), true);
+    const sizes = [0, 1, 2].map(() => ({ width: 100, height: 100 }));
+    // Move page 2 to index 0 -> [2, 0, 1]: old 0 -> 1, old 2 -> 0.
+    store.remapPages(planPageOps(3, [{ type: 'move', pages: [2], to: 0 }]), sizes);
+    assert.equal(store.stitchDetected(), true);
+    assert.deepEqual(
+      store.stitchGroups()[0]?.placements.map((p) => p.pageIndex),
+      [1, 0],
+    );
+    assert.deepEqual(
+      store.stitchGroups()[0]?.edges.map((e) => [e.a, e.b]),
+      [[1, 0]],
+    );
+    // Deleting a page clears detected stitching so it can be recomputed.
+    store.remapPages(planPageOps(3, [{ type: 'delete', pages: [1] }]), sizes);
+    assert.equal(store.stitchDetected(), false);
+  } finally {
+    await store.destroy();
+  }
+});
+
 test('links from taught marks wait in review, keep decisions, and survive text re-detection', async () => {
   const store = await MarkupStore.open('test', { persist: false });
   const link = (id: string, x: number, confidence = 0.9) => ({ id, pageIndex: 0, rect: { x, y: 0, w: 20, h: 20 }, label: '3/A-501', kind: 'detail' as const, detail: '3', targetPage: 1, targetRect: null, confidence });
