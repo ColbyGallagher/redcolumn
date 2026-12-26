@@ -1580,14 +1580,56 @@ describe('document uploads & PDF inspection (Postgres 17)', { skip: !DATABASE_UR
     assert.equal(await countOf('revisions'), 0);
   });
 
-  it('still lets a server admin upload to a project they are not a member of', async () => {
-    await createLocalUser(dbHandle.db, {
+  it('asks of a server admin the project role it asks of anyone, on every route that changes documents', async () => {
+    const jordan = await createLocalUser(dbHandle.db, {
       email: 'admin@harbour.example',
       name: 'Jordan Lee',
       password: 'fictional-password-77',
       role: 'admin',
     });
     const admin = await login(baseUrl, 'admin@harbour.example', 'fictional-password-77');
-    await newUpload(admin, buildPdfBytes([{ width: 612, height: 792 }]));
+    const pdf = buildPdfBytes([{ width: 612, height: 792 }]);
+
+    // A document by the project's own member, for new and edited revisions of it.
+    const first = await newUpload(cookie, pdf);
+    assert.equal((await uploadCall(cookie, 'PUT', `/${first}/chunks`, undefined, pdf)).status, 200);
+    const done = await uploadCall(cookie, 'POST', `/${first}/complete`);
+    assert.equal(done.status, 201);
+    const { documentId, revisionId } = (await done.json()) as { documentId: string; revisionId: string };
+    await server.jobRunner.drain();
+    const unfinished = await newUpload(cookie, pdf);
+    const revision = { documentId, revisionLabel: '2' };
+    const edited = { documentId, revisionLabel: '3', derivedFromRevisionId: revisionId };
+    const counts = async () => [await countOf('documents'), await countOf('revisions'), await countOf('document_uploads')];
+    const before = await counts();
+
+    // Off the project, the answer is the one anybody else off it gets.
+    const refused = async (res: Response) => {
+      assert.equal(res.status, 404);
+      assert.deepEqual(await res.json(), { error: 'project_not_found' });
+    };
+    for (const extra of [{}, revision, edited]) await refused(await uploadCall(admin, 'POST', '', uploadRequest(pdf, extra)));
+    await refused(await uploadCall(admin, 'PUT', `/${unfinished}/chunks`, undefined, pdf));
+    await refused(await uploadCall(admin, 'PATCH', `/${unfinished}/chunks`, undefined, pdf));
+    await refused(await uploadCall(admin, 'POST', `/${unfinished}/complete`));
+    await refused(await uploadCall(admin, 'DELETE', `/${unfinished}`));
+    assert.deepEqual(await counts(), before);
+
+    const join = (role: string) =>
+      dbHandle.pool.query(
+        `INSERT INTO project_members (project_id, user_id, role, state) VALUES ($1, $2, $3, 'active')
+         ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+        [projectId, jordan.id, role],
+      );
+    await join('viewer');
+    for (const extra of [{}, revision, edited]) {
+      assert.equal((await uploadCall(admin, 'POST', '', uploadRequest(pdf, extra))).status, 403);
+    }
+    await join('reviewer');
+    await newUpload(admin, pdf);
+    await newUpload(admin, pdf, revision);
+    assert.equal((await uploadCall(admin, 'POST', '', uploadRequest(pdf, edited))).status, 403);
+    await join('project_admin');
+    await newUpload(admin, pdf, edited);
   });
 });
