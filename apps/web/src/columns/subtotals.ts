@@ -151,7 +151,7 @@ export function subtotalText(cells: readonly { text: string; num: number | null 
 }
 
 /** List columns holding quantities that add up within one unit. */
-const QUANTITY_KEYS = new Set(['measurement', 'length', 'area', 'volume', 'wallArea', 'planLength', 'planArea']);
+const QUANTITY_KEYS = new Set(['measurement', 'length', 'area', 'volume', 'wallArea', 'count', 'planLength', 'planArea']);
 
 interface SubtotalColumn {
   key: string;

@@ -2,7 +2,7 @@ import { PDFArray, PDFBool, PDFContext, PDFDict, PDFDocument, PDFEmbeddedPage, P
 
 // pdf-lib does not export its literal dictionary type; recover it from a non-overloaded signature.
 type LiteralObject = NonNullable<Parameters<PDFContext['flateStream']>[1]>;
-import { areaLabelOf, areaUnitOf, DEFAULT_SCALE, expandArcs, formatScaleNumber, METERS_PER_UNIT, parseScaleText, scaleParts, volumeLabelOf, volumeUnitOf, type GeoRegion, type Scale } from '@nb/measure';
+import { areaUnitOf, DEFAULT_SCALE, expandArcs, formatScaleNumber, METERS_PER_UNIT, parseScaleText, scaleParts, volumeUnitOf, type GeoRegion, type Scale } from '@nb/measure';
 import { countMarkerOutline, flatten, hasDots, markupShape, strokeEnds, type PathCmd } from './geometry';
 import { COUNT_STYLE_FROM_PDF, COUNT_STYLE_TO_PDF, COUNT_SYMBOL_REF, countSymbolImageBox, countSymbolKey, type CountSymbol } from './countSymbol';
 import { connectorLabel } from './flowchart';
@@ -196,6 +196,20 @@ function richParagraph(line: string): string {
   return line ? `<p>${escapeXml(line.replace(/^ +/, (spaces) => ' '.repeat(spaces.length)))}</p>` : '<p />';
 }
 
+function paragraphOpenTag(m: Markup, pi: number): string {
+  const p = m.paragraphs?.[pi];
+  const pAlign = p?.textAlign ?? (m.style.textAlign && m.style.textAlign !== 'left' ? m.style.textAlign : undefined);
+  if (!p && !pAlign) return '<p>';
+  const size = m.style.fontSize ?? 12;
+  const css = [
+    ...(pAlign ? [`text-align:${pAlign}`] : []),
+    ...(p?.lineHeight ? [`line-height:${fmt(size * p.lineHeight)}pt`] : []),
+    ...(p?.indent ? [`margin-left:${fmt(p.indent)}pt`] : []),
+    ...(p?.firstIndent ? [`text-indent:${fmt(p.firstIndent)}pt`] : []),
+  ];
+  return css.length ? `<p style="${css.join('; ')}">` : '<p>';
+}
+
 /**
  * The text's paragraphs as rich text. Where parts of it are styled, each run that differs from
  * the markup's own style is a `<span style>`, as other PDF tools write mixed formatting.
@@ -203,11 +217,13 @@ function richParagraph(line: string): string {
 function richParagraphs(m: Markup): string[] {
   const text = m.text ?? '';
   const spans = spansOf(m);
-  if (!spans.length) return text.split('\n').map(richParagraph);
+  if (!spans.length) {
+    return text.split('\n').map((line, pi) => (line ? `${paragraphOpenTag(m, pi)}${escapeXml(line.replace(/^ +/, (spaces) => ' '.repeat(spaces.length)))}</p>` : '<p />'));
+  }
   const base = baseTextStyle(m);
   const runs = styleRuns(text, spans, base);
   let offset = 0;
-  return text.split('\n').map((line) => {
+  return text.split('\n').map((line, pi) => {
     const start = offset;
     offset += line.length + 1;
     if (!line) return '<p />';
@@ -226,10 +242,13 @@ function richParagraphs(m: Markup): string[] {
           ...(r.color.toLowerCase() !== base.color.toLowerCase() ? [`color:${r.color.toUpperCase()}`] : []),
           ...(r.size !== undefined ? [`font-size:${fmt(r.size)}pt`] : []),
           ...(r.font !== undefined ? [`font-family:'${escapeXml(cssFamilyName(r.font))}'`] : []),
+          ...(r.rise ? [`vertical-align:${fmt(r.rise)}pt`] : []),
+          ...(r.charSpacing ? [`letter-spacing:${fmt(r.charSpacing)}pt`] : []),
+          ...(r.wordSpacing ? [`word-spacing:${fmt(r.wordSpacing)}pt`] : []),
         ];
         return css.length ? `<span style="${css.join('; ')}">${t}</span>` : t;
       });
-    return `<p>${parts.join('')}</p>`;
+    return `${paragraphOpenTag(m, pi)}${parts.join('')}</p>`;
   });
 }
 
@@ -253,7 +272,7 @@ function richText(m: Markup): { DS: PDFHexString; RC: PDFHexString; NBTextMargin
   ].join('; ');
   // Revu reads a paragraph's alignment from its own style (it writes `<p style="text-align:center">`), not the body's.
   const align = s.textAlign && s.textAlign !== 'left' ? s.textAlign : null;
-  const paragraphs = richParagraphs(m).map((p) => (align ? p.replace(/^<p( \/)?>/, (_t, empty: string | undefined) => `<p style="text-align:${align}"${empty ?? ''}>`) : p));
+  const paragraphs = richParagraphs(m).map((p) => (align ? p.replace(/^<p \/>$/, `<p style="text-align:${align}" />`) : p));
   const rc = `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:APIVersion="Acrobat:11.0.0" xfa:spec="2.0.2" style="${escapeXml(ds)}">${paragraphs.join('')}</body>`;
   // The exact padding rides in a private key: the /DS margin cannot say less than 0, and other readers add a point to it.
   return { DS: pdfText(ds), RC: pdfText(rc), ...(s.textMargin !== undefined ? { NBTextMargin: s.textMargin } : {}) };
@@ -462,7 +481,7 @@ async function embedDataUrl(doc: PDFDocument, url: string): Promise<PDFImage | n
 
 /** PDF measurement dictionary (rectilinear) so other viewers can re-measure at the same scale. */
 function measureDict(scale: Scale): LiteralObject {
-  const format = (unit: string, factor: number) => ({ Type: 'NumberFormat', U: PDFString.of(unit), C: factor, D: 100 });
+  const format = (unit: string, factor: number, extra: LiteralObject = {}) => ({ Type: 'NumberFormat', U: PDFString.of(unit), C: factor, D: 100, ...extra, SS: PDFString.of('') });
   const unitsPerPoint = scale.metersPerPoint / METERS_PER_UNIT[scale.unit];
   const separateY = scale.yMetersPerPoint !== undefined && scale.yMetersPerPoint > 0 && Math.abs(scale.yMetersPerPoint / scale.metersPerPoint - 1) > 1e-9;
   return {
@@ -473,21 +492,46 @@ function measureDict(scale: Scale): LiteralObject {
     // A separate vertical scale: /Y gives the units per point up the page when it is not /X's.
     ...(separateY ? { Y: [format(scale.unit, scale.yMetersPerPoint! / METERS_PER_UNIT[scale.unit])] } : {}),
     D: [format(scale.unit, 1)],
-    A: [format(areaLabelOf(scale), (METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[areaUnitOf(scale)]) ** 2)],
-    V: [format(volumeLabelOf(scale), (METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[volumeUnitOf(scale)]) ** 3)],
-    T: [{ Type: 'NumberFormat', U: PDFHexString.fromText('°'), C: 1, D: 10 ** (scale.anglePrecision ?? 1) }],
+    A: [format(revuAreaUnit(scale), (METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[areaUnitOf(scale)]) ** 2, { FD: true })],
+    V: [format(revuVolumeUnit(scale), (METERS_PER_UNIT[scale.unit] / METERS_PER_UNIT[volumeUnitOf(scale)]) ** 3, { FD: true })],
+    T: [{ Type: 'NumberFormat', U: PDFString.of('\xB0'), C: 1, D: 10 ** (scale.anglePrecision ?? 1), FD: true, PS: PDFString.of(''), SS: PDFString.of('') }],
     // Bluebeam's own key, in every /Measure it writes: one point of paper in /X's unit. Without it
     // Revu does not take the page as scaled, asks for a scale, and recalculates our measurements.
     TargetUnitConversion: PAPER_POINT_M / METERS_PER_UNIT[scale.unit],
   };
 }
 
+/** Registers a /Measure dictionary as an indirect object, as Bluebeam Revu writes it. */
+function measureRef(doc: PDFDocument, scale: Scale): PDFRef {
+  return doc.context.register(doc.context.obj(measureDict(scale)));
+}
+
+/** A 16-letter uppercase identifier, the shape Bluebeam Revu uses for /NM on viewports. */
+function revuViewportId(): string {
+  const letters = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(letters, (n) => String.fromCharCode(65 + (n % 26))).join('');
+}
+
+/** Area unit wording as Bluebeam Revu writes /A /U ("sq mm", "sq m", "sf", ...). */
+function revuAreaUnit(scale: Scale): string {
+  const unit = areaUnitOf(scale);
+  if (scale.areaLabel?.unit === unit && !/[²³]/.test(scale.areaLabel.label)) return scale.areaLabel.label;
+  return unit === 'ft' ? 'sf' : unit === 'yd' ? 'sy' : `sq ${unit}`;
+}
+
+/** Volume unit wording as Bluebeam Revu writes /V /U ("cu mm", "cu m", "cf", ...). */
+function revuVolumeUnit(scale: Scale): string {
+  const unit = volumeUnitOf(scale);
+  if (scale.volumeLabel?.unit === unit && !/[²³]/.test(scale.volumeLabel.label)) return scale.volumeLabel.label;
+  return unit === 'ft' ? 'cf' : unit === 'yd' ? 'cy' : `cu ${unit}`;
+}
+
 /**
- * The scale as Revu writes /R: paper = real, with units ("1 mm = 100 mm", "1 cm = 1 m"). Revu reads
+ * The scale as Revu writes /R: paper = real, with units ("1 mm = 100 mm", "1 m = 200 m"). Revu reads
  * the page's scale from it; a label like "1:100" or "Calibrated" leaves the page unscaled there.
  * A label already in that form that still describes the scale in its unit (the imperial presets,
  * `1/4" = 1'-0"`) is kept; any other, such as `1 m = 100 m` left after the unit was reworded to mm,
- * is written afresh from the scale.
+ * is written afresh from the scale, matching /X's unit.
  */
 function revuScaleText(scale: Scale): string {
   if (scale.label.includes('=')) {
@@ -495,6 +539,11 @@ function revuScaleText(scale: Scale): string {
     if (read && read.unit === scale.unit && Math.abs(read.metersPerPoint / scale.metersPerPoint - 1) < 1e-6) return scale.label;
   }
   const p = scaleParts(scale);
+  if (p.realUnit !== scale.unit) {
+    if (p.paperUnit === p.realUnit) return `${formatScaleNumber(p.paper)} ${scale.unit} = ${formatScaleNumber(p.real)} ${scale.unit}`;
+    const real = (p.real * METERS_PER_UNIT[p.realUnit]) / METERS_PER_UNIT[scale.unit];
+    return `${formatScaleNumber(p.paper)} ${p.paperUnit} = ${formatScaleNumber(real)} ${scale.unit}`;
+  }
   return `${formatScaleNumber(p.paper)} ${p.paperUnit} = ${formatScaleNumber(p.real)} ${p.realUnit}`;
 }
 
@@ -890,15 +939,28 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
         if (!run.text) continue;
         const { font, name } = fontOf(run.bold, run.italic, run.font);
         const runSize = run.size ?? size;
-        const top = baseline - textBaselineOffset({ ...style, fontSize: runSize });
+        const y = baseline - (run.rise ?? 0);
+        const top = y - textBaselineOffset({ ...style, fontSize: runSize });
+        const sx = (run.scaleX ?? 100) / 100;
+        const tw = (sx !== 1 ? line.gap / sx : line.gap) + (run.wordSpacing ?? 0);
         const [r, g, bl] = rgb(run.color);
-        ops.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} rg`, 'BT', `/${name} ${fmt(runSize)} Tf`, `1 0 0 -1 ${fmt(run.x)} ${fmt(baseline)} Tm`, `${fmt(line.gap)} Tw`, `${font.encodeText(clean(font, run.text)).toString()} Tj`, 'ET');
+        ops.push(
+          `${fmt(r)} ${fmt(g)} ${fmt(bl)} rg`,
+          'BT',
+          `/${name} ${fmt(runSize)} Tf`,
+          `1 0 0 -1 ${fmt(run.x)} ${fmt(y)} Tm`,
+          `${fmt(run.charSpacing ?? 0)} Tc`,
+          `${fmt(tw)} Tw`,
+          `${fmt(run.scaleX ?? 100)} Tz`,
+          `${font.encodeText(clean(font, run.text)).toString()} Tj`,
+          'ET',
+        );
         if (/^\s*$/.test(run.text)) continue;
         if (run.underline) decorations.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} RG`, underlineOps(run.x, top + runSize * 0.98, run.width, runSize));
         if (run.strikethrough) decorations.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} RG`, underlineOps(run.x, top + runSize * 0.55, run.width, runSize));
       }
     }
-    ops.push('0 Tw', ...decorations);
+    ops.push('0 Tc 0 Tw 100 Tz', ...decorations);
     resources.Font = refs;
   } else if (isTextType(m.type) && m.text) {
     const font = ctx.fonts.get(standardFont(style, false))!;
@@ -1411,7 +1473,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       break;
     }
     case 'length':
-      specific = { Subtype: 'Line', L: flat(user.slice(0, 2)), LE: le, IT: 'LineDimension', Measure: measureDict(ctx.scale), MeasurementTypes: REVU_MEASUREMENT_TYPES.length!, ...revuCaption(m), ...leaderLength(m, matrix) };
+      specific = { Subtype: 'Line', L: flat(user.slice(0, 2)), LE: le, IT: 'LineDimension', Measure: measureRef(doc, ctx.scale), MeasurementTypes: REVU_MEASUREMENT_TYPES.length!, ...revuCaption(m), ...leaderLength(m, matrix) };
       break;
     case 'dimension':
       // Bluebeam's unscaled dimension is a line dimension without a /Measure.
@@ -1444,7 +1506,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       specific = {
         Subtype: 'PolyLine',
         Vertices: flat(curved(false)),
-        Measure: measureDict(ctx.scale),
+        Measure: measureRef(doc, ctx.scale),
         // Revu tells a polylength from a perimeter by its rise and drop.
         ...(m.type === 'polylength' ? { IT: 'PolyLineDimension', LE: le, RiseDrop: 0 } : { IT: 'PolyLineAngle' }),
         MeasurementTypes: REVU_MEASUREMENT_TYPES[m.type]!,
@@ -1461,7 +1523,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
         Subtype: 'Polygon',
         Vertices: flat(curved(true)),
         IT: m.type === 'volume' ? 'PolygonVolume' : 'PolygonDimension',
-        Measure: measureDict(ctx.scale),
+        Measure: measureRef(doc, ctx.scale),
         ...(REVU_MEASUREMENT_TYPES[m.type] ? { MeasurementTypes: REVU_MEASUREMENT_TYPES[m.type] } : {}),
         ...revuCaption(m),
         // Total turned off: no value ticked (128); Show Segment Values as its side lengths are.
@@ -1486,18 +1548,18 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       break;
     case 'diameter':
       // Other tools see the circle; ours come back as the measurement from NBData.
-      specific = { Subtype: 'Circle', RD: rd, Measure: measureDict(ctx.scale), IT: 'CircleDimension', MeasurementTypes: REVU_MEASUREMENT_TYPES.diameter!, ...revuCaption(m) };
+      specific = { Subtype: 'Circle', RD: rd, Measure: measureRef(doc, ctx.scale), IT: 'CircleDimension', MeasurementTypes: REVU_MEASUREMENT_TYPES.diameter!, ...revuCaption(m) };
       break;
     case 'radius': {
       // Bluebeam's radius is a three-vertex polygon: a point on the circle, the centre, the arc's end
       // (the same point again for a whole circle). Its handles sit on those, not on a box.
       const [centre, edge, end] = user as [Point, Point, Point | undefined];
       const arcEnd = end ?? edge;
-      specific = { Subtype: 'Polygon', Vertices: flat([edge, centre, arcEnd]), IT: 'PolygonRadius', Measure: measureDict(ctx.scale), MeasurementTypes: REVU_MEASUREMENT_TYPES.radius!, ...revuCaption(m) };
+      specific = { Subtype: 'Polygon', Vertices: flat([edge, centre, arcEnd]), IT: 'PolygonRadius', Measure: measureRef(doc, ctx.scale), MeasurementTypes: REVU_MEASUREMENT_TYPES.radius!, ...revuCaption(m) };
       break;
     }
     case 'arcLength':
-      specific = { Subtype: 'PolyLine', Vertices: flat(arcPoints(m.points).map((p) => apply(matrix, p))), IT: 'PolyLineDimension', Measure: measureDict(ctx.scale), LE: le };
+      specific = { Subtype: 'PolyLine', Vertices: flat(arcPoints(m.points).map((p) => apply(matrix, p))), IT: 'PolyLineDimension', Measure: measureRef(doc, ctx.scale), LE: le };
       break;
     case 'count': {
       // Bluebeam's count is one polygon per item, drawn as its marker (the caller writes the rest and groups them).
@@ -2508,12 +2570,16 @@ function writeViewports(doc: PDFDocument, page: PDFPage, pageIndex: number, scal
       viewports.every((v) => current.viewports.some((c) => sameScale(c.scale, v.scale) && near(c.rect.x, v.rect.x) && near(c.rect.y, v.rect.y) && near(c.rect.w, v.rect.w) && near(c.rect.h, v.rect.h)));
     if (same && !geoRegions) return;
   } else if (!scale && !viewports.length && !geo.length) return;
+  // Bluebeam writes the page-scale viewport's BBox from (0, 0) in the displayed orientation
+  // (width/height swapped on 90°/270° rotated pages, and origin-normalised on non-zero CropBox
+  // pages such as Revit exports), with /VP, each /Viewport and its /Measure as indirect objects and /NM.
+  const pageBox = turned ? [0, 0, crop.height, crop.width] : [0, 0, crop.width, crop.height];
   const entries = [
-    ...(scale ? [doc.context.obj({ Type: 'Viewport', BBox: [crop.x, crop.y, crop.x + crop.width, crop.y + crop.height], Measure: measureDict(scale) })] : []),
-    ...viewports.map((v) => doc.context.obj({ Type: 'Viewport', BBox: userRect(matrix, v.rect), Name: pdfText(v.name), Measure: measureDict(v.scale) })),
+    ...(scale ? [doc.context.register(doc.context.obj({ Type: 'Viewport', BBox: pageBox, Measure: measureRef(doc, scale), NM: PDFString.of(revuViewportId()) }))] : []),
+    ...viewports.map((v) => doc.context.register(doc.context.obj({ Type: 'Viewport', BBox: userRect(matrix, v.rect), Name: pdfText(v.name), Measure: measureRef(doc, v.scale), NM: PDFString.of(revuViewportId()) }))),
     ...geo,
   ];
-  if (entries.length) page.node.set(PDFName.of('VP'), doc.context.obj(entries));
+  if (entries.length) page.node.set(PDFName.of('VP'), doc.context.register(doc.context.obj(entries)));
   else page.node.delete(PDFName.of('VP'));
 }
 

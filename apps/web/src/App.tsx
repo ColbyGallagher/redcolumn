@@ -3,15 +3,15 @@ import { keyed } from './i18n/keyed';
 import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
-import { desktopServerConnection, loadDesktopServerConfig, onDesktopServerChanged, unlessServerChanged, type ServerSelection } from './connect/desktopServer';
+import { desktopServerConnection, loadDesktopServerConfig, notifyDesktopServerChanged, onDesktopServerChanged, unlessServerChanged, type ServerSelection } from './connect/desktopServer';
 import { serverAddress } from './connect/serverAddress';
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
 import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
-import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
-import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
+import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STATUSES, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type PagePlan, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
+import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type LengthUnit, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
@@ -88,7 +88,17 @@ import { itemQuantities, rollup } from './assemblies/quantities';
 import { MarkupSummaryDialog, type SummaryExportRequest } from './components/ExportDialog';
 import { lazyComponent } from './components/lazyComponent';
 import type { Category as PrefCategory } from './components/PreferencesDialog';
-import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits } from './settings/settings';
+import { settings, systemOf, useSettings, withDefaultUnits, type UnitSystem } from './settings/settings';
+import {
+  applyMeasureOverride,
+  quantityPrecisionValue,
+  quantityUnitOf,
+  scaleWithPrecision,
+  scaleWithQuantityUnit,
+  scaleWithUnitSystem,
+  type MeasureQuantity,
+  type MeasureUnitOverride,
+} from './measure/measureUnits';
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
@@ -293,7 +303,7 @@ import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
 import { titlesFromRegion } from './sheets/titleRegion';
-import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
+import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, remapText, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
 import { InstallDialog } from './components/InstallDialog';
@@ -302,7 +312,9 @@ import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
 import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, sameFile, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
 import { nameApartFrom } from './storage/exportName';
-import { desktop, type UpdateState } from './desktop/host';
+import { desktop, type DesktopJoinView, type UpdateState } from './desktop/host';
+import { joinChanged, onJoinRequested } from './connect/joinRequest';
+import { watchOnlyCopy } from './review/onlyCopy';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
 import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
@@ -334,6 +346,7 @@ import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink
 /** Dialogs whose code loads the first time they open, keeping them out of the start-up bundle. */
 const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
 const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
+const JoinDialog = lazyComponent(() => import('./connect/JoinDialog').then((m) => m.JoinDialog));
 const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
 const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog').then((m) => m.SheetSyncDialog));
 const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').then((m) => m.ColumnsDialog));
@@ -1150,13 +1163,17 @@ export function App() {
           if (live) setAppConfig(LOCAL_MODE_CONFIG);
           return;
         }
-        const server = serverAddress(origin, servers.find((s) => s.origin === origin)?.hostId, desktopServers);
+        const listed = servers.find((s) => s.origin === origin);
+        const server = serverAddress(origin, listed?.hostId, desktopServers);
         serverWorkspace.configureDesktopServer(desktopServerConnection(server, desktopServers));
         // A slow server's answer must not undo a later choice of another.
         const cfg = await unlessServerChanged(serverWorkspace, () => loadDesktopServerConfig(server));
         if (!cfg) return;
-        if (live) setAppConfig(cfg);
+        // Offline, a hosted server is still called what it was last called.
+        if (live) setAppConfig(cfg.name || !listed?.name ? cfg : { ...cfg, name: listed.name });
         void serverWorkspace.check();
+        // Only the main process stores anything about it, from what it reads itself.
+        if (listed?.hostId && cfg.version) void desktopServers.identify(server.storageKey).catch(() => undefined);
       };
       void desktopServers.list().then(applyDesktopServer);
       const unsubscribe = onDesktopServerChanged((state) => void applyDesktopServer(state));
@@ -1267,6 +1284,10 @@ export function App() {
   const [measureDefaults, setMeasureDefaults] = useState<MeasureDefaults>({ subject: '', label: '' });
   const measureDefaultsRef = useRef(measureDefaults);
   measureDefaultsRef.current = measureDefaults;
+  /** Tool-level unit/precision override for new measurements drawn while a measure tool is active (null: page default). */
+  const [measureUnitOverride, setMeasureUnitOverride] = useState<MeasureUnitOverride | null>(null);
+  const measureUnitOverrideRef = useRef(measureUnitOverride);
+  measureUnitOverrideRef.current = measureUnitOverride;
   // The side panels' open state and tab are remembered between sessions, separately for PDF and 3D modes.
   const readSavedPanel = (side: DockSide, keyPrefix = 'nb.panel') => {
     try {
@@ -1687,6 +1708,33 @@ export function App() {
   /** The current Tool Library tool runner and whether it may run, for the Quick Tools keys. */
   const useToolItemRef = useRef<(item: ToolChestItem) => void>(() => {});
   const [prefsOpen, setPrefsOpen] = useState(false);
+  /** The Join a Shared Workspace dialog, while it is up (desktop only). */
+  const [joinView, setJoinView] = useState<DesktopJoinView | null>(null);
+  const openJoin = useCallback(() => {
+    void desktop()
+      ?.join?.state()
+      .then((view) => {
+        setPrefsOpen(false);
+        setJoinView(view);
+      });
+  }, []);
+  useEffect(() => {
+    const join = desktop()?.join;
+    if (!join) return;
+    let live = true;
+    // A link opened while the app runs; one that started it is waiting to be asked for.
+    const stopLinks = join.onChange((view) => setJoinView(view.step === 'none' ? null : view));
+    const stopRequests = onJoinRequested(openJoin);
+    void join.state().then((view) => {
+      if (live && view.step !== 'none') setJoinView(view);
+    });
+    return () => {
+      live = false;
+      stopLinks();
+      stopRequests();
+    };
+  }, [openJoin]);
+  useEffect(() => joinChanged(), [joinView]);
   const [prefsCategory, setPrefsCategory] = useState<{ category: PrefCategory; tab?: string; query?: string } | undefined>();
   useEffect(() => {
     const open = () => {
@@ -1962,6 +2010,13 @@ export function App() {
         // The assembly chosen in one document is not one of another's.
         const d = measureDefaultsRef.current;
         return d.assemblyId && !front()?.store.assemblies().some((a) => a.id === d.assemblyId) ? { ...d, assemblyId: undefined } : d;
+      },
+      measureScale: (pageIndex, anchor) => {
+        const override = measureUnitOverrideRef.current;
+        const store = front()?.store;
+        if (!override || !store) return undefined;
+        const base = anchor ? store.scaleAt(pageIndex, anchor) : store.scaleFor(pageIndex);
+        return applyMeasureOverride(base, override);
       },
       manualQuantity: () => {
         const p = manualPendingRef.current;
@@ -3061,8 +3116,15 @@ export function App() {
     }
   }, [tabsA, tabsB, open, openB, activePane]);
 
+  /** Document opened by a pure page reorder: its pages' contents did not change, so skip re-analysis. */
+  const skipAnalyseDoc = useRef<PdfDocument | null>(null);
   useEffect(() => {
-    if (open) void analyseDocument(open);
+    if (!open) return;
+    if (skipAnalyseDoc.current === open.doc) {
+      skipAnalyseDoc.current = null;
+      return;
+    }
+    void analyseDocument(open);
   }, [open, analyseDocument]);
 
   // Keep an open stitched view in step with re-stitching.
@@ -3134,7 +3196,15 @@ export function App() {
    * `label` in the Undo History (a Live Session's shared file is not undone here).
    */
   const swapDocument = useCallback(
-    async (cur: OpenFile, intoB: boolean, edited: ArrayBuffer, remap?: (file: StoredFile) => void, pageFor: (was: number) => number = (was) => was, label = 'Change document') => {
+    async (
+      cur: OpenFile,
+      intoB: boolean,
+      edited: ArrayBuffer,
+      remap?: (file: StoredFile) => void,
+      pageFor: (was: number) => number = (was) => was,
+      label = 'Change document',
+      opts?: { textPlan?: PagePlan; skipAnalyse?: boolean },
+    ) => {
       const pane: Pane = intoB ? 'b' : 'a';
       if (!ctl || !ctlOf(pane)) return;
       // Before anything is written: a server document's file must never be changed or copied here.
@@ -3155,10 +3225,12 @@ export function App() {
         holdFor(cur.store, [file.hash]);
         cur.store.fileStep(label, cur.file.hash, file.hash, () => remap?.(file));
       }
-      forgetText(cur.file.id);
+      if (opts?.textPlan) remapText(cur.file.id, opts.textPlan);
+      else forgetText(cur.file.id);
 
       // Both writes above have finished with `edited`, so the engine can take it.
       const doc = await ctl.engine.open(edited);
+      if (opts?.skipAnalyse) skipAnalyseDoc.current = doc;
       await reopenInPane(cur, pane, { file, doc, store: cur.store }, pageFor);
       void refreshLibrary();
     },
@@ -3258,7 +3330,8 @@ export function App() {
         setError(msg('Pages of a Live Session document cannot be changed: everyone in the session shares the same file.'));
         return;
       }
-      const job = startJob(`Pages · ${cur.file.name}`, PAGES_JOB);
+      const isMoveOnly = ops.length > 0 && ops.every((op) => op.type === 'move');
+      const job = startJob(`Pages · ${cur.file.name}`, isMoveOnly ? { ...PAGES_JOB, shown: false } : PAGES_JOB);
       try {
         const oldSizes = cur.doc.pages.map((p) => ({ width: p.width, height: p.height }));
         // Page counts of inserted documents, needed to work out the new page numbering.
@@ -3281,6 +3354,7 @@ export function App() {
           },
           (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
+          isMoveOnly ? { textPlan: plan, skipAnalyse: true } : undefined,
         );
         // Inserted pages have no sheet information yet, and links to and from them are new; the tab now holds the new file.
         if (ops.some((op) => op.type === 'insert')) void detectSheetsOffline(openRefOf(intoB ? 'b' : 'a').current);
@@ -4493,10 +4567,15 @@ export function App() {
                 return t;
               };
               if (command.format === 'csv') {
-                const lines = rowsToCsv(rows, cols, true).split('\r\n');
-                const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-                if (!csv.length) csv.push(`File,${lines[0]}`);
-                for (const line of lines.slice(1)) csv.push(`${cell(cur.file.name)},${line}`);
+                // Prepend File as a real column rather than splitting serialized CSV on \r\n (which breaks multiline comments).
+                const fileCols = [{ key: '__file', label: msg('File'), defaultWidth: 160 }, ...cols];
+                const fileRows = rows.map((r) => ({ ...r, cells: { ...r.cells, __file: { text: cur.file.name, num: null } } }));
+                const built = rowsToCsv(fileRows, fileCols, true);
+                if (!csv.length) csv.push(built);
+                else {
+                  const firstBreak = built.indexOf('\r\n');
+                  if (firstBreak >= 0) csv.push(built.slice(firstBreak + 2));
+                }
               } else if (command.format === 'xml') {
                 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
                 xml.push(`  <File name="${esc(cur.file.name)}" pages="${cur.doc.pages.length}">`);
@@ -5512,6 +5591,13 @@ export function App() {
     const offs = [...stores.map((t) => t.store.subscribe(report)), ...sessions.map((s) => s.subscribe(report))];
     return () => offs.forEach((off) => off());
   }, [tabsA, tabsB, savedTick, sessions]);
+  // The desktop app can also load the window again, which would lose changes held only in it.
+  useEffect(() => {
+    const host = desktop();
+    if (!host?.setHoldsOnlyCopy) return;
+    const docs = pdfTabs([...tabsA, ...tabsB]).flatMap((t) => (isReviewDocument(t.store) ? [t.store] : []));
+    return watchOnlyCopy(docs, heldDocuments, (on) => host.setHoldsOnlyCopy!(on));
+  }, [tabsA, tabsB]);
   // In a browser, leaving or refreshing the page while documents have unsaved changes asks first
   // (the browser shows its own Leave / Reload site? prompt). The desktop app asks above instead.
   useEffect(() => {
@@ -10272,6 +10358,7 @@ export function App() {
       setPrefsCategory(undefined);
       setPrefsOpen(true);
     },
+    joinWorkspace: openJoin,
     manageProfiles: () => setProfilesOpen(true),
     migrateRevu: () => setRevuMigrationOpen(true),
     shortcuts: () => setShortcutsOpen(true),
@@ -12452,36 +12539,106 @@ export function App() {
           textMarkupStyle: selectedText?.type === 'table' && toolsState.tableCells?.id === selectedText.id ? (activeTools?.selectedCellStyle() ?? selectedText.style) : selectedText?.style,
           enabled: !!activeOpen && !activeReadOnly,
           pageScale: activeOpen?.store.scaleFor(pageIndex) ?? null,
-          // Units & Scale shows while measuring: a measure tool is active, or measurements are selected.
-          unitsScale:
-            activeOpen && hasFacet(activeOpen.store, 'setup') && (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool) || selectedMarkups.some((m) => isMeasureKind(m.type)))
-              ? {
-                  scale: scales[pageIndex] ?? null,
-                  disabled: activeReadOnly,
-                  // The area or volume tool, or only area (or only volume) measurements selected: the group offers that unit.
-                  quantity: ((): 'length' | 'area' | 'volume' => {
-                    if (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool)) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
-                    const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
-                    const [only] = kinds;
-                    return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
-                  })(),
-                  onPreset: (scale) => activeOpen.store.setScale([pageIndex], withDefaultUnits(scale)),
-                  onCustom: () => {
-                    setCustomScalePage(pageIndex);
-                    setCustomScalePane(paneB ? 'b' : 'a');
-                  },
-                  onUnitsChanged: () => {
-                    const current = scales[pageIndex];
-                    if (current) activeOpen.store.setScale([pageIndex], scaleInDefaultUnits(current));
-                  },
-                  onPrecision: (feetInches, precision) => {
-                    const current = scales[pageIndex];
-                    if (!current) return;
-                    const fi = feetInches && (current.unit === 'ft' || current.unit === 'in');
-                    activeOpen.store.setScale([pageIndex], { ...current, feetInches: fi, precision });
-                  },
+          // Markup Format › Units: overrides units/precision for the selected measurement(s), or for new
+          // measurements while a measure tool is active, without changing other measurements or the page scale.
+          unitsScale: (() => {
+            if (!activeOpen || !hasFacet(activeOpen.store, 'setup')) return null;
+            const measureToolActive = MEASURE_TOOLS.some((t) => t.tool === toolsState.tool);
+            const scalableSelected = selectedMarkups.filter((m) => isMeasureKind(m.type) && m.type !== 'count' && m.type !== 'angle' && m.type !== 'manual');
+            const hasSelectedMeasure = selectedMarkups.some((m) => isMeasureKind(m.type));
+            if (!measureToolActive && !hasSelectedMeasure) return null;
+
+            const pageScale = activeOpen.store.scaleFor(pageIndex);
+            const quantity: MeasureQuantity = (() => {
+              if (measureToolActive) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
+              const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
+              const [only] = kinds;
+              return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
+            })();
+
+            if (scalableSelected.length > 0) {
+              const canEditAll = !activeReadOnly && scalableSelected.every((m) => !m.locked && activeOpen.store.mayEdit(m));
+              const targetScales = scalableSelected.map((m) => activeOpen.store.scaleOf(m));
+              const systems = new Set(targetScales.map((s) => systemOf(s.unit)));
+              const unitSystem: UnitSystem | null = systems.size === 1 ? [...systems][0]! : null;
+              const unitValues = new Set<LengthUnit | 'default'>(
+                scalableSelected.map((m, i) => (m.measureScale ? quantityUnitOf(targetScales[i]!, quantity) : 'default')),
+              );
+              const unitValue: LengthUnit | 'default' | null = unitValues.size === 1 ? [...unitValues][0]! : null;
+              const precisions = new Set(targetScales.map((s) => quantityPrecisionValue(s, quantity)));
+              const precision: string | null = precisions.size === 1 ? [...precisions][0]! : null;
+              const fracOk = quantity === 'length' && targetScales.every((s) => s.unit === 'ft' || s.unit === 'in');
+              const updateSelected = (transform: (current: Scale) => Scale | undefined) => {
+                activeOpen.store.checkpoint();
+                activeOpen.store.batch(() => {
+                  for (const m of scalableSelected) {
+                    activeOpen.store.update(m.id, { measureScale: transform(activeOpen.store.scaleOf(m)) });
+                  }
+                });
+              };
+              return {
+                scale: targetScales[0]!,
+                pageScale,
+                disabled: !canEditAll,
+                quantity,
+                unitSystem,
+                unitValue,
+                precision,
+                fracOk,
+                onUnitSystem: (sys) => updateSelected((current) => scaleWithUnitSystem(current, sys)),
+                onUnit: (unit) => updateSelected((current) => (unit === 'default' ? undefined : scaleWithQuantityUnit(current, quantity, unit))),
+                onPrecision: (feetInches, prec) => updateSelected((current) => scaleWithPrecision(current, quantity, feetInches, prec)),
+              };
+            }
+
+            const effective = applyMeasureOverride(pageScale, measureUnitOverride) ?? pageScale;
+            const unitSystem = systemOf(effective.unit);
+            const unitValue: LengthUnit | 'default' = measureUnitOverride ? quantityUnitOf(effective, quantity) : 'default';
+            const precision = quantityPrecisionValue(effective, quantity);
+            const fracOk = quantity === 'length' && (effective.unit === 'ft' || effective.unit === 'in');
+            return {
+              scale: effective,
+              pageScale,
+              disabled: activeReadOnly || (!measureToolActive && scalableSelected.length === 0),
+              quantity,
+              unitSystem,
+              unitValue,
+              precision,
+              fracOk,
+              onUnitSystem: (sys) => setMeasureUnitOverride({ unitSystem: sys }),
+              onUnit: (unit) => {
+                if (unit === 'default') {
+                  setMeasureUnitOverride(null);
+                  return;
                 }
-              : null,
+                setMeasureUnitOverride((prev) => {
+                  const next: MeasureUnitOverride = { ...(prev ?? {}) };
+                  if (quantity === 'area') next.areaUnit = unit;
+                  else if (quantity === 'volume') next.volumeUnit = unit;
+                  else {
+                    next.unit = unit;
+                    if (next.feetInches && unit !== 'ft' && unit !== 'in') {
+                      next.feetInches = false;
+                      delete next.precision;
+                    }
+                  }
+                  return next;
+                });
+              },
+              onPrecision: (feetInches, prec) => {
+                setMeasureUnitOverride((prev) => {
+                  const next: MeasureUnitOverride = { ...(prev ?? {}) };
+                  if (quantity === 'area') next.areaPrecision = prec;
+                  else if (quantity === 'volume') next.volumePrecision = prec;
+                  else {
+                    next.feetInches = feetInches && (effective.unit === 'ft' || effective.unit === 'in');
+                    next.precision = prec;
+                  }
+                  return next;
+                });
+              },
+            };
+          })(),
           visibleTools: toolsFor(activeOpen?.store, ws.toolbarTools, [...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool)),
           author,
           onPlaceStamp: (s) => placeStamp(s),
@@ -14529,6 +14686,28 @@ export function App() {
       )}
       {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
+      {joinView && desktop()?.join && (
+        <JoinDialog
+          bridge={desktop()!.join!}
+          view={joinView}
+          onView={setJoinView}
+          onClose={() => setJoinView(null)}
+          onJoined={async (joined) => {
+            const bridge = desktop()!;
+            notifyDesktopServerChanged(await bridge.servers!.list());
+            await serverWorkspace.check();
+            const userId = serverWorkspace.userId;
+            if (!userId || serverWorkspace.storageKey !== joined.server) return false;
+            setJoinView(null);
+            await bridge.join!.cancel();
+            updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+            showPanel('projects');
+            if (joined.projectId) serverWorkspace.showNewProject(userId, joined.projectId);
+            else serverWorkspace.showView(OVERVIEW);
+            return true;
+          }}
+        />
+      )}
       {profilesOpen && (
         <ProfilesDialog
           documentColumns={activeOpen ? columnSet : null}

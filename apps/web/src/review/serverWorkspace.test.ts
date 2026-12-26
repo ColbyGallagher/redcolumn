@@ -616,7 +616,7 @@ test('work begun for one person sends nothing unless they are the one signed in'
 /** An upload the test finishes or fails by hand. */
 function handUpload() {
   const calls: { options: UploadOptions; done: () => void; fail: (err: unknown) => void }[] = [];
-  const upload: typeof uploadPdf = (_projectId, _file, options = {}) =>
+  const upload: typeof uploadPdf = (_projectId, _file, options) =>
     new Promise((resolve, reject) => {
       calls.push({ options, done: () => resolve({ documentId: 'd2', revisionId: 'r1' }), fail: reject });
     });
