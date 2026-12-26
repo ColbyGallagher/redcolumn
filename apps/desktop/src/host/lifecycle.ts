@@ -124,8 +124,8 @@ export interface SessionEndOptions {
  */
 export function createSessionEnd(options: SessionEndOptions) {
   let gone = false;
-  /** A called-off shutdown's start of hosting, until it is done. */
-  let owed: { asked: number } | null = null;
+  /** A called-off shutdown's start of hosting, until it is done. `started`: it is under way. */
+  let owed: { asked: number; started: boolean } | null = null;
   let wait: { asked: number; was: boolean; timer: ReturnType<typeof setTimeout> } | undefined;
   // Anyone at the app asking something of hosting shows that the session is carrying on.
   const waiting = () => wait !== undefined && options.asks() === wait.asked;
@@ -134,11 +134,13 @@ export function createSessionEnd(options: SessionEndOptions) {
     const { asked, was } = wait!;
     wait = undefined;
     if (!was || options.asks() !== asked) return options.over?.();
-    const mine = (owed = { asked });
+    const mine: NonNullable<typeof owed> = { asked, started: false };
+    owed = mine;
     void stopped
       .then(() => {
         // Looked at again: the stop may have taken until now, and Windows may have asked again.
         if (owed !== mine || options.asks() !== mine.asked) return undefined;
+        mine.started = true;
         const started = options.start();
         // Our own start is counted, and is not someone else's last word.
         mine.asked = options.asks();
@@ -163,10 +165,12 @@ export function createSessionEnd(options: SessionEndOptions) {
       const hosting = options.hosting();
       // Asked again before a called-off shutdown was made good: that start is still owed.
       const carried = owed !== null && options.asks() === owed.asked;
+      // A start that is still reading its settings does not count as hosting yet, but soon would.
+      const starting = carried && owed!.started;
       owed = null;
       const was = hosting || carried;
       // With the earlier stop perhaps still under way, it is that one the next start waits for.
-      if (hosting) stopped = options.stop().catch(() => undefined);
+      if (hosting || starting) stopped = options.stop().catch(() => undefined);
       else if (!carried) stopped = Promise.resolve();
       // Counted after the stop above, which is our own.
       wait = { asked: options.asks(), was, timer: setTimeout(calledOff, options.limitMs ?? SESSION_RESUME_MS) };
