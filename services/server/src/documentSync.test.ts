@@ -470,6 +470,112 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     for (const v of [sender, other]) v.ws.close();
   });
 
+  /** A firm on the project, with these people in it. Nothing in the product assigns firms yet. */
+  async function firm(fixture: DocumentFixture, ...people: Person[]): Promise<string> {
+    const id = randomUUID();
+    await dbHandle.pool.query('INSERT INTO parties (id, project_id, name, contract_role) VALUES ($1, $2, $3, $4)', [id, fixture.projectId, `Firm ${id.slice(0, 4)}`, 'consultant']);
+    for (const who of people) await moveToFirm(fixture, who, id);
+    return id;
+  }
+  const moveToFirm = (fixture: DocumentFixture, who: Person, partyId: string) =>
+    dbHandle.pool.query('UPDATE project_members SET party_id = $1 WHERE project_id = $2 AND user_id = $3', [partyId, fixture.projectId, who.user.id]);
+  const sideKeeps = (laneId: string, mode: 'open' | 'separated') =>
+    dbHandle.pool.query('UPDATE lanes SET party_visibility_mode = $1 WHERE id = $2', [mode, laneId]);
+  const maySeeWork = (laneId: string, viewer: string, owner: string) =>
+    dbHandle.pool.query('INSERT INTO party_visibility (lane_id, viewer_party_id, owner_party_id) VALUES ($1, $2, $3)', [laneId, viewer, owner]);
+
+  type Viewer = Awaited<ReturnType<typeof rawViewer>>;
+  /** Who `viewer` was last told is here. */
+  const listed = (viewer: Viewer) => (viewer.inbox.frames.filter((f) => f.type === 'presence').at(-1)!.users as PresenceUser[]).map((u) => u.connectionId).sort();
+  const ids = (...viewers: Viewer[]) => viewers.map((v) => v.welcome.connectionId as string).sort();
+  /** Each points once, and then who received whose. */
+  async function seenBy(viewers: Record<string, Viewer>): Promise<Record<string, string[]>> {
+    for (const v of Object.values(viewers)) v.inbox.frames.splice(0, v.inbox.frames.length, ...v.inbox.frames.filter((f) => f.type !== 'pointers'));
+    for (const v of Object.values(viewers)) v.point({ pageIndex: 0, x: 1, y: 1 });
+    await pause(300);
+    const nameOf = new Map(Object.entries(viewers).map(([name, v]) => [v.welcome.connectionId, name]));
+    return Object.fromEntries(Object.entries(viewers).map(([name, v]) => [name, [...new Set(v.moves().map((m) => nameOf.get(m.connectionId)!))].sort()]));
+  }
+
+  it('shows neither presence nor pointers across firms that a side keeps apart', async () => {
+    const { ada, ben, fixture } = await team();
+    const cy = await person('Cy Colleague');
+    const lee = await person('Lee Lead');
+    const noa = await person('Noa Nofirm');
+    for (const who of [cy, lee, noa]) await addMember(dbHandle.db, fixture, who.user.id, 'reviewer');
+    await firm(fixture, ada);
+    const bens = await firm(fixture, ben, cy);
+    const lead = await firm(fixture, lee);
+    await sideKeeps(fixture.laneId, 'separated');
+    for (const other of [ada, ben]) {
+      const theirs = (await dbHandle.pool.query('SELECT party_id FROM project_members WHERE user_id = $1', [other.user.id])).rows[0].party_id as string;
+      await maySeeWork(fixture.laneId, lead, theirs);
+      await maySeeWork(fixture.laneId, theirs, lead);
+    }
+    assert.ok(bens);
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    const c = await rawViewer(cy, fixture, ['pointers']);
+    const l = await rawViewer(lee, fixture, ['pointers']);
+    const n = await rawViewer(noa, fixture, ['pointers']);
+    await pause(100);
+
+    assert.deepEqual(listed(a), ids(a, l));
+    assert.deepEqual(listed(b), ids(b, c, l));
+    assert.deepEqual(listed(l), ids(a, b, c, l));
+    assert.deepEqual(listed(n), ids(n));
+    assert.deepEqual(await seenBy({ a, b, c, l, n }), { a: ['l'], b: ['c', 'l'], c: ['b', 'l'], l: ['a', 'b', 'c'], n: [] });
+    for (const v of [a, b, c, l, n]) v.ws.close();
+  });
+
+  it('follows a firm change and a side coming to keep its firms apart', async () => {
+    const { ada, ben, fixture } = await team();
+    const adas = await firm(fixture, ada);
+    await firm(fixture, ben);
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    a.point({ pageIndex: 0, x: 1, y: 1 });
+    await waitFor(() => b.moves().length === 1, 'Ben to see Ada on an open side');
+
+    await sideKeeps(fixture.laneId, 'separated');
+    await server.ws.revalidateAccess();
+    await waitFor(() => b.moves().at(-1)?.at === null, 'Ben to be told Ada’s pointer is gone');
+    await waitFor(() => listed(b).length === 1 && listed(a).length === 1, 'the lists to part');
+    assert.deepEqual(await seenBy({ a, b }), { a: [], b: [] });
+
+    await moveToFirm(fixture, ben, adas);
+    await server.ws.revalidateAccess();
+    await waitFor(() => listed(a).length === 2 && listed(b).length === 2, 'the lists to meet');
+    assert.deepEqual(await seenBy({ a, b }), { a: ['b'], b: ['a'] });
+    for (const v of [a, b]) v.ws.close();
+  });
+
+  it('takes someone moved to another side from the first and shows them to the second', async () => {
+    const { ada, ben, fixture } = await team();
+    const cy = await person('Cy Checker');
+    await addMember(dbHandle.db, fixture, cy.user.id, 'reviewer');
+    const checkers = randomUUID();
+    await dbHandle.pool.query('INSERT INTO lanes (id, project_id, scope_id, name, position) VALUES ($1, $2, $3, $4, 1)', [checkers, fixture.projectId, fixture.scopeId, 'Checkers']);
+    const toCheckers = (who: Person) => dbHandle.pool.query('UPDATE lane_members SET lane_id = $1 WHERE subject_id = $2', [checkers, who.user.id]);
+    await toCheckers(cy);
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    const c = await rawViewer(cy, fixture, ['pointers']);
+    b.point({ pageIndex: 0, x: 1, y: 1 });
+    await waitFor(() => a.moves().length === 1, 'Ada to see Ben');
+
+    await toCheckers(ben);
+    await server.ws.revalidateAccess();
+    await waitFor(() => a.moves().at(-1)?.at === null, 'Ada to be told Ben’s pointer is gone');
+    assert.deepEqual(a.moves().at(-1), { connectionId: b.welcome.connectionId, at: null });
+    await waitFor(() => listed(a).length === 1 && listed(c).length === 2, 'the lists to change');
+    assert.deepEqual(listed(a), ids(a));
+    assert.deepEqual(listed(b), ids(b, c));
+    assert.deepEqual(listed(c), ids(b, c));
+    assert.deepEqual(await seenBy({ a, b, c }), { a: [], b: ['c'], c: ['b'] });
+    for (const v of [a, b, c]) v.ws.close();
+  });
+
   it('passes no pointer to or from a member who was removed', async () => {
     const { ada, ben, fixture } = await team();
     const a = await rawViewer(ada, fixture, ['pointers']);

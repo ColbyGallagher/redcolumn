@@ -4,7 +4,7 @@ import type { Kysely } from 'kysely';
 import type pg from 'pg';
 import type { Logger } from 'pino';
 import type { Broadcaster } from './broadcaster.ts';
-import { resolveDocumentAccess, statusRules, type DocumentAccess } from './documentAccess.ts';
+import { maySee, resolveDocumentAccess, sameSight, statusRules, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
 import type { OpPipeline, PipelineRejection } from './pipeline.ts';
 import { Allowance, parsePointer, PointerOutbox, PointerThrottle } from './pointerRelay.ts';
@@ -162,14 +162,14 @@ export class SyncHub {
     this.announcePresence(sub.streamId);
   }
 
-  /** Tells everyone on a stream who else has it open. People see only those in their own lane. @internal */
+  /** Tells everyone on a stream who else has it open, as far as each may see them (`maySee`). @internal */
   announcePresence(streamId: string): void {
     const set = this.watchers.get(streamId);
     if (!set) return;
     for (const [viewer, { connection }] of set) {
       const users: PresenceUser[] = [];
       for (const [other, { connection: otherConnection }] of set) {
-        if (other.access.laneId !== viewer.access.laneId) continue;
+        if (!maySee(viewer.access, other.access)) continue;
         users.push({
           connectionId: otherConnection.id,
           userId: otherConnection.user.id,
@@ -189,10 +189,31 @@ export class SyncHub {
     const set = this.watchers.get(sub.streamId);
     if (!set?.has(sub)) return;
     for (const [viewer, { connection, pointers }] of set) {
-      if (viewer.access.laneId !== sub.access.laneId || connection.user.id === from.user.id) continue;
+      if (!maySee(viewer.access, sub.access) || connection.user.id === from.user.id) continue;
       if ((connection.pointerBacklog?.() ?? null) === null) continue;
       pointers.put(sub.streamId, from.id, at);
     }
+  }
+
+  /**
+   * After what a subscription may see, or who may see it, changed from `was`: a pointer that one of
+   * two can no longer see is taken from their screen, in place of any move still on its way there,
+   * and everyone is told again who is here. @internal
+   */
+  sightChanged(sub: Subscription, was: DocumentAccess): void {
+    const set = this.watchers.get(sub.streamId);
+    const own = set?.get(sub);
+    if (!set || !own) return;
+    const gone = (to: Watcher, from: Watcher) => {
+      if ((to.connection.pointerBacklog?.() ?? null) === null) return;
+      to.pointers.put(sub.streamId, from.connection.id, null);
+    };
+    for (const [other, watcher] of set) {
+      if (other === sub) continue;
+      if (sub.pointing && maySee(other.access, was) && !maySee(other.access, sub.access)) gone(watcher, own);
+      if (other.pointing && maySee(was, other.access) && !maySee(sub.access, other.access)) gone(own, watcher);
+    }
+    this.announcePresence(sub.streamId);
   }
 }
 
@@ -383,7 +404,7 @@ export class SyncSession {
       this.revoke(sub);
       return;
     }
-    sub.access = feed.access;
+    this.setAccess(sub, feed.access);
     if (feed.kind === 'snapshot') {
       sub.last = feed.head;
       // The snapshot answers these, so no `ack` for them follows.
@@ -527,6 +548,16 @@ export class SyncSession {
     this.hub.announcePresence(streamId);
   }
 
+  /** Takes a newer reading of the access to an open stream. */
+  private setAccess(sub: Subscription, access: DocumentAccess): void {
+    const was = sub.access;
+    sub.access = access;
+    if (sameSight(was, access)) return;
+    // A move that was waiting to go was made on the other side of the change.
+    this.moves.forget(sub);
+    this.hub.sightChanged(sub, was);
+  }
+
   /**
    * Where this connection's pointer is on a stream it has open. Kept only while it waits for the
    * allowance.
@@ -560,9 +591,10 @@ export class SyncSession {
         if (sub.closed) continue;
         if (!access) {
           this.revoke(sub);
-        } else if (access.role !== sub.access.role) {
-          sub.access = access;
-          this.connection.send({ type: 'access', streamId: sub.streamId, role: access.role, rules: statusRules(access) });
+        } else {
+          const roleChanged = access.role !== sub.access.role;
+          this.setAccess(sub, access);
+          if (roleChanged) this.connection.send({ type: 'access', streamId: sub.streamId, role: access.role, rules: statusRules(access) });
         }
       } catch (err) {
         logger.warn({ err, streamId: sub.streamId }, 'Failed to re-check document access');
