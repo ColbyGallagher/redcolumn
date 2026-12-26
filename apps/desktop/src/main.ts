@@ -11,6 +11,7 @@ import { askPage, cancelAssistantCalls, takeAssistantResult } from './assistant/
 import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
+import { registerHostIpc } from './host/ipc';
 import { FolderStore } from './folderDrive';
 import { checkCells, checkFill, checkLive, checkSheets, checkTable, EXCEL_NEEDS, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
@@ -216,8 +217,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   };
   const auth = new DesktopAuth(app.getPath('userData'));
 
+  // Hosting a server on this computer (host/ipc.ts). Off in released builds.
+  const hosting = registerHostIpc({ smoke, windows: () => windows.keys() });
   ipcMain.on('desktop:info', (event) => {
-    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale() };
+    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });
   await restoreLastDir(path.join(app.getPath('userData'), 'last-dir.json'));
   windowStateStore = new WindowStateStore(path.join(app.getPath('userData'), 'window-state.json'));
