@@ -49,6 +49,12 @@ export function mainProcessStrings(): Record<string, string> {
     'LibreOffice could not turn this file into a PDF. It may be damaged, protected with a password, or in a format it does not support.': msg('LibreOffice could not turn this file into a PDF. It may be damaged, protected with a password, or in a format it does not support.'),
     'Every file name for the PDF beside the original is already taken.': msg('Every file name for the PDF beside the original is already taken.'),
     'The file could not be converted to PDF.': msg('The file could not be converted to PDF.'),
+    'People connected: {count}': msg('People connected: {count}', { count: '{count}' }),
+    'Nobody else is connected.': msg('Nobody else is connected.'),
+    'Stop hosting and quit?': msg('Stop hosting and quit?'),
+    'Their changes are kept on their computers and sync when you host again.': msg('Their changes are kept on their computers and sync when you host again.'),
+    'Stop hosting and quit': msg('Stop hosting and quit'),
+    'Cancel': msg('Cancel'),
     // translators: an item in the Mac print dialog's PDF menu; it is a file name, so no / \ or :
     'Print to redcolumn': msg('Print to redcolumn'),
     'Sign-in did not finish.': msg('Sign-in did not finish.'),

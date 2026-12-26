@@ -33,6 +33,11 @@ export type HostView = Pick<HostState, 'phase' | 'progress' | 'step' | 'people' 
   reachable?: boolean;
 };
 
+/** What the hosting window lets the person choose. */
+export interface HostSettings {
+  keepAwake: boolean;
+}
+
 export interface HostCheck {
   freeBytes: number | null;
   requiredBytes: number;
@@ -50,7 +55,7 @@ export interface OwnHost {
 }
 
 export interface HostBridgeOptions {
-  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'reachable'>;
+  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'updateConfig' | 'reachable'>;
   checkFolder: () => Promise<FolderCheck>;
   openLogs: () => Promise<void>;
   /** Rejects with `unsupported_path` where the database programs cannot use the folders' names. */
@@ -100,6 +105,7 @@ export class HostBridge {
   private readonly ready: Promise<unknown>;
   /** Counts the requests to stop, so that a setup that was cancelled does not go on to start. */
   private stops = 0;
+  private asks = 0;
   /** Setup and the first start are one piece of work: between them the controller says `stopped`. */
   private firstStart = false;
   private ownHost: HostView['ownHost'];
@@ -144,6 +150,27 @@ export class HostBridge {
     return tried === 'connected' ? 'needs_sign_in' : tried;
   }
 
+  /** The state as it is, without waiting. */
+  current(): HostView {
+    return this.view(this.options.controller.state());
+  }
+
+  /** As host.json has it; on where there is none yet, which is what setup writes. */
+  async settings(): Promise<HostSettings> {
+    await this.ready;
+    const config = await this.options.controller.config().catch(() => null);
+    return { keepAwake: config?.keepAwake ?? true };
+  }
+
+  async setKeepAwake(value: unknown): Promise<HostSettings> {
+    await this.ready;
+    if (typeof value === 'boolean') {
+      await this.options.controller.updateConfig((config) => ({ ...config, keepAwake: value })).catch(() => this.options.log?.('setting_not_saved'));
+      this.changed();
+    }
+    return this.settings();
+  }
+
   async state(): Promise<HostView> {
     await this.ready;
     return this.view(this.options.controller.state());
@@ -179,6 +206,7 @@ export class HostBridge {
   /** First setup, then the first start. */
   async setUp(value: unknown): Promise<HostView> {
     const { controller } = this.options;
+    this.asks++;
     const input = parseSetUpInput(value);
     if (!input) return this.view(controller.state(), 'invalid_input');
     const stops = this.stops;
@@ -252,12 +280,19 @@ export class HostBridge {
     return this.view(this.options.controller.state(), answered.refused);
   }
 
+  /** How many times hosting has been asked to start or stop. Quitting is not one. */
+  asked(): number {
+    return this.asks;
+  }
+
   start(): Promise<HostView> {
+    this.asks++;
     return this.signBackIn(this.answer(() => this.options.controller.start()));
   }
 
   /** Also how a setup that is under way is cancelled. */
   stop(): Promise<HostView> {
+    this.asks++;
     this.stops++;
     this.firstStart = false;
     this.giveUpSignIn();
@@ -267,6 +302,7 @@ export class HostBridge {
   /** "Try again". With no finished setup it only looks again, and setup is begun by the person. */
   retry(): Promise<HostView> {
     const { controller } = this.options;
+    this.asks++;
     return this.signBackIn(
       this.answer(async () => {
         const config = await controller.config().catch(() => null);

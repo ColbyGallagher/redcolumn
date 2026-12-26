@@ -117,6 +117,17 @@ test('a failed setup says why and offers to try again', async ({ app }) => {
   expect((await hostCalls(app)).map((c) => c[0])).toEqual(['setUp', 'openLogs', 'retry']);
 });
 
+test('keeping the computer awake is on, and can be turned off', async ({ app }) => {
+  await installFakeHost(app, { state: { phase: 'running', people: 0, connections: 0 } });
+  await app.cmd('server.host');
+  const box = dialog(app).getByLabel('Keep this computer awake while hosting');
+  await expect(box).toBeChecked();
+  await expect(dialog(app)).toContainText('Closing a laptop’s lid may still put it to sleep.');
+  await box.uncheck();
+  await expect(box).not.toBeChecked();
+  expect(await hostCalls(app)).toEqual([['setKeepAwake', false]]);
+});
+
 test('the Projects panel offers hosting when no server is chosen', async ({ app }) => {
   await installFakeHost(app);
   await app.page.getByRole('button', { name: /^Projects/ }).click();

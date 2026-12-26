@@ -9,6 +9,8 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron, expect, test, type Page } from '@playwright/test';
 import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
+import { freePort } from '../support/freePort.ts';
+import { reapIfKilled } from '../support/reap.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const PG_BIN = process.env.RC_PG_BIN;
@@ -40,7 +42,11 @@ async function launch(profile: string, extra: Record<string, string> = {}) {
     const proc = app.process();
     if (proc.exitCode !== null) return;
     const exited = new Promise<void>((done) => proc.once('exit', () => done()));
-    await app.evaluate(({ app }) => void setImmediate(() => app.quit())).catch(() => {});
+    // A quit while hosting asks first (host-tray.spec.ts has that question's own test).
+    await app.evaluate(({ app, dialog }) => {
+      dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox;
+      setImmediate(() => app.quit());
+    }).catch(() => {});
     await Promise.race([exited, new Promise((done) => setTimeout(done, 60_000))]);
     if (proc.exitCode === null) proc.kill();
   };
@@ -65,6 +71,8 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
   const data = makeTempDir('rc-e2e-hostdata-');
   const hostProfile = makeTempDir('rc-e2e-host-');
   const guestProfile = makeTempDir('rc-e2e-guest-');
+  reapIfKilled([bundle, data, hostProfile, guestProfile], PG_BIN!);
+  const port = await freePort();
   const env = {
     RECOLUMN_HOSTING: '1',
     RECOLUMN_HOST_DIR: bundle,
@@ -72,6 +80,7 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
     RECOLUMN_HOST_NODE: process.execPath,
     RECOLUMN_HOST_PG_BIN: PG_BIN!,
     RECOLUMN_HOST_ADDRESS: HOST,
+    RECOLUMN_HOST_PORT: String(port),
   };
   let host: Awaited<ReturnType<typeof launch>> | null = null;
   let guest: Awaited<ReturnType<typeof launch>> | null = null;

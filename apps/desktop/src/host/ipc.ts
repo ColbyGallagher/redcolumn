@@ -55,6 +55,7 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
     cipher: safeStorage,
     listenOnNetwork: async () => folders.listen === true,
     testAddress: folders.testAddress,
+    serverPort: folders.serverPort,
     fetch: electronDownloadFetch((request) => net.request(request) as unknown as NetRequestLike),
   });
   if (pgBinDir) {
@@ -99,6 +100,8 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
   handle('host:retry', () => bridge.retry());
   handle('host:open-logs', () => bridge.openLogs());
   handle('host:connect', () => bridge.connect());
+  handle('host:settings', () => bridge.settings());
+  handle('host:set-keep-awake', (input) => bridge.setKeepAwake(input));
   bridge.onChange((view) => {
     for (const contents of options.windows()) if (!contents.isDestroyed()) contents.send('host:changed', view);
   });

@@ -28,6 +28,12 @@ The app reloads to reach your host for the first time. If something is not saved
 
 If the app could not sign in, the window says why. **Sign this app in** tries again. If your account asks for a second code, **Sign in** takes you to where you enter it. If **Preferences › Servers** already has another workspace at this computer's address, remove that one first.
 
+## Sleep and quitting
+
+**Keep this computer awake while hosting** is on unless you turn it off. It stops the computer going to sleep by itself while it hosts. Closing a laptop's lid may still put it to sleep.
+
+Quitting redcolumn while it hosts asks first and says how many other people are connected. Questions about unsaved changes come first. Shutting Windows down or signing out stops hosting without asking.
+
 ## Privacy
 
 Everything hosted stays on your computer. Whoever can use your Windows account can read it, and so can whoever runs the computer. Nothing is sent to the redcolumn project.

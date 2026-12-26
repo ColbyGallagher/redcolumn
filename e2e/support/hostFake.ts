@@ -30,6 +30,7 @@ function install({ state: first, check }: Required<FakeOptions>) {
     emit(next);
     return next;
   };
+  let settings: Record<string, unknown> = { keepAwake: true };
   Object.assign(window, {
     __hostFake: {
       calls,
@@ -55,6 +56,11 @@ function install({ state: first, check }: Required<FakeOptions>) {
       retry: answer('retry', first.phase === 'not-set-up' ? { phase: 'not-set-up' } : { phase: 'running', people: 0, connections: 0 }),
       openLogs: async () => void calls.push(['openLogs']),
       connect: answer('connect', { phase: 'running', people: 0, connections: 0, ownHost: 'connected' }),
+      settings: async () => settings,
+      setKeepAwake: async (on: boolean) => {
+        calls.push(['setKeepAwake', on]);
+        return (settings = { ...settings, keepAwake: on });
+      },
     },
   });
 }
