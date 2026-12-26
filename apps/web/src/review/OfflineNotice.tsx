@@ -14,9 +14,9 @@ export function OfflineNotice({ workspace }: { workspace: ServerWorkspace }) {
   return (
     <div className="server-offline" role="status" data-testid="offline-notice">
       <span>
-        {msg('Offline. Showing the copy saved on this device on {when}. It may be out of date, and changes to projects wait until the server can be reached.', { when })}
+        {msg('Offline. Showing the copy saved on this device on {when}. It may be out of date, and changes to projects wait until the server can be reached.', { when })}{' '}
+        {unreachable}
       </span>
-      <span>{unreachable}</span>
       <button type="button" className="btn small" onClick={() => void workspace.reconnect()}>
         {msg('Reconnect')}
       </button>
