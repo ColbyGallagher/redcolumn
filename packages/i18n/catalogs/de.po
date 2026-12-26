@@ -4743,7 +4743,7 @@ msgstr "Katalogposition für {value}"
 msgid "Checkmark column (1 or 0)"
 msgstr "Häkchenspalte (1 oder 0)"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolChest.tsx
 msgid "Columns"
 msgstr "Spalten"
 
@@ -10153,7 +10153,7 @@ msgstr "Ebene löschen"
 msgid "Dial"
 msgstr "Wählscheibe"
 
-#: apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolChest.tsx
 msgid "Drag to resize; double-click to reset"
 msgstr "Ziehen zum Ändern der Größe; Doppelklick zum Zurücksetzen"
 
@@ -10217,7 +10217,7 @@ msgstr "{name} drucken"
 msgid "Reset Layers"
 msgstr "Ebenen zurücksetzen"
 
-#: apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolChest.tsx
 msgid "Resize the {label} column"
 msgstr "Spalte {label} in der Größe ändern"
 
@@ -11189,7 +11189,7 @@ msgstr ""
 msgid "Reply by {author}"
 msgstr "Antwort von {author}"
 
-#: apps/web/src/components/MarkupList.tsx
+#: apps/web/src/components/MarkupList.tsx apps/web/src/components/ToolChest.tsx
 msgid "Reset Column Layout"
 msgstr "Spaltenlayout zurücksetzen"
 
@@ -27606,6 +27606,10 @@ msgid "You are not a member of this project."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. To start with, cannot close issues, change the comments of other people or manage members."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Admin"
 msgstr ""
 
@@ -27619,6 +27623,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Create invite link"
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Does everything a reviewer does, and invites and removes people, sets roles and the Process, closes issues and issues edited revisions."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
@@ -27666,6 +27674,10 @@ msgid "Project members"
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Reads and exports what they are shown. Cannot add, change or reply to anything."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Reviewer"
 msgstr ""
 
@@ -27687,6 +27699,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Shareable single-use invite link"
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "The project's Process settings can change what a reviewer may do, for instance who may close issues or check comments, and which side only replies."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx

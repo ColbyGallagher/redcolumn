@@ -78,6 +78,33 @@
   border-color: var(--accent);
 }
 
+.review-role-guide {
+  font-size: 12px;
+}
+
+.review-role-guide dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 4px;
+}
+
+.review-role-guide dl > div {
+  display: contents;
+}
+
+.review-role-guide dt {
+  font-weight: 600;
+}
+
+.review-role-guide dd {
+  margin: 0;
+}
+
+.review-role-guide p {
+  margin: 0;
+}
+
 .review-invite-form {
   display: flex;
   align-items: flex-end;

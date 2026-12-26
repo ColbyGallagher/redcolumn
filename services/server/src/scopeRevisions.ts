@@ -22,7 +22,7 @@ import { retryTransient } from './txRetry.ts';
 type Db = Kysely<Database> | Transaction<Database>;
 
 /** The project roles that may change which revisions a review or session includes. */
-const REVISION_MANAGER_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
+export const REVISION_MANAGER_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
 
 export interface ScopeRevisionsView {
   scopeId: string;

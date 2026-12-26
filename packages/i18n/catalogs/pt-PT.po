@@ -4743,7 +4743,7 @@ msgstr "Artigo de catálogo para {value}"
 msgid "Checkmark column (1 or 0)"
 msgstr "Coluna de verificação (1 ou 0)"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolChest.tsx
 msgid "Columns"
 msgstr "Colunas"
 
@@ -10153,7 +10153,7 @@ msgstr "Eliminar camada"
 msgid "Dial"
 msgstr "Botão rotativo"
 
-#: apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolChest.tsx
 msgid "Drag to resize; double-click to reset"
 msgstr "Arraste para redimensionar; faça duplo clique para repor"
 
@@ -10217,7 +10217,7 @@ msgstr "Imprimir {name}"
 msgid "Reset Layers"
 msgstr "Repor camadas"
 
-#: apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolChest.tsx
 msgid "Resize the {label} column"
 msgstr "Redimensionar a coluna {label}"
 
@@ -11189,7 +11189,7 @@ msgstr ""
 msgid "Reply by {author}"
 msgstr "Resposta de {author}"
 
-#: apps/web/src/components/MarkupList.tsx
+#: apps/web/src/components/MarkupList.tsx apps/web/src/components/ToolChest.tsx
 msgid "Reset Column Layout"
 msgstr "Repor disposição das colunas"
 
@@ -27606,6 +27606,10 @@ msgid "You are not a member of this project."
 msgstr "Não é membro deste projeto."
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. To start with, cannot close issues, change the comments of other people or manage members."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Admin"
 msgstr "Administração"
 
@@ -27620,6 +27624,10 @@ msgstr "Copiar ligação"
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Create invite link"
 msgstr "Criar ligação de convite"
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Does everything a reviewer does, and invites and removes people, sets roles and the Process, closes issues and issues edited revisions."
+msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Email (optional for link-only invite)"
@@ -27666,6 +27674,10 @@ msgid "Project members"
 msgstr "Membros do projeto"
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Reads and exports what they are shown. Cannot add, change or reply to anything."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Reviewer"
 msgstr "Revisor"
 
@@ -27688,6 +27700,10 @@ msgstr "Função de {name}"
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Shareable single-use invite link"
 msgstr "Ligação de convite partilhável, de uso único"
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "The project's Process settings can change what a reviewer may do, for instance who may close issues or check comments, and which side only replies."
+msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "This invitation is no longer pending."
