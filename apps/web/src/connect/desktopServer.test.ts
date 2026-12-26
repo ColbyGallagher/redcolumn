@@ -130,3 +130,21 @@ test('a token that could not be got is no answer from the server, never a 401', 
   const later = async (forceRefresh?: boolean) => (forceRefresh ? noAnswer() : signedIn);
   await assert.rejects(createDesktopServerFetch('https://review.example.com', later, refused)('/auth/me'), TypeError);
 });
+
+test('createDesktopServerFetch sends the token nowhere but to a path on its server', async () => {
+  const asked: string[] = [];
+  const desktopFetch = createDesktopServerFetch(
+    'https://review.example.com',
+    async () => ({ accessToken: 'tok' }) as never,
+    async (input) => {
+      asked.push(String(input));
+      return new Response('{}');
+    },
+  );
+  for (const input of ['https://elsewhere.example.test/api/sessions', '//elsewhere.example.test/x', '/\\elsewhere.example.test/x', 'api/sessions', '']) {
+    await assert.rejects(desktopFetch(input), /path/, JSON.stringify(input));
+  }
+  assert.deepEqual(asked, []);
+  await desktopFetch('/api/sessions');
+  assert.deepEqual(asked, ['https://review.example.com/api/sessions']);
+});

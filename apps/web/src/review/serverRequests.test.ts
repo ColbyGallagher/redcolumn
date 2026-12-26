@@ -9,40 +9,83 @@ import { listNotifications } from './notificationsApi.ts';
 import { getProcess } from './processApi.ts';
 import { ServerWorkspace } from './serverWorkspace.ts';
 
-const sources = ['.', '../connect'].flatMap((folder) =>
-  readdirSync(new URL(`${folder}/`, import.meta.url))
-    .filter((name) => /\.tsx?$/.test(name) && !name.includes('.test.'))
-    .map((name) => ({ path: `${folder}/${name}`, lines: readFileSync(new URL(`${folder}/${name}`, import.meta.url), 'utf8').split(/\r?\n/) })),
-);
+const src = new URL('../', import.meta.url);
 
-/** The lines that may use the page's own `fetch`, and why. */
-const PAGE_FETCH = [
-  // The workspace itself: its page fetch serves the browser, and the desktop app replaces it. Not exported.
-  './serverWorkspace.ts',
-  // The browser half of the sync transport; the desktop half is above it.
-  "./openRevision.ts: checkSessionEnded: async () => (await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' })).status === 401,",
-  // The app's own configuration, and the desktop's way of reaching a server.
-  './../connect/config.ts',
-  './../connect/desktopServer.ts',
-];
+/** Every source file of the app, tests aside, by its path from `src/`. */
+const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
+  .map((name) => name.replaceAll('\\', '/'))
+  .filter((name) => /\.tsx?$/.test(name) && !/\.(test|d)\.tsx?$/.test(name))
+  .map((path) => ({ path, text: readFileSync(new URL(path, src), 'utf8') }));
 
-test('no server request module falls back to the page’s own fetch', () => {
-  const found: string[] = [];
-  for (const { path, lines } of sources) {
-    const at = path.startsWith('../') ? `./${path}` : path;
-    if (PAGE_FETCH.includes(at)) continue;
-    for (const line of lines) {
-      const code = line.trim();
-      if (code.startsWith('//') || code.startsWith('*') || code.startsWith('/*')) continue;
-      // A bare or window.fetch call, or `fetch` standing in as a default.
-      const plain = /(^|[^.\w])(window\.|globalThis\.)?fetch\(/.test(code) || /(=|\?\?)\s*(fetch|defaultFetch|pageFetch)\b(?!\()/.test(code);
-      // Or a caller left free to pass none.
-      const optional = /\bfetchImpl\?\s*:/.test(code);
-      if ((plain || optional) && !PAGE_FETCH.includes(`${at}: ${code}`)) found.push(`${at}: ${code}`);
-    }
+/** The files that may use the page's own `fetch`, and why. */
+const ALLOWED: Record<string, string> = {
+  'connect/config.ts': 'reads the configuration of the address the app is served from, before any server is chosen',
+  'connect/desktopServer.ts': 'is the desktop way to a server: it wraps the page’s fetch with the address and the token',
+  'library/catalog.ts': 'downloads the public tool library, which is not the redcolumn server',
+  'review/serverWorkspace.ts': 'its page fetch serves a browser and the desktop app replaces it; not exported',
+};
+/** Single lines, where the rest of the file has to keep to the rule. */
+const ALLOWED_LINES: Record<string, string> = {
+  "review/openRevision.ts: checkSessionEnded: async () => (await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' })).status === 401,":
+    'the browser half of the sync transport; the desktop half is above it',
+};
+
+// `fetch` handed on rather than called: as an argument, a prop, a default, a fallback or a result.
+const AS_VALUE =
+  /(?<!typeof\s)(?:^|[=(,?:{[|&>]|\breturn\s)\s*(?:(?:window|globalThis|self)\.)?fetch(?![\w$])(?!\s*\?\s*:)(?=\s*(?:$|[)\]},;|&?]|\.(?:bind|call|apply)\b))/;
+/** The page's own `fetch` of a path, which the desktop app would ask of itself. */
+const OF_A_PATH = /(?<![.\w$])(?:(?:window|globalThis|self)\.)?fetch\(\s*['"`]\//g;
+const ANY_CALL = /(?<![.\w$])(?:(?:window|globalThis|self)\.)?fetch\(/;
+
+/** What in one file breaks the rule. */
+function violations(path: string, text: string): string[] {
+  if (path in ALLOWED) return [];
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .map((line) => (/^(\/\/|\*|\/\*)/.test(line) ? '' : line));
+  // In these two folders every request is for the server: no call at all, and no caller free to pass none.
+  const serverOnly = /^(review|connect)\//.test(path);
+  const found = lines.filter((line) => AS_VALUE.test(line) || (serverOnly && (ANY_CALL.test(line) || /\bfetchImpl\?\s*:/.test(line))));
+  // Over the whole text, as the path may be on the line after the call.
+  const whole = lines.join('\n');
+  for (const match of whole.matchAll(OF_A_PATH)) found.push(lines[whole.slice(0, match.index).split('\n').length - 1]!);
+  return [...new Set(found)].map((line) => `${path}: ${line}`).filter((at) => !(at in ALLOWED_LINES));
+}
+
+test('nothing in the app sends a server request with the page’s own fetch', () => {
+  assert.ok(sources.some((s) => s.path === 'App.tsx') && sources.some((s) => s.path.startsWith('components/studio/')), 'the whole of src is scanned');
+  assert.deepEqual(sources.flatMap((s) => violations(s.path, s.text)), []);
+  assert.ok(!/export (const |let |function |{[^}]*)pageFetch/.test(sources.find((s) => s.path === 'review/serverWorkspace.ts')!.text));
+});
+
+test('the rule catches the ways round it', () => {
+  for (const [path, code] of [
+    ['review/ProjectHome.tsx', 'void listNotifications({ limit: 50 }, fetch);'],
+    ['review/ProjectHome.tsx', '<NotificationsPopover getFetch={() => fetch} />'],
+    ['App.tsx', '<HistoryPanel fetchImpl={fetch} />'],
+    ['components/Toolbar.tsx', "const res = await fetch('/api/projects');"],
+    ['review/historyApi.ts', 'const send = given || fetch;'],
+    // And their near relations.
+    ['components/deep/er/Panel.tsx', 'await window.fetch(`/api/projects/${id}`);'],
+    ['components/Panel.tsx', "await fetch(\n  '/auth/me',\n);"],
+    ['components/Panel.tsx', 'const send = ok ? workspace.fetch : fetch;'],
+    ['components/Panel.tsx', 'return fetch;'],
+    ['components/Panel.tsx', 'run(window.fetch.bind(window));'],
+    ['components/Panel.tsx', 'ask({ fetch });'],
+    ['components/Panel.tsx', '  fetch,'],
+  ] as const) {
+    assert.notDeepEqual(violations(path, code), [], `${path}: ${code}`);
   }
-  assert.deepEqual(found, []);
-  assert.ok(!sources.find((s) => s.path === './serverWorkspace.ts')!.lines.some((line) => /export (const |let |function |{[^}]*)pageFetch/.test(line)));
+  for (const code of [
+    'const res = await fetch(picture.image);',
+    'fetchImpl={serverWorkspace.fetch}',
+    'fetcher: typeof fetch;',
+    'private async fetch(url: string) {',
+    '// Falls back to (fetch).',
+  ]) {
+    assert.deepEqual(violations('components/Panel.tsx', code), [], code);
+  }
 });
 
 /** A workspace with ada signed in, whose server answers every request with `body`. */

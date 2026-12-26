@@ -355,9 +355,18 @@ test('on a server, a project’s Process tab, Notifications and members answer f
     await members.getByRole('button', { name: 'Close' }).click();
     await expect(members).toHaveCount(0);
     await view.getByRole('button', { name: 'Members' }).click();
-    // The role is changed only once the server has said what the change would take away.
-    await members.getByRole('button', { name: 'Remove' }).last().click();
+    // A role is changed, and a member removed, only once the server has said what that would take away.
     const confirm = page.getByRole('button', { name: 'Confirm changes' });
+    const role = members.getByLabel('Role for Blake Example');
+    await role.selectOption('viewer');
+    await expect
+      .poll(async () => {
+        if (await confirm.isVisible()) await confirm.click();
+        return (await role.isEnabled()) ? role.inputValue() : 'changing';
+      })
+      .toBe('viewer');
+    await expect(members.getByRole('alert')).toHaveCount(0);
+    await members.getByRole('button', { name: 'Remove' }).last().click();
     await expect
       .poll(async () => {
         if (await confirm.isVisible()) await confirm.click();
