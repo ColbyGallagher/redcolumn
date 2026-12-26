@@ -381,6 +381,25 @@ test.describe('document pages', () => {
     await app.page.mouse.up();
     await expect.poll(async () => thumbs.nth(0).locator('span').first().textContent(), { timeout: 20_000 }).toContain('LAST-SHEET');
     expect((await scroller())!.scrollTop).toBe(0);
+
+    // 4. Scrollwheel works while a thumbnail is grabbed, and dropping moves it to the scrolled-to
+    //    position without triggering a text-reading loading bar.
+    const topBox = (await thumbs.nth(0).boundingBox())!;
+    await app.page.mouse.move(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2);
+    await app.page.mouse.down();
+    await app.page.mouse.move(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2 + 12, { steps: 3 });
+    // Keep the pointer in the middle of the panel (outside the edge-scroll zones) and wheel down.
+    await app.page.mouse.move(atBottom.x, midY, { steps: 2 });
+    await app.page.mouse.wheel(0, 600);
+    await expect.poll(async () => (await scroller())!.scrollTop, { timeout: 5000 }).toBeGreaterThan(100);
+    const wheelScroll = (await scroller())!.scrollTop;
+    // Drop onto whichever thumbnail is now under the cursor, and verify LAST-SHEET moved out of
+    // position 0 immediately while scroll stayed put and no "Reading text" job bar appeared.
+    await app.page.mouse.up();
+    await expect(thumbs.nth(0).locator('span').first()).not.toContainText('LAST-SHEET');
+    await app.page.waitForTimeout(300);
+    expect(Math.abs((await scroller())!.scrollTop - wheelScroll)).toBeLessThan(20);
+    await expect(app.page.getByText('Reading text')).toHaveCount(0);
   });
 
   test('Ctrl+A in the thumbnails selects every page', async ({ app }) => {

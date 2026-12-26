@@ -48,3 +48,18 @@ export function edgeScrollStep(y: number, top: number, bottom: number, band = 48
   if (y - top < bottom - y) return -Math.round(max * depth(y - top)) || 0; // never -0
   return Math.round(max * depth(bottom - y));
 }
+
+/**
+ * Computes the new page order (`order[newIndex] = oldIndex`) and inverse mapping
+ * (`oldToNew[oldIndex] = newIndex`) for moving `pages` to index `to` in the resulting document.
+ */
+export function reorderPages(count: number, pages: readonly number[], to: number): { order: number[]; oldToNew: number[] } {
+  const moved = new Set(pages);
+  const order = Array.from({ length: count }, (_, i) => i).filter((i) => !moved.has(i));
+  order.splice(to, 0, ...pages);
+  const oldToNew = new Array<number>(count);
+  order.forEach((oldIdx, newIdx) => {
+    oldToNew[oldIdx] = newIdx;
+  });
+  return { order, oldToNew };
+}

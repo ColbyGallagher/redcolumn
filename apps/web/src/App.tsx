@@ -10,7 +10,7 @@ import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
 import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
-import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
+import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STATUSES, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type PagePlan, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
@@ -293,7 +293,7 @@ import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
 import { titlesFromRegion } from './sheets/titleRegion';
-import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
+import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, remapText, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
 import { InstallDialog } from './components/InstallDialog';
@@ -3061,8 +3061,15 @@ export function App() {
     }
   }, [tabsA, tabsB, open, openB, activePane]);
 
+  /** Document opened by a pure page reorder: its pages' contents did not change, so skip re-analysis. */
+  const skipAnalyseDoc = useRef<PdfDocument | null>(null);
   useEffect(() => {
-    if (open) void analyseDocument(open);
+    if (!open) return;
+    if (skipAnalyseDoc.current === open.doc) {
+      skipAnalyseDoc.current = null;
+      return;
+    }
+    void analyseDocument(open);
   }, [open, analyseDocument]);
 
   // Keep an open stitched view in step with re-stitching.
@@ -3134,7 +3141,15 @@ export function App() {
    * `label` in the Undo History (a Live Session's shared file is not undone here).
    */
   const swapDocument = useCallback(
-    async (cur: OpenFile, intoB: boolean, edited: ArrayBuffer, remap?: (file: StoredFile) => void, pageFor: (was: number) => number = (was) => was, label = 'Change document') => {
+    async (
+      cur: OpenFile,
+      intoB: boolean,
+      edited: ArrayBuffer,
+      remap?: (file: StoredFile) => void,
+      pageFor: (was: number) => number = (was) => was,
+      label = 'Change document',
+      opts?: { textPlan?: PagePlan; skipAnalyse?: boolean },
+    ) => {
       const pane: Pane = intoB ? 'b' : 'a';
       if (!ctl || !ctlOf(pane)) return;
       // Before anything is written: a server document's file must never be changed or copied here.
@@ -3155,10 +3170,12 @@ export function App() {
         holdFor(cur.store, [file.hash]);
         cur.store.fileStep(label, cur.file.hash, file.hash, () => remap?.(file));
       }
-      forgetText(cur.file.id);
+      if (opts?.textPlan) remapText(cur.file.id, opts.textPlan);
+      else forgetText(cur.file.id);
 
       // Both writes above have finished with `edited`, so the engine can take it.
       const doc = await ctl.engine.open(edited);
+      if (opts?.skipAnalyse) skipAnalyseDoc.current = doc;
       await reopenInPane(cur, pane, { file, doc, store: cur.store }, pageFor);
       void refreshLibrary();
     },
@@ -3258,7 +3275,8 @@ export function App() {
         setError(msg('Pages of a Live Session document cannot be changed: everyone in the session shares the same file.'));
         return;
       }
-      const job = startJob(`Pages · ${cur.file.name}`, PAGES_JOB);
+      const isMoveOnly = ops.length > 0 && ops.every((op) => op.type === 'move');
+      const job = startJob(`Pages · ${cur.file.name}`, isMoveOnly ? { ...PAGES_JOB, shown: false } : PAGES_JOB);
       try {
         const oldSizes = cur.doc.pages.map((p) => ({ width: p.width, height: p.height }));
         // Page counts of inserted documents, needed to work out the new page numbering.
@@ -3281,6 +3299,7 @@ export function App() {
           },
           (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
+          isMoveOnly ? { textPlan: plan, skipAnalyse: true } : undefined,
         );
         // Inserted pages have no sheet information yet, and links to and from them are new; the tab now holds the new file.
         if (ops.some((op) => op.type === 'insert')) void detectSheetsOffline(openRefOf(intoB ? 'b' : 'a').current);

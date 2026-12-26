@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { edgeScrollStep, sideBySide, thumbDropIndex, visibleScrollBounds } from './thumbDrop.ts';
+import { edgeScrollStep, reorderPages, sideBySide, thumbDropIndex, visibleScrollBounds } from './thumbDrop.ts';
 
 // Thumbnail of page index 1: 100 wide, 140 high, at (20, 200). Middle: x 70, y 270.
 const box = { left: 20, top: 200, width: 100, height: 140 };
@@ -55,4 +55,11 @@ test('visibleScrollBounds subtracts sticky header and footer from the scrolling 
   assert.equal(edgeScrollStep(374, bounds.top, bounds.bottom), 0);
   // Missing header/footer falls back to the list bounds.
   assert.deepEqual(visibleScrollBounds({ top: 100, bottom: 600 }), { top: 100, bottom: 600 });
+});
+
+test('reorderPages computes the new page order and inverse old-to-new map', () => {
+  // Move last page (3) to index 0: [3, 0, 1, 2].
+  assert.deepEqual(reorderPages(4, [3], 0), { order: [3, 0, 1, 2], oldToNew: [1, 2, 3, 0] });
+  // Move two non-contiguous pages [0, 2] to index 1: [1, 0, 2, 3].
+  assert.deepEqual(reorderPages(4, [0, 2], 1), { order: [1, 0, 2, 3], oldToNew: [1, 0, 2, 3] });
 });

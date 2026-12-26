@@ -954,7 +954,20 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
         if (n !== null) spaces[n] = v;
       }
       this.meta.set('importedSpaces', spaces);
-      this.meta.delete('stitch');
+      if (this.meta.has('stitch')) {
+        const pureReorder = plan.oldToNew.length === plan.newCount && plan.oldToNew.every((n) => n !== null) && plan.turns.every((t) => !t);
+        if (pureReorder) {
+          this.meta.set(
+            'stitch',
+            this.stitchSnapshot.map((g) => ({
+              placements: g.placements.map((p) => ({ ...p, pageIndex: to(p.pageIndex)! })),
+              edges: g.edges.map((e) => ({ ...e, a: to(e.a)!, b: to(e.b)! })),
+            })),
+          );
+        } else {
+          this.meta.delete('stitch');
+        }
+      }
       if (this.meta.has('manualStitch')) this.meta.set('manualStitch', mapManualStitch(this.manualStitchSnapshot, to, turn));
       if (this.aiReviewMap.size) {
         // Read without the page filter (the page count may not have caught up with an insert), and
