@@ -353,7 +353,7 @@ test('at most 32 hosted servers, though a known one can still be added again', a
   const p = await profile(t, { servers: [], hosted });
   const net = network({ 'office-pc:47321': A, 'pc-0:47321': hosted[0]!.hostId });
   const { servers, pinned } = await open(p.dir, { probe: net.probe });
-  await assert.rejects(servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] }), /too many/);
+  assert.deepEqual(await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] }), { result: 'full' });
   assert.deepEqual([pinned('office-pc'), (await p.stored()).hosted?.length], [[], 32]);
   assert.equal((await servers.addHostedServer({ hostId: hosted[0]!.hostId, addresses: ['pc-0:47321'] })).result, 'added');
 });
@@ -841,7 +841,8 @@ test('adding a server again keeps an address that still answers', async (t) => {
   await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] });
   const [entry] = (await p.stored()).hosted as { address: string; addresses: string[] }[];
   assert.equal(entry!.address, '192.168.20.5:47321');
-  assert.deepEqual(entry!.addresses, ['office-pc:47321', '192.168.20.5:47321']);
+  // Stored ones are asked, and listed, first.
+  assert.deepEqual(entry!.addresses, ['192.168.20.5:47321', 'office-pc:47321']);
 });
 
 test('a moving server goes to an address the loaded pages may connect to', async (t) => {
@@ -883,7 +884,12 @@ test('a trial is pinned but stored only when kept, and discarding leaves nothing
     name: 'Studio PC',
     tokens: { accessToken: 'a', refreshToken: 'r', expiresIn: 900, user: { ...user, role: 'user' } },
   });
-  assert.deepEqual(kept, { origin: 'https://office-pc:47321', reload: true });
+  assert.deepEqual(kept, { origin: 'https://office-pc:47321' });
+  // The page loaded before may not connect to it until it is loaded again.
+  assert.equal(servers.mayConnect(kept.origin), false);
+  servers.pagesReloading();
+  servers.allowedOrigins();
+  assert.equal(servers.mayConnect(kept.origin), true);
   const state = servers.list();
   assert.equal(state.selectedOrigin, 'https://office-pc:47321');
   assert.deepEqual(state.servers.map((s) => [s.name, s.signedIn]), [['Studio PC', true]]);
@@ -972,13 +978,14 @@ test('a sign-out that gets no answer in time is given up, with the device signed
 
 const newTokens = { accessToken: 'a', refreshToken: 'new-refresh', expiresIn: 900, user: { ...user, role: 'user' as const } };
 
-test('a trial whose sign-in cannot be saved ends only the new session, and selects nothing', async (t) => {
+test('a trial whose sign-in cannot be saved ends no session and selects nothing, so it can be tried again', async (t) => {
   const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] }, { [KEY_A]: 'old-refresh' });
   const sent = recorder();
+  let broken = true;
   const full: TokenCipher = {
     ...cipher,
     encryptString: (plain) => {
-      if (plain.includes('new-refresh')) throw new Error('disk full');
+      if (broken && plain.includes('new-refresh')) throw new Error('disk full');
       return cipher.encryptString(plain);
     },
   };
@@ -986,9 +993,14 @@ test('a trial whose sign-in cannot be saved ends only the new session, and selec
   const tried = await servers.tryHosted({ hostId: A, addresses: ['office-pc:47321'] });
   assert.ok('trial' in tried);
   await assert.rejects(tried.trial.keep({ name: null, tokens: newTokens }), { message: 'sign-in-not-saved' });
-  assert.deepEqual(sent.calls.map((c) => String(c.init?.body)), ['{"refresh_token":"new-refresh"}']);
+  assert.deepEqual(sent.calls, []);
   assert.equal(servers.list().selectedOrigin, null);
   assert.equal(servers.list().servers[0]!.signedIn, true);
+
+  broken = false;
+  await tried.trial.keep({ name: null, tokens: newTokens });
+  assert.equal(servers.list().selectedOrigin, 'https://office-pc:47321');
+  assert.deepEqual(sent.calls.map((c) => String(c.init?.body)), ['{"refresh_token":"old-refresh"}']);
 });
 
 test('a server removed while a trial is being kept is not selected, and keeps no sign-in', async (t) => {
