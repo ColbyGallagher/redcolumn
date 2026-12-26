@@ -423,7 +423,7 @@ export interface SummaryColumnInfo {
   width: number;
 }
 
-const MEASURE_KEYS = new Set(['measurement', 'length', 'area', 'volume', 'wallArea', 'depth', 'slope']);
+const MEASURE_KEYS = new Set(['measurement', 'length', 'area', 'volume', 'wallArea', 'width', 'height', 'depth', 'slope']);
 
 /** Built-in summary columns Revu lists, in the order a saved config uses. */
 const BUILTIN: { key: string; bcfKey: string; name: string; type: number; measure?: boolean; align?: 'right'; width: number }[] = [
@@ -447,7 +447,10 @@ const EXTRA: { key: string; bcfKey: string; name: string; type: number; measure?
   { key: 'area', bcfKey: 'Area', name: 'Area', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 100 },
   { key: 'volume', bcfKey: 'Volume', name: 'Volume', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 100 },
   { key: 'wallArea', bcfKey: 'WallArea', name: 'Wall Area', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 100 },
+  { key: 'width', bcfKey: 'Measurement Width', name: 'Width', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 90 },
+  { key: 'height', bcfKey: 'Measurement Height', name: 'Height', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 90 },
   { key: 'depth', bcfKey: 'Depth', name: 'Depth', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 90 },
+  { key: 'count', bcfKey: 'Count', name: 'Count', type: COLUMN_TYPE.Number, align: 'right', width: 70 },
   { key: 'slope', bcfKey: 'Slope', name: 'Slope', type: COLUMN_TYPE.Measure, measure: true, align: 'right', width: 70 },
   { key: 'checked', bcfKey: 'Checkmark', name: 'Checkmark', type: COLUMN_TYPE.CheckBox, width: 50 },
   { key: 'type', bcfKey: 'MarkupType', name: 'Type', type: COLUMN_TYPE.Text, width: 90 },

@@ -199,8 +199,8 @@ function outputColumns(config: BcfConfig, resolved: Map<string, Resolved>, rows:
     }
     const measure = info.info.measure || measureColumn(info.key);
     const custom = info.info.custom;
-    const total = !measure && custom ? columnTotal(custom).total : undefined;
-    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || custom?.type === 'number' || custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(total ? { total } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
+    const total = !measure && custom ? columnTotal(custom).total : info.key === 'count' ? 'sum' : undefined;
+    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || info.key === 'count' || custom?.type === 'number' || custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(total ? { total } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
     if (config.IncludeUnits && measure) {
       // Just "Unit": the column beside it says what it is the unit of (a narrow header cut "Measurement Unit" to "Measurement").
       cols.push({ id: `${column.Key}\u0000unit`, label: 'Unit', width: 50 });

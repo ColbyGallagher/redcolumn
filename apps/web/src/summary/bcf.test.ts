@@ -413,6 +413,8 @@ test('a Revu CSV .bcf with IncludeTotalsStyle 0 and ShowEmptyColumns false keeps
         { Key: 'Status', Name: 'Status', Type: 7, FilterOnly: false },
         { Key: 'Count', Name: 'Count', Type: 6, FilterOnly: false },
         { Key: 'Legend', Name: 'Legend', Type: 0, FilterOnly: false },
+        { Key: 'Measurement Width', Name: 'Width', Type: 5, FilterOnly: false },
+        { Key: 'Measurement Height', Name: 'Height', Type: 5, FilterOnly: false },
         { Key: 'Page', Name: 'Page Label', Type: 0, FilterOnly: false },
       ],
       Sorts: [{ Item1: 'Subject', Item2: true }],
@@ -427,23 +429,40 @@ test('a Revu CSV .bcf with IncludeTotalsStyle 0 and ShowEmptyColumns false keeps
       ShowEmptyColumns: false,
     }),
   );
+  const scale = calibratedScale(10, 2, 'm');
   const markups = [
     markup({ id: 'a', seq: 1, subject: 'Wall', type: 'length', pageIndex: 0 }),
-    markup({ id: 'b', seq: 2, subject: 'Floor', type: 'area', pageIndex: 1, points: [[0, 0], [10, 0], [10, 10], [0, 10]] }),
+    // 10 x 15 pt at 2 m / 10 pt = 2.00 m wide by 3.00 m high.
+    markup({ id: 'b', seq: 2, subject: 'Pane', type: 'area', pageIndex: 1, points: [[0, 0], [10, 0], [10, 15], [0, 15]] }),
+    markup({ id: 'c', seq: 3, subject: 'Anchor', type: 'count', pageIndex: 0, points: [[1, 1], [2, 2], [3, 3]] }),
   ];
-  const lines = (buildSummary(bcf, [source(markups)])[0]?.text ?? '').split('\r\n');
+  const src = source(markups);
+  src.ctx = { ...src.ctx, scaleOf: () => scale };
+  const lines = (buildSummary(bcf, [src])[0]?.text ?? '').split('\r\n');
   const header = lines[0]!.split(',');
-  // Header + 2 markups only: no group total rows, no Grand Total row.
-  assert.equal(lines.length, 3);
+  // Header + 3 markups only: no group total rows, no Grand Total row.
+  assert.equal(lines.length, 4);
   assert.equal(lines.some((l) => l.includes('total') || l.includes('Grand Total')), false);
-  // Every chosen column is present even when empty (Comments, Depth, Status, Count, Legend).
-  for (const name of ['ID', 'Parent', 'Subject', 'Comments', 'Page Index', 'Measurement', 'Unit', 'Depth', 'Status', 'Count', 'Legend', 'Page Label']) {
+  // Every chosen column is present even when empty (Comments, Depth, Status, Legend).
+  for (const name of ['ID', 'Parent', 'Subject', 'Comments', 'Page Index', 'Measurement', 'Unit', 'Depth', 'Status', 'Count', 'Legend', 'Width', 'Height', 'Page Label']) {
     assert.ok(header.includes(name), `expected column ${name} in ${header.join(', ')}`);
   }
-  // "Page Index" (with a space) maps to the 1-based page number.
+  // "Page Index" (with a space) maps to the 1-based page number; Width/Height populate with units on areas; Count populates on counts.
   const pageIdx = header.indexOf('Page Index');
-  const floorRow = lines.find((l) => l.includes(',Floor,'))!.split(',');
+  const countIdx = header.indexOf('Count');
+  const widthIdx = header.indexOf('Width');
+  const heightIdx = header.indexOf('Height');
+  const paneRow = lines.find((l) => l.includes(',Pane,'))!.split(',');
   const wallRow = lines.find((l) => l.includes(',Wall,'))!.split(',');
+  const anchorRow = lines.find((l) => l.includes(',Anchor,'))!.split(',');
   assert.equal(wallRow[pageIdx], '1');
-  assert.equal(floorRow[pageIdx], '2');
+  assert.equal(paneRow[pageIdx], '2');
+  assert.equal(paneRow[widthIdx], '2.00');
+  assert.equal(paneRow[widthIdx + 1], 'm');
+  assert.equal(paneRow[heightIdx], '3.00');
+  assert.equal(paneRow[heightIdx + 1], 'm');
+  assert.equal(paneRow[countIdx], '');
+  assert.equal(anchorRow[countIdx], '3');
+  assert.equal(anchorRow[widthIdx], '');
+  assert.equal(anchorRow[heightIdx], '');
 });

@@ -35,7 +35,10 @@ export const BUILT_IN_COLUMNS: ListColumn[] = [
   { key: 'area', label: 'Area', align: 'right', defaultWidth: 100 },
   { key: 'volume', label: 'Volume', align: 'right', defaultWidth: 100 },
   { key: 'wallArea', label: 'Wall Area', align: 'right', defaultWidth: 100 },
+  { key: 'width', label: 'Width', align: 'right', defaultWidth: 90 },
+  { key: 'height', label: 'Height', align: 'right', defaultWidth: 90 },
   { key: 'depth', label: 'Depth', align: 'right', defaultWidth: 90 },
+  { key: 'count', label: 'Count', align: 'right', defaultWidth: 70 },
   { key: 'slope', label: 'Slope', align: 'right', defaultWidth: 70 },
   { key: 'planLength', label: 'Plan Length', align: 'right', defaultWidth: 100 },
   { key: 'planArea', label: 'Plan Area', align: 'right', defaultWidth: 100 },
@@ -67,7 +70,7 @@ const SLOPE_COLUMNS = ['planLength', 'planArea', 'slopeFactor', 'pitch', 'slopeA
 const DEFAULT_VISIBLE = new Set(['seq', 'subject', 'label', 'page', 'measurement', 'author', 'date', 'status', 'comment']);
 
 /** Built-in columns that existed before layouts could lack them: one missing from a saved layout is shown. */
-const LONG_STANDING = new Set(BUILT_IN_COLUMNS.map((c) => c.key).filter((k) => !['created', 'locked', 'layer', 'portal', 'assembly', 'raisedRev', 'photos', ...SLOPE_COLUMNS].includes(k)));
+const LONG_STANDING = new Set(BUILT_IN_COLUMNS.map((c) => c.key).filter((k) => !['created', 'locked', 'layer', 'portal', 'assembly', 'raisedRev', 'photos', 'width', 'height', 'count', ...SLOPE_COLUMNS].includes(k)));
 
 export const customKey = (id: string) => `custom:${id}`;
 
@@ -230,7 +233,10 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
     area: q(details.area, formatArea, perArea * perArea),
     volume: q(details.volume, formatVolume, perVolume * perVolume * perVolume),
     wallArea: q(details.wallArea, formatArea, perArea * perArea),
+    width: q(details.width, formatLength, per),
+    height: q(details.height, formatLength, per),
     depth: q(m.depth, formatLength, per),
+    count: value !== null && isMeasureKind(m.type) && quantityOf(m.type, props) === 'count' ? cell(String(value), value) : cell(''),
     slope: cell(isMeasureKind(m.type) && m.slope && slopeApplies(m.type, m.slope) && !slopeIsFlat(m.slope) ? formatSlope(m.slope) : ''),
     ...slopeCells(m, scale, props),
     assembly: cell(m.assemblyId ? (ctx.assemblies?.find((a) => a.id === m.assemblyId)?.name ?? '(deleted assembly)') : ''),
