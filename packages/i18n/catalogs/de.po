@@ -2567,7 +2567,7 @@ msgstr "Ihre Markierungen werden mit diesem Namen versehen. Sie können ihn spä
 msgid "Your name"
 msgstr "Ihr Name"
 
-#: apps/web/src/App.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/openRevision.ts
+#: apps/web/src/App.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/assignProjectAdmin.ts apps/web/src/review/checkerEditDelete.ts apps/web/src/review/openRevision.ts
 msgid "Your session has expired. Please sign in again."
 msgstr ""
 
@@ -4431,7 +4431,7 @@ msgstr "Passt das ausgewählte Bild an. Rückgängig stellt es wieder her."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Gilt für die {count} ausgewählten Bilder; das erste wird angezeigt."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -7041,7 +7041,7 @@ msgstr "Ausrichten"
 msgid "Lines that moved less than this are not a change"
 msgstr "Linien, die sich um weniger als diesen Wert bewegt haben, gelten nicht als Änderung"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "Wird geladen…"
 
@@ -23338,7 +23338,7 @@ msgstr ""
 msgid "Passwords do not match."
 msgstr ""
 
-#: apps/web/src/connect/ConnectView.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/review/AssignProjectAdminDialog.tsx
 msgid "Project: {name}"
 msgstr ""
 
@@ -23670,7 +23670,7 @@ msgstr ""
 msgid "Could not reach that computer. Check that it is on, that redcolumn is hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/assignProjectAdmin.ts apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -26817,6 +26817,34 @@ msgstr ""
 msgid "Who loses access"
 msgstr ""
 
+#: apps/web/src/review/AssignProjectAdminDialog.tsx
+msgid "Assign a project admin"
+msgstr ""
+
+#: apps/web/src/review/AssignProjectAdminDialog.tsx
+msgid "Assigning…"
+msgstr ""
+
+#: apps/web/src/review/AssignProjectAdminDialog.tsx
+msgid "Choose a person…"
+msgstr ""
+
+#: apps/web/src/review/AssignProjectAdminDialog.tsx
+msgid "Make admin"
+msgstr ""
+
+#: apps/web/src/review/AssignProjectAdminDialog.tsx
+msgid "No active accounts are available to assign."
+msgstr ""
+
+#: apps/web/src/review/AssignProjectAdminDialog.tsx
+msgid "Person"
+msgstr ""
+
+#: apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/assignProjectAdmin.ts
+msgid "Please choose a person to make admin."
+msgstr ""
+
 #: apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "#"
 msgstr ""
@@ -27853,6 +27881,10 @@ msgstr ""
 msgid "All projects"
 msgstr ""
 
+#: apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+msgid "Assign admin"
+msgstr ""
+
 #: apps/web/src/review/ProjectHome.tsx
 msgid "Comment register"
 msgstr ""
@@ -27891,6 +27923,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
 msgid "Side membership notices"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+msgid "This project has no admin."
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
@@ -28306,6 +28342,10 @@ msgid "Latest revision added {date}"
 msgstr ""
 
 #: apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
+msgid "No admin"
+msgstr ""
+
+#: apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Projects and sessions assigned to your account will appear here."
 msgstr ""
 
@@ -28709,6 +28749,42 @@ msgstr ""
 msgid "{name} sees more firms on {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})"
 msgstr ""
 
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "Choose an active account on this server. Everyone active on {project} will be notified when you make them an admin."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "Could not assign project admin ({code})."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "Everyone active on {project} will be notified that you made {name} an admin. If they are not on the project yet, they will be added as an admin."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "Only server admins can assign an admin to a project that has none."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "That account could not be found."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "That account is no longer active. Choose an active account."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "This project already has an active admin."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "This project is no longer available."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "{name} ({email})"
+msgstr ""
+
 #: apps/web/src/review/audienceExport.ts
 msgid "Annotated PDF (.pdf)"
 msgstr ""
@@ -28959,6 +29035,10 @@ msgstr ""
 
 #: apps/web/src/review/notifications.ts
 msgid "Edited by checker"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Project admin"
 msgstr ""
 
 #: apps/web/src/review/notifications.ts
@@ -29359,6 +29439,14 @@ msgstr ""
 
 #: apps/web/src/review/serverText.ts
 msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "This project has no admin. Ask a server admin to assign one."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "This project has no admin. Ask {name} or a server admin to assign one."
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts

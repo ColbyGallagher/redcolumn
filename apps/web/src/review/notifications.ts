@@ -24,6 +24,8 @@ export function notificationKindLabel(kind: UserNotificationKind): string {
       return msg('Removed by checker');
     case 'lane_join':
       return msg('Side membership');
+    case 'project_admin_assigned':
+      return msg('Project admin');
   }
 }
 

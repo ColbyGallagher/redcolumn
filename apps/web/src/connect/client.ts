@@ -24,6 +24,10 @@ export interface ServerProjectSummary {
   number: string | null;
   description?: string | null;
   role?: ProjectRole | null;
+  /** Whether the project currently has an active admin. Absent on older servers. */
+  hasActiveAdmin?: boolean;
+  /** True only when this server lets this person assign an admin to this project right now. */
+  canAssignAdmin?: boolean;
   createdAt: string;
 }
 
@@ -93,6 +97,20 @@ export interface CreateProjectInviteResponse {
   invite: PendingProjectInvite;
   token: string;
   inviteUrl: string;
+}
+
+export interface AssignAdminCandidate {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface AssignProjectAdminResponse {
+  ok: true;
+  assigned: {
+    userId: string;
+    name: string;
+  };
 }
 
 /** Two-factor state of the signed-in account. `available` is false when the server has no key for it. */
@@ -181,6 +199,8 @@ export interface ServerClient {
   revokeProjectInvite(projectId: string, inviteId: string): Promise<void>;
   updateProjectMemberRole(projectId: string, userId: string, role: ProjectRole): Promise<ProjectMember>;
   removeProjectMember(projectId: string, userId: string): Promise<void>;
+  listAssignAdminCandidates(projectId: string): Promise<AssignAdminCandidate[]>;
+  assignProjectAdmin(projectId: string, userId: string): Promise<AssignProjectAdminResponse>;
 }
 
 async function readErrorCode(res: Response): Promise<string> {
@@ -411,6 +431,27 @@ export function createServerClient(fetchImpl: FetchLike): ServerClient {
         `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`,
         {
           method: 'DELETE',
+        },
+      );
+    },
+
+    async listAssignAdminCandidates(projectId: string): Promise<AssignAdminCandidate[]> {
+      const data = await requestJson<{ accounts: AssignAdminCandidate[] }>(
+        `/api/projects/${encodeURIComponent(projectId)}/assign-admin`,
+        {
+          method: 'GET',
+          cache: 'no-store',
+        },
+      );
+      return Array.isArray(data.accounts) ? data.accounts : [];
+    },
+
+    async assignProjectAdmin(projectId: string, userId: string): Promise<AssignProjectAdminResponse> {
+      return requestJson<AssignProjectAdminResponse>(
+        `/api/projects/${encodeURIComponent(projectId)}/assign-admin`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ userId }),
         },
       );
     },

@@ -85,6 +85,8 @@ export interface AccessibleProject {
   number: string | null;
   description: string | null;
   role: ProjectRole | null;
+  hasActiveAdmin: boolean;
+  canAssignAdmin?: boolean;
   createdAt: string;
 }
 
@@ -612,21 +614,38 @@ export async function listAccessibleSessions(
         .orderBy('projects.created_at', 'desc')
         .execute();
 
-  const projects: AccessibleProject[] = projectRows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    number: row.number,
-    description: row.description,
-    role: row.role ?? null,
-    createdAt: row.created_at.toISOString(),
-  }));
-
-  if (projects.length === 0) {
+  if (projectRows.length === 0) {
     return { projects: [], sessions: [] };
   }
 
+  const projectIds = projectRows.map((p) => p.id);
+  const activeAdminRows = await db
+    .selectFrom('project_members')
+    .innerJoin('users', 'users.id', 'project_members.user_id')
+    .select('project_members.project_id as project_id')
+    .distinct()
+    .where('project_members.project_id', 'in', projectIds)
+    .where('project_members.role', '=', 'project_admin')
+    .where('project_members.state', '=', 'active')
+    .where('users.disabled_at', 'is', null)
+    .execute();
+  const projectsWithActiveAdmin = new Set(activeAdminRows.map((r) => r.project_id));
+
+  const projects: AccessibleProject[] = projectRows.map((row) => {
+    const hasActiveAdmin = projectsWithActiveAdmin.has(row.id);
+    return {
+      id: row.id,
+      name: row.name,
+      number: row.number,
+      description: row.description,
+      role: row.role ?? null,
+      hasActiveAdmin,
+      ...(user.isAdmin && !hasActiveAdmin ? { canAssignAdmin: true } : {}),
+      createdAt: row.created_at.toISOString(),
+    };
+  });
+
   const projectNames = new Map(projects.map((p) => [p.id, p.name]));
-  const projectIds = projects.map((p) => p.id);
 
   const scopeRows = await db
     .selectFrom('scopes')

@@ -1,12 +1,24 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { FolderIcon, PlusIcon, StudioHeader } from '../components/studio/chrome';
+import type { ServerProjectSummary } from '../connect/client';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
+import { AssignProjectAdminDialog } from './AssignProjectAdminDialog';
 import { CreateProjectForm } from './CreateProjectForm';
 import { OfflineNotice } from './OfflineNotice';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { askForProject, describeListError, mayCreateProjects, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
+import {
+  askForProject,
+  askForProjectAdmin,
+  canAssignProjectAdmin,
+  describeListError,
+  mayCreateProjects,
+  NO_UNSENT_WORK,
+  projectHasNoAdmin,
+  signOutAllowed,
+  type UnsentWork,
+} from './serverText';
 import { isIssuingFor } from './issuingDrafts';
 import { settleDraftsBeforeSignOut } from './signOutDrafts';
 import { OVERVIEW, projectView, viewKey } from './serverViews';
@@ -38,6 +50,7 @@ function GridIcon() {
 export function ServerProjects({ config, workspace = serverWorkspace, unsentChanges }: ServerProjectsProps) {
   const { phase, user, list, listing, listError, views, offline } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
+  const [assigningProject, setAssigningProject] = useState<ServerProjectSummary | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   /** Signed out with the button here, which goes with the session. */
   const [signedOutHere, setSignedOutHere] = useState(false);
@@ -59,6 +72,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
   // What was open belongs to whoever was signed in then.
   useEffect(() => {
     setCreating(false);
+    setAssigningProject(null);
     if (userId !== null) setSignedOutHere(false);
   }, [userId]);
 
@@ -167,6 +181,8 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
                 // A server admin is listed projects they are not on; those cannot be opened.
                 const member = !!project.role;
                 const view = projectView(project.id);
+                const canAssign = canAssignProjectAdmin(project);
+                const noAdmin = projectHasNoAdmin(project);
                 return (
                   <li key={project.id}>
                     <button
@@ -180,7 +196,24 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
                       <FolderIcon />
                       <span className="rc-name">{project.name}</span>
                       {project.role && <span className="connect-pill">{projectRoleLabel(project.role)}</span>}
+                      {noAdmin && <span className="connect-pill">{msg('No admin')}</span>}
                     </button>
+                    {canAssign ? (
+                      <div className="server-project-rescue">
+                        <span className="rc-note">{msg('This project has no admin.')}</span>
+                        <button
+                          type="button"
+                          className="btn small"
+                          aria-haspopup="dialog"
+                          disabled={!!offline}
+                          onClick={() => setAssigningProject(project)}
+                        >
+                          {msg('Assign admin')}
+                        </button>
+                      </div>
+                    ) : noAdmin && list ? (
+                      <p className="rc-note server-project-notice">{askForProjectAdmin(list)}</p>
+                    ) : null}
                   </li>
                 );
               })}
@@ -200,6 +233,19 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
           </>
         )}
       </div>
+      {assigningProject && (
+        <AssignProjectAdminDialog
+          key={assigningProject.id}
+          client={workspace.client}
+          project={assigningProject}
+          onAssigned={() => {
+            setAssigningProject(null);
+            void workspace.refreshAll();
+          }}
+          onClose={() => setAssigningProject(null)}
+          onRefused={() => void workspace.refresh()}
+        />
+      )}
     </div>
   );
 }
