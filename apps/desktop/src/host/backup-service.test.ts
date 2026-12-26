@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import { BLOBS, makeSource } from '../../test/backup-helpers';
+import { BLOBS, makeSource, sha } from '../../test/backup-helpers';
 import { inProcessBackups } from '../../test/backup-in-process';
 import { FakeHost, SECRETS } from '../../test/fake-host';
 import { testCipher } from '../../test/test-cipher';
@@ -274,6 +274,31 @@ describe('the backup before an update', () => {
     await h.chooseAndConfirm();
     assert.equal((await h.service.controller.retry()).phase, 'running');
     assert.equal((await h.service.status()).updateRefused, null);
+  });
+
+  test('waits, when a stored file is lost for good, until that is accepted', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    const [lost, text] = Object.entries(BLOBS)[0]!;
+    const uses = [{ project: 'Fictional Tower', document: 'A-101 Ground floor plan' }];
+    h.dumping.instead = async (request) => {
+      await makeSource(request.outDir, 'a dump', BLOBS);
+      await fs.writeFile(path.join(request.outDir, 'bad-files.json'), JSON.stringify([{ path: lost, sha256: sha(text), uses }]));
+    };
+    await fs.rm(path.join(h.paths.blobs, lost));
+    h.world.behaviours = [pending, pending];
+    assert.equal((await h.service.controller.start()).failure?.code, 'update_backup_failed');
+    assert.equal(migrated(h.world), false);
+    let status = await h.service.status();
+    assert.equal(status.updateRefused, 'files_lost');
+    assert.deepEqual(status.lostFiles, [{ sha256: sha(text), uses, accepted: false }]);
+    assert.ok(status.warnings.includes('files_missing'));
+
+    assert.deepEqual(await h.service.acceptLostFiles([sha(text)]), { ok: true });
+    assert.equal((await h.service.controller.retry()).phase, 'running');
+    status = await h.service.status();
+    assert.deepEqual([status.lostFiles[0]!.accepted, status.updateRefused], [true, null]);
+    assert.ok(!status.warnings.includes('files_missing'));
   });
 
   test('is not needed by a host proved to be empty', async (t) => {

@@ -310,7 +310,7 @@ test('even an authentic snapshot cannot write outside the restore folder or lie 
     ['an unknown kind', (s) => { (s as any).kind = 'other'; }],
     ['another time', (s) => { s.createdAt = '2031-01-01T00:00:00.000Z'; }],
     ['not an object', () => 5],
-    ['a newer layout', (s) => { (s as any).version = 2; }, 'newer_version'],
+    ['a newer layout', (s) => { (s as any).version = 3; }, 'newer_version'],
   ];
   for (const [label, change, want = 'damaged'] of cases) {
     await writeFile(snapshotPath(repo, name), good);
@@ -509,6 +509,6 @@ test('unknown fields are ignored, and a higher version is called newer', async (
   await restoreBackup(await openWithRecoveryKey(found!, RECOVERY_KEY), name, out);
   assert.equal((await files(out))['database.dump'], (await files(source))['database.dump']);
 
-  await forge(repo, name, (snapshot) => void (snapshot.manifest = snapshot.manifest.replace('"version":1', '"version":2')));
+  await forge(repo, name, (snapshot) => void (snapshot.manifest = snapshot.manifest.replace('"version":1', '"version":3')));
   assert.equal((await listBackups(repo))[0]!.status, 'newer_version');
 });

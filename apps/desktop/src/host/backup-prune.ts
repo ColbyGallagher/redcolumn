@@ -220,7 +220,7 @@ async function count(
     uses.set(object, (uses.get(object) ?? 0) + 1);
     if (damaged?.has(object)) bad = true;
   }
-  return { kind: snapshot.kind, complete: !bad && (await hasAllObjects(repo, snapshot, seen)) };
+  return { kind: snapshot.kind, complete: !bad && (await hasAllObjects(repo, snapshot, seen)), holdsLost };
 }
 
 /** Removes a backup and takes what it named out of `uses`. False when it stays. */

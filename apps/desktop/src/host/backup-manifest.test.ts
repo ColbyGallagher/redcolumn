@@ -67,3 +67,13 @@ test('a snapshot name has the form and a time that exists', () => {
     assert.equal(isSnapshotName(other), false, other);
   }
 });
+
+test('a version 2 manifest names lost files, which are checked and not among those it holds', () => {
+  const v2 = (blobs: unknown[], lost?: unknown) => JSON.stringify({ version: 2, database: { file: 'database.dump', ...entry }, blobs, lost });
+  const gone = { path: 'b', sha256: sha('gone'), sizeBytes: 4 };
+  assert.deepEqual(manifestFiles(v2([{ path: 'a', ...entry }], [gone])).map((f) => f.path), ['database.dump', 'blobs/a']);
+  for (const lost of [undefined, [], [{ ...gone, path: '../b' }], [{ ...gone, path: 'A' }], [{ path: 'b', ...entry }]]) {
+    assert.throws(() => manifestFiles(v2([{ path: 'a', ...entry }], lost)), code('source_invalid'), JSON.stringify(lost));
+  }
+  assert.throws(() => manifestFiles(JSON.stringify({ version: 3 })), code('newer_version'));
+});
