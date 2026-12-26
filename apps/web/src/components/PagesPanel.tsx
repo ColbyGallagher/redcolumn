@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PageOp, PdfDocument } from '@nb/pdf-core';
 import { drawMarkup, onImageLoad, type Markup, type MarkupDocument } from '@nb/markup';
 import type { SheetInfo } from '@nb/sheets';
@@ -11,7 +11,7 @@ import { SetScaleDialog } from './SetScaleDialog';
 import { hasFacet } from '../review/facets';
 import { isImageFile } from '../documents/imagePdf';
 import { isCadFile } from '../cad/files';
-import { edgeScrollStep, sideBySide, thumbDropIndex } from '../documents/thumbDrop';
+import { edgeScrollStep, sideBySide, thumbDropIndex, visibleScrollBounds } from '../documents/thumbDrop';
 
 /** Thumbnail width in CSS px. The slider moves between these; 150 is the default. */
 const THUMB_MIN = 64;
@@ -299,10 +299,6 @@ function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renameTick]);
 
-  useEffect(() => {
-    if (active) canvasRef.current?.parentElement?.scrollIntoView({ block: 'nearest' });
-  }, [active]);
-
   return (
     <button
       className={`thumb${active ? ' active' : ''}${selected ? ' selected' : ''}${dropBefore ? ' drop-before' : ''}${dropAfter ? ' drop-after' : ''}`}
@@ -430,8 +426,17 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
   const dragging = useRef<number[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const thumbsRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef<HTMLLabelElement>(null);
   /** Scrolling while something is dragged near the list's top or bottom: where the pointer was, and when. */
   const edgeScroll = useRef<{ y: number; at: number; frame: number } | null>(null);
+  /**
+   * Scroll position captured when a drag-reorder starts its page op, kept across the resulting
+   * document reload and active-page update so the list stays put after a drop.
+   */
+  const preserveScroll = useRef<{ scrollTop: number; fromDoc: PdfDocument; landedDoc: PdfDocument | null } | null>(null);
+  const preserveScrollFrame = useRef(0);
+  const wasBusy = useRef(busy);
   // Below this width the page buttons no longer fit on one row: they collapse into a menu.
   const head = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
@@ -470,13 +475,56 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     if (edgeScroll.current) cancelAnimationFrame(edgeScroll.current.frame);
     edgeScroll.current = null;
   };
-  useEffect(() => stopEdgeScroll, []);
+  useEffect(() => {
+    window.addEventListener('dragend', stopEdgeScroll);
+    window.addEventListener('drop', stopEdgeScroll);
+    return () => {
+      window.removeEventListener('dragend', stopEdgeScroll);
+      window.removeEventListener('drop', stopEdgeScroll);
+      stopEdgeScroll();
+      cancelAnimationFrame(preserveScrollFrame.current);
+    };
+  }, []);
+
+  // Keep the active thumbnail in view when navigating, but preserve the scroll position after a
+  // drag-reorder reloads the document (and may shift the active page's index).
+  useLayoutEffect(() => {
+    if (!doc) return;
+    const saved = preserveScroll.current;
+    if (saved) {
+      if (doc === saved.fromDoc) return;
+      const list = scrollerOf(panelRef.current);
+      if (list) list.scrollTop = saved.scrollTop;
+      if (saved.landedDoc !== doc) {
+        saved.landedDoc = doc;
+        cancelAnimationFrame(preserveScrollFrame.current);
+        preserveScrollFrame.current = requestAnimationFrame(() => {
+          preserveScrollFrame.current = requestAnimationFrame(() => {
+            if (preserveScroll.current?.landedDoc === doc) preserveScroll.current = null;
+          });
+        });
+      }
+      return;
+    }
+    const activeEl = thumbsRef.current?.children[currentPage];
+    if (activeEl instanceof HTMLElement) activeEl.scrollIntoView({ block: 'nearest' });
+  }, [doc, currentPage]);
+
+  // If a reorder's page op failed or was rejected without replacing the document, don't leave a
+  // stale scroll guard behind.
+  useEffect(() => {
+    if (wasBusy.current && !busy && preserveScroll.current?.fromDoc === doc) {
+      preserveScroll.current = null;
+    }
+    wasBusy.current = busy;
+  }, [busy, doc]);
 
   if (!doc) return <p className="empty">{msg('No document open.')}</p>;
   const count = doc.pages.length;
   const chosen = selected.length ? [...selected].sort((a, b) => a - b) : [currentPage];
 
   const click = (i: number, e: React.MouseEvent) => {
+    preserveScroll.current = null;
     if (e.shiftKey) {
       const [a, b] = [Math.min(anchor, i), Math.max(anchor, i)];
       setSelected(Array.from({ length: b - a + 1 }, (_, k) => a + k));
@@ -548,10 +596,25 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     return thumbDropIndex(i, box, e.clientX, e.clientY, { sideBySide: sideBySide(box, neighbour), rtl: getComputedStyle(el).direction === 'rtl' });
   };
 
-  // A drag near the top or bottom of the list scrolls it, so a page can go somewhere out of view.
-  // Browsers do not do this for a scrolling panel on their own. Each dragover notes the pointer; a
-  // frame loop scrolls until the drag ends, leaves the panel, or (as a safety net) goes quiet.
+  // A drag near the top or bottom of the visible thumbnail area scrolls the list, so a page can go
+  // somewhere out of view. Browsers do not do this reliably for a scrolling panel with sticky bars.
+  const scrollStepFor = (y: number) => {
+    const list = scrollerOf(panelRef.current);
+    if (!list) return null;
+    const { top, bottom } = visibleScrollBounds(
+      list.getBoundingClientRect(),
+      head.current?.getBoundingClientRect(),
+      zoomRef.current?.getBoundingClientRect(),
+    );
+    return { list, step: edgeScrollStep(y, top, bottom) };
+  };
+
   const dragScroll = (e: React.DragEvent) => {
+    const hit = scrollStepFor(e.clientY);
+    if (!hit || !hit.step) {
+      stopEdgeScroll();
+      return;
+    }
     const now = performance.now();
     if (edgeScroll.current) {
       edgeScroll.current.y = e.clientY;
@@ -560,11 +623,11 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     }
     const tick = () => {
       const state = edgeScroll.current;
-      const list = scrollerOf(panelRef.current);
-      if (!state || !list || performance.now() - state.at > 1000) return stopEdgeScroll();
-      const box = list.getBoundingClientRect();
-      const step = edgeScrollStep(state.y, box.top, box.bottom);
-      if (step) list.scrollTop += step;
+      // External file drags have no dragend inside the panel, so time out if dragover goes quiet.
+      if (!state || (!dragging.current.length && performance.now() - state.at > 1000)) return stopEdgeScroll();
+      const next = scrollStepFor(state.y);
+      if (!next || !next.step) return stopEdgeScroll();
+      next.list.scrollTop += next.step;
       state.frame = requestAnimationFrame(tick);
     };
     edgeScroll.current = { y: e.clientY, at: now, frame: requestAnimationFrame(tick) };
@@ -576,7 +639,11 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     // FPDF_MovePages places the moved pages starting at an index of the resulting document.
     const to = before - pages.filter((p) => p < before).length;
     const unchanged = pages.every((p, k) => p === to + k);
-    if (!unchanged) onPageOps([{ type: 'move', pages, to }]);
+    if (!unchanged) {
+      const list = scrollerOf(panelRef.current);
+      if (list) preserveScroll.current = { scrollTop: list.scrollTop, fromDoc: doc, landedDoc: null };
+      onPageOps([{ type: 'move', pages, to }]);
+    }
   };
 
   return (
@@ -654,6 +721,7 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
       </div>
       <div
         className="thumbs"
+        ref={thumbsRef}
         style={{ '--thumb-w': `${thumbW}px` } as CSSProperties}
         tabIndex={-1}
         onKeyDown={keys}
@@ -720,7 +788,7 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
           />
         ))}
       </div>
-      <label className="thumb-zoom">
+      <label className="thumb-zoom" ref={zoomRef}>
         <span aria-hidden="true">−</span>
         <input
           type="range"

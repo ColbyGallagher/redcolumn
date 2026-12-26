@@ -23,11 +23,26 @@ export function thumbDropIndex(page: number, box: ThumbBox, x: number, y: number
 }
 
 /**
+ * Visible vertical bounds of a scrolling list after subtracting sticky header/footer bars that sit
+ * inside the same scrolling container.
+ */
+export function visibleScrollBounds(
+  list: { top: number; bottom: number },
+  head?: { bottom: number } | null,
+  foot?: { top: number } | null,
+): { top: number; bottom: number } {
+  const top = head ? Math.max(list.top, head.bottom) : list.top;
+  const bottom = foot ? Math.min(list.bottom, foot.top) : list.bottom;
+  return { top, bottom };
+}
+
+/**
  * How far to scroll a list, per animation frame, while something is dragged at height `y` over it
  * (`top` and `bottom` are its visible edges): within `band` of an edge it scrolls towards that
  * edge, faster the closer the pointer, up to `max` at the edge or past it. Zero elsewhere.
  */
 export function edgeScrollStep(y: number, top: number, bottom: number, band = 48, max = 18): number {
+  if (bottom <= top) return 0;
   const depth = (into: number) => Math.min(1, Math.max(0, (band - into) / band));
   // A list shorter than two bands: the nearer edge wins.
   if (y - top < bottom - y) return -Math.round(max * depth(y - top)) || 0; // never -0
