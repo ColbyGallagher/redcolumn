@@ -184,6 +184,9 @@ if (!app.requestSingleInstanceLock({ ...second })) {
       void lifecycle?.stopForInstaller().catch(() => undefined);
       return;
     }
+    // Held while hosting stops, the app opens and converts nothing more: what this launch named is
+    // kept (host/ipc.ts) for the start that follows.
+    if (leaving) return;
     joinLinks.receive(argv);
     // The start at sign-in, come to an app opened by hand just before it: hosting is started, as
     // the person asked, and no window is raised. Where hosting is not offered it is any other start.
