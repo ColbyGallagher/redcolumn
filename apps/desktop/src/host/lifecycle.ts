@@ -98,7 +98,8 @@ export interface SessionEndOptions {
  */
 export function createSessionEnd(options: SessionEndOptions) {
   let gone = false;
-  let resuming = false;
+  /** A called-off shutdown's start of hosting, until it is done. */
+  let owed: { asked: number } | null = null;
   let wait: { asked: number; was: boolean; timer: ReturnType<typeof setTimeout> } | undefined;
   // Anyone at the app asking something of hosting shows that the session is carrying on.
   const waiting = () => wait !== undefined && options.asks() === wait.asked;
@@ -107,13 +108,19 @@ export function createSessionEnd(options: SessionEndOptions) {
     const { asked, was } = wait!;
     wait = undefined;
     if (!was || options.asks() !== asked) return options.over?.();
-    resuming = true;
+    const mine = (owed = { asked });
     void stopped
-      // Asked again: the stop may have taken until now.
-      .then(() => (options.asks() === asked ? options.start() : undefined))
+      .then(() => {
+        // Looked at again: the stop may have taken until now, and Windows may have asked again.
+        if (owed !== mine || options.asks() !== mine.asked) return undefined;
+        const started = options.start();
+        // Our own start is counted, and is not someone else's last word.
+        mine.asked = options.asks();
+        return started;
+      })
       .catch(() => undefined)
       .then(() => {
-        resuming = false;
+        if (owed === mine) owed = null;
         options.over?.();
       });
   };
@@ -122,13 +129,19 @@ export function createSessionEnd(options: SessionEndOptions) {
   return {
     ending: () => gone || waiting(),
     /** Hosting is off for a shutdown, and is to be started again if that does not happen. */
-    resuming: () => resuming || (waiting() && wait!.was),
+    resuming: () => owed !== null || (waiting() && wait!.was),
     /** `query-session-end`. Each window reports it; the first counts. */
     query(): void {
       if (gone || waiting()) return;
       clearTimeout(wait?.timer);
-      const was = options.hosting();
-      stopped = was ? options.stop().catch(() => undefined) : Promise.resolve();
+      const hosting = options.hosting();
+      // Asked again before a called-off shutdown was made good: that start is still owed.
+      const carried = owed !== null && options.asks() === owed.asked;
+      owed = null;
+      const was = hosting || carried;
+      // With the earlier stop perhaps still under way, it is that one the next start waits for.
+      if (hosting) stopped = options.stop().catch(() => undefined);
+      else if (!carried) stopped = Promise.resolve();
       // Counted after the stop above, which is our own.
       wait = { asked: options.asks(), was, timer: setTimeout(calledOff, options.limitMs ?? SESSION_RESUME_MS) };
     },
@@ -136,6 +149,7 @@ export function createSessionEnd(options: SessionEndOptions) {
     end(): void {
       clearTimeout(wait?.timer);
       wait = undefined;
+      owed = null;
       gone = true;
       void options.shutdown().catch(() => undefined);
     },
