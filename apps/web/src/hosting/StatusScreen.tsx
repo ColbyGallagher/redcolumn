@@ -74,7 +74,7 @@ export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreat
               type="checkbox"
               checked={state.projectCreation === 'everyone'}
               aria-disabled={busy}
-              aria-describedby="host-creation-effect"
+              aria-describedby={state.activeProjectCreation ? 'host-creation-effect host-creation-pending' : 'host-creation-effect'}
               onChange={(e) => {
                 if (!busy) onProjectCreation(e.target.checked ? 'everyone' : 'admins');
               }}
@@ -84,6 +84,13 @@ export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreat
           <p id="host-creation-effect" className="host-hint">
             {msg('When this is off, only you and other server admins can create projects. Everyone else works in the projects they are invited to.')}
           </p>
+          {state.activeProjectCreation && (
+            <p id="host-creation-pending" role="status" className="host-warning">
+              {state.activeProjectCreation === 'everyone'
+                ? msg('The running server still lets other people create projects. Stop hosting and start it again to apply your choice.')
+                : msg('The running server still lets only you and other server admins create projects. Stop hosting and start it again to apply your choice.')}
+            </p>
+          )}
         </div>
       )}
       <div className="actions">

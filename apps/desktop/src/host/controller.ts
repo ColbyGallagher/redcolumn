@@ -225,6 +225,11 @@ export class HostController {
   private writing: Promise<unknown> = Promise.resolve();
   /** As host.json last had it. */
   private creation: ProjectCreation | undefined;
+  /** What the server was started with or has since said it took, and whether it then missed a change. */
+  private serverCreation: ProjectCreation | undefined;
+  private creationMissed = false;
+  /** Counts the changes made here, so that a read begun before one does not undo it. */
+  private creationChanges = 0;
 
   constructor(parts: HostParts, hooks: HostHooks) {
     this.parts = parts;
@@ -311,9 +316,7 @@ export class HostController {
 
   /** What the files say when nothing is running. Throws `instance_exists` for a lost host.json. */
   private async phaseOnDisk(): Promise<'stopped' | 'not-set-up'> {
-    const config = await this.parts.readConfig();
-    if (config) this.creation = config.projectCreation;
-    if (config) return 'stopped';
+    if (await this.readSaved()) return 'stopped';
     if (await this.orphaned()) throw new Failure('instance_exists');
     return 'not-set-up';
   }
@@ -327,6 +330,28 @@ export class HostController {
     return this.creation;
   }
 
+  /** What the running server still does, when that is not the saved choice. */
+  activeProjectCreation(): ProjectCreation | undefined {
+    return this.running && this.creationMissed && this.serverCreation !== this.creation ? this.serverCreation : undefined;
+  }
+
+  private async readSaved(): Promise<HostConfig | null> {
+    const changes = this.creationChanges;
+    const config = await this.parts.readConfig();
+    if (config && changes === this.creationChanges) this.creation = config.projectCreation;
+    return config;
+  }
+
+  private async tellServer(server: ServerHandle, value: ProjectCreation): Promise<boolean> {
+    const taken = await server.setProjectCreation(value);
+    if (this.server !== server) return true;
+    if (taken) this.serverCreation = value;
+    else this.creationMissed = true;
+    this.set(this.current);
+    // One that is stopping has no need of it: the next start reads it.
+    return taken || this.operation?.kind === 'stop';
+  }
+
   /** Saved first, then told to a running server, which takes it at once. */
   async setProjectCreation(value: ProjectCreation): Promise<HostState> {
     this.refuseIfClosed();
@@ -338,9 +363,10 @@ export class HostController {
       throw new HostControlError('not_saved');
     }
     this.creation = value;
+    this.creationChanges++;
     this.set(this.current);
     // One still starting is told too: it may have been given the choice before.
-    if (this.server && !(await this.server.setProjectCreation(value))) throw new HostControlError('not_applied');
+    if (this.server && this.operation?.kind !== 'stop' && !(await this.tellServer(this.server, value))) throw new HostControlError('not_applied');
     return this.current;
   }
 
@@ -557,12 +583,11 @@ export class HostController {
   private async bringUp(signal: AbortSignal): Promise<void> {
     const { parts } = this;
     const check = () => signal.throwIfAborted();
-    let config = await parts.readConfig();
+    let config = await this.readSaved();
     if (!config) {
       if (await this.orphaned()) throw new Failure('instance_exists');
       throw new HostControlError('not_set_up');
     }
-    this.creation = config.projectCreation;
     check();
     this.set({ phase: 'starting', step: 'installing' });
     await this.takeLock();
@@ -631,9 +656,14 @@ export class HostController {
   /** The listening server, or the number of migrations it waits for. */
   private async listen(binDir: string, settings: Record<string, string>, tls: HostTls, limit: number, signal: AbortSignal, identity?: HostIdentity): Promise<ServerHandle | number> {
     signal.throwIfAborted();
-    const server = await this.parts.startServer(binDir, settings, tls, identity, this.creation);
+    const given = this.creation;
+    const server = await this.parts.startServer(binDir, settings, tls, identity, given);
     // Kept at once, so that whatever happens next it is stopped.
     this.server = server;
+    this.serverCreation = given;
+    this.creationMissed = false;
+    // Changed while the process was being started. Not waited for: it answers when it can.
+    if (this.creation && this.creation !== given) void this.tellServer(server, this.creation);
     signal.throwIfAborted();
     const waited = new AbortController();
     const waiting = AbortSignal.any([signal, waited.signal]);

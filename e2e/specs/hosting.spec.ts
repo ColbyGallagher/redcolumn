@@ -212,6 +212,21 @@ test.describe('once set up', () => {
     await emitHost(app, { ...running, projectCreation: 'admins', refuseChoice: 'not_applied' });
     await others.click();
     await expect(dialog(app).getByRole('alert')).toHaveText('The choice is saved, but hosting did not take it. Stop hosting and start it again to apply it.');
+    // The switch shows what is saved, and beside it what is still in force, also after reopening.
+    const stillAdmins = dialog(app).getByText('The running server still lets only you and other server admins create projects. Stop hosting and start it again to apply your choice.');
+    await expect(others).toBeChecked();
+    await expect(stillAdmins).toBeVisible();
+    await app.page.keyboard.press('Escape');
+    await app.cmd('server.host');
+    await expect(dialog(app).getByRole('alert')).toHaveCount(0);
+    await expect(stillAdmins).toBeVisible();
+    await expect(others).toHaveAccessibleDescription(/The running server still lets only you/);
+    // The other way round, which leaves more open than the host has chosen.
+    await emitHost(app, { ...running, projectCreation: 'admins', activeProjectCreation: 'everyone' });
+    await expect(dialog(app).getByText('The running server still lets other people create projects. Stop hosting and start it again to apply your choice.')).toBeVisible();
+    // Gone once a later change is taken.
+    await others.click();
+    await expect(dialog(app).getByText(/The running server still/)).toHaveCount(0);
   });
 
   test('an app that is not signed in to its own server can be asked to again', async ({ app }) => {

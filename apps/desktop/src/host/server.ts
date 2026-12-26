@@ -115,7 +115,8 @@ export function startServerProcess(
   const ended = new Promise<ServerEnd>((resolve) => (end = resolve));
   const over = new AbortController();
   let asked: ((status: ServerStatus | null) => void)[] = [];
-  let changes: { value: ProjectCreation; answer: (taken: boolean) => void }[] = [];
+  // In the order sent. One that was given up on stays, so that its late answer is not taken for another's.
+  const changes: { value: ProjectCreation; answer: (taken: boolean) => void }[] = [];
 
   const finish = () => {
     if (gone) return;
@@ -141,7 +142,8 @@ export function startServerProcess(
   child.on('message', (message: { type?: unknown; code?: unknown; count?: unknown; people?: unknown; connections?: unknown; value?: unknown } | null) => {
     if (message?.type === 'ready') listening(true);
     else if (message?.type === 'project-creation') {
-      for (const change of changes.filter((c) => c.value === message.value)) change.answer(true);
+      const oldest = changes.findIndex((c) => c.value === message.value);
+      if (oldest >= 0) changes.splice(oldest, 1)[0]!.answer(true);
     }
     else if (message?.type === 'stopped') said = { kind: 'stopped' };
     else if (message?.type === 'migrations-pending') said = { kind: 'migrations-pending', count: count(message.count) ?? 0 };
@@ -187,7 +189,6 @@ export function startServerProcess(
         const change = {
           value,
           answer: (taken: boolean) => {
-            changes = changes.filter((c) => c !== change);
             answered.abort();
             resolve(taken);
           },

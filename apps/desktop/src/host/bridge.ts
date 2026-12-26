@@ -34,6 +34,8 @@ export type HostView = Pick<HostState, 'phase' | 'progress' | 'step' | 'people' 
   reachable?: boolean;
   /** Once set up: who may create projects. */
   projectCreation?: ProjectCreation;
+  /** Only while the running server still does something else than the saved choice. */
+  activeProjectCreation?: ProjectCreation;
 };
 
 export interface HostCheck {
@@ -53,7 +55,7 @@ export interface OwnHost {
 }
 
 export interface HostBridgeOptions {
-  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'reachable' | 'projectCreation' | 'setProjectCreation'>;
+  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'reachable' | 'projectCreation' | 'activeProjectCreation' | 'setProjectCreation'>;
   checkFolder: () => Promise<FolderCheck>;
   openLogs: () => Promise<void>;
   /** Rejects with `unsupported_path` where the database programs cannot use the folders' names. */
@@ -133,6 +135,8 @@ export class HostBridge {
     if (view.phase === 'running') view.reachable = this.options.controller.reachable();
     const creation = this.options.controller.projectCreation?.();
     if (creation && view.phase !== 'not-set-up') view.projectCreation = creation;
+    const active = this.options.controller.activeProjectCreation?.();
+    if (active && (view.phase === 'running' || view.phase === 'backing-up')) view.activeProjectCreation = active;
     // Nothing is said of a sign-in while there is no server to be signed in to.
     if (this.ownHost && (view.phase === 'running' || view.phase === 'backing-up' || this.firstStart)) {
       view.ownHost = this.signedInNow(this.ownHost);

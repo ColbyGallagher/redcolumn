@@ -190,6 +190,36 @@ test('a status request names this computer’s own user, so that only others are
   assert.deepEqual(s.child.sent.slice(1), [{ type: 'status' }, { type: 'status', except: 'u1' }]);
 });
 
+test('quick changes back and forth are each settled by their own answer', async () => {
+  const s = setup();
+  const server = startServerProcess({ ...s.options, settings: {}, tls: { key: 'k', cert: 'c' } });
+  const settled: string[] = [];
+  const change = (name: string, value: 'everyone' | 'admins') => void server.setProjectCreation(value).then((taken) => settled.push(`${name} ${taken}`));
+  const says = async (value: string) => {
+    s.child.emit('message', { type: 'project-creation', value });
+    await s.clock.settle();
+  };
+  change('first', 'everyone');
+  change('second', 'admins');
+  change('third', 'everyone');
+  await says('everyone');
+  assert.deepEqual(settled, ['first true']);
+  await says('admins');
+  await says('everyone');
+  assert.deepEqual(settled, ['first true', 'second true', 'third true']);
+
+  // A late answer belongs to the change that gave up, not to the next one of the same value.
+  settled.length = 0;
+  change('slow', 'everyone');
+  await s.clock.settle();
+  await s.clock.advance(5000);
+  change('next', 'everyone');
+  await says('everyone');
+  assert.deepEqual(settled, ['slow false']);
+  await says('everyone');
+  assert.deepEqual(settled, ['slow false', 'next true']);
+});
+
 test('who may create projects goes in the start message, and a change is answered by the server', async () => {
   const s = setup();
   const server = startServerProcess({ ...s.options, settings: {}, tls: { key: 'k', cert: 'c' }, projectCreation: 'admins' });

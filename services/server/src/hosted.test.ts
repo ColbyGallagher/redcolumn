@@ -647,6 +647,25 @@ process.once('message', ({ args, start }) => {
       });
     });
 
+    it('keeps a change of who may create projects that is sent while the server starts', async () => {
+      await holding(main, RECOVERY_LOCK, async (release) => {
+        const hosted = launch();
+        hosted.send({ type: 'start', env: settings(main), tls });
+        // The server has been built with the choice as it was, and now waits for the lock.
+        await tried(main);
+        hosted.send({ type: 'project-creation', value: 'everyone' });
+        await hosted.next('project-creation');
+        await release();
+        const { port } = await hosted.next('ready');
+        const base = `https://127.0.0.1:${port}`;
+        const cookie = await signIn(base, tls.cert, ADA.email, ADA.password);
+        const made = await httpsFetch(`${base}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify({ name: 'Mill Lane' }) });
+        assert.equal(made.status, 201);
+        hosted.send({ type: 'stop' });
+        await hosted.ended();
+      });
+    });
+
     it('asks for no recovery lock once stopped', async () => {
       const url = await emptyMigrated();
       const logged: string[] = [];

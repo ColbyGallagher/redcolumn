@@ -113,6 +113,16 @@ test('who may create projects is told to the page, and a change is checked befor
   assert.deepEqual(asked, ['everyone', 'admins']);
 });
 
+test('the page is told what the server still does when that is not the saved choice', async () => {
+  const controller = fake('running');
+  let active: 'admins' | 'everyone' | undefined = 'everyone';
+  Object.assign(controller, { projectCreation: () => 'admins' as const, activeProjectCreation: () => active });
+  const made = bridge(controller);
+  assert.equal((await made.state()).activeProjectCreation, 'everyone');
+  active = undefined;
+  assert.equal('activeProjectCreation' in (await made.state()), false);
+});
+
 test('setup is followed by the first start and then by signing in to our own server, once', async () => {
   const controller = fake();
   const signedIn: unknown[] = [];

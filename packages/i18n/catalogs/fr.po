@@ -25092,6 +25092,14 @@ msgid "Stopping…"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
+msgid "The running server still lets only you and other server admins create projects. Stop hosting and start it again to apply your choice."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "The running server still lets other people create projects. Stop hosting and start it again to apply your choice."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
 msgid "This app is not signed in to it."
 msgstr ""
 

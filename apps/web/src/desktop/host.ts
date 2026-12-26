@@ -122,6 +122,8 @@ export interface DesktopHostState {
   server?: string;
   /** Once set up: who may create projects on this server. */
   projectCreation?: 'everyone' | 'admins';
+  /** Only while the running server still does something else than the saved choice. */
+  activeProjectCreation?: 'everyone' | 'admins';
 }
 
 export type DesktopHostRefusal =
