@@ -5,7 +5,7 @@ import { app, BaseWindow, dialog, Menu, powerSaveBlocker, Tray, type BrowserWind
 import path from 'node:path';
 import { t } from '../i18n';
 import type { HostBridge } from './bridge';
-import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion, stopFromTray, stopForUpdate, stopQuestion, updateQuestion, type Question } from './lifecycle';
+import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion, stopFromTray, stopForInstaller, stopForUpdate, stopQuestion, updateQuestion, type Question } from './lifecycle';
 import { createResumeMarker } from './resume';
 import { createResidency, quittingModel, type TrayAction, type TrayModel } from './residency';
 
@@ -170,7 +170,9 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
         start: () => bridge.start(),
         marker,
       }),
-    /** The start after "Restart and update": hosting is started if it was on. */
+    /** The installer's request (startup.ts). */
+    stopForInstaller: () => stopForInstaller({ state: () => bridge.state(), mayStillRun: () => bridge.mayStillRun(), marker, stop: () => bridge.stop() }),
+    /** The start after "Restart and update" or an installer: hosting is started if it was on. */
     async resumeAfterUpdate(): Promise<void> {
       if (await marker.take()) await bridge.startIfStopped();
     },

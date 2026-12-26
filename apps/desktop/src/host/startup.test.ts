@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createLoginItem, startPlan, type LoginApi } from './startup';
+import { asksToStop, createLoginItem, isStopRequest, startPlan, type LoginApi } from './startup';
 
 test('a start without --hosting opens a window, offered or not', () => {
   assert.equal(startPlan(['redcolumn.exe'], false), 'window');
@@ -10,6 +10,30 @@ test('a start without --hosting opens a window, offered or not', () => {
 test('a start at sign-in has no window, and ends at once where hosting is not offered', () => {
   assert.equal(startPlan(['redcolumn.exe', '--hosting'], true), 'background');
   assert.equal(startPlan(['redcolumn.exe', '--hosting'], false), 'nothing');
+});
+
+test('the installer’s request is the flag alone, so no link or file name can make it', () => {
+  assert.equal(isStopRequest(['C:/app/redcolumn.exe', '--stop-hosting'], true), true);
+  for (const argv of [
+    ['redcolumn.exe'],
+    // What a link with a quote in it could turn into: the link is still there beside the flag.
+    ['redcolumn.exe', 'redcolumn:x', '--stop-hosting'],
+    ['redcolumn.exe', '--stop-hosting', 'plan.pdf'],
+    ['redcolumn.exe', '--combine', '--stop-hosting'],
+    ['redcolumn.exe', 'C:/drawings/--stop-hosting'],
+    ['redcolumn.exe', '--stop-hosting=1'],
+    ['redcolumn.exe', '--user-data-dir=x', '--stop-hosting'],
+  ]) assert.equal(isStopRequest(argv, true), false, argv.join(' '));
+  // A run from source names the app’s folder first, and a test names its profile.
+  assert.equal(isStopRequest(['electron.exe', '.', '--user-data-dir=x', '--stop-hosting'], false), true);
+  assert.equal(isStopRequest(['electron.exe', '.', 'redcolumn:x', '--stop-hosting'], false), false);
+});
+
+test('a second copy asks to stop hosting only by saying exactly that', () => {
+  assert.equal(asksToStop({ stopHosting: true }), true);
+  for (const data of [undefined, null, 'stopHosting', 1, {}, { stopHosting: false }, { stopHosting: 1 }, { stopHosting: 'true' }]) {
+    assert.equal(asksToStop(data), false, JSON.stringify(data));
+  }
 });
 
 /** Windows' own list: an entry per program, which Task Manager can switch off. */

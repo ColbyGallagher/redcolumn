@@ -106,6 +106,13 @@ const restartToUpdate = (page: Page) => page.evaluate(() => (window as unknown a
 
 const RUNNING = expect.objectContaining({ status: 'Hosting. Nobody else is connected yet.' });
 const secondStart = (app: ElectronApplication, ...args: string[]) => app.evaluate(({ app }, argv) => void app.emit('second-instance', {}, ['redcolumn.exe', ...argv], process.cwd()), args);
+/** Another copy of the app, started as a program. It hands over to the one running, and ends. */
+const secondProcess = (profile: string, env: Record<string, string>, ...args: string[]) =>
+  run(createRequire(join(ROOT, 'apps/desktop/package.json'))('electron') as unknown as string, ['.', `--user-data-dir=${profile}`, ...args], {
+    cwd: join(ROOT, 'apps/desktop'),
+    env: { ...process.env, ...env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile },
+    timeout: 60_000,
+  });
 /** Windows says it may shut down, or that it is, to every window that listens. */
 const sessionSays = (app: ElectronApplication, ...events: string[]) =>
   app.evaluate(({ BaseWindow }, names) => {
@@ -303,6 +310,31 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     // Opened again from the icon, then, closed again, by starting the app a second time.
     await click(app, 'open');
     await onlyWindow(app, 'the icon opens a window');
+
+    // The installer's request, from a process of its own, as the installer starts it: hosting
+    // stops, the window stays, and a note is left for the next start.
+    await secondProcess(profile, env, '--stop-hosting');
+    await expect.poll(() => menu(app!), { message: 'the request stops hosting', timeout: 60_000 }).toBeNull();
+    await expect.poll(() => existsSync(join(pgdata, 'postmaster.pid')), { timeout: 60_000 }).toBe(false);
+    expect(existsSync(marker)).toBe(true);
+    expect(await windows(app)).toBe(1);
+    // With no window the app, with nothing left to stay for, ends.
+    await secondStart(app, '--hosting');
+    await expect.poll(() => menu(app!), { timeout: 120_000 }).toEqual(RUNNING);
+    await closeWindow(app);
+    await expectWindows(app, 0, 'closed again');
+    const held = await descendants(pid(app));
+    await secondProcess(profile, env, '--stop-hosting');
+    await expect.poll(() => exited(app!), { message: 'the app ends', timeout: 100_000 }).toBe(true);
+    await expect.poll(() => held.filter(alive), { timeout: 30_000 }).toEqual([]);
+    // Not running: the request ends at once and starts nothing. Then hosting comes back with the app.
+    await secondProcess(profile, env, '--stop-hosting');
+    expect(existsSync(join(pgdata, 'postmaster.pid'))).toBe(false);
+    expect(existsSync(marker), 'left for the next real start').toBe(true);
+    app = await launch(profile, env);
+    page = await ready(await app.firstWindow());
+    await expect.poll(() => menu(app!), { message: 'hosting resumes', timeout: 120_000 }).toEqual(RUNNING);
+    expect(existsSync(marker)).toBe(false);
     await closeWindow(app);
     await expectWindows(app, 0, 'closed again');
     await secondStart(app);

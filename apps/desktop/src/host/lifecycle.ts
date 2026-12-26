@@ -255,6 +255,26 @@ export async function stopForUpdate(options: UpdateStopOptions): Promise<(() => 
   };
 }
 
+export interface InstallerStopOptions {
+  state: () => Promise<{ phase: HostPhase }>;
+  mayStillRun: () => Promise<boolean>;
+  marker: { set: () => Promise<void> };
+  stop: () => Promise<unknown>;
+}
+
+/**
+ * An installer run by hand, or the uninstaller, asks before it closes the app. Nothing is asked
+ * here and no window is touched: the installer waits for the database to have gone. Hosting that
+ * was on is started again at the next start, as after an update.
+ */
+export async function stopForInstaller(options: InstallerStopOptions): Promise<void> {
+  const on = hostingOn((await options.state()).phase);
+  // Noted first: with no window, the app ends as soon as hosting has stopped.
+  if (on) await options.marker.set().catch(() => undefined);
+  // Also a database left from before, which is not hosting and is not resumed.
+  if (on || (await options.mayStillRun())) await options.stop();
+}
+
 /** What a quit needs to know of an update waiting to be installed (QuitHoldOptions). */
 export const installerHooks = (updater: () => { installsOnQuit: () => boolean; holdInstallOnQuit: () => void } | null) => ({
   installsOnQuit: () => updater()?.installsOnQuit() ?? false,
