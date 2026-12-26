@@ -64,6 +64,7 @@ export const MARKUP_FIELD_GROUPS = {
 
   text: 'text',
   spans: 'text',
+  paragraphs: 'text',
   stamp: 'text',
 
   style: 'style',

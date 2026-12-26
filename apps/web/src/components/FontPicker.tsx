@@ -3,7 +3,7 @@ import { lazy } from '../i18n/lazy';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FONT_FAMILIES, cssFontFamily } from '@nb/markup';
 import { desktop } from '../desktop/host';
-import { buildFontList, loadRecentFonts, loadStarredFonts, rememberFont, toggleStarredFont, type FontEntry } from '../fonts/fontList';
+import { buildFontList, buildFontPickerLayout, loadRecentFonts, loadStarredFonts, rememberFont, scrollOffsetForOption, toggleStarredFont, visibleFontRows, type FontEntry } from '../fonts/fontList';
 
 type Sys = typeof import('../fonts/systemFonts');
 let sysPromise: Promise<Sys> | null = null;
@@ -31,9 +31,11 @@ export function FontPicker({ value, onChange, onPreview, mixed = false, disabled
   const [asking, setAsking] = useState(false);
   const [sys, setSys] = useState<Sys | null>(null);
   const [place, setPlace] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
   const id = useId();
@@ -48,6 +50,7 @@ export function FontPicker({ value, onChange, onPreview, mixed = false, disabled
       if (families.length) {
         installedNames = families.map((f) => f.family);
         setInstalled(installedNames);
+        input.current?.focus();
       }
     } finally {
       setAsking(false);
@@ -113,10 +116,26 @@ export function FontPicker({ value, onChange, onPreview, mixed = false, disabled
   }, [current, sys]);
 
   const entries = useMemo(() => buildFontList({ starred, installed: installed ?? [], recent, current: mixed ? null : current, filter, missing: (f) => sys?.isFontMissing(f) ?? false }), [starred, installed, recent, current, mixed, filter, sys]);
-  useEffect(() => setActive(0), [filter, openList]);
+  const layout = useMemo(() => buildFontPickerLayout(entries), [entries]);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const viewportHeight = listRef.current?.clientHeight || place?.maxHeight || 320;
+  const windowed = useMemo(() => visibleFontRows(layout, scrollTop, viewportHeight), [layout, scrollTop, viewportHeight]);
   useEffect(() => {
-    if (openList) document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' });
-  }, [active, openList, id]);
+    setActive(0);
+    setScrollTop(0);
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [filter, openList]);
+  useEffect(() => {
+    if (!openList) return;
+    const el = listRef.current;
+    if (!el) return;
+    const next = scrollOffsetForOption(layoutRef.current, active, el.scrollTop, el.clientHeight || place?.maxHeight || 320);
+    if (next !== el.scrollTop) {
+      el.scrollTop = next;
+      setScrollTop(next);
+    }
+  }, [active, openList, place?.maxHeight]);
 
   const highlight = (i: number) => {
     const next = Math.max(0, Math.min(entries.length - 1, i));
@@ -193,18 +212,33 @@ export function FontPicker({ value, onChange, onPreview, mixed = false, disabled
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
-          <div className="font-picker-list" role="listbox" id={`${id}-list`} aria-label={title} onMouseLeave={() => onPreview?.(null)}>
-            {entries.map((f, i) => (
-              <div key={f.value}>
-                {(i === 0 || entries[i - 1]!.group !== f.group) && (
-                  <div className="font-picker-group" role="presentation">
-                    {GROUP_LABEL()[f.group]}
+          <div
+            ref={listRef}
+            className="font-picker-list"
+            role="listbox"
+            id={`${id}-list`}
+            aria-label={title}
+            onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+            onMouseLeave={() => onPreview?.(null)}
+          >
+            {windowed.topPad > 0 && <div style={{ height: windowed.topPad }} role="presentation" aria-hidden="true" />}
+            {layout.rows.slice(windowed.start, windowed.end).map((row) => {
+              if (row.kind === 'group') {
+                return (
+                  <div key={`g-${row.group}`} className="font-picker-group" role="presentation">
+                    {GROUP_LABEL()[row.group]}
                   </div>
-                )}
+                );
+              }
+              const { entry: f, index: i } = row;
+              return (
                 <div
+                  key={`o-${f.value}`}
                   id={`${id}-${i}`}
                   role="option"
                   aria-selected={!mixed && f.value === current}
+                  aria-setsize={entries.length}
+                  aria-posinset={i + 1}
                   className={`font-picker-option${i === active ? ' active' : ''}${!mixed && f.value === current ? ' selected' : ''}`}
                   style={{ fontFamily: f.css }}
                   onMouseEnter={() => highlight(i)}
@@ -243,8 +277,9 @@ export function FontPicker({ value, onChange, onPreview, mixed = false, disabled
                     </svg>
                   </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
+            {windowed.bottomPad > 0 && <div style={{ height: windowed.bottomPad }} role="presentation" aria-hidden="true" />}
             {!entries.length && <div className="font-picker-empty">{msg('No font matches.')}</div>}
           </div>
           {canAsk && (
