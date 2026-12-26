@@ -165,6 +165,9 @@ if (!app.requestSingleInstanceLock()) {
   // The start command line's join link first: one a listener below brings is newer and replaces it.
   joinLinks.receive(process.argv);
   app.on('second-instance', (_event, argv) => {
+    // Held while hosting stops, the app opens and converts nothing more: what this launch named is
+    // kept (host/ipc.ts) for the start that follows.
+    if (leaving) return;
     joinLinks.receive(argv);
     noteArgv(argv);
     if (mainWindow && !mainWindow.isDestroyed()) {
