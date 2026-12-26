@@ -1,4 +1,5 @@
 import { DEFAULT_KEYS } from '../../apps/web/src/commands/keys.ts';
+import { markupClipText } from '../../apps/web/src/markupClipboard.ts';
 import { expect, test, type App } from '../support/app.ts';
 
 // Every default shortcut (apps/web/src/commands/keys.ts) runs its command: the one app.cmd(id)
@@ -58,9 +59,10 @@ test.describe('keyboard shortcuts', () => {
           continue;
         }
         for (const combo of combos) {
-          // A picture on the clipboard is pasted as an image instead (the desktop app shares the
-          // system clipboard, where another test may have left a snapshot): put text there.
-          if (id === 'edit.paste') await app.page.evaluate(() => navigator.clipboard.writeText('e2e shortcut test'));
+          // A picture on the clipboard is pasted as an image and ordinary text as a text box (the
+          // desktop app shares the system clipboard, where another test may have left a snapshot or
+          // text): put the app's own markup-clipboard marker there so paste runs edit.paste.
+          if (id === 'edit.paste') await app.page.evaluate((t) => navigator.clipboard.writeText(t), markupClipText(1));
           await watch(app);
           await app.page.keyboard.press(keys(combo));
           // Paste waits for the browser's paste event first.
