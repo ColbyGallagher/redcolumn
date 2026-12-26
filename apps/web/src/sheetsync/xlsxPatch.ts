@@ -1,4 +1,4 @@
-import { crc32 } from './xlsx';
+import { columnName, crc32, sheetLinks, sheetRules, type SheetSpec } from './xlsx';
 import { decodeXml, partName, scanXml, workbookParts, XlsxReadError, zipEntries, type ZipEntry } from './xlsxRead';
 import { escapeRegExp, msg } from '@nb/i18n';
 
@@ -830,10 +830,14 @@ export class WorkbookPatch {
   /**
    * Replaces every cell of a sheet with the table (row 1 first), keeping the formatting of cells that
    * are written again; adds the sheet when the workbook has none of that name. `state` hides it.
+   * The sheet's links, data checks and filter go by row, so the old ones are dropped, and those of
+   * `spec` (the sheet `table` comes from) put in their place.
    */
-  async replaceSheet(name: string, table: PatchTable, state?: 'visible' | 'hidden' | 'veryHidden'): Promise<void> {
+  async replaceSheet(name: string, table: PatchTable, state?: 'visible' | 'hidden' | 'veryHidden', spec?: SheetSpec): Promise<void> {
     if (!this.sheet(name)) await this.addSheet(name);
     const { entry, xml } = await this.sheetXml(name);
+    // A filter's hidden rows are hidden by position too.
+    const filtered = /<(?:\w+:)?autoFilter(?=[\s/>])/.test(xml);
     this.changed.set(entry.part, rewriteSheetData(xml, (rows, p) => {
       const styles = new Map<string, string>();
       for (const row of rows) for (const c of parseCells(row.body)) {
@@ -846,11 +850,74 @@ export class WorkbookPatch {
         const r = i + 1;
         const old = rows.find((x) => x.r === r);
         const body = cells.map((v, j) => cellXml(p, `${colLetters(j + 1)}${r}`, v, styles.get(`${r},${j + 1}`) ?? null)).join('');
-        return { r, open: old ? setAttr(old.empty ? old.open.replace(/\/>$/, '>') : old.open, 'spans', null) : `<${p}row r="${r}">`, body, empty: false };
+        const open = old ? setAttr(old.empty ? old.open.replace(/\/>$/, '>') : old.open, 'spans', null) : `<${p}row r="${r}">`;
+        return { r, open: filtered ? setAttr(open, 'hidden', null) : open, body, empty: false };
       });
     }));
+    await this.replaceRules(entry.part, spec);
     if (state) await this.setState(name, state);
     await this.recalcOnOpen();
+  }
+
+  /** Drops a sheet's links, data checks, filter and sort, then writes those of `spec`. */
+  private async replaceRules(part: string, spec: SheetSpec | undefined): Promise<void> {
+    let xml = (await this.text(part))!;
+    const slash = part.lastIndexOf('/');
+    const relsName = `${part.slice(0, slash)}/_rels/${part.slice(slash + 1)}.rels`;
+    const hadRels = await this.text(relsName);
+    let rels = hadRels;
+    // The relationships of the links that go.
+    const gone = new Set<string>();
+    for (const m of xml.matchAll(/<(?:\w+:)?hyperlink(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/g)) {
+      for (const [k, v] of Object.entries(attrsOf(m[0]))) if (k.endsWith(':id')) gone.add(v);
+    }
+    if (rels !== null) rels = rels.replace(/<Relationship\b(?:[^>"']|"[^"]*"|'[^']*')*?\/>/g, (tag) => (gone.has(attrsOf(tag).Id ?? '') ? '' : tag));
+    // Also the newer form of data checks, in extLst, and what that leaves empty.
+    for (const name of ['hyperlinks', 'dataValidations', 'autoFilter', 'sortState']) {
+      xml = xml.replace(new RegExp(`<((?:\\w+:)?${escapeRegExp(name)})(?=[\\s/>])(?:[^>"']|"[^"]*"|'[^']*')*?(?:/>|>[\\s\\S]*?</\\1>)`, 'g'), '');
+    }
+    xml = xml
+      .replace(/<((?:\w+:)?ext)(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>\s*<\/\1>/g, '')
+      .replace(/<((?:\w+:)?extLst)>\s*<\/\1>/g, '')
+      .replace(/<(?:\w+:)?sheetPr\b(?:[^>"']|"[^"]*"|'[^']*')*>/, (tag) => setAttr(tag, 'filterMode', null));
+    if (spec) {
+      const p = /<(\w+:)?worksheet\b/.exec(xml)?.[1] ?? '';
+      const prefixed = (src: string) => src.replace(/<(\/?)(?=[A-Za-z])/g, `<$1${p}`);
+      // Each goes in the place the format gives it: before the first of the elements that may follow it.
+      const insert = (block: string, before: readonly string[]) => {
+        if (!block) return;
+        const top = blankInside(xml, ['extLst', 'conditionalFormatting', 'customSheetViews']);
+        const at = before.map((t) => top.search(new RegExp(`<(?:\\w+:)?${escapeRegExp(t)}\\b`))).filter((i) => i >= 0);
+        const i = at.length ? Math.min(...at) : xml.search(/<\/(?:\w+:)?worksheet>/);
+        xml = xml.slice(0, i) + block + xml.slice(i);
+      };
+      const tail = ['printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'customProperties', 'cellWatches', 'ignoredErrors', 'smartTags', 'drawing', 'legacyDrawing', 'legacyDrawingHF', 'picture', 'oleObjects', 'controls', 'webPublishItems', 'tableParts', 'extLst'];
+      const rules = sheetRules(spec);
+      // A sheet formatted as an Excel Table has its own filter; adding a second sheet autoFilter triggers Excel repair.
+      if (!/<(?:\w+:)?tablePart\b/.test(xml)) {
+        insert(prefixed(rules.autoFilter), ['dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr', 'conditionalFormatting', ...tail]);
+      }
+      insert(prefixed(rules.dataValidations), tail);
+      const links = sheetLinks(spec);
+      if (links.length) {
+        rels ??= `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+        const used = new Set<string>();
+        scanXml(rels, { open: (t, a) => void (t === 'Relationship' && a.Id && used.add(a.Id)) });
+        let n = 1;
+        const added: string[] = [];
+        const tags = links.map((l) => {
+          while (used.has(`rId${n}`)) n++;
+          const id = `rId${n}`;
+          used.add(id);
+          added.push(`<Relationship Id="${id}" Type="${NS_REL}/hyperlink" Target="${esc(l.url)}" TargetMode="External"/>`);
+          return `<${p}hyperlink ref="${columnName(l.col)}${l.row + 1}" r:id="${id}"/>`;
+        });
+        rels = rels.replace(/<\/Relationships>\s*$/, () => `${added.join('')}</Relationships>`);
+        insert(`<${p}hyperlinks xmlns:r="${NS_REL}">${tags.join('')}</${p}hyperlinks>`, tail);
+      }
+    }
+    this.changed.set(part, xml);
+    if (rels !== null && rels !== hadRels) this.changed.set(relsName, rels);
   }
 
   /** Hides or shows a sheet (`veryHidden`: only code can show it again). */
