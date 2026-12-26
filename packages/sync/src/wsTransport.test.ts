@@ -2,9 +2,9 @@
 // server's tests.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_BATCH_BYTES, MAX_BATCH_SIZE, type Operation } from '@nb/ops';
+import { MAX_BATCH_BYTES, MAX_BATCH_SIZE, PROTOCOL_VERSION, type Operation } from '@nb/ops';
 import { SyncDocument } from './document.ts';
-import type { ClientFrame, ServerFrame } from './wsProtocol.ts';
+import type { ClientFrame, PointerMove, ServerFrame } from './wsProtocol.ts';
 import { WsSyncTransport, type WebSocketLike, type WsSyncTransportOptions } from './wsTransport.ts';
 
 class ScriptedSocket implements WebSocketLike {
@@ -385,6 +385,47 @@ test('shares the page in view again after reconnecting', async () => {
     sockets[1]!.sent.filter((f) => f.type === 'presence'),
     [{ type: 'presence', streamId: 'doc-1', pageIndex: 3 }],
   );
+  await doc.disconnect();
+  await doc.destroy();
+});
+
+test('sends no pointer to a server that did not offer to relay them', async () => {
+  const { doc, transport, sockets } = await open();
+  sockets[0]!.accept();
+  assert.deepEqual(
+    sockets[0]!.sent.find((f) => f.type === 'hello'),
+    { type: 'hello', protocol: { min: PROTOCOL_VERSION, max: PROTOCOL_VERSION }, features: ['pointers'] },
+  );
+  assert.equal(transport.pointersSupported, false);
+  transport.setPointer({ pageIndex: 0, x: 1, y: 2 });
+  transport.setPointer(null);
+  assert.deepEqual(sockets[0]!.sent.filter((f) => f.type === 'pointer'), []);
+  await doc.disconnect();
+  await doc.destroy();
+});
+
+test('sends and delivers pointers once the server offers them, and forgets the offer on reconnecting', async () => {
+  const { doc, transport, sockets } = await open();
+  const socket = sockets[0]!;
+  const heard: PointerMove[][] = [];
+  transport.onPointers((moves) => heard.push(moves));
+  socket.accept();
+  socket.receive({ type: 'welcome', protocolVersion: 1, user: { id: 'ben', name: 'Ben' }, connectionId: 'c1', maxOpBytes: 65_536, maxBatchBytes: 65_536, features: ['pointers'] });
+  assert.equal(transport.pointersSupported, true);
+
+  transport.setPointer({ pageIndex: 2, x: 10, y: 20 });
+  transport.setPointer(null);
+  assert.deepEqual(socket.sent.filter((f) => f.type === 'pointer'), [
+    { type: 'pointer', streamId: 'doc-1', at: { pageIndex: 2, x: 10, y: 20 } },
+    { type: 'pointer', streamId: 'doc-1', at: null },
+  ]);
+  const moves = [{ connectionId: 'c2', at: { pageIndex: 0, x: 3, y: 4 } }];
+  socket.receive({ type: 'pointers', streamId: 'doc-1', moves });
+  socket.receive({ type: 'pointers', streamId: 'another', moves });
+  assert.deepEqual(heard, [moves]);
+
+  socket.onclose?.({ code: 1006 });
+  assert.equal(transport.pointersSupported, false);
   await doc.disconnect();
   await doc.destroy();
 });

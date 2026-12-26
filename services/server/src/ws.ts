@@ -183,8 +183,11 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
         if (!conn.ended) sendJson(ws, frame);
       },
       close: () => ws.close(1011, 'internal_error'),
+      pointerBacklog: () => (takesPointers ? ws.bufferedAmount : null),
     });
     let negotiatedVersion: number | null = null;
+    /** The client said in its hello that it takes pointer frames. */
+    let takesPointers = false;
 
     const cleanup = () => {
       connections.delete(ws);
@@ -234,6 +237,7 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
           return;
         }
         negotiatedVersion = result.version;
+        takesPointers = Array.isArray(typed.features) && typed.features.includes('pointers');
         sendJson(ws, {
           type: 'welcome',
           protocolVersion: result.version,
@@ -241,6 +245,7 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
           connectionId,
           maxOpBytes: config.maxOpBytes,
           maxBatchBytes: config.maxBatchBytes,
+          features: ['pointers'],
         });
         return;
       }
@@ -250,7 +255,7 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
         return;
       }
 
-      if (typed.type === 'open' || typed.type === 'send' || typed.type === 'presence' || typed.type === 'close') {
+      if (typed.type === 'open' || typed.type === 'send' || typed.type === 'presence' || typed.type === 'pointer' || typed.type === 'close') {
         const streamId = typeof typed.streamId === 'string' ? typed.streamId : '';
         if (!STREAM_ID_RE.test(streamId)) {
           sendJson(ws, { type: 'error', code: 'invalid_stream_id', message: 'Invalid streamId' });
@@ -270,6 +275,8 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
             await sync.submit(streamId, typed.ops);
           } else if (typed.type === 'presence') {
             sync.setPage(streamId, typed.pageIndex);
+          } else if (typed.type === 'pointer') {
+            sync.setPointer(streamId, typed.at);
           } else {
             sync.close(streamId);
           }
