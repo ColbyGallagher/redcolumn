@@ -91,9 +91,11 @@ test('an object that cannot be read is damaged, a drive that has gone is not', a
 });
 
 test('a share that is stopped returns what it found, to go on at the folder it did not finish', async (t) => {
-  const { repo, objects } = await backedUp(t);
+  // The key, and so each object's folder, is random: another key where two objects share a folder.
+  let made = await backedUp(t);
+  while (new Set(made.objects.map(folderOf)).size < made.objects.length) made = await backedUp(t);
+  const { repo, objects } = made;
   const [first, second, third] = [...objects].sort() as [string, string, string];
-  assert.ok(folderOf(first) < folderOf(second) && folderOf(second) < folderOf(third), 'three folders');
   const flipped = await readFile(objectPath(repo, first));
   flipped[50]! ^= 1;
   await writeFile(objectPath(repo, first), flipped);
