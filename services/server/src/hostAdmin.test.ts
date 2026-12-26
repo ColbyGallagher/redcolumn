@@ -1134,7 +1134,10 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
         ]) {
           await assert.rejects(as.pool.query(refused), { code: '42501' }, refused);
         }
-        await assert.rejects(as.pool.query('RESET ROLE; SET ROLE postgres'), { code: '42501' });
+        // Whatever the superuser is called here: it is not always postgres.
+        const [owner] = (await admin.pool.query('SELECT quote_ident(current_user) AS name, rolsuper FROM pg_roles WHERE rolname = current_user')).rows;
+        assert.equal(owner.rolsuper, true);
+        await assert.rejects(as.pool.query(`RESET ROLE; SET ROLE ${owner.name}`), { code: '42501' });
       } finally {
         await as.close();
       }
