@@ -8,6 +8,9 @@ import { msg } from '@nb/i18n';
 export function mainProcessStrings(): Record<string, string> {
   return {
     'Open': msg('Open'),
+    'Stop hosting and update?': msg('Stop hosting and update?'),
+    'Stop hosting and update': msg('Stop hosting and update'),
+    'The update could not be installed.': msg('The update could not be installed.'),
     'Save': msg('Save'),
     'All files': msg('All files'),
     'Pictures': msg('Pictures'),

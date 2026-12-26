@@ -47,9 +47,10 @@ export interface UpdateServiceOptions {
   /**
    * Run before the installer is started by hand, which replaces files that a hosted server runs
    * from, and starts before the app begins to quit: stops hosting. Resolves to what starts it again
-   * if the install is called off after all, or `null` if it would not stop.
+   * if the install is called off after all, `declined` if the person would not have it stopped, or
+   * `null` if it would not stop.
    */
-  beforeInstall?: () => Promise<(() => void) | null>;
+  beforeInstall?: () => Promise<(() => void) | 'declined' | null>;
   /** A download with no progress for this long counts as stalled, so a check can start over. Default 10 minutes. */
   stallMs?: number;
   /** How long to wait for a cancelled download to stop before giving up until the next launch. Default 10 seconds. */
@@ -95,6 +96,8 @@ export class UpdateService {
   private download: { cancel(): void; done: Promise<void> } | null = null;
   private fallback: Promise<void> | null = null;
   private installing: Promise<InstallResult> | null = null;
+  /** How often the native updater has reported a failure. */
+  private failures = 0;
 
   constructor(opts: UpdateServiceOptions) {
     this.opts = opts;
@@ -113,6 +116,7 @@ export class UpdateService {
     });
     native.on('update-downloaded', (info) => this.set({ status: 'ready', latest: info.version }));
     native.on('error', () => {
+      this.failures++;
       // A failed download is retried at the next launch; the person is not told twice.
       if (this.state.status === 'ready') return;
       if (opts.releasePageOnError) void this.fallBack();
@@ -139,13 +143,17 @@ export class UpdateService {
     this.installing ??= beforeInstall()
       .catch(() => null)
       .then((resume): InstallResult => {
+        // Their own answer: there is nothing to tell them.
+        if (resume === 'declined') return { ok: false, reason: '' };
         if (!resume) return { ok: false, reason: t('Hosting could not be stopped, so the update was not installed. Quit redcolumn and open it again.') };
         // Looked at again: stopping takes a while, and the windows were open for it.
         if (this.opts.hasUnsavedChanges()) {
           resume();
           return { ok: false, reason: 'Save or close the documents with unsaved changes first.' };
         }
-        return this.restartInto(native);
+        const result = this.restartInto(native);
+        if (!result.ok) resume();
+        return result;
       })
       .finally(() => (this.installing = null));
     return this.installing;
@@ -162,7 +170,10 @@ export class UpdateService {
   }
 
   private restartInto(native: NativeUpdater): InstallResult {
+    const before = this.failures;
     native.quitAndInstall(true, true);
+    // electron-updater says why before it returns, and does not quit, where it has nothing to run.
+    if (this.failures !== before) return { ok: false, reason: t('The update could not be installed.') };
     return { ok: true };
   }
 

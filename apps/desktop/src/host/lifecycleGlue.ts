@@ -5,7 +5,8 @@ import { app, BaseWindow, dialog, Menu, powerSaveBlocker, Tray, type BrowserWind
 import path from 'node:path';
 import { t } from '../i18n';
 import type { HostBridge } from './bridge';
-import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion, stopForUpdate, stopQuestion, type Question } from './lifecycle';
+import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion, stopForUpdate, stopQuestion, updateQuestion, type Question } from './lifecycle';
+import { createResumeMarker } from './resume';
 import { createResidency, quittingModel, type TrayAction, type TrayModel } from './residency';
 
 export interface LifecycleHooks {
@@ -24,6 +25,7 @@ export interface LifecycleHooks {
 }
 
 export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
+  const marker = createResumeMarker(path.join(app.getPath('userData'), 'resume-hosting'));
   keepComputerAwake(bridge, { start: () => powerSaveBlocker.start('prevent-app-suspension'), stop: (id) => powerSaveBlocker.stop(id) });
 
   const session = createSessionEnd({
@@ -160,7 +162,19 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     startIfStopped: () => bridge.startIfStopped(),
     background: () => residency.background(),
     /** For `UpdateService.beforeInstall`. */
-    beforeInstall: () => stopForUpdate({ current: () => bridge.current(), stop: () => bridge.stop(), start: () => bridge.start() }),
+    beforeInstall: () =>
+      stopForUpdate({
+        current: () => bridge.current(),
+        ask: (people) => confirm(updateQuestion(people, t)),
+        stop: () => bridge.stop(),
+        mayStillRun: () => bridge.mayStillRun(),
+        start: () => bridge.start(),
+        marker,
+      }),
+    /** The start after "Restart and update": hosting is started if it was on. */
+    async resumeAfterUpdate(): Promise<void> {
+      if (await marker.take()) await bridge.startIfStopped();
+    },
     /**
      * A start at sign-in: no window, and hosting is started. With nothing set up there is nothing
      * to stay for, and `forget` takes the login item away.

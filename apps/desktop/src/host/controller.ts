@@ -859,8 +859,13 @@ export class HostController {
   async shutdown(): Promise<HostState & { mayStillRun: boolean }> {
     this.closed = true;
     const state = await this.halt();
-    const others = state.failure?.code === 'instance_locked';
-    return { ...state, mayStillRun: !others && (this.server !== null || (await this.maybeRunning())) };
+    return { ...state, mayStillRun: await this.mayStillRun() };
+  }
+
+  /** The `mayStillRun` of shutdown(), for after a stop(). */
+  async mayStillRun(): Promise<boolean> {
+    if (this.current.failure?.code === 'instance_locked') return false;
+    return this.server !== null || (await this.maybeRunning());
   }
 }
 

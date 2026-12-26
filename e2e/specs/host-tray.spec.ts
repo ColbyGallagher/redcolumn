@@ -90,6 +90,20 @@ const holds = (app: ElectronApplication) =>
     }
     return g.__holds.size;
   });
+/** Stands in for electron-updater (updater.ts). */
+type Updater = { emit: (event: string, info: unknown) => void; installs: number; missing: boolean; autoInstallOnAppQuit: boolean };
+/** The function is handed to the app as it is written, to work on the stand-in there. */
+const updater = async <T>(app: ElectronApplication, work: (u: Updater) => T): Promise<T> => {
+  const handle = await app.evaluateHandle(() => (globalThis as unknown as { __rcUpdater: Updater }).__rcUpdater);
+  try {
+    return (await handle.evaluate(work as never)) as T;
+  } finally {
+    await handle.dispose();
+  }
+};
+const downloaded = (app: ElectronApplication) => updater(app, (u) => u.emit('update-downloaded', { version: '99.0.0' }));
+const restartToUpdate = (page: Page) => page.evaluate(() => (window as unknown as { redcolumn: { installUpdate: () => Promise<{ ok: boolean; reason?: string }> } }).redcolumn.installUpdate());
+
 const RUNNING = expect.objectContaining({ status: 'Hosting. Nobody else is connected yet.' });
 const secondStart = (app: ElectronApplication, ...args: string[]) => app.evaluate(({ app }, argv) => void app.emit('second-instance', {}, ['redcolumn.exe', ...argv], process.cwd()), args);
 /** Windows says it may shut down, or that it is, to every window that listens. */
@@ -160,7 +174,7 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
   const data = makeTempDir('rc-e2e-hostdata-');
   const profile = makeTempDir('rc-e2e-tray-');
   reapIfKilled([bundle, data, profile], PG_BIN!);
-  const env = { RECOLUMN_HOSTING: '1', RECOLUMN_HOST_DIR: bundle, RECOLUMN_HOST_DATA: data, RECOLUMN_HOST_NODE: process.execPath, RECOLUMN_HOST_PG_BIN: PG_BIN!, RECOLUMN_HOST_PORT: String(await freePort()) };
+  const env = { RECOLUMN_HOSTING: '1', RECOLUMN_HOST_DIR: bundle, RECOLUMN_HOST_DATA: data, RECOLUMN_HOST_NODE: process.execPath, RECOLUMN_HOST_PG_BIN: PG_BIN!, RECOLUMN_HOST_PORT: String(await freePort()), RECOLUMN_E2E_UPDATER: '1' };
   const pgdata = join(data, 'redcolumn-host', 'instance', 'pgdata');
   let app: ElectronApplication | null = null;
   try {
@@ -231,6 +245,52 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     expect(await app.evaluate(() => (globalThis as unknown as { __askedMinimised?: boolean }).__askedMinimised)).toBe(false);
     await app.evaluate(() => void ((globalThis as unknown as { __asked: string[] }).__asked.length = 0));
 
+    // Restart and update while hosting. Saying no leaves it all as it was.
+    const marker = join(profile, 'resume-hosting');
+    await downloaded(app);
+    await answer(app, 1);
+    expect(await restartToUpdate(page)).toEqual({ ok: false, reason: '' });
+    expect(await asked(app)).toEqual(['Stop hosting and update? | Nobody else is connected.']);
+    expect(await menu(app)).toEqual(RUNNING);
+    // An installer that will not start: hosting comes back, and the person is told.
+    await updater(app, (u) => void (u.missing = true));
+    await answer(app, 0);
+    expect(await restartToUpdate(page)).toEqual({ ok: false, reason: 'The update could not be installed.' });
+    await expect.poll(() => menu(app!), { message: 'hosting comes back', timeout: 120_000 }).toEqual(RUNNING);
+    expect(existsSync(marker)).toBe(false);
+    // One that starts: hosting is stopped first, and a note is left for the app it starts.
+    await updater(app, (u) => void (u.missing = false));
+    expect(await restartToUpdate(page)).toEqual({ ok: true });
+    expect(await updater(app, (u) => u.installs)).toBe(1);
+    expect(await menu(app), 'hosting is stopped before the installer').toBeNull();
+    expect(existsSync(join(pgdata, 'postmaster.pid'))).toBe(false);
+    expect(existsSync(marker)).toBe(true);
+    await app.evaluate(({ app }) => void setImmediate(() => app.quit())).catch(() => {});
+    await expect.poll(() => exited(app!), { timeout: 100_000 }).toBe(true);
+    app = await launch(profile, env);
+    page = await ready(await app.firstWindow());
+    await expect.poll(() => menu(app!), { message: 'hosting resumes after the update', timeout: 120_000 }).toEqual(RUNNING);
+    expect(existsSync(marker)).toBe(false);
+
+    // Unsaved changes are asked about before anything of hosting.
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
+    }, join(ROOT, 'e2e/fixtures/plan.pdf'));
+    await page.evaluate(() => window.__nb.commands().get('file.open')!.run());
+    const again = driver(page);
+    await expect.poll(async () => (await again.documents()).length).toBe(1);
+    await again.tool('rect');
+    await again.drag([300, 450], [520, 560]);
+    await expect.poll(async () => (await again.raw()).length).toBe(1);
+    await downloaded(app);
+    await answer(app, 0);
+    expect(await restartToUpdate(page)).toEqual({ ok: false, reason: 'Save or close the documents with unsaved changes first.' });
+    expect(await asked(app)).toEqual([]);
+    expect(await menu(app)).toEqual(RUNNING);
+    await page.evaluate(() => window.__nb.commands().get('file.close')!.run());
+    await page.getByRole('dialog', { name: 'Save changes?' }).getByRole('button', { name: "Don't Save" }).click();
+    await expect.poll(async () => (await again.documents()).length).toBe(0);
+
     // The last window closes: the app, the server and the database stay.
     await closeWindow(app);
     await expectWindows(app, 0, 'the last window closes');
@@ -283,6 +343,7 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     // Windows says the session is ending, to the window that is there for that: nothing is asked.
     await answer(app, 1);
     await sessionSays(app, 'query-session-end', 'session-end');
+    expect(await updater(app, (u) => u.autoInstallOnAppQuit), 'no installer runs as Windows closes').toBe(false);
     await expect.poll(() => existsSync(join(pgdata, 'postmaster.pid')), { timeout: 60_000 }).toBe(false);
     expect(exited(app)).toBe(false);
     await app.evaluate(({ app }) => void setImmediate(() => app.quit())).catch(() => {});

@@ -58,7 +58,7 @@ export interface OwnHost {
 }
 
 export interface HostBridgeOptions {
-  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'updateConfig' | 'reachable'>;
+  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'mayStillRun' | 'config' | 'updateConfig' | 'reachable'>;
   checkFolder: () => Promise<FolderCheck>;
   openLogs: () => Promise<void>;
   /** Rejects with `unsupported_path` where the database programs cannot use the folders' names. */
@@ -374,6 +374,11 @@ export class HostBridge {
 
   async openLogs(): Promise<void> {
     await this.options.openLogs().catch(() => this.options.log?.('open_logs_failed'));
+  }
+
+  /** Whether a server or database of this app may be running. */
+  async mayStillRun(): Promise<boolean> {
+    return this.options.controller.mayStillRun().catch(() => true);
   }
 
   /** For quitting. Never rejects, and gives up after `limitMs` so that the app can always quit. */

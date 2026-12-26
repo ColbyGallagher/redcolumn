@@ -36,6 +36,16 @@ export function stopQuestion(people: number, t: (english: string) => string): Qu
   };
 }
 
+/** Asked before "Restart and update" stops a host. */
+export function updateQuestion(people: number, t: (english: string) => string): Question {
+  const who = people ? t('People connected: {count}').replace('{count}', String(people)) : t('Nobody else is connected.');
+  return {
+    message: t('Stop hosting and update?'),
+    detail: `${who}\n\n${t('Their changes are kept on their computers and sync when you host again.')}`,
+    buttons: [t('Stop hosting and update'), t('Cancel')],
+  };
+}
+
 /**
  * Whether a window has yet to ask about unsaved changes. A page that hung cannot ask, and its
  * window closes without it (main.ts), so it must not stand in front of the question about hosting.
@@ -182,27 +192,49 @@ export function keepComputerAwake(hosting: AwakeHosting, blocker: Blocker): void
 export const STOP_LIMIT_MS = 90_000;
 
 export interface UpdateStopOptions {
-  current: () => { phase: HostPhase };
-  stop: () => Promise<{ phase: HostPhase }>;
+  current: () => { phase: HostPhase; people?: number };
+  /** True: stop hosting and update. */
+  ask: (people: number) => Promise<boolean>;
+  stop: () => Promise<unknown>;
+  /** Whether a server or database of this app may be running (HostBridge.mayStillRun). */
+  mayStillRun: () => Promise<boolean>;
   start: () => Promise<unknown>;
+  /** Tells the app the installer starts that hosting was on. */
+  marker: { set: () => Promise<unknown>; clear: () => Promise<unknown> };
   limitMs?: number;
 }
 
 /**
  * `UpdateService.beforeInstall`: stops hosting so that the installer replaces no file in use.
- * `null` if it did not stop in time; else what starts it again, should the install be called off.
+ * `declined` if the person would not; `null` if something may still be running; else what takes it
+ * back, should the install be called off.
  */
-export async function stopForUpdate(options: UpdateStopOptions): Promise<(() => void) | null> {
-  const was = hostingOn(options.current().phase);
+export async function stopForUpdate(options: UpdateStopOptions): Promise<(() => void) | 'declined' | null> {
+  const { phase, people } = options.current();
+  const was = hostingOn(phase);
+  // A question that could not be shown leaves hosting alone; the update installs at the next quit.
+  if (was && !(await options.ask(people ?? 0).catch(() => false))) return 'declined';
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), options.limitMs ?? STOP_LIMIT_MS)));
-  const view = await Promise.race([options.stop(), late]);
+  const late = new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), options.limitMs ?? STOP_LIMIT_MS)));
+  const stopped = await Promise.race([options.stop().then(() => true), late]);
   clearTimeout(timer);
-  if (!view || (view.phase !== 'stopped' && view.phase !== 'not-set-up')) return null;
+  if (!stopped || (await options.mayStillRun())) return null;
+  if (was) await options.marker.set().catch(() => undefined);
   return () => {
-    if (was) void options.start().catch(() => undefined);
+    if (!was) return;
+    void options.marker
+      .clear()
+      .catch(() => undefined)
+      .then(() => options.start())
+      .catch(() => undefined);
   };
 }
+
+/** What a quit needs to know of an update waiting to be installed (QuitHoldOptions). */
+export const installerHooks = (updater: () => { installsOnQuit: () => boolean; holdInstallOnQuit: () => void } | null) => ({
+  installsOnQuit: () => updater()?.installsOnQuit() ?? false,
+  callOffInstall: () => updater()?.holdInstallOnQuit(),
+});
 
 export interface QuitHoldOptions {
   /** Stops the server and the database; never rejects, and gives up after a limit. */

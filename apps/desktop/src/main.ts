@@ -13,7 +13,7 @@ import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
-import { questionPending } from './host/lifecycle';
+import { installerHooks, questionPending } from './host/lifecycle';
 import { hostLifecycle } from './host/lifecycleGlue';
 import { createLoginItem, HOSTING_ARG, startPlan } from './host/startup';
 import { FolderStore } from './folderDrive';
@@ -260,7 +260,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     smoke,
     servers,
     windows: () => windows.keys(),
-    updates: { installsOnQuit: () => updater?.installsOnQuit() ?? false, callOffInstall: () => updater?.holdInstallOnQuit() },
+    updates: installerHooks(() => updater),
   });
   // Started by the login item (host/startup.ts). Where hosting is no longer offered, nothing stays behind.
   const plan = startPlan(process.argv, !!hosting);
@@ -290,6 +290,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       ending: () => updater?.holdInstallOnQuit(),
     });
     if (askedToHost) void lifecycle.startIfStopped();
+    void lifecycle.resumeAfterUpdate().catch(() => undefined);
   }
   ipcMain.on('desktop:info', (event) => {
     event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };

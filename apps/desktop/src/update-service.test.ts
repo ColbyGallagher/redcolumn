@@ -300,10 +300,11 @@ test('with releasePageOnError a download that fails offers the release page', as
 });
 
 /** A native updater with a downloaded update, and a record of the order things happen in. */
-function hosted(opts: { stops?: boolean; unsavedAfter?: boolean } = {}) {
+function hosted(opts: { stops?: boolean; unsavedAfter?: boolean; declined?: boolean; noInstaller?: boolean } = {}) {
   const log: string[] = [];
   const native = new FakeNative();
-  native.quitAndInstall = () => void log.push('installer started');
+  // Where electron-updater has nothing to run, it says why at once and does not quit.
+  native.quitAndInstall = () => void (opts.noInstaller ? native.emit('error', new Error('No update filepath provided')) : log.push('installer started'));
   let unsaved = false;
   let release!: () => void;
   const svc = new UpdateService({
@@ -317,7 +318,7 @@ function hosted(opts: { stops?: boolean; unsavedAfter?: boolean } = {}) {
         release = () => {
           log.push('hosting stopped');
           unsaved = opts.unsavedAfter ?? false;
-          resolve(opts.stops === false ? null : () => log.push('hosting started again'));
+          resolve(opts.declined ? 'declined' : opts.stops === false ? null : () => log.push('hosting started again'));
         };
       });
     },
@@ -363,4 +364,20 @@ test('an update waiting for the quit can be left for another time', () => {
   svc.holdInstallOnQuit();
   assert.equal(native.autoInstallOnAppQuit, false);
   assert.equal(svc.installsOnQuit(), false);
+});
+
+test('an installer that will not start brings hosting back and says so', async () => {
+  const h = hosted({ noInstaller: true });
+  const result = h.svc.install();
+  h.stopped();
+  assert.deepEqual(await result, { ok: false, reason: 'The update could not be installed.' });
+  assert.deepEqual(h.log, ['stopping hosting', 'hosting stopped', 'hosting started again']);
+});
+
+test('saying no to stopping hosting leaves the update for later, with nothing to tell', async () => {
+  const h = hosted({ declined: true });
+  const result = h.svc.install();
+  h.stopped();
+  assert.deepEqual(await result, { ok: false, reason: '' });
+  assert.ok(!h.log.includes('installer started'));
 });

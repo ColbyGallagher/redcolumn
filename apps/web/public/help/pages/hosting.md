@@ -42,7 +42,7 @@ Quitting redcolumn while it hosts asks first and says how many other people are 
 
 ## Updates
 
-An update never installs while redcolumn keeps hosting. It installs when you quit, which asks first, or when you choose to restart and update. Hosting stops before the installer starts. After restarting, choose **Start hosting** again, unless hosting starts when you sign in.
+An update never installs while redcolumn keeps hosting. It installs when you quit, which asks first, or when you choose to restart and update. Restarting to update asks first and says how many other people are connected. Hosting stops before the installer starts, and starts again when redcolumn opens after the update. If the update installed because you quit, choose **Start hosting** again, unless hosting starts when you sign in.
 
 ## Privacy
 

@@ -978,3 +978,16 @@ test('a development run looks for the server port from where it is told', async 
   await controller.setUp(INPUT);
   assert.equal(world.config!.port, 50124);
 });
+
+test('whether anything may still be running is answered after a stop too', async () => {
+  const { world, controller } = await running();
+  await controller.stop();
+  assert.equal(await controller.mayStillRun(), false);
+  world.failing('readConfig', new HostError('config_damaged'), 9);
+  await controller.stop();
+  assert.equal(await controller.mayStillRun(), false);
+  const other = await running();
+  other.world.failing('postgres.stop', new HostError('stop_failed'));
+  await other.controller.stop();
+  assert.equal(await other.controller.mayStillRun(), true);
+});

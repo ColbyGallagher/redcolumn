@@ -23635,6 +23635,14 @@ msgid "Stop hosting and quit?"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Stop hosting and update"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Stop hosting and update?"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Stop hosting?"
 msgstr ""
 
@@ -23660,6 +23668,10 @@ msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "The file was not found. It may have been moved or deleted."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The update could not be installed."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
