@@ -192,6 +192,11 @@ export interface PruneOptions {
    * them; after a crash, those of them no longer in the folder are not `gone` but its own removals.
    */
   onRemove?: (names: string[]) => Promise<void>;
+  /**
+   * Content that is lost: a backup that lists a file of it is not removed, as it may yet give it back, such
+   * as once a damaged drive is repaired.
+   */
+  protect?: ReadonlySet<string>;
   /** Reads and reports, and removes nothing: for when a person has to decide something first. */
   reportOnly?: boolean;
 }
@@ -206,9 +211,11 @@ async function count(
   uses: Map<string, number>,
   seen: Map<string, number>,
   damaged?: ReadonlySet<string>,
-): Promise<{ kind: BackupKind; complete: boolean }> {
+  protect?: ReadonlySet<string>,
+): Promise<{ kind: BackupKind; complete: boolean; holdsLost: boolean }> {
   const { snapshot } = await readSnapshot(repo, name);
   let bad = false;
+  const holdsLost = [...(protect ?? [])].some((sha256) => Object.hasOwn(snapshot.parts, sha256));
   for (const { object } of partsOf(snapshot)) {
     uses.set(object, (uses.get(object) ?? 0) + 1);
     if (damaged?.has(object)) bad = true;
@@ -244,6 +251,7 @@ export function pruneBackups(repo: BackupRepo, options: PruneOptions): Promise<P
     const seen = new Map<string, number>();
     const unreadable: string[] = [];
     const incomplete: string[] = [];
+    const holdingLost: string[] = [];
     let strangeFolder = false;
 
     for (const entry of entries) {
@@ -255,7 +263,8 @@ export function pruneBackups(repo: BackupRepo, options: PruneOptions): Promise<P
           strangeFolder = true;
           unreadable.push(entry);
         } else if (isSnapshotName(entry)) {
-          const { kind, complete } = await count(repo, entry, uses, seen, options.damaged);
+          const { kind, complete, holdsLost } = await count(repo, entry, uses, seen, options.damaged, options.protect);
+          if (holdsLost) holdingLost.push(entry);
           // One dated later than now, or that cannot be restored, takes no place and is not removed.
           if (!complete) incomplete.push(entry);
           else if (snapshotTime(entry).getTime() <= now) restorable.push({ name: entry, kind });
@@ -279,6 +288,7 @@ export function pruneBackups(repo: BackupRepo, options: PruneOptions): Promise<P
     if (options.reportOnly || strangeFolder || unknown.length > 0) return result;
 
     const keep = backupsToKeep(restorable, retention);
+    for (const name of holdingLost) keep.add(name);
     // By the order they were made: a clock that was wrong and is right again would else remove all but one.
     for (const name of options.known.slice(-Math.max(1, retention.keepDaily))) keep.add(name);
     const going = restorable.map((b) => b.name).filter((name) => !keep.has(name)).sort();

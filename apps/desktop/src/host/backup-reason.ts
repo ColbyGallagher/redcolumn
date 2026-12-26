@@ -18,6 +18,8 @@ export type ReasonCode =
   | 'dump_failed'
   /** A file the database lists is missing from the blob folder, or is damaged. */
   | 'files_missing'
+  /** A backup before an update: some stored files are lost for good, and no person has accepted that. */
+  | 'files_lost'
   /** The programs that make the dump could not be run. */
   | 'tools_unavailable'
   /** The state file is damaged or from a newer version: nothing is changed until that is put right. */

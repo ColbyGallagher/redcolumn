@@ -268,6 +268,10 @@ export class BackupClient {
     return this.call({ op: 'decide', backupKey, names });
   }
 
+  accept(files: string[]): Promise<BackupStatus> {
+    return this.call({ op: 'accept', files });
+  }
+
   remove(backupKey: Buffer, name: string): Promise<BackupStatus> {
     return this.call({ op: 'remove', backupKey, name });
   }

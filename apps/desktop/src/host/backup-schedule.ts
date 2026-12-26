@@ -65,9 +65,10 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
   const age = since ? now.getTime() - Date.parse(since) : 0;
   if (age > 7 * DAY) warnings.push('very_stale');
   else if (age > 2 * DAY || ahead) warnings.push('stale');
-  // At once: every backup from now fails.
-  if (status.lostFiles > 0 || status.lastError?.code === 'files_missing') warnings.push('files_missing');
-  else if (status.badFiles > 0) warnings.push('files_repairable');
+  // At once, and until the file is back or a person has accepted its loss.
+  if (status.lost.some((file) => !file.accepted) || status.lastError?.code === 'files_missing' || status.lastError?.code === 'files_lost') {
+    warnings.push('files_missing');
+  } else if (status.badFiles > status.lostFiles) warnings.push('files_repairable');
   if (status.nearLimit) warnings.push('near_limit');
   if (status.unknown.length > 0 || status.missing.length > 0) warnings.push('clean_up_stopped');
   if (Math.max(status.cleanupFailures, status.checkFailures) >= UPKEEP_FAILURES) warnings.push('upkeep_failing');

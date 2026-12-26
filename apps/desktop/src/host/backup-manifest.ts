@@ -16,6 +16,9 @@ export const BLOBS = 'blobs';
 export const MANIFEST_MAX_BYTES = 192 * 1024 * 1024;
 export const MANIFEST_MAX_FILES = 600_000;
 
+/** The version of a snapshot, and of its manifest, that lists lost files in `lost`. */
+export const LOST_VERSION = 2;
+
 export const PART_BYTES = 1024 * 1024 * 1024;
 export const SNAPSHOT_MAX_BYTES = 384 * 1024 * 1024;
 export const BACKUP_KINDS = ['scheduled', 'manual', 'before-update'] as const;
@@ -27,7 +30,8 @@ export interface Part {
 }
 
 export interface Snapshot {
-  version: 1;
+  /** `LOST_VERSION` when the manifest lists files that are lost, so that an app without that refuses it. */
+  version: 1 | typeof LOST_VERSION;
   createdAt: string;
   kind: BackupKind;
   manifest: string;
@@ -94,20 +98,27 @@ function entry(raw: unknown, path: string): ManifestFile {
   return { path, sha256, sizeBytes: sizeBytes! };
 }
 
-/** The files a manifest lists: the database first, then each blob. */
+/**
+ * The files a backup holds: the database first, then each blob. A version 2 manifest also names files that
+ * were lost before it was made: they are checked as the rest are, and are not among these.
+ */
 export function manifestFiles(text: string): ManifestFile[] {
-  let raw: { version?: unknown; database?: { file?: unknown }; blobs?: unknown };
+  let raw: { version?: unknown; database?: { file?: unknown }; blobs?: unknown; lost?: unknown };
   try {
     raw = JSON.parse(text) ?? {};
   } catch {
     throw new BackupError('source_invalid');
   }
-  if (typeof raw.version === 'number' && raw.version > 1) throw new BackupError('newer_version');
-  if (raw.version !== 1 || raw.database?.file !== DUMP_FILE || !Array.isArray(raw.blobs)) throw new BackupError('source_invalid');
-  if (raw.blobs.length >= MANIFEST_MAX_FILES) throw new BackupError('too_large');
+  if (typeof raw.version === 'number' && raw.version > LOST_VERSION) throw new BackupError('newer_version');
+  if ((raw.version !== 1 && raw.version !== LOST_VERSION) || raw.database?.file !== DUMP_FILE || !Array.isArray(raw.blobs)) {
+    throw new BackupError('source_invalid');
+  }
+  const lost: unknown = raw.version === LOST_VERSION ? raw.lost : [];
+  if (!Array.isArray(lost) || (raw.version === LOST_VERSION && lost.length === 0)) throw new BackupError('source_invalid');
+  if (raw.blobs.length + lost.length >= MANIFEST_MAX_FILES) throw new BackupError('too_large');
 
   const seen = new Set<string>();
-  const blobs = raw.blobs.map((blob) => {
+  const blobEntry = (blob: unknown) => {
     const path = (blob as { path?: unknown } | null)?.path;
     if (typeof path !== 'string' || !isSafePath(path)) throw new BackupError('source_invalid');
     // Windows and macOS do not tell these apart.
@@ -115,13 +126,25 @@ export function manifestFiles(text: string): ManifestFile[] {
     if (seen.has(folded)) throw new BackupError('source_invalid');
     seen.add(folded);
     return entry(blob, `${BLOBS}/${path}`);
-  });
-  const files = [entry(raw.database, DUMP_FILE), ...blobs];
+  };
+  const files = [entry(raw.database, DUMP_FILE), ...raw.blobs.map(blobEntry)];
+  const gone = lost.map(blobEntry);
 
   const sizes = new Map<string, number>();
-  for (const file of files) {
+  for (const file of [...files, ...gone]) {
     if ((sizes.get(file.sha256) ?? file.sizeBytes) !== file.sizeBytes) throw new BackupError('source_invalid');
     sizes.set(file.sha256, file.sizeBytes);
   }
+  // Content that is kept is not lost.
+  const kept = new Set(files.map((file) => file.sha256));
+  if (gone.some((file) => kept.has(file.sha256))) throw new BackupError('source_invalid');
   return files;
+}
+
+/** A manifest with the files of this content taken from its blobs and named as lost. */
+export function withLost(text: string, lost: ReadonlySet<string>): string {
+  const manifest = JSON.parse(text) as { blobs: { sha256: string }[] };
+  const blobs = manifest.blobs.filter((blob) => !lost.has(blob.sha256));
+  const gone = manifest.blobs.filter((blob) => lost.has(blob.sha256));
+  return `${JSON.stringify({ ...manifest, version: LOST_VERSION, blobs, lost: gone }, null, 2)}\n`;
 }

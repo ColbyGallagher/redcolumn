@@ -12,6 +12,7 @@ import { BackupError, type BackupErrorCode } from './backup-error';
 import { sealedSize } from './backup-format';
 import { lstatOrNull, readSealed, toBackupError } from './backup-io';
 import {
+  LOST_VERSION,
   BACKUP_KINDS, isSnapshotName, MANIFEST_FILE, manifestFiles, PART_BYTES, partsOf, SNAPSHOT_MAX_BYTES, SNAPSHOT_NAME, snapshotTime,
   type ManifestFile, type Part, type Snapshot,
 } from './backup-manifest';
@@ -35,7 +36,7 @@ function parseSnapshot(name: string, text: string): { snapshot: Snapshot; files:
   let files: ManifestFile[];
   try {
     raw = JSON.parse(text) ?? {};
-    if (typeof raw.version === 'number' && raw.version > 1) throw new BackupError('newer_version');
+    if (typeof raw.version === 'number' && raw.version > LOST_VERSION) throw new BackupError('newer_version');
     files = manifestFiles(raw.manifest!);
   } catch (err) {
     throw new BackupError(err instanceof BackupError && err.code === 'newer_version' ? 'newer_version' : 'damaged');
@@ -43,7 +44,8 @@ function parseSnapshot(name: string, text: string): { snapshot: Snapshot; files:
   const { version, createdAt, kind, parts, settings } = raw;
   const isRecord = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
   if (
-    version !== 1 ||
+    // The snapshot and its manifest say the same, so that neither lists lost files alone.
+    version !== (JSON.parse(raw.manifest!) as { version: number }).version ||
     createdAt !== snapshotTime(name).toISOString() ||
     !BACKUP_KINDS.includes(kind!) ||
     !isRecord(parts) ||

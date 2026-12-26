@@ -7,6 +7,7 @@ import type { AdminProgram } from './backup-dump';
 import { KEY_BYTES } from './backup-format';
 import { BACKUP_KINDS } from './backup-manifest';
 import type { Reason, ReasonCode } from './backup-reason';
+import { isLostFiles } from './backup-state';
 import type { ExtractRequest, NewStoreRequest, Progress, RestoreSource, RunnerPaths, RunRequest, SetUpRequest, Step } from './backup-runner';
 import { RECOVERY_KEY_BYTES } from './recovery-key';
 
@@ -28,6 +29,7 @@ export type Call =
   | { op: 'list'; backupKey: Uint8Array }
   | { op: 'verify'; backupKey: Uint8Array }
   | { op: 'decide'; backupKey: Uint8Array; names: string[] }
+  | { op: 'accept'; files: string[] }
   | { op: 'remove'; backupKey: Uint8Array; name: string }
   | ({ op: 'restorable' } & Sent<RestoreSource>)
   | ({ op: 'extract' } & Sent<ExtractRequest>)
@@ -87,6 +89,7 @@ const CALLS: Record<Op, Record<string, Check>> = {
   list: { backupKey: key },
   verify: { backupKey: key },
   decide: { backupKey: key, names: (v) => Array.isArray(v) && v.every(isText) },
+  accept: { files: (v) => Array.isArray(v) && v.every(isText) },
   remove: { backupKey: key, name: isText },
   restorable: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES) },
   extract: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES), store: isText, name: isText, outDir: isPath },
@@ -146,6 +149,7 @@ const REASONS: Record<ReasonCode, true> = {
   database_unavailable: true,
   dump_failed: true,
   files_missing: true,
+  files_lost: true,
   tools_unavailable: true,
   state_unreadable: true,
   state_write_failed: true,
@@ -177,6 +181,7 @@ const isStatus = shape({
   damaged: isNumber,
   badFiles: isNumber,
   lostFiles: isNumber,
+  lost: isLostFiles,
   folderProblem: isReasonOrNull,
   unknown: listOf(isString),
   missing: listOf(isString),
@@ -195,6 +200,7 @@ const RESULTS: Record<Op, Check> = {
   list: listOf(isInfo),
   verify: shape({ backups: listOf(shape({ name: isString, problem: isTextOrNull })), damaged: listOf(isString), missing: listOf(isString) }),
   decide: isStatus,
+  accept: isStatus,
   remove: isStatus,
   restorable: shape({ stores: listOf(shape({ id: isString, backups: listOf(isInfo) })) }),
   extract: shape({ createdAt: isString, settings: (v) => typeof v === 'object' && v !== null && Object.values(v).every(isString) }),

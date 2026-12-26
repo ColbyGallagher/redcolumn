@@ -11,6 +11,22 @@ import { retrying } from './backup-io';
 import { stamp } from './backup-manifest';
 import { RunnerError, type Reason } from './backup-reason';
 
+/** Where a stored file is used, in the words a person knows. */
+export interface FileUse {
+  project: string;
+  /** Absent for a file that is not a document's, such as a picture on a markup. */
+  document?: string;
+}
+
+/** A stored file with no good copy anywhere: not on disk, and in no backup. */
+export interface LostFile {
+  /** Of its content, which also names it. */
+  sha256: string;
+  uses: FileUse[];
+  /** A person has said to go on without it. */
+  accepted: boolean;
+}
+
 export interface BackupState {
   version: 1;
   /** The repository in use, and the text of its repo.json (see `openRepository`). */
@@ -49,6 +65,8 @@ export interface BackupState {
   /** Stored files the last backup found missing or damaged, and how many of them it had no copy of. */
   badFiles: number;
   lostFiles: number;
+  /** Those of them that are lost, by content: backups are made without them. */
+  lost: LostFile[];
 }
 
 export const emptyState = (): BackupState => ({
@@ -75,6 +93,7 @@ export const emptyState = (): BackupState => ({
   checkFailures: 0,
   badFiles: 0,
   lostFiles: 0,
+  lost: [],
 });
 
 const isText = (v: unknown) => typeof v === 'string';
@@ -83,6 +102,11 @@ const isTextOrNull = (v: unknown) => v === null || isText(v);
 const isCount = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isReason = (v: unknown) => v === null || (isRecord(v) && isText(v.code) && (v.at === 'backup' || v.at === 'data'));
+
+export const isFileUses = (v: unknown): v is FileUse[] =>
+  Array.isArray(v) && v.every((use) => isRecord(use) && isText(use.project) && (use.document === undefined || isText(use.document)));
+export const isLostFiles = (v: unknown): v is LostFile[] =>
+  Array.isArray(v) && v.every((file) => isRecord(file) && isText(file.sha256) && isFileUses(file.uses) && typeof file.accepted === 'boolean');
 
 const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => boolean> = {
   repo: (v) => v === null || (isRecord(v) && isText(v.dir) && isText(v.repoFile) && isText(v.createdAt)),
@@ -109,6 +133,8 @@ const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => bool
   checkFailures: isCount,
   badFiles: isCount,
   lostFiles: isCount,
+  // Absent in a file from before it.
+  lost: (v) => v === undefined || isLostFiles(v),
 };
 
 export function parseState(text: string): BackupState {
@@ -121,7 +147,7 @@ export function parseState(text: string): BackupState {
   if (!isRecord(raw) || raw.version !== 1) throw new RunnerError('state_unreadable', 'data');
   const state = raw as Record<string, unknown>;
   if (!Object.entries(CHECKS).every(([name, check]) => check(state[name]))) throw new RunnerError('state_unreadable', 'data');
-  return { running: false, unneeded: [], ...state } as unknown as BackupState;
+  return { running: false, unneeded: [], lost: [], ...state } as unknown as BackupState;
 }
 
 export interface StateStore {
