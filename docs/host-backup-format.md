@@ -125,7 +125,7 @@ UTF-8 JSON, at most 384 MiB:
 
 ```jsonc
 {
-  "version": 1,
+  "version": 1,                                  // 2 when the manifest lists lost files
   "createdAt": "2030-01-02T03:04:05.000Z",      // the second in the file name
   "kind": "scheduled",                           // or "manual", "before-update"
   "manifest": "{ ... }",                         // the text of runBackup's manifest.json
@@ -143,22 +143,32 @@ The manifest is JSON of at most 192 MiB and 600,000 files:
 
 | Field | Value |
 |---|---|
-| `version` | the number `1` |
+| `version` | the number `1`, or `2` with `lost` |
 | `database` | `{ "file": "database.dump", "sha256": "<hex>", "sizeBytes": <number> }` |
 | `blobs` | a list of `{ "path": "<relative path with />", "sha256": "<hex>", "sizeBytes": <number> }` |
+| `lost` | version 2 only: the same, for files that had no good copy anywhere. Never empty |
+
+## Lost files
+
+A file the database lists can be gone for good: not good on the disk, and in no backup. The backup is then
+made without it. Its entry is in `lost` and not in `blobs`, the snapshot has no `parts` for it, and both the
+snapshot and its manifest are version 2, so that a reader without this refuses the backup as newer rather
+than restore it as if complete. A version 2 snapshot with a version 1 manifest, or the other way round, is
+damaged. No path in `lost` is one in `blobs`, and no content is in both. A backup with every file is version 1.
 
 To restore: write the file in `manifest.database.file` (`database.dump`) and every entry of
 `manifest.blobs` under `blobs/` at its `path`, each from the objects in `parts[sha256]` joined in order; check
 each against its `sizeBytes` and `sha256`; then write `manifest.json` with exactly the text of `manifest`,
-last. The result is a folder that `redcolumn-admin restore` accepts.
+last. The result is a folder that `redcolumn-admin restore` accepts if it is version 1. It refuses version 2;
+the app restores it and says which projects and documents miss a file.
 
 A reader treats the manifest as untrusted input: it refuses absolute paths, `..`, backslashes, characters
 and names that Windows does not allow, and two paths that differ only in case.
 
 ## Versions and unknown fields
 
-`version` in `repo.json`, in a snapshot and in its manifest, and the version byte of a sealed file, are all 1.
-A reader does not guess at a file with a higher number.
+`version` in `repo.json`, and the version byte of a sealed file, are 1. A snapshot and its manifest are 1, or
+2 as above. A reader does not guess at a file with a higher number than it knows.
 
 - `repo.json`: a copy with a higher `version` is not used. The other copy is, if it is version 1 and fits.
   With no usable copy the repository is reported as from a newer version. A writer that finds a newer copy
