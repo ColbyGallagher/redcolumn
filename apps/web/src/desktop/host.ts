@@ -140,6 +140,8 @@ export type DesktopHostRefusal =
 export interface DesktopHostSettings {
   /** Keep this computer from sleeping while it hosts. */
   keepAwake: boolean;
+  /** Whether Windows starts hosting at sign-in; `null` in a run that cannot (from source). */
+  startAtSignIn: boolean | null;
 }
 
 export interface DesktopHostCheck {
@@ -174,6 +176,10 @@ export interface DesktopHostBridge {
   connect(): Promise<DesktopHostState>;
   settings(): Promise<DesktopHostSettings>;
   setKeepAwake(on: boolean): Promise<DesktopHostSettings>;
+  setStartAtSignIn(on: boolean): Promise<DesktopHostSettings>;
+  /** What the notification area asked for, once. */
+  takeRequest(): Promise<'invite' | null>;
+  onRequest(listener: () => void): () => void;
 }
 
 export interface RedcolumnDesktop {

@@ -27,6 +27,15 @@ export function quitQuestion(people: number, t: (english: string) => string): Qu
   };
 }
 
+/** Asked before stopping from the notification area, where others are connected. */
+export function stopQuestion(people: number, t: (english: string) => string): Question {
+  return {
+    message: t('Stop hosting?'),
+    detail: `${t('People connected: {count}').replace('{count}', String(people))}\n\n${t('Their changes are kept on their computers and sync when you host again.')}`,
+    buttons: [t('Stop hosting'), t('Keep hosting')],
+  };
+}
+
 /**
  * Whether a window has yet to ask about unsaved changes. A page that hung cannot ask, and its
  * window closes without it (main.ts), so it must not stand in front of the question about hosting.
@@ -74,6 +83,13 @@ export function createQuitGate(options: QuitGateOptions) {
   };
 }
 
+/** "Stop hosting" at the icon. With others connected it asks first, and a question that fails is a no. */
+export async function stopFromTray(options: { people: number; ask: () => Promise<boolean>; stop: () => Promise<unknown>; after: () => void }): Promise<void> {
+  if (options.people && !(await options.ask().catch(() => false))) return;
+  await options.stop();
+  options.after();
+}
+
 /** A shutdown that has not happened by now was called off. */
 export const SESSION_RESUME_MS = 60_000;
 
@@ -83,7 +99,7 @@ export interface SessionEndOptions {
   start: () => Promise<unknown>;
   /** For good: the app is going. */
   shutdown: () => Promise<unknown>;
-  /** How many times hosting has been asked to start or stop, by anyone (HostBridge.asked). */
+  /** How many times hosting has been asked to start or stop, by anyone (HostBridge.askCount). */
   asks: () => number;
   /** A shutdown was called off, and what was owed because of it is done. */
   over?: () => void;

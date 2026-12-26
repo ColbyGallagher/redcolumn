@@ -22030,7 +22030,7 @@ msgstr "Nome da sessão{input}"
 msgid "Start a New Session"
 msgstr "Iniciar uma nova sessão"
 
-#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/jobs/jobQueue.ts
+#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx apps/web/src/jobs/jobQueue.ts
 msgid "Starting…"
 msgstr "A iniciar…"
 
@@ -23430,7 +23430,7 @@ msgstr ""
 msgid "This name comes from the link, so it does not prove whose computer it is. Nothing has been sent to it yet. Join only if someone you know told you to expect this link."
 msgstr ""
 
-#: apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
+#: apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
 msgid "Try again"
 msgstr "Tentar novamente"
 
@@ -23922,9 +23922,33 @@ msgstr "Livro do Excel"
 msgid "Get LibreOffice"
 msgstr ""
 
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Hosting stopped because of a problem."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
+msgid "Hosting stopped unexpectedly. Trying again…"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
+msgid "Hosting. Nobody else is connected yet."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Hosting. People connected: {count}"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
 msgid "IFC models"
 msgstr "Modelos IFC"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Invite people…"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
+msgid "Keep hosting"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "LibreOffice could not be started."
@@ -23952,6 +23976,10 @@ msgstr "Abrir uma pasta de projeto"
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Open in redcolumn"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Open redcolumn"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
@@ -23984,6 +24012,10 @@ msgid "Print to redcolumn"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Quit"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Save the filled-in register"
 msgstr "Guardar o registo preenchido"
 
@@ -23995,12 +24027,24 @@ msgstr "Início de sessão concluído."
 msgid "Sign-in did not finish."
 msgstr "O início de sessão não foi concluído."
 
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
+msgid "Stop hosting"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Stop hosting and quit"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Stop hosting and quit?"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Stop hosting?"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
+msgid "Stopping…"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -24049,6 +24093,10 @@ msgstr "Pode fechar esta janela e regressar ao redcolumn."
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "redcolumn could not read or write the file or its folder. Check that you may change that folder."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn is still hosting. It is in the notification area."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -24807,6 +24855,14 @@ msgstr ""
 msgid "Keep this computer awake while hosting"
 msgstr ""
 
+#: apps/web/src/hosting/HostOptions.tsx
+msgid "Start hosting when I sign in to Windows"
+msgstr ""
+
+#: apps/web/src/hosting/HostOptions.tsx
+msgid "Starting when you sign in to Windows is offered in the installed app only."
+msgstr ""
+
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "At least 8 characters. You will use it to sign in."
 msgstr ""
@@ -24996,23 +25052,11 @@ msgid "Checking your data after an unexpected stop…"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
-msgid "Hosting stopped unexpectedly. Trying again…"
-msgstr ""
-
-#: apps/web/src/hosting/StatusScreen.tsx
-msgid "Hosting works on this computer only for now. Quitting redcolumn or closing its last window stops it."
-msgstr ""
-
-#: apps/web/src/hosting/StatusScreen.tsx
-msgid "Hosting. Nobody else is connected yet."
+msgid "Hosting works on this computer only for now. Closing the last window keeps it going, with redcolumn in the notification area. Quitting redcolumn stops it."
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
 msgid "Hosting. {count, plural, one {# other person is connected.} other {# other people are connected.}}"
-msgstr ""
-
-#: apps/web/src/hosting/StatusScreen.tsx
-msgid "Keep hosting"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
@@ -25029,14 +25073,6 @@ msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
 msgid "Signing this app in to it…"
-msgstr ""
-
-#: apps/web/src/hosting/StatusScreen.tsx
-msgid "Stop hosting"
-msgstr ""
-
-#: apps/web/src/hosting/StatusScreen.tsx
-msgid "Stopping…"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx

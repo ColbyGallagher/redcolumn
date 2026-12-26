@@ -305,7 +305,7 @@ import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation,
 import { nameApartFrom } from './storage/exportName';
 import { desktop, type DesktopJoinView, type UpdateState } from './desktop/host';
 import { joinChanged, onJoinRequested } from './connect/joinRequest';
-import { openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type HostNext } from './hosting/ownServer';
+import { answerTrayInvite, openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type HostNext } from './hosting/ownServer';
 import { requestNewProject } from './review/newProjectRequest';
 import { watchOnlyCopy } from './review/onlyCopy';
 import { managedPolicy } from './desktop/policy';
@@ -1749,6 +1749,23 @@ export function App() {
     const kept = takeHostNext(window.sessionStorage);
     if (kept) showHostNext.current(kept.server, kept.next);
     return () => stopHostNext.current();
+  }, []);
+  // Asked for from the notification area, also before this page was there.
+  useEffect(() => {
+    const bridge = hostBridge();
+    if (!bridge?.onRequest) return;
+    const answer = () => {
+      const app = desktop();
+      void answerTrayInvite({
+        bridge,
+        app: app?.servers ? { servers: app.servers, join: app.join } : null,
+        storage: window.sessionStorage,
+        show: (server) => showHostNext.current(server, 'invite'),
+        explain: () => setHostOpen(true),
+      }).catch(() => setHostOpen(true));
+    };
+    answer();
+    return bridge.onRequest(answer);
   }, []);
   // Started hosting again: a page on this computer's own server need not wait to find it.
   useEffect(() => {

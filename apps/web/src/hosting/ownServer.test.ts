@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onDesktopServerChanged } from '../connect/desktopServer.ts';
-import { openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type OwnServerApp, type OwnWorkspace } from './ownServer.ts';
+import { answerTrayInvite, openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type OwnServerApp, type OwnWorkspace } from './ownServer.ts';
 
 const SERVER = `host:${'h'.repeat(43)}`;
 
@@ -101,5 +101,25 @@ test('a server that is no longer listed, and a kept value that is not one, go no
   for (const bad of ['', 'x', '{"server":1,"next":"invite"}', '{"server":"host:a","next":"delete"}']) {
     w.storage.setItem('rc.hostNext', bad);
     assert.equal(takeHostNext(w.storage), null, bad);
+  }
+});
+
+test('Invite people from the notification area goes to the server, or says in the hosting window why not', async () => {
+  for (const [needsReload, asked, server, expected] of [
+    [false, 'invite', SERVER, [`show ${SERVER}`]],
+    [true, 'invite', SERVER, []],
+    [false, 'invite', undefined, ['explain']],
+    [false, null, SERVER, []],
+  ] as const) {
+    const w = world(needsReload);
+    const seen: string[] = [];
+    await answerTrayInvite({
+      bridge: { takeRequest: async () => asked, state: async () => ({ phase: 'running', server }) },
+      app: w.app,
+      storage: w.storage,
+      show: (s) => seen.push(`show ${s}`),
+      explain: () => seen.push('explain'),
+    });
+    assert.deepEqual(seen, [...expected]);
   }
 });

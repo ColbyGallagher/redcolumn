@@ -1,4 +1,4 @@
-import { setStrings, t } from './i18n';
+import { loadStrings, saveStrings, setStrings, t } from './i18n';
 import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
@@ -15,6 +15,7 @@ import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
 import { questionPending } from './host/lifecycle';
 import { hostLifecycle } from './host/lifecycleGlue';
+import { createLoginItem, HOSTING_ARG, startPlan } from './host/startup';
 import { FolderStore } from './folderDrive';
 import { checkCells, checkFill, checkLive, checkSheets, checkTable, EXCEL_NEEDS, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
@@ -142,11 +143,16 @@ const windows = new Map<Electron.WebContents, WindowState>();
 const anyUnsaved = () => [...windows.values()].some((w) => w.unsaved);
 /** A quit is under way, so a window that closes now closes as part of it. */
 let quitting = false;
-/** The quit got past every window: the app is going. */
-let leaving = false;
 let windowStateStore: WindowStateStore | null = null;
 /** Set where hosting is offered (host/lifecycleGlue.ts); everywhere else closing and quitting are untouched. */
 let lifecycle: ReturnType<typeof hostLifecycle> | null = null;
+/** The app was asked for again while it was still starting at sign-in, so it opens a window after all. */
+let askedForWindow = false;
+/** A start at sign-in came before hosting was made ready here. */
+let askedToHost = false;
+/** The app is ending: nothing opens a window any more. */
+let leaving = false;
+app.on('will-quit', () => (leaving = true));
 
 // Certificate pinning (pins.ts) depends on these two, so they stay, and they must come before the app
 // is ready. Over HTTP/2 Chromium reuses an open connection for another host name with the same address
@@ -173,12 +179,19 @@ if (!app.requestSingleInstanceLock()) {
     // kept (host/ipc.ts) for the start that follows.
     if (leaving) return;
     joinLinks.receive(argv);
-    noteArgv(argv);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
+    // The start at sign-in, come to an app opened by hand just before it: hosting is started, as
+    // the person asked, and no window is raised. Where hosting is not offered it is any other start.
+    if (argv.includes(HOSTING_ARG) && !(appStarted && !lifecycle)) {
+      if (lifecycle) void lifecycle.startIfStopped();
+      else askedToHost = true;
+      return;
     }
+    // Hosting with no window: what was asked for gets one, made before the files named are noted.
+    const reopen = appStarted && !leaving && !windows.size && !!lifecycle?.background();
+    if (reopen) createWindow();
+    else if (!appStarted) askedForWindow = true;
+    noteArgv(argv);
+    if (!reopen) focusWindow();
   });
   // macOS hands a clicked comment link to the running app (or the starting one) as an event.
   app.on('open-url', (event, url) => {
@@ -190,6 +203,14 @@ if (!app.requestSingleInstanceLock()) {
   // The e2e suite adds a policy file of its own; a further file can only restrict more.
   const policyLoad = loadPolicy({ extraFile: process.env.RECOLUMN_E2E === '1' ? process.env.RECOLUMN_POLICY_FILE : undefined }).catch(failedPolicy);
   void app.whenReady().then(() => start(policyLoad));
+}
+
+/** The window last in front, brought up. */
+function focusWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
 }
 
 async function start(policyLoad: Promise<ManagedPolicy>) {
@@ -241,17 +262,34 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
 
   // Hosting a server on this computer (host/ipc.ts). Off in released builds.
   const hosting = registerHostIpc({ smoke, servers, windows: () => windows.keys() });
-  if (hosting)
+  // Started by the login item (host/startup.ts). Where hosting is no longer offered, nothing stays behind.
+  const plan = startPlan(process.argv, !!hosting);
+  const loginItem = createLoginItem(app, app.isPackaged && !smoke);
+  const forgetLoginItem = () => {
+    if (process.platform === 'win32') loginItem.write(false);
+  };
+  if (plan === 'nothing') {
+    forgetLoginItem();
+    app.quit();
+    return;
+  }
+  // For text shown with no window yet, the language of the last one.
+  const stringsFile = path.join(app.getPath('userData'), 'ui-strings.json');
+  if (hosting) {
+    await loadStrings(stringsFile);
     lifecycle = hostLifecycle(hosting, {
       pending: () => questionPending(windows.values()),
+      windows: () => windows.size,
       front: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+      open: () => (windows.size ? focusWindow() : void createWindow()),
       cancelled: () => {
         quitting = false;
         // The next close asks about unsaved changes again.
         for (const state of windows.values()) state.confirmed = false;
-        if (!windows.size) createWindow();
       },
     });
+    if (askedToHost) void lifecycle.startIfStopped();
+  }
   ipcMain.on('desktop:info', (event) => {
     event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });
@@ -670,9 +708,6 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       if (!leaving) quitting = false;
     });
   });
-  app.on('will-quit', () => {
-    leaving = true;
-  });
 
   // Print to redcolumn (the print dialog's PDF menu), for the installed Mac app only.
   const printApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : pdfServiceApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
@@ -719,6 +754,11 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
     if (!setStrings(strings)) return;
+    if (lifecycle) {
+      // The words are taken at once, before the file is written.
+      void saveStrings(stringsFile, strings).catch(() => undefined);
+      lifecycle.redraw();
+    }
     writePdfService();
     if (finderApp) void refreshQuickActions(app.getPath('home'), finderApp, t).catch((err) => console.warn('Finder Quick Actions:', err));
   });
@@ -774,7 +814,8 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   });
 
   app.on('web-contents-created', (_event, contents) => harden(contents));
-  createWindow();
+  if (plan === 'background') void lifecycle!.startAtSignIn(forgetLoginItem);
+  if (plan !== 'background' || askedForWindow) createWindow();
   appStarted = true;
   // Invite links, the one the app was started with included. The window asks what to show as it loads.
   joinLinks.listen((result) => {
@@ -951,5 +992,6 @@ function smokeTest(win: BrowserWindow) {
 }
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // While hosting, the app stays on in the notification area (host/residency.ts).
+  if (process.platform !== 'darwin' && !lifecycle?.lastWindowClosed()) app.quit();
 });
