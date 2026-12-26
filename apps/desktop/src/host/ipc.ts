@@ -15,7 +15,7 @@ import { createQuitHold, type QuitHoldOptions } from './lifecycle';
 import { hostOffer } from './offer';
 import { ownHost, type OwnServers } from './ownSignIn';
 import { createHostParts } from './parts';
-import { createLoginItem } from './startup';
+import { asksToStop, createLoginItem } from './startup';
 import { checkDataFolder } from './windows';
 import { hostPaths } from './config';
 
@@ -126,7 +126,9 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
     relaunch: (args) => app.relaunch({ args }),
     log: (outcome) => log('quit', outcome),
   });
-  app.on('second-instance', (_event, argv, workingDirectory) => {
+  app.on('second-instance', (_event, argv, workingDirectory, data) => {
+    // The installer's request (startup.ts) is not something to open again after a quit.
+    if (asksToStop(data)) return;
     hold.secondInstance(
       argv.slice(1).map((arg) => {
         const file = path.resolve(workingDirectory, arg);

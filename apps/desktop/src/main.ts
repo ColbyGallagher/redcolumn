@@ -15,7 +15,7 @@ import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
 import { installerHooks, questionPending } from './host/lifecycle';
 import { hostLifecycle } from './host/lifecycleGlue';
-import { createLoginItem, HOSTING_ARG, startPlan } from './host/startup';
+import { asksToStop, createLoginItem, HOSTING_ARG, isStopRequest, startPlan, type SecondCopy } from './host/startup';
 import { FolderStore } from './folderDrive';
 import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
@@ -164,15 +164,26 @@ const smoke = isSmokeRun();
 // Before the lock: the lock belongs to the user-data folder, and a smoke run must not share the person's.
 if (smoke) app.setPath('userData', smokeUserData());
 
-if (!app.requestSingleInstanceLock()) {
+// The installer's request (host/startup.ts). It is handed to the app that is running; where none
+// is, this copy ends at once and opens nothing.
+const second: SecondCopy = { stopHosting: isStopRequest(process.argv, app.isPackaged) };
+if (!app.requestSingleInstanceLock({ ...second })) {
   if (smoke) {
     console.error(lockHeldMessage(app.getPath('userData')));
     app.exit(1);
   } else app.quit();
+} else if (second.stopHosting) {
+  app.exit(0);
 } else {
   // The start command line's join link first: one a listener below brings is newer and replaces it.
   joinLinks.receive(process.argv);
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, _workingDirectory, data) => {
+    // No window is raised or opened for this one. Before hosting is made ready here there is
+    // nothing to stop, and the installer asks again.
+    if (asksToStop(data)) {
+      void lifecycle?.stopForInstaller().catch(() => undefined);
+      return;
+    }
     joinLinks.receive(argv);
     // The start at sign-in, come to an app opened by hand just before it: hosting is started, as
     // the person asked, and no window is raised. Where hosting is not offered it is any other start.

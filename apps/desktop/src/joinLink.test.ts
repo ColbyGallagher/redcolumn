@@ -326,7 +326,7 @@ const source = (name: string) => fs.readFileSync(path.join(import.meta.dirname, 
 test('main.ts hands join links to the inbox as they arrive, the start command line first', () => {
   // main.ts cannot run here, so its wiring is checked as text.
   const main = source('main.ts');
-  const lock = main.indexOf('app.requestSingleInstanceLock()');
+  const lock = main.indexOf('app.requestSingleInstanceLock(');
   const own = main.indexOf('  joinLinks.receive(process.argv);');
   const second = main.indexOf("app.on('second-instance'");
   const openUrl = main.indexOf("app.on('open-url'");

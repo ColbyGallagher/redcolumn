@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createQuitGate, createQuitHold, createSessionEnd, hostingOn, installerHooks, keepComputerAwake, questionPending, quitQuestion, stopForUpdate, updateQuestion, type HostPhase, type QuitGateOptions } from './lifecycle';
+import { createQuitGate, createQuitHold, createSessionEnd, hostingOn, installerHooks, keepComputerAwake, questionPending, quitQuestion, stopForInstaller, stopForUpdate, updateQuestion, type HostPhase, type QuitGateOptions } from './lifecycle';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const english = (text: string) => text;
@@ -347,5 +347,44 @@ test('a launch while stopping starts the app again, but not beside an installer'
     q.done();
     await settle();
     assert.equal(q.log.includes('relaunch'), !update);
+  }
+});
+
+function installer(phase: HostPhase, mayStillRun = false) {
+  const log: string[] = [];
+  return {
+    log,
+    run: () =>
+      stopForInstaller({
+        state: async () => ({ phase }),
+        mayStillRun: async () => mayStillRun,
+        marker: { set: async () => void log.push('mark') },
+        stop: async () => void log.push('stop'),
+      }),
+  };
+}
+
+test('for an installer, hosting is marked to be resumed and then stopped', async () => {
+  for (const phase of ['running', 'backing-up', 'starting', 'updating'] as const) {
+    const i = installer(phase);
+    await i.run();
+    // The note first: with no window, the app ends as soon as hosting has stopped.
+    assert.deepEqual(i.log, ['mark', 'stop'], phase);
+  }
+});
+
+test('for an installer, a database left behind is stopped and not resumed', async () => {
+  for (const phase of ['stopped', 'failed'] as const) {
+    const i = installer(phase, true);
+    await i.run();
+    assert.deepEqual(i.log, ['stop'], phase);
+  }
+});
+
+test('for an installer, nothing is done where nothing is hosted', async () => {
+  for (const phase of ['not-set-up', 'stopped', 'failed'] as const) {
+    const i = installer(phase);
+    await i.run();
+    assert.deepEqual(i.log, [], phase);
   }
 });
