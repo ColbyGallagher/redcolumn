@@ -13,6 +13,29 @@ import { CHUNK_BYTES, HEADER_BYTES, opener, SALT_BYTES, sealer, TAG_BYTES, type 
 export type BackupIo = Pick<typeof fs, 'open' | 'rename' | 'mkdir' | 'readdir' | 'lstat' | 'unlink' | 'rmdir' | 'statfs' | 'stat' | 'realpath'>;
 export const defaultIo: BackupIo = fs;
 
+/** The same file system, calling `done` after each operation: something that hangs stops the calls. */
+export function watchedIo(io: BackupIo, done: () => void): BackupIo {
+  const watch =
+    <A extends unknown[], R>(action: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      try {
+        return await action(...args);
+      } finally {
+        done();
+      }
+    };
+  const handle = (file: FileHandle) =>
+    new Proxy(file, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? watch(value.bind(target)) : value;
+      },
+    });
+  const watched = Object.fromEntries(Object.entries(io).map(([name, action]) => [name, watch(action as () => Promise<unknown>)]));
+  const open = async (...args: Parameters<BackupIo['open']>) => handle(await io.open(...args));
+  return { ...watched, open: watch(open) } as unknown as BackupIo;
+}
+
 export const TEMPORARY = /^\.rcbk-tmp-[0-9a-f]{32}$/;
 
 const CODES: Record<string, BackupErrorCode> = {
@@ -99,12 +122,16 @@ export async function ensureFolder(io: BackupIo, path: string) {
   } catch (err) {
     if (errno(err) !== 'EEXIST') throw toBackupError(err);
   }
-  if (!(await lstatOrNull(io, path))?.isDirectory()) throw new BackupError('folder_not_ours');
+  const info = await lstatOrNull(io, path);
+  // Gone again at once: the drive, not something in the way.
+  if (!info) throw new BackupError('folder_unreachable');
+  if (!info.isDirectory()) throw new BackupError('folder_not_ours');
 }
 
 /**
  * Writes `name` in `folder`, complete or not at all. `verify` reads the temporary file back; only
- * then does the name appear.
+ * then does the name appear. `writer` begins the temporary file's name, and says who is writing it: up to
+ * 16 hex digits of the 32.
  */
 export async function writeNewFile(
   io: BackupIo,
@@ -112,8 +139,9 @@ export async function writeNewFile(
   name: string,
   write: (handle: FileHandle) => Promise<void>,
   verify?: (path: string) => Promise<void>,
+  writer = '',
 ) {
-  const temporary = join(folder, `.rcbk-tmp-${randomBytes(16).toString('hex')}`);
+  const temporary = join(folder, `.rcbk-tmp-${writer}${randomBytes(16 - writer.length / 2).toString('hex')}`);
   let handle: FileHandle | undefined;
   try {
     handle = await io.open(temporary, 'wx', 0o600);
@@ -138,6 +166,12 @@ export async function writeNewFile(
 
 export const chunkCount = (size: number) => Math.max(1, Math.ceil(size / CHUNK_BYTES));
 
+/**
+ * Written bytes between flushes. One flush of a large file, on a slow drive, could else take longer than a
+ * call may go without moving (`STALL_MS`, backup-client.ts).
+ */
+const FLUSH_BYTES = 32 * 1024 * 1024;
+
 export async function writeSealed(
   handle: FileHandle,
   keys: BackupKeys,
@@ -150,12 +184,18 @@ export async function writeSealed(
 ) {
   const sealed = sealer(keys, type, name, randomBytes(SALT_BYTES));
   await writeAll(handle, sealed.header);
+  let unflushed = 0;
   const buffer = Buffer.alloc(Math.min(size, CHUNK_BYTES));
   for (let i = 0; i < chunkCount(size); i++) {
     if (signal?.aborted) throw new BackupError('cancelled');
     const chunk = buffer.subarray(0, Math.min(CHUNK_BYTES, size - i * CHUNK_BYTES));
     await read(chunk, i * CHUNK_BYTES);
-    await writeAll(handle, sealed.seal(chunk, i, i === chunkCount(size) - 1));
+    const bytes = sealed.seal(chunk, i, i === chunkCount(size) - 1);
+    await writeAll(handle, bytes);
+    if ((unflushed += bytes.length) >= FLUSH_BYTES) {
+      await handle.sync();
+      unflushed = 0;
+    }
   }
 }
 

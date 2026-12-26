@@ -13,7 +13,7 @@ import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { FolderStore } from './folderDrive';
-import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
+import { checkCells, checkFill, checkLive, checkSheets, checkTable, EXCEL_NEEDS, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
 import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOutput, type StaplerOutputTarget } from './stapler';
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
@@ -40,7 +40,9 @@ import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { checkHotFolderTiming, HotFolder } from './hot-folder';
 import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, officeFailureText, showOnce, stopOfficeConversions, type OfficeResult } from './office';
 import { pdfArguments, staplerArguments } from './pdf-args';
+import { installPdfService, pdfServiceApp } from './pdf-service';
 import { createUpdater } from './updater';
+import { quickActionsApp, refreshQuickActions } from './finder-actions';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
 
@@ -56,6 +58,8 @@ const noteArgv = (argv: readonly string[]) => {
     const office = officeArguments(argv);
     if (office.length) void openOfficeFiles(office);
   }
+  // A Finder Quick Action while every window is closed (macOS keeps the app running) needs one.
+  if (appStarted && !quitting && !focusedLaunches() && staplerArguments(argv)?.files.length) createWindow();
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
   // Without its join links, which hold a token and already wait in `joinLinks`.
@@ -452,9 +456,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     return writeStaplerOutput(allowlist, staplerOutputDirs, target, str(fileName), bytes(data));
   });
 
-  // Sync to Excel on this computer: Windows only, since it drives Excel through COM. The page gets IDs, never paths.
+  // Sync to Excel and Quantity Link on this computer. An open workbook is written through Excel (COM on Windows,
+  // AppleScript on a Mac); a closed one as a file, with no Excel needed. The page gets IDs, never paths.
   // Policy can turn it off: the channels are then never registered, and the preload leaves `excel` out.
-  if (process.platform === 'win32' && !policy.disableExcelSync) {
+  if (!policy.disableExcelSync) {
     const excelFile = path.join(app.getPath('userData'), 'excel-links.json');
     const excel = await loadExcelLinks(excelFile);
     handle('excel:pick', async (suggestedName) => {
@@ -464,13 +469,13 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
       if (result.canceled || !result.filePath) return null;
       const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
-      const id = excel.add(filePath);
+      const id = excel.add(filePath, 'sync');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
       return { id, name: path.basename(filePath) };
     });
-    handle('excel:write', (id, xlsx, table, extra, live) => writeWorkbook(excel.path(id), bytes(xlsx), checkTable(table), 'Markups', undefined, checkSheets(extra), checkLive(live)));
+    handle('excel:write', (id, xlsx, table, extra, live) => writeWorkbook(excel.path(id, EXCEL_NEEDS.write), bytes(xlsx), checkTable(table), 'Markups', undefined, checkSheets(extra), checkLive(live)));
     // Two-way sync reads the sheet it wrote and the hidden sheet beside it, nothing else in the workbook.
-    handle('excel:read', (id) => readWorkbookNow(excel.path(id), ['Markups', '_redcolumn']));
+    handle('excel:read', (id) => readWorkbookNow(excel.path(id, EXCEL_NEEDS.read), ['Markups', '_redcolumn']));
     // A comment register in the client's own file: the page picks the client's blank file, reads it to
     // place the rows, and Excel fills a copy in. The client's file itself is only ever read.
     handle('excel:pick-source', async () => {
@@ -480,25 +485,44 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       const filePath = result.filePaths[0];
       if (result.canceled || !filePath || !/\.xlsx$/i.test(filePath)) return null;
       const data = await readSource(filePath);
-      const id = excel.add(filePath);
+      const id = excel.add(filePath, 'source');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
       return { id, name: path.basename(filePath), bytes: data };
     });
-    handle('excel:read-source', (id) => readSource(excel.path(id)));
-    handle('excel:fill', async (sourceId, suggestedName, fill) => {
-      const source = excel.path(sourceId);
-      const request = checkFill(fill);
+    handle('excel:read-source', (id) => readSource(excel.path(id, EXCEL_NEEDS.readSource), excel.has(id, 'source') ? 'register' : 'workbook'));
+    // Quantity Link: the person picks a workbook of their own; the page reads it, and its cells are set
+    // through Excel while it is open, or the page's updated copy replaces the file while it is closed.
+    handle('excel:pick-existing', async () => {
       const win = mainWindow;
-      const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
-      const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
-      const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
-      if (result.canceled || !result.filePath) return null;
-      const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
-      await fillWorkbook(source, filePath, request);
-      const id = excel.add(filePath);
+      const options = { title: t('Choose the workbook to link'), properties: ['openFile' as const], filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      const filePath = result.filePaths[0];
+      if (result.canceled || !filePath || !/\.xlsx$/i.test(filePath)) return null;
+      const data = await readSource(filePath, 'workbook');
+      const id = excel.add(filePath, 'linked');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
-      return { id, name: path.basename(filePath) };
+      return { id, name: path.basename(filePath), bytes: data };
     });
+    handle('excel:set-cells', (id, cells) => setCellsNow(excel.path(id, EXCEL_NEEDS.setCells), checkCells(cells)));
+    handle('excel:replace', (id, data, base) => {
+      if (typeof base !== 'string' || !/^[0-9a-f]{64}$/.test(base)) throw new Error('That request is not allowed.');
+      return replaceWorkbook(excel.path(id, EXCEL_NEEDS.replace), bytes(data), base);
+    });
+    if (process.platform === 'win32')
+      handle('excel:fill', async (sourceId, suggestedName, fill) => {
+        const source = excel.path(sourceId, EXCEL_NEEDS.fillSource);
+        const request = checkFill(fill);
+        const win = mainWindow;
+        const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
+        const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+        const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+        if (result.canceled || !result.filePath) return null;
+        const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
+        await fillWorkbook(source, filePath, request);
+        const id = excel.add(filePath);
+        await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
+        return { id, name: path.basename(filePath) };
+      });
     handle('excel:open', async (id) => {
       const failed = await shell.openPath(excel.path(id));
       if (failed) throw new Error(failed);
@@ -615,6 +639,16 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     quitting = true;
   });
 
+  // Print to redcolumn (the print dialog's PDF menu), for the installed Mac app only.
+  const printApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : pdfServiceApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
+  const writePdfService = () => {
+    if (!printApp) return;
+    const services = path.join(app.getPath('home'), 'Library', 'PDF Services');
+    const printed = path.join(app.getPath('documents'), 'redcolumn', 'Printed');
+    void installPdfService(services, printApp, printed).catch((err) => console.warn('PDF Services:', err));
+  };
+  writePdfService();
+
   // The hot folder (Documents/redcolumn/Hot Folder): watched when the person has made it, as a real
   // folder (not a link). Files saved there (by Microsoft Print to PDF, a plotter driver or a scanner) open here.
   const hotDir = path.join(app.getPath('documents'), 'redcolumn', 'Hot Folder');
@@ -643,10 +677,15 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     const timing = checkHotFolderTiming(value);
     if (timing) hot?.configure(timing);
   });
+  // Finder Quick Actions (Combine, Convert, Open in redcolumn) for the installed Mac app, written in
+  // the interface language once the page has sent its translations (it does so at every start).
+  const finderApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : quickActionsApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    setStrings(strings);
+    if (!setStrings(strings)) return;
+    writePdfService();
+    if (finderApp) void refreshQuickActions(app.getPath('home'), finderApp, t).catch((err) => console.warn('Finder Quick Actions:', err));
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {

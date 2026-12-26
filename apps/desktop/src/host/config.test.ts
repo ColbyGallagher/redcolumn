@@ -8,12 +8,17 @@ import { writeAtomic } from '../atomic';
 import { makeTempDir, removeTempDir } from '../safe';
 import {
   acquireInstanceLock,
+  databaseUnopenable,
   hostPaths,
   instanceExists,
   loadOrCreateSecrets,
   readHostConfig,
   readSecrets,
+  removeSetupRecord,
+  setAsideDatabase,
+  setupPending,
   writeHostConfig,
+  writeSetupRecord,
   type HostConfig,
   type HostPaths,
   type SecretCipher,
@@ -55,6 +60,64 @@ async function put(file: string, text: string | Buffer) {
 }
 
 const exists = (file: string) => fs.stat(file).then(() => true, () => false);
+
+test('the setup record is there from the time it is written until it is removed', () =>
+  within(async (paths) => {
+    assert.equal(await setupPending(paths), false);
+    await writeSetupRecord(paths);
+    assert.equal(await setupPending(paths), true);
+    assert.equal(await instanceExists(paths), false, 'it is not data');
+    // Whatever is in it.
+    await fs.writeFile(paths.setupJson, '');
+    assert.equal(await setupPending(paths), true);
+    await removeSetupRecord(paths);
+    assert.equal(await setupPending(paths), false);
+    await removeSetupRecord(paths);
+    // Something that cannot be removed is said, not passed over.
+    await fs.mkdir(path.join(paths.setupJson, 'held'), { recursive: true });
+    await assert.rejects(removeSetupRecord(paths), { code: 'config_write_failed' });
+  }));
+
+test('a database is put aside, never deleted, only if setup did not finish, nothing is stored and its secrets cannot be read', () =>
+  within(async (paths) => {
+    const marker = path.join(paths.pgdata, 'PG_VERSION');
+    const blob = path.join(paths.blobs, 'sheet');
+    const aside = async () => (await fs.readdir(paths.instance)).filter((name) => name.startsWith('pgdata.unopenable-'));
+    const kept = async (why: string) => {
+      assert.equal(await databaseUnopenable(paths, cipher), false, why);
+      await setAsideDatabase(paths, cipher);
+      assert.ok(await exists(marker), why);
+    };
+    await put(marker, '17');
+    await kept('no setup record');
+    await writeSetupRecord(paths);
+    await put(blob, 'x');
+    await kept('stored files');
+    await fs.rm(paths.blobs, { recursive: true });
+    await writeHostConfig(paths, config);
+    await kept('host.json');
+    await fs.rm(paths.hostJson);
+    await removeSetupRecord(paths);
+    await loadOrCreateSecrets(paths, cipher).catch(() => undefined);
+    await writeSetupRecord(paths);
+    // Secrets that can be read open it.
+    await fs.rm(paths.pgdata, { recursive: true });
+    await loadOrCreateSecrets(paths, cipher);
+    await put(marker, '17');
+    await kept('readable secrets');
+
+    for (const lose of [() => fs.rm(paths.secrets), () => fs.writeFile(paths.secrets, 'damaged')]) {
+      await put(marker, '17');
+      await lose();
+      assert.equal(await databaseUnopenable(paths, cipher), true);
+      await setAsideDatabase(paths, cipher);
+      assert.equal(await exists(marker), false);
+      await loadOrCreateSecrets(paths, cipher);
+    }
+    const names = await aside();
+    assert.equal(names.length, 2);
+    for (const name of names) assert.equal(await fs.readFile(path.join(paths.instance, name, 'PG_VERSION'), 'utf8'), '17');
+  }));
 
 test('the folders are those of the plan', () => {
   const base = path.resolve('local');

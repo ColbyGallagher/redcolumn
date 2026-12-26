@@ -1,4 +1,5 @@
-import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFFont, PDFImage, PDFPage, rgb, StandardFonts } from 'pdf-lib';
+import { MAX_PHOTO_DATA, MAX_PHOTO_SIDE, MAX_PHOTOS } from './photos';
 
 /**
  * Markup summaries: a table of markups (the list's columns) as
@@ -16,6 +17,8 @@ export interface SummaryRow {
   cells: string[];
   /** Markup colour, shown as a swatch in the first column. */
   color?: string;
+  /** Capture photos (JPEG or PNG bytes), shown as a strip of small pictures under the row. */
+  photos?: { bytes: Uint8Array; kind: 'jpg' | 'png' }[];
   /** A total: bold, with a rule above, its numbers under the columns they add up. */
   total?: boolean;
 }
@@ -35,6 +38,8 @@ const FONT_SIZE = 8;
 const LINE = 10;
 const PAD = 3;
 const HEADER_H = 18;
+/** A photo under a row: its box in points. */
+const PHOTO = { w: 96, h: 72 };
 
 function hex(color: string) {
   const n = parseInt(color.replace('#', '').padEnd(6, '0').slice(0, 6), 16);
@@ -71,6 +76,23 @@ export function wrap(font: PDFFont, text: string, width: number, size: number): 
     lines.push(line.trimEnd());
   }
   return lines.length ? lines : [''];
+}
+
+/** A row's photo, or null when it is too large or will not decode: left out rather than failing the summary. */
+async function embedPhoto(doc: PDFDocument, p: NonNullable<SummaryRow['photos']>[number]): Promise<PDFImage | null> {
+  if (p.bytes.length > MAX_PHOTO_DATA) return null;
+  // A PNG is unpacked as it is embedded, so the size its header claims is checked first.
+  if (p.kind === 'png') {
+    if (p.bytes.length < 24) return null;
+    const head = new DataView(p.bytes.buffer, p.bytes.byteOffset, p.bytes.byteLength);
+    if (head.getUint32(16) * head.getUint32(20) > MAX_PHOTO_SIDE * 2000) return null;
+  }
+  try {
+    const image = await (p.kind === 'png' ? doc.embedPng(p.bytes) : doc.embedJpg(p.bytes));
+    return image.width > 0 && image.height > 0 ? image : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Adds summary pages to the end of `doc`. */
@@ -119,16 +141,32 @@ export async function appendSummary(doc: PDFDocument, opts: SummaryOptions): Pro
     drawHeaderRow();
   };
 
+  const perStrip = Math.max(1, Math.floor((usable - PAD) / (PHOTO.w + PAD)));
+  const stripH = PHOTO.h + PAD;
+  const photosOf: PDFImage[][] = [];
+  for (const row of opts.rows) {
+    const images: PDFImage[] = [];
+    for (const p of (row.photos ?? []).slice(0, MAX_PHOTOS)) {
+      const image = await embedPhoto(doc, p);
+      if (image) images.push(image);
+    }
+    photosOf.push(images);
+  }
+
   newPage(true);
   opts.rows.forEach((row, r) => {
     const face = row.total ? bold : font;
     const cellLines = row.cells.map((text, i) => wrap(face, safe(face, text), widths[i]! - PAD * 2 - (i === 0 && row.color ? 9 : 0), FONT_SIZE));
     const h = Math.max(...cellLines.map((l) => l.length)) * LINE + PAD * 2;
-    if (y - h < MARGIN + 14) newPage(false);
-    if (row.total) {
-      page.drawRectangle({ x: MARGIN, y: y - h, width: usable, height: h, color: rgb(0.91, 0.93, 0.96) });
-      page.drawLine({ start: { x: MARGIN, y }, end: { x: PAGE.w - MARGIN, y }, thickness: 1, color: rgb(0.16, 0.2, 0.28) });
-    } else if (r % 2) page.drawRectangle({ x: MARGIN, y: y - h, width: usable, height: h, color: rgb(0.96, 0.97, 0.98) });
+    const photos = photosOf[r]!;
+    // The text stays with its first strip of photos; further strips may run on to the next page.
+    if (y - h - (photos.length ? stripH : 0) < MARGIN + 14) newPage(false);
+    const shade = (height: number) => {
+      if (row.total) page.drawRectangle({ x: MARGIN, y: y - height, width: usable, height, color: rgb(0.91, 0.93, 0.96) });
+      else if (r % 2) page.drawRectangle({ x: MARGIN, y: y - height, width: usable, height, color: rgb(0.96, 0.97, 0.98) });
+    };
+    shade(h);
+    if (row.total) page.drawLine({ start: { x: MARGIN, y }, end: { x: PAGE.w - MARGIN, y }, thickness: 1, color: rgb(0.16, 0.2, 0.28) });
     let x = MARGIN;
     cellLines.forEach((lines, i) => {
       let tx = x + PAD;
@@ -142,8 +180,17 @@ export async function appendSummary(doc: PDFDocument, opts: SummaryOptions): Pro
       });
       x += widths[i]!;
     });
-    page.drawLine({ start: { x: MARGIN, y: y - h }, end: { x: PAGE.w - MARGIN, y: y - h }, thickness: 0.5, color: border });
     y -= h;
+    for (let start = 0; start < photos.length; start += perStrip) {
+      if (y - stripH < MARGIN + 14) newPage(false);
+      shade(stripH);
+      photos.slice(start, start + perStrip).forEach((img, i) => {
+        const k = Math.min(PHOTO.w / img.width, PHOTO.h / img.height);
+        page.drawImage(img, { x: MARGIN + PAD + i * (PHOTO.w + PAD), y: y - img.height * k, width: img.width * k, height: img.height * k });
+      });
+      y -= stripH;
+    }
+    page.drawLine({ start: { x: MARGIN, y }, end: { x: PAGE.w - MARGIN, y }, thickness: 0.5, color: border });
   });
   if (!opts.rows.length) {
     page!.drawText('No markups.', { x: MARGIN + PAD, y: y - 14, size: 9, font, color: muted });
