@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { askForProject, mayCreateProjects } from './serverText.ts';
+import { answerNewProject, askForProject, mayCreateProjects } from './serverText.ts';
 
 const list = { projects: [], sessions: [] };
 
@@ -16,6 +16,14 @@ describe('offering to create a project', () => {
 
   it('offers nothing before the list is known', () => {
     assert.equal(mayCreateProjects(null), false);
+  });
+
+  it('opens the form asked for from elsewhere only where it may be used', () => {
+    // "Create a project" and "Invite people" in the hosting window ask for it, whoever is signed in.
+    assert.equal(answerNewProject(null), 'wait');
+    assert.equal(answerNewProject(list), 'form');
+    assert.equal(answerNewProject({ ...list, canCreateProjects: true }), 'form');
+    assert.equal(answerNewProject({ ...list, canCreateProjects: false }), 'ask');
   });
 
   it('names the server admin to ask when the server does', () => {

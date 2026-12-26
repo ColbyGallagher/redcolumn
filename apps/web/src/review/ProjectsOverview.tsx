@@ -7,7 +7,7 @@ import { NotificationsPopover } from './NotificationsPopover';
 import { onNewProjectRequested, requestMembers, takeNewProject } from './newProjectRequest';
 import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { askForProject, describeListError, mayCreateProjects } from './serverText';
+import { answerNewProject, askForProject, describeListError, mayCreateProjects } from './serverText';
 import { projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
@@ -69,16 +69,28 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
   const [creating, setCreating] = useState(false);
   /** The form was asked for by "Invite people": an invitation belongs to a project. */
   const [thenInvite, setThenInvite] = useState(false);
+  /** Asked for by the hosting window, and waiting for the list to say whether it may be used. */
+  const [asked, setAsked] = useState<{ thenInvite: boolean } | null>(null);
+  /** It may not: who can is said in its place. */
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     const look = () => {
       const request = takeNewProject();
-      if (!request) return;
-      setCreating(true);
-      setThenInvite(request.thenInvite);
+      if (request) setAsked(request);
     };
     look();
     return onNewProjectRequested(look);
   }, []);
+  useEffect(() => {
+    if (!asked) return;
+    const answer = answerNewProject(list);
+    if (answer === 'wait') return;
+    setAsked(null);
+    setRefused(answer === 'ask');
+    if (answer === 'ask') return;
+    setCreating(true);
+    setThenInvite(asked.thenInvite);
+  }, [asked, list]);
   const cards = useRef<HTMLUListElement>(null);
   const projects = list?.projects ?? [];
   const summaries = useProjectSummaries(workspace, userId, projects.filter((p) => p.role).map((p) => p.id));
@@ -140,6 +152,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
         <div className="connect-error" role="alert">
           {describeListError(listError)}
         </div>
+      )}
+      {/* With no projects, the empty list below already says it. */}
+      {refused && list && !mayCreateProjects(list) && projects.length > 0 && (
+        <p role="status" className="connect-muted">
+          {askForProject(list)}
+        </p>
       )}
       {creating && (
         <div className="server-view-create">

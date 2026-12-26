@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import type { Clock } from './clock';
+import type { ProjectCreation } from './config';
 import { childEnv, rotateLog } from './postgres';
 
 export type ServerFailureCode = 'port_in_use' | 'database' | 'database_sign_in_refused' | 'newer_database' | 'config' | 'unknown';
@@ -92,6 +93,8 @@ export interface ServerHandle {
   status(): Promise<ServerStatus | null>;
   setTls(tls: HostTls): void;
   setIdentity(identity: HostIdentity): void;
+  /** `false` if it did not say that it has taken the change. */
+  setProjectCreation(value: ProjectCreation): Promise<boolean>;
   /** Asks it to stop, and ends it if it does not. */
   stop(): Promise<void>;
 }
@@ -100,9 +103,9 @@ const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (
 const CODES: ServerFailureCode[] = ['port_in_use', 'database', 'database_sign_in_refused', 'newer_database', 'config', 'unknown'];
 
 export function startServerProcess(
-  options: ProgramOptions & { settings: Record<string, string>; tls: HostTls; identity?: HostIdentity; ownUser?: () => string | null },
+  options: ProgramOptions & { settings: Record<string, string>; tls: HostTls; identity?: HostIdentity; projectCreation?: ProjectCreation; ownUser?: () => string | null },
 ): ServerHandle {
-  const { clock, settings, tls, identity } = options;
+  const { clock, settings, tls, identity, projectCreation } = options;
   const child = launch(options, true);
   let said: ServerEnd = { kind: 'exited' };
   let gone = false;
@@ -112,6 +115,7 @@ export function startServerProcess(
   const ended = new Promise<ServerEnd>((resolve) => (end = resolve));
   const over = new AbortController();
   let asked: ((status: ServerStatus | null) => void)[] = [];
+  let changes: { value: ProjectCreation; answer: (taken: boolean) => void }[] = [];
 
   const finish = () => {
     if (gone) return;
@@ -119,6 +123,7 @@ export function startServerProcess(
     over.abort();
     listening(false);
     for (const answer of asked.splice(0)) answer(null);
+    for (const change of changes.splice(0)) change.answer(false);
     end(said);
   };
   const killAfter = (ms: number) =>
@@ -133,8 +138,11 @@ export function startServerProcess(
   child.on('error', () => {
     if (!(child as { pid?: number }).pid) finish();
   });
-  child.on('message', (message: { type?: unknown; code?: unknown; count?: unknown; people?: unknown; connections?: unknown } | null) => {
+  child.on('message', (message: { type?: unknown; code?: unknown; count?: unknown; people?: unknown; connections?: unknown; value?: unknown } | null) => {
     if (message?.type === 'ready') listening(true);
+    else if (message?.type === 'project-creation') {
+      for (const change of changes.filter((c) => c.value === message.value)) change.answer(true);
+    }
     else if (message?.type === 'stopped') said = { kind: 'stopped' };
     else if (message?.type === 'migrations-pending') said = { kind: 'migrations-pending', count: count(message.count) ?? 0 };
     else if (message?.type === 'failed') {
@@ -147,7 +155,7 @@ export function startServerProcess(
       for (const answer of asked.splice(0)) answer({ people, connections });
     }
   });
-  send({ type: 'start', env: settings, tls, ...(identity ? { identity } : {}) });
+  send({ type: 'start', env: settings, tls, ...(identity ? { identity } : {}), ...(projectCreation ? { projectCreation } : {}) });
 
   let stopping: Promise<void> | undefined;
   return {
@@ -172,6 +180,25 @@ export function startServerProcess(
     },
     setTls: (next) => send({ type: 'tls', ...next }),
     setIdentity: (next) => send({ type: 'identity', ...next }),
+    setProjectCreation(value) {
+      if (gone) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        const answered = new AbortController();
+        const change = {
+          value,
+          answer: (taken: boolean) => {
+            changes = changes.filter((c) => c !== change);
+            answered.abort();
+            resolve(taken);
+          },
+        };
+        changes.push(change);
+        void clock.sleep(STATUS_LIMIT_MS, answered.signal).then(() => {
+          if (!answered.signal.aborted) change.answer(false);
+        });
+        send({ type: 'project-creation', value });
+      });
+    },
     stop() {
       stopping ??= (async () => {
         if (gone) return;

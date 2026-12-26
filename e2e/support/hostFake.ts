@@ -55,6 +55,13 @@ function install({ state: first, check }: Required<FakeOptions>) {
       retry: answer('retry', first.phase === 'not-set-up' ? { phase: 'not-set-up' } : { phase: 'running', people: 0, connections: 0 }),
       openLogs: async () => void calls.push(['openLogs']),
       connect: answer('connect', { phase: 'running', people: 0, connections: 0, ownHost: 'connected' }),
+      // `refuseChoice` in the state is the refusal to answer with, leaving the choice as it was.
+      setProjectCreation: async (value: unknown) => {
+        calls.push(['setProjectCreation', value]);
+        const next = state.refuseChoice ? { ...state, refused: state.refuseChoice } : { ...state, projectCreation: value };
+        emit(next);
+        return next;
+      },
     },
   });
 }

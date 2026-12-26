@@ -3,6 +3,7 @@
 //
 // The page gets codes and numbers only: never a path, a password, a key, a token or an error's text.
 // A password is passed on to setup and is not kept or logged.
+import type { ProjectCreation } from './config';
 import type { HostController, HostState, SetUpInput } from './controller';
 import { HostControlError } from './controller';
 import { computerNameOk, CONTROL_CHARACTERS, LIMITS } from './limits';
@@ -31,6 +32,8 @@ export type HostView = Pick<HostState, 'phase' | 'progress' | 'step' | 'people' 
   server?: string;
   /** While running: whether other computers are told where it is, so that an invitation can work. */
   reachable?: boolean;
+  /** Once set up: who may create projects. */
+  projectCreation?: ProjectCreation;
 };
 
 export interface HostCheck {
@@ -50,7 +53,7 @@ export interface OwnHost {
 }
 
 export interface HostBridgeOptions {
-  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'reachable'>;
+  controller: Pick<HostController, 'initialize' | 'state' | 'onChange' | 'setUp' | 'start' | 'stop' | 'retry' | 'shutdown' | 'config' | 'reachable' | 'projectCreation' | 'setProjectCreation'>;
   checkFolder: () => Promise<FolderCheck>;
   openLogs: () => Promise<void>;
   /** Rejects with `unsupported_path` where the database programs cannot use the folders' names. */
@@ -128,6 +131,8 @@ export class HostBridge {
     const view = hostView(state, refused);
     if (this.firstStart && view.phase === 'stopped') view.phase = 'starting';
     if (view.phase === 'running') view.reachable = this.options.controller.reachable();
+    const creation = this.options.controller.projectCreation?.();
+    if (creation && view.phase !== 'not-set-up') view.projectCreation = creation;
     // Nothing is said of a sign-in while there is no server to be signed in to.
     if (this.ownHost && (view.phase === 'running' || view.phase === 'backing-up' || this.firstStart)) {
       view.ownHost = this.signedInNow(this.ownHost);
@@ -273,6 +278,11 @@ export class HostBridge {
         return config ? controller.retry() : controller.initialize();
       }),
     );
+  }
+
+  async setProjectCreation(value: unknown): Promise<HostView> {
+    if (value !== 'everyone' && value !== 'admins') return this.view(this.options.controller.state(), 'invalid_input');
+    return this.answer(() => this.options.controller.setProjectCreation(value));
   }
 
   async openLogs(): Promise<void> {

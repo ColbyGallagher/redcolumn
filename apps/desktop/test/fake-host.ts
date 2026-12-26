@@ -1,7 +1,7 @@
 // HostParts in memory: the files, the programs and the clock, with what each was asked in `log`.
 // A test makes a step fail with `failing`, or holds it with `holding`.
 import { createHostKey } from '../src/host/certificate';
-import { HostError, type HostConfig, type HostSecrets } from '../src/host/config';
+import { HostError, type HostConfig, type HostSecrets, type ProjectCreation } from '../src/host/config';
 import type { HostParts } from '../src/host/controller';
 import type { ServerCheck } from '../src/host/serverProcess';
 import type { AdminRequest, AdminResult, HostTls, HostIdentity, ServerEnd, ServerHandle, ServerStatus } from '../src/host/server';
@@ -24,6 +24,9 @@ export class FakeServer implements ServerHandle {
   identity: HostIdentity | undefined;
   identities: HostIdentity[] = [];
   people: ServerStatus = { people: 0, connections: 0 };
+  /** Who the server lets create projects, and whether it takes a change. */
+  projectCreation: ProjectCreation | undefined;
+  takes = true;
   readonly settings: Record<string, string>;
   private readonly world: FakeHost;
   private listening!: (value: boolean) => void;
@@ -51,6 +54,11 @@ export class FakeServer implements ServerHandle {
   }
   setIdentity(identity: HostIdentity) {
     this.identities.push(identity);
+  }
+  async setProjectCreation(value: ProjectCreation) {
+    if (!this.alive || !this.takes) return false;
+    this.projectCreation = value;
+    return true;
   }
   async stop() {
     if (!this.alive) return;
@@ -217,10 +225,11 @@ export class FakeHost {
     },
     processAlive: () => this.stranger !== null || this.postgresRunning,
     checkPostmaster: async () => this.stranger ?? 'yes',
-    startServer: async (_binDir, settings, tls, identity) => {
+    startServer: async (_binDir, settings, tls, identity, projectCreation) => {
       await this.step('startServer');
       const server = new FakeServer(this, settings, tls, this.behaviours.shift() ?? 'ready');
       server.identity = identity;
+      server.projectCreation = projectCreation;
       this.servers.push(server);
       return server;
     },

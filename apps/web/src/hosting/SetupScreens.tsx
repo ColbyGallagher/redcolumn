@@ -27,6 +27,10 @@ export function refusalText(refused: DesktopHostRefusal): string {
       return msg('This computer is already set up to host.');
     case 'invalid_input':
       return msg('One of your details was not accepted. Check them and try again.');
+    case 'not_saved':
+      return msg('That choice could not be saved, so nothing has changed. Try again.');
+    case 'not_applied':
+      return msg('The choice is saved, but hosting did not take it. Stop hosting and start it again to apply it.');
     default:
       return msg('That could not be done. Try again.');
   }

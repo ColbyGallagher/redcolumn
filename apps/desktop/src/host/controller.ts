@@ -8,7 +8,7 @@
 import path from 'node:path';
 import type { Clock } from './clock';
 import { issueCertificate, needsReissue, spkiPin } from './certificate';
-import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type HostSecrets, type InstanceLock } from './config';
+import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type ProjectCreation, type HostSecrets, type InstanceLock } from './config';
 import type { ComponentErrorCode, InstallProgress } from './component';
 import { computerNameOk } from './limits';
 import { DATABASE_USER } from './pgClient';
@@ -60,7 +60,7 @@ export interface HostParts {
   processAlive(pid: number): boolean;
   /** Whether that process is the server that wrote the file (serverProcess.ts). */
   checkPostmaster(pid: number): Promise<ServerCheck>;
-  startServer(binDir: string, settings: Record<string, string>, tls: HostTls, identity?: HostIdentity): Promise<ServerHandle>;
+  startServer(binDir: string, settings: Record<string, string>, tls: HostTls, identity?: HostIdentity, projectCreation?: ProjectCreation): Promise<ServerHandle>;
   runAdmin(binDir: string, request: AdminRequest, options: { signal: AbortSignal; timeoutMs: number }): Promise<AdminResult>;
   /** Signs nothing in: asks `/readyz` of the server that has this certificate. Rejects unless it says ready. */
   probe(port: number, certificate: string, signal: AbortSignal): Promise<void>;
@@ -104,7 +104,8 @@ export interface HostState {
 }
 
 export class HostControlError extends Error {
-  readonly code: 'busy' | 'already_set_up' | 'not_set_up' | 'not_running' | 'invalid_input' | 'shut_down';
+  /** `not_saved`: host.json could not be written. `not_applied`: it was, and the running server did not take the change. */
+  readonly code: 'busy' | 'already_set_up' | 'not_set_up' | 'not_running' | 'invalid_input' | 'shut_down' | 'not_saved' | 'not_applied';
   constructor(code: HostControlError['code']) {
     super(code);
     this.name = 'HostControlError';
@@ -222,6 +223,8 @@ export class HostController {
   private fullCheck = false;
   private closed = false;
   private writing: Promise<unknown> = Promise.resolve();
+  /** As host.json last had it. */
+  private creation: ProjectCreation | undefined;
 
   constructor(parts: HostParts, hooks: HostHooks) {
     this.parts = parts;
@@ -308,13 +311,37 @@ export class HostController {
 
   /** What the files say when nothing is running. Throws `instance_exists` for a lost host.json. */
   private async phaseOnDisk(): Promise<'stopped' | 'not-set-up'> {
-    if (await this.parts.readConfig()) return 'stopped';
+    const config = await this.parts.readConfig();
+    if (config) this.creation = config.projectCreation;
+    if (config) return 'stopped';
     if (await this.orphaned()) throw new Failure('instance_exists');
     return 'not-set-up';
   }
 
   async config(): Promise<HostConfig | null> {
     return this.parts.readConfig();
+  }
+
+  /** Who may create projects; undefined before there is a host.json. */
+  projectCreation(): ProjectCreation | undefined {
+    return this.creation;
+  }
+
+  /** Saved first, then told to a running server, which takes it at once. */
+  async setProjectCreation(value: ProjectCreation): Promise<HostState> {
+    this.refuseIfClosed();
+    try {
+      await this.updateConfig((config) => ({ ...config, projectCreation: value }));
+    } catch (err) {
+      if (err instanceof HostControlError) throw err;
+      this.hooks.log?.('project_creation_not_saved', codeOf(err));
+      throw new HostControlError('not_saved');
+    }
+    this.creation = value;
+    this.set(this.current);
+    // One still starting is told too: it may have been given the choice before.
+    if (this.server && !(await this.server.setProjectCreation(value))) throw new HostControlError('not_applied');
+    return this.current;
   }
 
   /** The one way to change host.json, so that two changes never lose one another. */
@@ -427,6 +454,7 @@ export class HostController {
     await step(() =>
       parts.writeConfig({
         version: 1,
+        projectCreation: 'admins',
         hostId: spkiPin(certificate),
         displayName: input.displayName.trim(),
         createdAt: new Date(parts.clock.now()).toISOString(),
@@ -437,6 +465,7 @@ export class HostController {
         backup: { folder: null, time: '12:30', keepDaily: 7, keepWeekly: 4, lastSuccess: null, lastError: null, recoveryKeyConfirmed: false },
       }),
     );
+    this.creation = 'admins';
     // Setup has finished whether or not this works; the next start tries again before the server runs.
     await step(() => parts.endSetup().catch((err: unknown) => this.hooks.log?.('setup_record_left', codeOf(err))));
   }
@@ -533,6 +562,7 @@ export class HostController {
       if (await this.orphaned()) throw new Failure('instance_exists');
       throw new HostControlError('not_set_up');
     }
+    this.creation = config.projectCreation;
     check();
     this.set({ phase: 'starting', step: 'installing' });
     await this.takeLock();
@@ -601,7 +631,7 @@ export class HostController {
   /** The listening server, or the number of migrations it waits for. */
   private async listen(binDir: string, settings: Record<string, string>, tls: HostTls, limit: number, signal: AbortSignal, identity?: HostIdentity): Promise<ServerHandle | number> {
     signal.throwIfAborted();
-    const server = await this.parts.startServer(binDir, settings, tls, identity);
+    const server = await this.parts.startServer(binDir, settings, tls, identity, this.creation);
     // Kept at once, so that whatever happens next it is stopped.
     this.server = server;
     signal.throwIfAborted();

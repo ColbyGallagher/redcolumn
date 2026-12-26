@@ -15,7 +15,12 @@ export function mayCreateProjects(setting: ProjectCreation, user: { isAdmin: boo
   return user.isAdmin || setting === 'everyone';
 }
 
-/** The longest-standing server admin, for somebody who has to ask one. */
+/**
+ * The longest-standing server admin, for somebody who has to ask one. Sent to anybody who may not
+ * create projects, whether or not they share a project with that admin: somebody with none needs to
+ * know whom to ask. On a hosted server this is normally the person hosting, whom `hostedBy`
+ * (invites.ts) otherwise names only to those who share a project with them.
+ */
 export async function serverAdminName(db: Kysely<Database>): Promise<string | undefined> {
   const admin = await db
     .selectFrom('users')

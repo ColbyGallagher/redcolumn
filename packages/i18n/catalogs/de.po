@@ -24964,7 +24964,15 @@ msgid "Step {number} of {total}: {step}"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
+msgid "That choice could not be saved, so nothing has changed. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
 msgid "That could not be done. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The choice is saved, but hosting did not take it. Stop hosting and start it again to apply it."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -25056,6 +25064,10 @@ msgid "Keep hosting"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
+msgid "Let other people create projects on this server"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
 msgid "Nobody else is connected. Stop hosting?"
 msgstr ""
 
@@ -25093,6 +25105,10 @@ msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
 msgid "Updating your data for this version of redcolumn…"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "When this is off, only you and other server admins can create projects. Everyone else works in the projects they are invited to."
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx

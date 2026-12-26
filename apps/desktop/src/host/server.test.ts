@@ -189,3 +189,26 @@ test('a status request names this computer’s own user, so that only others are
   void server.status();
   assert.deepEqual(s.child.sent.slice(1), [{ type: 'status' }, { type: 'status', except: 'u1' }]);
 });
+
+test('who may create projects goes in the start message, and a change is answered by the server', async () => {
+  const s = setup();
+  const server = startServerProcess({ ...s.options, settings: {}, tls: { key: 'k', cert: 'c' }, projectCreation: 'admins' });
+  assert.deepEqual(s.child.sent, [{ type: 'start', env: {}, tls: { key: 'k', cert: 'c' }, projectCreation: 'admins' }]);
+
+  const taken = server.setProjectCreation('everyone');
+  assert.deepEqual(s.child.sent.at(-1), { type: 'project-creation', value: 'everyone' });
+  // An answer about another value is not an answer to this.
+  s.child.emit('message', { type: 'project-creation', value: 'admins' });
+  s.child.emit('message', { type: 'project-creation', value: 'everyone' });
+  assert.equal(await taken, true);
+
+  const silent = server.setProjectCreation('admins');
+  await s.clock.settle();
+  await s.clock.advance(5000);
+  assert.equal(await silent, false);
+
+  const gone = server.setProjectCreation('admins');
+  s.child.exit();
+  assert.equal(await gone, false);
+  assert.equal(await server.setProjectCreation('admins'), false);
+});

@@ -173,7 +173,8 @@ export function createHostParts(options: HostPartsOptions): HostParts {
         return (err as NodeJS.ErrnoException).code === 'EPERM';
       }
     },
-    startServer: async (binDir, settings, tls, identity) => startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls, identity, ownUser: options.ownUserId }),
+    startServer: async (binDir, settings, tls, identity, projectCreation) =>
+      startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls, identity, projectCreation, ownUser: options.ownUserId }),
     runAdmin: async (binDir, request, { signal, timeoutMs }) =>
       runAdminTask({ ...(await program(binDir, 'host-admin.mjs')), request, signal, timeoutMs }),
     probe: probeReady,

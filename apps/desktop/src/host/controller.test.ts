@@ -970,3 +970,66 @@ test('two changes to host.json do not lose one another', async () => {
   assert.equal(world.config!.keepAwake, false);
   assert.equal(world.config!.startWithWindows, true);
 });
+
+describe('who may create projects', () => {
+  test('a new host lets only the host, and tells the server so', async () => {
+    const { world, controller } = await running();
+    assert.equal(world.config!.projectCreation, 'admins');
+    assert.equal(world.servers[0]!.projectCreation, 'admins');
+    assert.equal(controller.projectCreation(), 'admins');
+  });
+
+  test('a change is saved and the running server takes it, without a restart', async () => {
+    const { world, controller, phases } = await running();
+    await controller.setProjectCreation('everyone');
+    assert.equal(world.config!.projectCreation, 'everyone');
+    assert.equal(world.servers[0]!.projectCreation, 'everyone');
+    assert.equal(controller.projectCreation(), 'everyone');
+    assert.equal(world.servers.length, 1);
+    assert.deepEqual(phases.filter((p) => p !== 'running'), []);
+  });
+
+  test('a change is still there after stopping and after the app starts again', async () => {
+    const { world, controller, open } = await running();
+    await controller.setProjectCreation('everyone');
+    await controller.stop();
+    assert.equal(controller.projectCreation(), 'everyone');
+    const next = open().controller;
+    await next.initialize();
+    assert.equal(next.projectCreation(), 'everyone');
+    await next.start();
+    assert.equal(world.servers.at(-1)!.projectCreation, 'everyone');
+  });
+
+  test('while stopped it is saved for the next start', async () => {
+    const { world, controller } = await running();
+    await controller.stop();
+    await controller.setProjectCreation('everyone');
+    assert.equal(world.config!.projectCreation, 'everyone');
+    await controller.start();
+    assert.equal(world.servers.at(-1)!.projectCreation, 'everyone');
+  });
+
+  test('a change that cannot be saved is not sent to the server, and says so', async () => {
+    const { world, controller } = await running();
+    world.failing('writeConfig', new HostError('config_write_failed'));
+    await assert.rejects(controller.setProjectCreation('everyone'), { code: 'not_saved' });
+    assert.equal(world.servers[0]!.projectCreation, 'admins');
+    assert.equal(controller.projectCreation(), 'admins');
+  });
+
+  test('a server that does not take it is said, and the choice stays saved for the next start', async () => {
+    const { world, controller } = await running();
+    world.servers[0]!.takes = false;
+    await assert.rejects(controller.setProjectCreation('everyone'), { code: 'not_applied' });
+    assert.equal(world.config!.projectCreation, 'everyone');
+    assert.equal(controller.projectCreation(), 'everyone');
+  });
+
+  test('there is no choice to make before setup', async () => {
+    const { controller } = host();
+    await controller.initialize();
+    assert.equal(controller.projectCreation(), undefined);
+    await assert.rejects(controller.setProjectCreation('everyone'), { code: 'not_set_up' });
+  });
+});

@@ -16,6 +16,8 @@ if (!DATABASE_URL && process.env.REQUIRE_POSTGRES_TESTS === '1') {
 const PASSWORD = 'fictional-password-1';
 
 interface Listed {
+  canCreateProjects?: boolean;
+  serverAdminName?: string;
   projects: { name: string; admins?: { name: string; email: string }[] }[];
   hostedBy?: { name: string; email: string };
 }
@@ -107,8 +109,25 @@ describe('who can help, in GET /api/sessions (Postgres 17)', { skip: !DATABASE_U
     assert.equal((await list(baseUrl, 'viewer@example.test')).hostedBy, undefined);
     await join(shared, host.id, 'project_admin');
     assert.deepEqual((await list(baseUrl, 'viewer@example.test')).hostedBy, contact('host'));
-    assert.deepEqual(await list(baseUrl, 'stranger@example.test'), { projects: [], sessions: [] });
+    assert.deepEqual(await list(baseUrl, 'stranger@example.test'), { projects: [], sessions: [], canCreateProjects: true });
     assert.ok(stranger);
+  });
+
+  // Both are "the person to ask", read by different code: a later admin must not be either. Only
+  // `hostedBy` needs a shared project: somebody with no project is still told whom to ask.
+  it('names the same person as the host and as the admin to ask for a project', async () => {
+    const host = await person('host', 'admin');
+    await person('later', 'admin');
+    const viewer = await person('viewer');
+    await person('stranger');
+    const shared = await project('Shared', host);
+    await join(shared, viewer.id, 'viewer');
+
+    const baseUrl = await serve({ hostIdentity: () => null, projectCreation: 'admins' });
+    const got = await list(baseUrl, 'viewer@example.test');
+    assert.deepEqual([got.canCreateProjects, got.hostedBy?.name, got.serverAdminName], [false, 'host', 'host']);
+    const none = await list(baseUrl, 'stranger@example.test');
+    assert.deepEqual([none.projects, none.hostedBy, none.serverAdminName], [[], undefined, 'host']);
   });
 
   it('tells a server admin nothing of a project they are not on', async () => {

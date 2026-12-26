@@ -87,6 +87,32 @@ test('the page gets only the fields it is meant to have', () => {
   });
 });
 
+test('who may create projects is told to the page, and a change is checked before it is made', async () => {
+  const controller = fake('running');
+  const asked: string[] = [];
+  let choice: 'admins' | 'everyone' = 'admins';
+  let refusal: HostControlError | null = null;
+  Object.assign(controller, {
+    projectCreation: () => choice,
+    setProjectCreation: async (value: 'admins' | 'everyone') => {
+      asked.push(value);
+      if (refusal) throw refusal;
+      choice = value;
+      return controller.state();
+    },
+  });
+  const made = bridge(controller);
+  assert.equal((await made.state()).projectCreation, 'admins');
+  for (const value of [undefined, 'Everyone', true, { value: 'everyone' }]) {
+    assert.equal((await made.setProjectCreation(value)).refused, 'invalid_input', JSON.stringify(value));
+  }
+  assert.deepEqual(asked, []);
+  assert.equal((await made.setProjectCreation('everyone')).projectCreation, 'everyone');
+  refusal = new HostControlError('not_applied');
+  assert.equal((await made.setProjectCreation('admins')).refused, 'not_applied');
+  assert.deepEqual(asked, ['everyone', 'admins']);
+});
+
 test('setup is followed by the first start and then by signing in to our own server, once', async () => {
   const controller = fake();
   const signedIn: unknown[] = [];
