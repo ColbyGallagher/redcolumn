@@ -56,7 +56,7 @@ function run(runner: Runner, call: Call, controls: Controls): Promise<unknown> {
       return runner.discardStore({ folder: call.folder, store: call.store, recoveryKey: key(call.recoveryKey) });
     case 'newStore': {
       const { folder, store, stateFile } = call;
-      return runner.newStore({ folder, store, stateFile, recoveryKey: key(call.recoveryKey), backupKey: key(call.backupKey) });
+      return runner.newStore({ folder, store, stateFile, leftOut: call.leftOut, recoveryKey: key(call.recoveryKey), backupKey: key(call.backupKey) });
     }
   }
 }

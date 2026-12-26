@@ -219,6 +219,43 @@ describe('backing up', () => {
   });
 });
 
+describe('what the screens ask of the backups', () => {
+  test('are listed, checked and removed', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    await h.service.controller.start();
+    assert.deepEqual(await h.service.backUpNow(), { ok: true });
+    const listed = await h.service.list();
+    assert.ok(listed.ok, JSON.stringify(listed));
+    const [backup] = listed.backups;
+    assert.deepEqual([backup!.kind, backup!.status], ['manual', 'ok']);
+    const checked = await h.service.verify();
+    assert.ok(checked.ok, JSON.stringify(checked));
+    assert.deepEqual(checked.result, { backups: [{ name: backup!.name, problem: null }], damaged: [], missing: [] });
+    assert.deepEqual(await h.service.decide([]), { ok: true });
+    assert.deepEqual(await h.service.remove(backup!.name), { ok: true });
+    assert.deepEqual(await h.service.list(), { ok: true, backups: [] });
+    assert.equal(h.processes.alive, 0);
+  });
+
+  test('are not touched while one is being made', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    await h.service.controller.start();
+    const endless = endlessDump();
+    h.dumping.instead = endless.dump;
+    const backup = h.service.backUpNow();
+    await endless.started;
+    const busy = { ok: false, code: 'busy' };
+    assert.deepEqual(await h.service.list(), busy);
+    assert.deepEqual(await h.service.verify(), busy);
+    assert.deepEqual(await h.service.decide([]), busy);
+    assert.deepEqual(await h.service.remove('20000101T000000Z-0011223344556677'), busy);
+    await h.service.shutdown();
+    await backup;
+  });
+});
+
 describe('the backup before an update', () => {
   const pending = { kind: 'migrations-pending' as const, count: 2 };
   const migrated = (world: FakeHost) => world.servers.some((server) => server.settings.AUTO_MIGRATE === 'true');

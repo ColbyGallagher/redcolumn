@@ -4,11 +4,35 @@
 //
 // What it returns for the page holds codes and labels only: never a key, a password, a path or an
 // error's own words. The recovery key is the one exception, and only until it has been confirmed.
+//
+// For the screens: which call gives what.
+// - status: the folder's label, the recovery key's state, a running backup's progress, when the last one
+//   was made and why the last failed, `filesLeftOut` with where each is used, and `warnings`. Ask again to
+//   update; it never fails.
+// - list: the backups in the folder in use, newest first, each with its status and how many files it lacks.
+//   restorable: the same for any folder, with a typed recovery key, for a restore.
+// - verify: reads every backup in full and says which have a problem.
+// - backUpNow, remove, decide, acceptLeftOut, chooseFolder, confirmRecoveryKey, restore, putBack,
+//   chooseRestore, deleteSetAside: what a person can do. `busy`: something else is at work; ask again later.
+//
+// The ways out of each state:
+// - warning no_folder, or updateRefused no_folder: chooseFolder.
+// - warning recovery_key_unconfirmed: recoveryKey to show it, confirmRecoveryKey.
+// - warning files_missing or files_unreadable, or updateRefused files_lost or files_unreadable: put the file
+//   back, or close what holds it, and back up again; or acceptLeftOut, after which controller.retry updates.
+// - warning files_missing_accepted: a reminder only. It goes when a backup finds the file again, or the
+//   workspace no longer lists it.
+// - warning files_repairable: nothing to do; the backups hold good copies, and a restore brings them back.
+// - updateRefused folder_unreachable or disk_full: plug the drive in or make room, then controller.retry.
+// - an unknown or missing backup reported by status problem or a warning: decide with those names.
+// - problem state_lost or state_damaged: chooseFolder with replaceDamagedState.
+// - restoreUnfinished: finishRestore, or restoreChoices and chooseRestore.
 import path from 'node:path';
 import type { Child } from '../token-ipc';
 import { BackupClient } from './backup-client';
 import type { AdminProgram } from './backup-dump';
 import { parseRepoFile, unwrapBackupKey } from './backup-format';
+import type { BackupInfo, VerifyResult } from './backup-read';
 import { reasonOf, RunnerError, type ReasonCode } from './backup-reason';
 import { savedStatus, type BackupStatus, type Progress, type RestorableStore, type RunRequest } from './backup-runner';
 import { backupWarnings, BackupScheduler, type Warning } from './backup-schedule';
@@ -108,6 +132,9 @@ export function folderLabel(repoDir: string): FolderLabel {
   const name = parent === path.parse(parent).root ? '' : path.basename(parent);
   return { name, drive, network };
 }
+
+export type BackupList = { ok: true; backups: BackupInfo[] } | { ok: false; code: BackupActionCode };
+export type BackupCheck = { ok: true; result: VerifyResult } | { ok: false; code: BackupActionCode };
 
 export type Restorable = { ok: true; stores: RestorableStore[] } | { ok: false; code: BackupActionCode };
 
@@ -289,13 +316,45 @@ export class HostBackups {
     }
   }
 
-  /** The person says to go on without these lost files, named as `status` lists them. */
+  /** The backups in the folder in use. */
+  list(): Promise<BackupList> {
+    return this.ask(async (key) => ({ ok: true, backups: await this.client.list(key) }));
+  }
+
+  /** Reads everything that every backup needs, which takes as long as that is large. */
+  verify(): Promise<BackupCheck> {
+    return this.ask(async (key) => ({ ok: true, result: await this.client.verify(key) }));
+  }
+
+  /** Only on an explicit request that names it. */
+  remove(name: string): Promise<BackupAction> {
+    return this.ask(async (key) => (await this.client.remove(key, name), { ok: true }));
+  }
+
+  /** The person accepts the folder as it is with these backups in it that are unknown, or gone. */
+  decide(names: string[]): Promise<BackupAction> {
+    return this.ask(async (key) => (await this.client.decide(key, names), { ok: true }));
+  }
+
+  private async ask<T>(work: (backupKey: Buffer) => Promise<T>): Promise<T | { ok: false; code: BackupActionCode }> {
+    if (this.closed) return fail('cancelled');
+    if (this.changing || this.client.backingUp) return fail('busy');
+    try {
+      return await work(await this.backupKey());
+    } catch (err) {
+      return fail(codeOf(err));
+    } finally {
+      this.client.release();
+    }
+  }
+
+  /** The person says to go on without these files, named as `status` lists them. */
   async acceptLeftOut(files: string[]): Promise<BackupAction> {
     if (this.changing || this.client.backingUp) return fail('busy');
     try {
       await this.client.accept(files);
       // An update that was refused for them may be tried again.
-      if (this.refused === 'files_lost') this.refused = null;
+      if (this.refused === 'files_lost' || this.refused === 'files_unreadable') this.refused = null;
       return { ok: true };
     } catch (err) {
       return fail(codeOf(err));

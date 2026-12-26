@@ -13,6 +13,7 @@ import { makeTempDir, removeTempDir } from '../safe';
 import { BackupClient } from './backup-client';
 import type { Dump } from './backup-dump';
 import { RunnerError } from './backup-reason';
+import { stateStore } from './backup-state';
 import { parseRecoveryKey, recoveryKeyGroups } from './recovery-key';
 import { HostBackups } from './backup-service';
 import { createHostKey, issueCertificate, spkiPin } from './certificate';
@@ -81,7 +82,7 @@ async function computer(t: TestContext, source: Source, { hosting = false } = {}
   const paths = hostPaths(root);
   const world = new FakeHost();
   const { log } = world;
-  const adminResult: { error?: string; crash?: boolean; restore?: () => Promise<void>; missing?: unknown } = {};
+  const adminResult: { error?: string; crash?: boolean; restore?: (fromDir: string) => Promise<void>; missing?: unknown; counts?: { missingCount?: number; adminCount?: number } } = {};
   const lockedByApp = { held: false };
   const stopStaging = async () => void log.push('stopStaging');
   const parts: HostParts = {
@@ -117,11 +118,11 @@ async function computer(t: TestContext, source: Source, { hosting = false } = {}
     runAdmin: async (_binDir, request) => {
       if (request.task !== 'restore') return { ok: true };
       if (adminResult.error) return { ok: false, error: { code: adminResult.error } };
-      await adminResult.restore?.();
+      await adminResult.restore?.(request.fromDir);
       const dump = await fs.readFile(path.join(request.fromDir, 'database.dump'), 'utf8');
       await writeFiles(path.join(path.dirname(request.blobDir), 'pgdata'), { restored: dump });
       await fs.cp(path.join(request.fromDir, 'blobs'), request.blobDir, { recursive: true });
-      return { ok: true, admins: ADMINS, ...(adminResult.missing !== undefined && { missing: adminResult.missing }) };
+      return { ok: true, admins: ADMINS, ...(adminResult.missing !== undefined && { missing: adminResult.missing }), ...adminResult.counts };
     },
   };
   if (hosting) {
@@ -235,6 +236,30 @@ describe('restoring a backup', () => {
     assert.ok(result.ok, JSON.stringify(result));
     assert.deepEqual(result.missing, uses);
     assert.ok(result.notices.includes('files_missing'));
+  });
+
+  test('says how long the lists are that are cut short', async (t) => {
+    const source = await backedUpHost(t);
+    const c = await computer(t, source);
+    c.adminResult.missing = [{ project: 'Fictional Tower' }];
+    c.adminResult.counts = { missingCount: 4000, adminCount: 601 };
+    const result = await restoreWorkspace(c.deps, c.input);
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.deepEqual([result.missingCount, result.adminCount], [4000, 601]);
+  });
+
+  test('starts the record of backups with the files the restored data lacks, so no update is refused unsaid', async (t) => {
+    const source = await backedUpHost(t);
+    const c = await computer(t, source);
+    const uses = [{ project: 'Fictional Tower', document: 'A-101 Ground floor plan' }];
+    const gone = sha('a sheet that is gone');
+    c.adminResult.missing = uses;
+    c.adminResult.restore = (fromDir) =>
+      fs.writeFile(path.join(fromDir, 'left-out.json'), JSON.stringify([{ sha256: gone, uses }, { sha256: 'not one', uses }, 'text']));
+    assert.ok((await restoreWorkspace(c.deps, c.input)).ok);
+    const state = (await stateStore(path.join(c.paths.instance, 'backup-state.json')).load())!;
+    assert.deepEqual(state.leftOut, [{ sha256: gone, reason: 'missing', uses, accepted: false }]);
+    assert.equal(state.lostFiles, 1);
   });
 
   test('over a workspace sets it aside, unchanged', async (t) => {

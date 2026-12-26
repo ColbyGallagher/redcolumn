@@ -13,7 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { BackupClient } from './backup-client';
 import { reasonOf, type ReasonCode } from './backup-reason';
-import { isFileUses, type FileUse } from './backup-state';
+import { isFileUses, isLeftOut, type FileUse, type LeftOutFile } from './backup-state';
 import { issueCertificate, spkiPin } from './certificate';
 import { HostError, pathsOf, writeHostConfig, writeSecrets, type HostConfig, type HostPaths, type HostSecrets, type SecretCipher } from './config';
 import { SERVER_PORT, type Database, type HostParts } from './controller';
@@ -73,6 +73,10 @@ export type RestoreResult =
       admins: AdminAccount[];
       /** With the notice `files_missing`. */
       missing?: FileUse[];
+      /** How many there are in all, more than `missing` holds where that was cut short. */
+      missingCount?: number;
+      /** The same for `admins`, and there only when they are cut short. */
+      adminCount?: number;
       notices: RestoreNotice[];
     }
   /** `needed`: with `disk_full` from the look before anything is written, the bytes to have free. */
@@ -161,6 +165,21 @@ function fileUses(listed: unknown): FileUse[] | undefined {
   return Array.isArray(listed) ? listed.filter((use): use is FileUse => isFileUses([use])) : undefined;
 }
 
+/**
+ * The files the backup lacked, as the admin program wrote them beside what it restored: too long a list for
+ * its one line of result. None where it wrote none, or what cannot be read.
+ */
+async function leftOutFiles(dir: string): Promise<LeftOutFile[]> {
+  const listed: unknown = await fs.readFile(path.join(dir, 'left-out.json'), 'utf8').then(JSON.parse).catch(() => []);
+  return (Array.isArray(listed) ? listed : []).flatMap((entry) => {
+    const { sha256, uses } = (entry ?? {}) as Partial<LeftOutFile>;
+    const file = { sha256, reason: 'missing', uses, accepted: false };
+    return isLeftOut([file]) && /^[0-9a-f]{64}$/.test(file.sha256!) ? [file as LeftOutFile] : [];
+  });
+}
+
+const count = (value: unknown) => (Number.isSafeInteger(value) ? (value as number) : undefined);
+
 /** The identity in a backup's settings. Without a usable one it is not a backup of a host. */
 function identity(settings: Record<string, string>, now: Date) {
   const { tlsPrivateKey, totpEncryptionKey } = settings;
@@ -239,6 +258,7 @@ export async function restoreWorkspace(
       parts.runAdmin(binDir, { task: 'restore', databaseUrl, blobDir: staging.blobs, fromDir: extracted, pgBinDir: binDir }, { signal, timeoutMs: ADMIN_LIMIT_MS }),
     );
     if (!restored.ok) throw new Refused(ADMIN_CODES[restored.error.code] ?? 'restore_failed');
+    const leftOut = await leftOutFiles(extracted);
     await step('database.stop', () => database!.stop());
     database = undefined;
     // The dump is not encrypted.
@@ -247,7 +267,7 @@ export async function restoreWorkspace(
     // A new store, locked with the key just typed. That it cannot be made does not keep the data back.
     const newStore = await step('store', () =>
       // Not cancelled part way: what it has made must be known, to be removed again.
-      client.newStore({ ...source, backupKey: Buffer.from(secrets.backupKey, 'base64url'), stateFile: path.join(staging.instance, 'backup-state.json') })
+      client.newStore({ ...source, backupKey: Buffer.from(secrets.backupKey, 'base64url'), stateFile: path.join(staging.instance, 'backup-state.json'), leftOut })
         .then((made) => {
           discardStore = () => client.discardStore({ folder: input.folder, recoveryKey, store: path.basename(made.folder) });
           return { ok: true as const, folder: made.folder };
@@ -293,6 +313,8 @@ export async function restoreWorkspace(
     const aside = pathsOf(paths.root, record.aside);
     const kept = await Promise.all([aside.hostJson, aside.pgdata, aside.blobs].map((p) => fs.stat(p).then(() => true, () => false)));
     const missing = fileUses(restored.missing);
+    const missingCount = count(restored.missingCount);
+    const adminCount = count(restored.adminCount);
     return {
       ok: true,
       madeAt: createdAt,
@@ -300,6 +322,8 @@ export async function restoreWorkspace(
       backups: newStore.ok ? { ok: true } : { ok: false, code: newStore.code },
       admins: adminAccounts(restored.admins),
       ...(missing && { missing }),
+      ...(missingCount !== undefined && { missingCount }),
+      ...(adminCount !== undefined && { adminCount }),
       notices: [...(missing ? ['files_missing' as const] : []), 'later_work_lost', 'access_as_of_backup', 'old_host_must_stay_off', 'everyone_signs_in_again', ...(busy ? ['server_port_busy' as const] : []), ...(kept.includes(true) ? ['old_data_kept' as const] : [])],
     };
   } catch (err) {
