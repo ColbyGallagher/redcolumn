@@ -90,6 +90,7 @@ When there is more than one source, **the most restrictive wins**. A feature is 
 | `DisableCommunityLibrary` | {{Tools > Browse Library…}}, which lists and downloads trade packs from the public library on GitHub. |
 | `DisableMicrosoftSignIn` | Microsoft sign-in and everything that needs it: OneDrive Projects and Live Sessions, and profile backup to OneDrive. Folders on the computer still work. |
 | `DisableExcelSync` | Sync to Excel on this computer, which drives Excel on Windows. |
+| `DisableHosting` | Hosting a server on this computer for other people on the network. redcolumn cannot host yet: the setting applies from the first version that can. It does not stop people joining a server someone else hosts; the **Allowed review servers** setting in the Group Policy template (`AllowedServers`) limits that. |
 | `DisabledFeatures` | The commands you list, by ID. |
 
 In the registry, each switch is a **REG_DWORD**: `1` turns the feature off and `0` leaves it on. In the JSON file it is `true` or `false`.
@@ -129,6 +130,7 @@ reg add "HKLM\SOFTWARE\Policies\redcolumn" /v DisabledFeatures /t REG_MULTI_SZ /
   "disableCommunityLibrary": false,
   "disableMicrosoftSignIn": false,
   "disableExcelSync": false,
+  "disableHosting": false,
   "disabledFeatures": ["help.sponsor", "file.migrateRevu"]
 }
 ```

@@ -39,6 +39,8 @@ export interface ManagedPolicy {
   disableMicrosoftSignIn: boolean;
   /** Sync to Excel on this computer (Windows; drives Excel through COM). */
   disableExcelSync: boolean;
+  /** This computer may not host a server for others. Ask isHostingAllowedByPolicy. */
+  disableHosting: boolean;
   /** Command ids (as menus, the ribbon, shortcuts and the command palette use them) to remove. `prefix.*` removes a group. */
   disabledFeatures: string[];
   /** Admin-configured review server origins, pre-populated for users and non-removable. */
@@ -49,9 +51,9 @@ export interface ManagedPolicy {
   problems: string[];
 }
 
-export type PolicySwitch = 'disableAutoUpdate' | 'disableAssistant' | 'disableCommunityLibrary' | 'disableMicrosoftSignIn' | 'disableExcelSync';
+export type PolicySwitch = 'disableAutoUpdate' | 'disableAssistant' | 'disableCommunityLibrary' | 'disableMicrosoftSignIn' | 'disableExcelSync' | 'disableHosting';
 
-export const SWITCHES: readonly PolicySwitch[] = ['disableAutoUpdate', 'disableAssistant', 'disableCommunityLibrary', 'disableMicrosoftSignIn', 'disableExcelSync'];
+export const SWITCHES: readonly PolicySwitch[] = ['disableAutoUpdate', 'disableAssistant', 'disableCommunityLibrary', 'disableMicrosoftSignIn', 'disableExcelSync', 'disableHosting'];
 
 export const NO_POLICY: ManagedPolicy = Object.freeze({
   managed: false,
@@ -60,6 +62,7 @@ export const NO_POLICY: ManagedPolicy = Object.freeze({
   disableCommunityLibrary: false,
   disableMicrosoftSignIn: false,
   disableExcelSync: false,
+  disableHosting: false,
   disabledFeatures: [],
   presetServers: [],
   allowedServers: null,
@@ -486,6 +489,15 @@ export async function loadPolicy(options: { platform?: NodeJS.Platform; files?: 
 /** What stands in when reading the policy failed outright (a bug, not a bad policy): every switch on. */
 export function failedPolicy(err: unknown): ManagedPolicy {
   return mergePolicy([lockedDown('policy', `reading the policy failed (${err instanceof Error ? err.message : String(err)}).`)]);
+}
+
+/**
+ * Whether this computer may host a server for other people. Whatever offers, starts or resumes
+ * hosting asks this in the main process. Joining a server someone else hosts is a separate
+ * question, which allowedServers answers (servers.ts).
+ */
+export function isHostingAllowedByPolicy(policy: Pick<ManagedPolicy, 'disableHosting'>): boolean {
+  return !policy.disableHosting;
 }
 
 /**
