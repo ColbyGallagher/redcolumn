@@ -365,7 +365,7 @@ describe('the account of an unfinished setup (Postgres)', { skip: !DATABASE_URL 
 
 describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-  const names = { main: `rc_host_${suffix}`, restored: `rc_host_dst_${suffix}`, lossy: `rc_host_lossy_${suffix}` };
+  const names = { main: `rc_host_${suffix}`, restored: `rc_host_dst_${suffix}`, lossy: `rc_host_lossy_${suffix}`, many: `rc_host_many_${suffix}` };
   const urlFor = (name: string) => {
     const url = new URL(DATABASE_URL!);
     url.pathname = `/${name}`;
@@ -407,6 +407,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     await admin.pool.query(`CREATE DATABASE ${names.main}`);
     await admin.pool.query(`CREATE DATABASE ${names.restored}`);
     await admin.pool.query(`CREATE DATABASE ${names.lossy}`);
+    await admin.pool.query(`CREATE DATABASE ${names.many}`);
     handle = createDb(urlFor(names.main));
     root = makeTempDir('rc-hostadmin-');
     blobDir = join(root, 'blobs');
@@ -650,6 +651,62 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       await handle.pool.query('DELETE FROM documents WHERE id = $1', [documentId]);
       await handle.pool.query('DELETE FROM assets WHERE sha256 = $1', [otherSha]);
       await rm(join(blobDir, otherKey), { force: true });
+    }
+  });
+
+  /** The app keeps the last million characters the program writes: a longer result is no result. */
+  it('answers on a short line however many files were lost and people can administer', async () => {
+    const title = 'Fictional detail '.padEnd(250, 'x');
+    const key = "'many/' || lpad(n::text, 64, '0')";
+    try {
+      await handle.pool.query(
+        `INSERT INTO assets (project_id, sha256, size_bytes, media_type, storage_key)
+         SELECT $1::text, lpad(n::text, 64, '0'), 1, 'application/pdf', ${key} FROM generate_series(1, 4000) n`,
+        [projectId],
+      );
+      await handle.pool.query(
+        `INSERT INTO documents (id, project_id, number, title)
+         SELECT 'many-' || n, $1::text, 'L-' || lpad(n::text, 4, '0'), $2::text FROM generate_series(1, 4000) n`,
+        [projectId, title],
+      );
+      await handle.pool.query(
+        `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count)
+         SELECT 'many-' || n, 'many-' || n, 'A', lpad(n::text, 64, '0'), 1, 1 FROM generate_series(1, 4000) n`,
+      );
+      await handle.pool.query(
+        `INSERT INTO users SELECT (jsonb_populate_record(u, jsonb_build_object(
+           'id', 'many-' || n, 'email', 'admin' || n || '@northbridge.example', 'email_lower', 'admin' || n || '@northbridge.example'))).*
+         FROM users u, generate_series(1, 600) n WHERE u.email_lower = 'ada@northbridge.example'`,
+      );
+      const fromDir = join(root, 'backup with many losses');
+      assert.equal((await call({ task: 'backup', blobDir, outDir: fromDir })).result.ok, true);
+      const manifest = JSON.parse(await readFile(join(fromDir, 'manifest.json'), 'utf8'));
+      const gone = Array.from({ length: 4000 }, (_, i) => {
+        const sha256 = String(i + 1).padStart(64, '0');
+        return { path: `many/${sha256}`, sha256, sizeBytes: 1 };
+      });
+      // Half have no copy at all, half could not be read: a restore lacks both.
+      await writeFile(
+        join(fromDir, 'manifest.json'),
+        JSON.stringify({ ...manifest, version: 2, lost: gone.slice(0, 2000), unreadable: gone.slice(2000) }),
+      );
+      const target = realTools ? names.many : names.main;
+      const { result } = await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: join(root, 'restored without many'), fromDir });
+      assert.ok(result.ok && result.task === 'restore', JSON.stringify(result).slice(0, 1000));
+      assert.ok(JSON.stringify(result).length < 1_000_000, String(JSON.stringify(result).length));
+      assert.equal(result.missingCount, 4000);
+      assert.equal(result.missing!.length, 500);
+      assert.equal(result.missing![0]!.document!.length, 200);
+      assert.equal(result.adminCount, 601);
+      assert.equal(result.admins.length, 500);
+      // Every file and its uses, for the record of backups of the restored host.
+      const leftOut = JSON.parse(await readFile(join(fromDir, 'left-out.json'), 'utf8'));
+      assert.equal(leftOut.length, 4000);
+      assert.deepEqual(leftOut[0], { sha256: gone[0]!.sha256, uses: [{ project: 'Harbour Street Depot', document: `L-0001 ${title}`.slice(0, 200) }] });
+    } finally {
+      await handle.pool.query(`DELETE FROM users WHERE id LIKE 'many-%'`);
+      await handle.pool.query(`DELETE FROM documents WHERE id LIKE 'many-%'`);
+      await handle.pool.query(`DELETE FROM assets WHERE storage_key LIKE 'many/%'`);
     }
   });
 

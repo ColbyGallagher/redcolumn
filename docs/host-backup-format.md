@@ -125,7 +125,7 @@ UTF-8 JSON, at most 384 MiB:
 
 ```jsonc
 {
-  "version": 1,                                  // 2 when the manifest lists lost files
+  "version": 1,                                  // 2 when the manifest lists files left out
   "createdAt": "2030-01-02T03:04:05.000Z",      // the second in the file name
   "kind": "scheduled",                           // or "manual", "before-update"
   "manifest": "{ ... }",                         // the text of runBackup's manifest.json
@@ -143,18 +143,20 @@ The manifest is JSON of at most 192 MiB and 600,000 files:
 
 | Field | Value |
 |---|---|
-| `version` | the number `1`, or `2` with `lost` |
+| `version` | the number `1`, or `2` with `lost`, `unreadable` or both |
 | `database` | `{ "file": "database.dump", "sha256": "<hex>", "sizeBytes": <number> }` |
 | `blobs` | a list of `{ "path": "<relative path with />", "sha256": "<hex>", "sizeBytes": <number> }` |
-| `lost` | version 2 only: the same, for files that had no good copy anywhere. Never empty |
+| `lost` | version 2 only: the same, for files that had no good copy anywhere. Absent or not empty |
+| `unreadable` | version 2 only: the same, for files that could not be read when the backup was made. Absent or not empty |
 
-## Lost files
+## Files left out
 
-A file the database lists can be gone for good: not good on the disk, and in no backup. The backup is then
-made without it. Its entry is in `lost` and not in `blobs`, the snapshot has no `parts` for it, and both the
+A file the database lists can be gone for good, not good on the disk and in no backup, or there and not
+readable now. The backup is then made without it. Its entry is in `lost` or `unreadable` and not in `blobs`, the snapshot has no `parts` for it, and both the
 snapshot and its manifest are version 2, so that a reader without this refuses the backup as newer rather
 than restore it as if complete. A version 2 snapshot with a version 1 manifest, or the other way round, is
-damaged. No path in `lost` is one in `blobs`, and no content is in both. A backup with every file is version 1.
+damaged. A version 2 manifest names at least one file. No path in `lost` or `unreadable` is one in `blobs` or in the
+other, and no content is both in `blobs` and left out. A backup with every file is version 1.
 
 To restore: write the file in `manifest.database.file` (`database.dump`) and every entry of
 `manifest.blobs` under `blobs/` at its `path`, each from the objects in `parts[sha256]` joined in order; check

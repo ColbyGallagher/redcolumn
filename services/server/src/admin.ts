@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { constants as fsConstants, createReadStream } from 'node:fs';
+import { constants as fsConstants, createReadStream, type Dirent } from 'node:fs';
 import { copyFile, mkdir, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -53,6 +53,8 @@ export interface BackupManifest {
   blobs: BackupBlobEntry[];
   /** Version 2: files the database lists that had no good copy anywhere. They are not in the backup. */
   lost?: BackupBlobEntry[];
+  /** Version 2: files that could not be read when the backup was made. They are not in it either. */
+  unreadable?: BackupBlobEntry[];
 }
 
 export interface BackupVerifyResult {
@@ -120,7 +122,16 @@ export async function hashFileSha256(filePath: string): Promise<{ sha256: string
   return { sha256: hash.digest('hex'), sizeBytes };
 }
 
-export async function collectBlobFiles(blobDir: string): Promise<string[]> {
+export async function collectBlobFiles(
+  blobDir: string,
+  options: {
+    /** Goes on without what is in a folder that cannot be listed, for a caller that looks for each file itself. */
+    skipUnlistable?: boolean;
+    /** How a folder is listed, so that a test can make one fail. */
+    listFolder?: (dir: string) => Promise<Dirent[]>;
+  } = {},
+): Promise<string[]> {
+  const listFolder = options.listFolder ?? ((dir: string) => readdir(dir, { withFileTypes: true }));
   try {
     const info = await stat(blobDir);
     if (!info.isDirectory()) return [];
@@ -131,7 +142,11 @@ export async function collectBlobFiles(blobDir: string): Promise<string[]> {
 
   const results: string[] = [];
   const walk = async (currentDir: string, prefix: string): Promise<void> => {
-    const entries = await readdir(currentDir, { withFileTypes: true });
+    // The folder of them all must list: without it nothing is known.
+    const entries = await listFolder(currentDir).catch((err) => {
+      if (options.skipUnlistable && prefix) return [];
+      throw err;
+    });
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
@@ -220,9 +235,17 @@ export function validateBackupManifest(raw: unknown): BackupManifest {
   });
   const blobs = listed(obj.blobs);
   let lost: BackupBlobEntry[] | undefined;
+  let unreadable: BackupBlobEntry[] | undefined;
   if (obj.version === LOST_MANIFEST_VERSION) {
-    if (!Array.isArray(obj.lost) || obj.lost.length === 0) throw new Error('Manifest lost must be a non-empty array');
-    lost = listed(obj.lost);
+    const leftOut = (name: 'lost' | 'unreadable') => {
+      const items = obj[name];
+      if (items === undefined) return undefined;
+      if (!Array.isArray(items) || items.length === 0) throw new Error(`Manifest ${name} must be a non-empty array`);
+      return listed(items);
+    };
+    lost = leftOut('lost');
+    unreadable = leftOut('unreadable');
+    if (!lost && !unreadable) throw new Error('Manifest names no file as lost or unreadable');
   }
 
   return {
@@ -238,6 +261,7 @@ export function validateBackupManifest(raw: unknown): BackupManifest {
     },
     blobs,
     ...(lost !== undefined ? { lost } : {}),
+    ...(unreadable !== undefined ? { unreadable } : {}),
   };
 }
 
@@ -473,6 +497,8 @@ export interface FileUse {
   document?: string;
 }
 
+const USE_NAME_CHARS = 200;
+
 /** The projects and documents that use the files at these places in the blob folder. */
 export async function usesOfFiles(pool: pg.Pool, keys: ReadonlySet<string>): Promise<Map<string, FileUse[]>> {
   const { rows } = await pool.query<Pick<AssetRow, 'project_id' | 'sha256' | 'storage_key'> & { project: string; number: string | null; title: string | null }>(
@@ -486,9 +512,10 @@ export async function usesOfFiles(pool: pg.Pool, keys: ReadonlySet<string>): Pro
   for (const row of rows) {
     const key = assetKey(row);
     if (!keys.has(key)) continue;
-    const document = [row.number, row.title].filter(Boolean).join(' ');
+    // Cut short: these are for reading, and travel in results of a limited size.
+    const document = [row.number, row.title].filter(Boolean).join(' ').slice(0, USE_NAME_CHARS);
     const list = uses.get(key) ?? [];
-    list.push({ project: row.project, ...(document && { document }) });
+    list.push({ project: row.project.slice(0, USE_NAME_CHARS), ...(document && { document }) });
     uses.set(key, list);
   }
   return uses;
@@ -510,6 +537,8 @@ export async function runBackup(options: {
   copyBlobs?: boolean;
   /** How a file listed in place is read, so that a test can make one fail. */
   readStored?: typeof hashFileSha256;
+  /** How a folder of stored files is listed, so that a test can make one fail. */
+  listFolder?: (dir: string) => Promise<Dirent[]>;
   /**
    * In place only: a listed file that is missing or damaged does not fail the backup. The manifest lists it
    * as the database does, and `bad-files.json` names it, for a caller that has another copy of its content.
@@ -565,7 +594,8 @@ export async function runBackup(options: {
   }
   const dumpHash = await hashFileSha256(dumpPath);
 
-  const stored = await collectBlobFiles(blobDir);
+  // In place, a file in a folder that cannot be listed is a bad file like one that cannot be read.
+  const stored = await collectBlobFiles(blobDir, { skipUnlistable: !copyBlobs, listFolder: options.listFolder });
   // `uploads/` holds files that are still arriving.
   const blobRelPaths = copyBlobs ? stored : stored.filter((path) => !path.startsWith('uploads/'));
   const blobsRoot = join(outDir, BLOBS_SUBDIR);
@@ -678,7 +708,7 @@ export async function runRestore(options: {
   execPgRestore?: PgRestoreExecutor;
   /** Takes the files out of `fromDir` in place of copying them, where the disk is the same. */
   moveBlobs?: boolean;
-  /** Restores a backup that names lost files, for a caller that tells the person which are missing. */
+  /** Restores a backup that names files left out, for a caller that tells the person which are missing. */
   allowLost?: boolean;
 }): Promise<{ manifest: BackupManifest; verification: VerifyReport }> {
   const { databaseUrl, pool, blobDir, fromDir } = options;
@@ -690,10 +720,11 @@ export async function runRestore(options: {
     throw new AdminError('backup_invalid', `Backup verification failed:\n${check.errors.map((e) => `  - ${e}`).join('\n')}`);
   }
   const { manifest } = check;
-  if (manifest.lost && !options.allowLost) {
+  const leftOut = [...(manifest.lost ?? []), ...(manifest.unreadable ?? [])];
+  if (leftOut.length > 0 && !options.allowLost) {
     throw new AdminError(
       'backup_invalid',
-      `This backup is missing ${manifest.lost.length} file(s) that were already lost when it was made. Restore it with the redcolumn app, which lists them. Nothing was changed.`,
+      `This backup is missing ${leftOut.length} file(s) that were already lost, or could not be read, when it was made. Restore it with the redcolumn app, which lists them. Nothing was changed.`,
     );
   }
 
@@ -739,7 +770,7 @@ export async function runRestore(options: {
     blobDir,
     migrationsDir,
     allowPendingMigrations: true,
-    lost: new Map(manifest.lost?.map((entry) => [entry.path, entry.sha256])),
+    lost: new Map(leftOut.map((entry) => [entry.path, entry.sha256])),
   });
 
   if (manifest.rowCounts) {
