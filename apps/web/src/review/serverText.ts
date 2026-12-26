@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { ServerClientError, type ServerProjectSummary, type ServerSessionSummary } from '../connect/client.ts';
+import { ServerClientError, type ServerProjectSummary, type ServerSessionsResponse, type ServerSessionSummary } from '../connect/client.ts';
 import type { ServerView } from './serverViews.ts';
 
 /** What the Projects panel and the server's views call things. */
@@ -7,6 +7,18 @@ import type { ServerView } from './serverViews.ts';
 export function describeListError(err: unknown): string {
   if (err instanceof ServerClientError) return msg('Request failed ({code}).', { code: err.code });
   return msg('Could not reach the server. Check your connection and try again.');
+}
+
+/** Whether to offer creating a project: not until the server's list is here, and not when it says no. */
+export function mayCreateProjects(list: ServerSessionsResponse | null): boolean {
+  return !!list && list.canCreateProjects !== false;
+}
+
+/** For somebody with no project who may not create one: whom to ask. */
+export function askForProject(list: ServerSessionsResponse): string {
+  return list.serverAdminName
+    ? msg("Ask a project's Admin to invite you, or ask {name} or a server admin to create a project.", { name: list.serverAdminName })
+    : msg("Ask a project's Admin to invite you, or ask a server admin to create a project.");
 }
 
 export function sessionStateLabel(state: ServerSessionSummary['state']): string {

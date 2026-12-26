@@ -19,6 +19,7 @@ import {
 } from '@nb/policy';
 import { DEFAULT_CLOSING, policyConfig, statusRules, type ProjectAccess } from './documentAccess.ts';
 import { buildPreset, processConfigFor, projectConfigFor, type ProcessDirectory, type ProcessSettings } from './processSettings.ts';
+import { mayCreateProjects } from './projectCreation.ts';
 import { canManageProcess } from './processStore.ts';
 import { PROJECT_ROLES } from './projects.ts';
 import type { ProjectRole } from './schema.ts';
@@ -201,6 +202,8 @@ const RULES: Record<string, (role: ProjectRole) => boolean> = {
   'Confirm which sheets of a new revision match the old ones': (role) => SHEET_CONTROL_ROLES.has(role),
   'Add document revisions to a review session': (role) => REVISION_MANAGER_ROLES.has(role),
   'Change the Process settings': canManageProcess,
+  // The server's own setting, which no project role changes: `projectCreation.test.ts` has both values.
+  'Create a new project (unless the server keeps that to server admins)': () => mayCreateProjects('everyone', { isAdmin: false }),
 };
 
 /** Checked where the request arrives, against a database: `projects.test.ts`, `register.test.ts`. */

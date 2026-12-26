@@ -26,7 +26,7 @@ To invite someone to a workspace hosted on your computer, open the project's **M
 
 ## Find your projects
 
-The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one. Open a project to see its sections:
+The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one, unless your server keeps that to server admins. Open a project to see its sections:
 
 - **Documents**: the drawings in the project. **Add PDF…** puts a new one in.
 - **Register** (comment register): every comment and markup in the project, which you can filter by document, discipline, status or tick, and export to Excel or PDF.
@@ -53,6 +53,7 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 | Send comments to another side | Only from a side that sends comments | Only from a side that sends comments | No |
 | Change the Process settings | Yes | No | No |
 | Invite people, set roles and remove members | Yes | No | No |
+| Create a new project (unless the server keeps that to server admins) | Yes | Yes | Yes |
 
 - **Yes** and **No** hold however the **Process** settings are set. **Only …** depends on them, and on which side a person is on.
 - **Who can close a comment?** in the Process settings decides who closes issues. A new project has one side, where Admins close issues. **Firm and client (2 sides)** gives closing to the Client side, any Reviewer there included, and **Certified review (3 sides)** gives closing to the Certifier side. Admins on other sides then cannot close, not even issues they raised. A list that names particular people stops everyone else, Admins included.
@@ -65,6 +66,8 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 ### Server admins
 
 A **server admin** looks after the server itself, and is not a project role. Server admins are made with the server's `create-admin` command or by the hosting setup. A server admin is listed every project that is not archived. On a project they are not on, a server admin cannot add documents or revisions, issue edited revisions or confirm sheet matches, and must be added to it to open its documents, register or members.
+
+Whoever runs the server chooses who may create projects: everyone with an account (the usual choice), or only server admins (`PROJECT_CREATION=admins`). Where only server admins may, others are not offered **New project**, and ask a project's admin to invite them, or a server admin to create the project. A project's admins manage its members either way.
 
 ## Review a document
 
