@@ -276,6 +276,12 @@ export async function acceptInvite(
     sessionTtlMs: number;
     /** Browser details kept with the session this creates for a new account. */
     sessionClient?: SessionClientInfo;
+    /**
+     * Signs a new account in some other way than with a web session: no web session is created, and
+     * this runs in the transaction that creates the account and spends the invite, so a failure
+     * leaves neither.
+     */
+    signInNewAccount?: (trx: Transaction<Database>, userId: string) => Promise<void>;
     /** Optional notification sink for lane-join notices. */
     notifications?: NotificationSink;
     /** Optional email transport for lane-join notices. */
@@ -540,7 +546,11 @@ export async function acceptInvite(
       .execute();
 
     // With the account, not after it: a password reset cannot see the account until this commits,
-    // and then finds the session too.
+    // and then finds what was created for it too.
+    if (needsSession && options.signInNewAccount) {
+      await options.signInNewAccount(trx, user.id);
+      needsSession = false;
+    }
     const session = needsSession
       ? await createSession(trx, user.id, options.sessionTtlMs, options.sessionClient)
       : undefined;

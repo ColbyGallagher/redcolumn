@@ -5,9 +5,10 @@
 
 import type { ColumnTotal, Markup, MarkupStatusDef, StatusChange } from '@nb/markup';
 import { cellsFor, compareCells, statusName, type Cell, type CellContext } from '../columns/listColumns';
-import { formatFixed, numberLocale } from '@nb/i18n';
+import { formatFixed, normalizeNumberText, numberLocale, stripNumberGrouping } from '@nb/i18n';
 import { averageText, columnTotal, cellDecimals, cellTextLocale, combine, splitQuantity, unitOf } from '../columns/subtotals';
-import { catalogColumns, describeColumn, includeMode, measureColumn, pagesInScope, readFilter, type BcfConfig, type PageScope, type SummaryColumnInfo } from './bcf';
+import { csvRow } from '../csv/csv';
+import { catalogColumns, csvDelimiterOf, describeColumn, EXPORT_FORMAT, includeMode, measureColumn, pagesInScope, readFilter, type BcfConfig, type PageScope, type SummaryColumnInfo } from './bcf';
 
 export interface SummarySource {
   id: string;
@@ -24,7 +25,8 @@ export interface SummaryPdfPart {
   title: string;
   subtitle: string;
   columns: { label: string; width: number; align?: 'right' }[];
-  rows: { cells: string[]; color?: string; total?: boolean }[];
+  /** `markupId`, with Include Capture Media ticked: the markup whose photos go under the row. */
+  rows: { cells: string[]; color?: string; total?: boolean; markupId?: string }[];
   totals: string[];
 }
 
@@ -36,7 +38,6 @@ export interface SummaryFile {
   pdf?: SummaryPdfPart;
 }
 
-const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const xmlEsc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Cells for one markup, including Layer (the list has no Layer column of its own). */
@@ -164,15 +165,19 @@ function displayText(row: BuiltRow, resolved: Resolved, config: BcfConfig): { te
   let text = cell.error ? `#${cell.error}` : cell.text;
   let num = cell.num;
   const custom = resolved.info.custom;
+  const isMeasure = resolved.info.measure || measureColumn(resolved.key);
   if ((custom?.type === 'number' || custom?.type === 'formula') && !config.FormatNumbers && num != null && !cell.error) {
     text = String(Math.round(num * 1e6) / 1e6);
+  } else if (config.ExportFormat === EXPORT_FORMAT.CSV && isMeasure && text && !cell.error) {
+    // CSV numbers never carry thousands separators (commas/spaces/dots break spreadsheets and Power Query).
+    text = stripNumberGrouping(text);
   }
   if (resolved.key === 'comment' && config.IncludeReplies) {
     const replies = replyText(row.markup);
     if (replies) text = text ? `${text}\n${replies}` : replies;
   }
   let unit = '';
-  if (config.IncludeUnits && (resolved.info.measure || measureColumn(resolved.key))) {
+  if (config.IncludeUnits && isMeasure) {
     // The same reading as the Markups list's subtotals: feet and inches stay whole, with the unit ft.
     const split = splitQuantity(text);
     text = split.value;
@@ -188,7 +193,8 @@ function outputColumns(config: BcfConfig, resolved: Map<string, Resolved>, rows:
   for (const column of chosen) {
     const info = resolved.get(column.Key);
     if (!info) continue;
-    if (!config.ShowEmptyColumns) {
+    // In Revu, ShowEmptyColumns controls the Columns tab list; CSV always keeps every chosen column so its schema stays stable.
+    if (!config.ShowEmptyColumns && config.ExportFormat !== EXPORT_FORMAT.CSV) {
       const any = rows.some((row) => {
         const shown = displayText(row, info, config);
         return shown.text !== '' || shown.unit !== '';
@@ -197,8 +203,8 @@ function outputColumns(config: BcfConfig, resolved: Map<string, Resolved>, rows:
     }
     const measure = info.info.measure || measureColumn(info.key);
     const custom = info.info.custom;
-    const total = !measure && custom ? columnTotal(custom).total : undefined;
-    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || custom?.type === 'number' || custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(total ? { total } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
+    const total = !measure && custom ? columnTotal(custom).total : info.key === 'count' ? 'sum' : undefined;
+    cols.push({ id: column.Key, label: column.Name || info.name, width: info.info.width, numeric: measure || info.key === 'count' || custom?.type === 'number' || custom?.type === 'formula', ...(measure ? { measure: true } : {}), ...(total ? { total } : {}), ...(info.info.align ? { align: info.info.align } : {}) });
     if (config.IncludeUnits && measure) {
       // Just "Unit": the column beside it says what it is the unit of (a narrow header cut "Measurement Unit" to "Measurement").
       cols.push({ id: `${column.Key}\u0000unit`, label: 'Unit', width: 50 });
@@ -239,7 +245,7 @@ function leadingColumns(config: BcfConfig, severalFiles: boolean): OutColumn[] {
 
 export interface Table {
   columns: OutColumn[];
-  rows: { texts: string[]; nums: (number | null)[]; color: string; total?: boolean }[];
+  rows: { texts: string[]; nums: (number | null)[]; color: string; total?: boolean; markupId?: string }[];
 }
 
 function project(config: BcfConfig, rows: readonly BuiltRow[], resolved: Map<string, Resolved>, severalFiles: boolean): Table {
@@ -249,7 +255,7 @@ function project(config: BcfConfig, rows: readonly BuiltRow[], resolved: Map<str
     columns,
     rows: rows.map((row) => {
       const cells = columns.map((col) => cellOut(row, col, config, resolved, all));
-      return { texts: cells.map((c) => c.text), nums: cells.map((c) => c.num), color: row.color };
+      return { texts: cells.map((c) => c.text), nums: cells.map((c) => c.num), color: row.color, ...(row.markup.photos?.length ? { markupId: row.markup.id } : {}) };
     }),
   };
 }
@@ -340,9 +346,17 @@ function withTotals(config: BcfConfig, rows: readonly BuiltRow[], table: Table):
 }
 
 function toCsv(config: BcfConfig, table: Table): string {
+  const delimiter = csvDelimiterOf(config);
   const lines: string[] = [];
-  if (config.IncludeHeaders) lines.push(table.columns.map((c) => csvCell(c.label)).join(','));
-  for (const row of table.rows) lines.push(row.texts.map((t) => csvCell(t)).join(','));
+  if (config.IncludeHeaders) lines.push(csvRow(table.columns.map((c) => c.label), delimiter));
+  for (const row of table.rows) {
+    lines.push(
+      csvRow(
+        row.texts.map((t, i) => (!config.FormatNumbers && !row.total && table.columns[i]?.measure ? normalizeNumberText(t) : t)),
+        delimiter,
+      ),
+    );
+  }
   return lines.join('\r\n');
 }
 
@@ -366,7 +380,7 @@ function toPdf(config: BcfConfig, table: Table, subtitle: string): SummaryPdfPar
     title: config.Title || 'Markup Summary',
     subtitle,
     columns: table.columns.map((c) => ({ label: c.label, width: c.width, ...(c.align ? { align: c.align } : {}) })),
-    rows: table.rows.map((r) => ({ cells: r.texts, ...(r.color ? { color: r.color } : {}), ...(r.total ? { total: true } : {}) })),
+    rows: table.rows.map((r) => ({ cells: r.texts, ...(r.color ? { color: r.color } : {}), ...(r.total ? { total: true } : {}), ...(config.IncludeMedia && r.markupId ? { markupId: r.markupId } : {}) })),
     totals: [],
   };
 }

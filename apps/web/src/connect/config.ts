@@ -1,3 +1,5 @@
+import type { HostBlock } from './hostBlock.ts';
+
 export interface LocalModeConfig {
   mode: 'local';
 }
@@ -14,8 +16,14 @@ export interface ServerModeConfig {
   version: string;
   auth: {
     local: boolean;
+    /** Desktop app, hosted servers only: the server takes a password typed into the app. */
+    desktopDirect?: boolean;
   };
   authProviders?: AuthProviderInfo[];
+  /** Desktop app, hosted servers only: what the server says about itself, when it is about the key held. */
+  host?: HostBlock;
+  /** Desktop app, hosted servers only: the computer's name, to show instead of its address. */
+  name?: string;
 }
 
 export type AppConfig = LocalModeConfig | ServerModeConfig;
@@ -143,7 +151,7 @@ export async function loadAppConfig(fetchImpl: FetchLike = fetch, storage: Pick<
   }
 }
 
-const SAFE_INVITE_TOKEN_RE = /^[A-Za-z0-9_.-]{8,256}$/;
+export const SAFE_INVITE_TOKEN_RE = /^[A-Za-z0-9_.-]{8,256}$/;
 
 /**
  * Extracts an invitation token from `#/invite/<token>`, `#invite/<token>`, `/invite/<token>`,

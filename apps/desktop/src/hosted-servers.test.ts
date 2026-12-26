@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { SignInClosed } from './loopback';
 import { PinStore, type HostAddress } from './pins';
 import { normalizePolicyServerOrigin } from './policy';
 import type { probeAnswering, ProbeResult } from './probe';
@@ -352,7 +353,7 @@ test('at most 32 hosted servers, though a known one can still be added again', a
   const p = await profile(t, { servers: [], hosted });
   const net = network({ 'office-pc:47321': A, 'pc-0:47321': hosted[0]!.hostId });
   const { servers, pinned } = await open(p.dir, { probe: net.probe });
-  await assert.rejects(servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] }), /too many/);
+  assert.deepEqual(await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] }), { result: 'full' });
   assert.deepEqual([pinned('office-pc'), (await p.stored()).hosted?.length], [[], 32]);
   assert.equal((await servers.addHostedServer({ hostId: hosted[0]!.hostId, addresses: ['pc-0:47321'] })).result, 'added');
 });
@@ -485,7 +486,7 @@ test('two windows asking at once share one refresh', async (t) => {
   assert.equal(chromium.calls.length, 1);
 });
 
-test('a hosted server that cannot be asked is not a sign-out; an ordinary one is as before', async (t) => {
+test('a server that cannot be asked is not a sign-out, hosted or not', async (t) => {
   const down: typeof fetch = async () => {
     throw new TypeError('fetch failed');
   };
@@ -493,7 +494,7 @@ test('a hosted server that cannot be asked is not a sign-out; an ordinary one is
   for (const hostedFetch of [down, busy]) {
     const { servers } = await moving(t, { hostedFetch, fetchImpl: hostedFetch });
     await assert.rejects(servers.getAccessToken(KEY_A), /cannot be reached/);
-    assert.equal(await servers.getAccessToken(ordinary), null);
+    await assert.rejects(servers.getAccessToken(ordinary), /cannot be reached/);
     assert.equal(servers.list().servers.every((s) => s.signedIn), true);
   }
 });
@@ -603,6 +604,62 @@ test('a sign-in is finished where the server is when the browser answers', async
   assert.deepEqual(sent, [`${NEW}/api/auth/desktop/token`]);
 });
 
+test('signing out or removing while the browser is open ends the session it would have made', async (t) => {
+  for (const name of [KEY_A, ordinary]) {
+    for (const undo of ['signOut', 'remove'] as const) {
+      // Removal before the token request leaves nothing to ask with, so that one is made while it is out.
+      const calls: string[] = [];
+      let release = () => {};
+      let asked = () => {};
+      const sent = new Promise<void>((resolve) => (asked = resolve));
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const answer: typeof fetch = async (input, init) => {
+        if (String(input).endsWith('/token')) {
+          asked();
+          await gate;
+        }
+        return signInFetch(calls)(input, init);
+      };
+      const { servers } = await moving(t, { hostedFetch: answer, fetchImpl: answer, listen });
+      const signing = servers.signIn(name);
+      await sent;
+      await servers[undo](name);
+      release();
+      await assert.rejects(signing, `${name} ${undo}`);
+      const logout = calls.filter((call) => call.endsWith('/api/auth/desktop/logout next'));
+      assert.equal(logout.length, 1, `${name} ${undo}: ${calls.join(', ')}`);
+      assert.ok(servers.list().servers.every((s) => !s.signedIn || (s.hostId ? KEY_A : s.origin) !== name), `${name} ${undo}`);
+    }
+  }
+});
+
+test('a browser sign-in that cannot be saved is ended, and says so without a path', async (t) => {
+  for (const name of [KEY_A, ordinary]) {
+    const calls: string[] = [];
+    const answer = signInFetch(calls);
+    const { servers, p } = await moving(t, { hostedFetch: answer, fetchImpl: answer, listen });
+    // Nothing to go back to.
+    await servers.signOut(name);
+    const rename = t.mock.method(fs, 'rename', async () => Promise.reject(new Error(`EACCES: ${p.dir}`)), { times: 1 });
+    await assert.rejects(servers.signIn(name), { message: 'sign-in-not-saved' });
+    rename.mock.restore();
+    assert.ok(calls.some((call) => call.endsWith('/api/auth/desktop/logout next')), calls.join(', '));
+    assert.equal(servers.list().servers.find((s) => (s.hostId ? KEY_A : s.origin) === name)!.user?.email ?? null, null);
+    assert.equal(await servers.getAccessToken(name), null);
+  }
+});
+
+test('an answer far longer than any sign-in’s is not read in, at the token exchange or a refresh', async (t) => {
+  // Good tokens, padded out: what is refused is the size.
+  const long = () => new Response(JSON.stringify({ access_token: 'access', refresh_token: 'next', expires_in: 900, user, padding: 'x'.repeat(1_000_000) }), { status: 200 });
+  for (const name of [KEY_A, ordinary]) {
+    const { servers } = await moving(t, { hostedFetch: async () => long(), fetchImpl: async () => long(), listen });
+    await assert.rejects(servers.getAccessToken(name), /cannot be reached/, name);
+    assert.ok(servers.list().servers.every((s) => s.signedIn), name);
+    await assert.rejects(servers.signIn(name), /Sign-in failed/, name);
+  }
+});
+
 test('signing in and out after a move use the address in use', async (t) => {
   const sent: string[] = [];
   const browser: string[] = [];
@@ -619,13 +676,12 @@ test('signing in and out after a move use the address in use', async (t) => {
   assert.deepEqual(sent, [`${NEW}/api/auth/desktop/token`, `${NEW}/api/auth/desktop/logout next`]);
 });
 
-test('a refresh answered with a cut-off or wrong body is not a sign-out of a hosted server', async (t) => {
+test('a refresh answered with a cut-off or wrong body is not a sign-out', async (t) => {
   for (const body of ['{"access_token":"ac', '', 'null', '{}', '{"access_token":"a"}']) {
     const answer: typeof fetch = async () => new Response(body, { status: 200 });
     const { servers } = await moving(t, { hostedFetch: answer, fetchImpl: answer });
     await assert.rejects(servers.getAccessToken(KEY_A), /cannot be reached/, body);
-    // As before for an ordinary one.
-    assert.equal(await servers.getAccessToken(ordinary), null, body);
+    await assert.rejects(servers.getAccessToken(ordinary), /cannot be reached/, body);
     assert.equal(servers.list().servers.every((s) => s.signedIn), true);
   }
 });
@@ -676,4 +732,349 @@ test('asking where a server not in use is starts no search, then or later', asyn
   net.tried.length = 0;
   await servers.locate(KEY_A);
   assert.deepEqual(net.tried, ['office-pc:47321']);
+});
+
+/** A hosted fetch whose /config.json has this `host` block. */
+function saying(host: unknown) {
+  const asked: string[] = [];
+  const fetch_: typeof fetch = async (input) => {
+    asked.push(String(input));
+    return new Response(JSON.stringify({ mode: 'server', host }), { status: 200 });
+  };
+  return { asked, fetch: fetch_ };
+}
+
+test('identify keeps the name, and only the listed addresses where the key answers', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] });
+  const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A, 'b-pc:47321': B });
+  const server = saying({ id: A, name: 'Studio PC', addresses: ['192.168.20.5:47321', 'b-pc:47321', 'gone-pc:47321', 'example.com:443'] });
+  const { servers, pinned } = await open(p.dir, { probe: net.probe, hostedFetch: server.fetch });
+  const state = await servers.identify(KEY_A);
+  assert.deepEqual(server.asked, ['https://office-pc:47321/config.json']);
+  assert.equal(state.servers[0]!.name, 'Studio PC');
+  assert.deepEqual(await p.stored().then((s) => s.hosted), [
+    { hostId: A, address: 'office-pc:47321', addresses: ['office-pc:47321', '192.168.20.5:47321'], name: 'Studio PC' },
+  ]);
+  assert.deepEqual(pinned('192.168.20.5'), [A]);
+  assert.deepEqual(pinned('b-pc'), []);
+  assert.deepEqual(pinned('gone-pc'), []);
+  assert.equal((await open(p.dir)).servers.list().servers[0]!.name, 'Studio PC');
+});
+
+test('identify ignores a block about another key, and a name that cannot be shown', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] });
+  const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A });
+  const other = saying({ id: B, name: 'Other PC', addresses: ['192.168.20.5:47321'] });
+  const { servers } = await open(p.dir, { probe: net.probe, hostedFetch: other.fetch });
+  await servers.identify(KEY_A);
+  assert.deepEqual(net.tried, []);
+  assert.equal(servers.list().servers[0]!.name, null);
+
+  const hostile = saying({ id: A, name: 'a‮b', addresses: [] });
+  const again = (await open(p.dir, { probe: net.probe, hostedFetch: hostile.fetch })).servers;
+  await again.identify(KEY_A);
+  assert.equal(again.list().servers[0]!.name, null);
+});
+
+test('identify stops reading an answer that is too long, and keeps nothing from it', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] });
+  const block = JSON.stringify({ host: { id: A, name: 'Studio PC', addresses: [] } });
+  let sent = 0;
+  let cancelled = false;
+  // A good block, then 16 MiB of spaces.
+  const endless: typeof fetch = async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent === 0) controller.enqueue(new TextEncoder().encode(block));
+          else if (sent > 256) return controller.close();
+          else controller.enqueue(new Uint8Array(64 * 1024).fill(32));
+          sent++;
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+    );
+  const { servers } = await open(p.dir, { probe: network({ 'office-pc:47321': A }).probe, hostedFetch: endless });
+  await servers.identify(KEY_A);
+  assert.equal(servers.list().servers[0]!.name, null);
+  assert.equal(cancelled, true);
+  assert.ok(sent < 16, `read ${sent} pieces`);
+});
+
+test('identify adds no address that managed policy does not allow', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] });
+  const net = network({ 'office-pc:47321': A, '192.168.20.5:47321': A });
+  const server = saying({ id: A, name: 'PC', addresses: ['192.168.20.5:47321'] });
+  const policy = { presetServers: [], allowedServers: ['https://office-pc:47321'] };
+  const { servers, pinned } = await open(p.dir, { probe: net.probe, hostedFetch: server.fetch, policy });
+  await servers.identify(KEY_A);
+  assert.equal(servers.list().servers[0]!.name, 'PC');
+  assert.deepEqual(((await p.stored()).hosted as { addresses: string[] }[])[0]!.addresses, ['office-pc:47321']);
+  assert.deepEqual(pinned('192.168.20.5'), []);
+});
+
+test('identify asks nothing of an ordinary server', async (t) => {
+  const p = await profile(t, { servers: ['https://review.example.com'], selectedOrigin: null });
+  const server = saying({ id: A, name: 'x', addresses: [] });
+  const { servers } = await open(p.dir, { fetchImpl: server.fetch, hostedFetch: server.fetch });
+  await servers.identify('https://review.example.com');
+  assert.deepEqual(server.asked, []);
+});
+
+test('at eight addresses, a new one takes the place of one that no longer answers, never of the one in use', async (t) => {
+  const stored = Array.from({ length: 8 }, (_, i) => `10.0.0.${i + 1}:47321`);
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, ...stored)] });
+  const net = network({ '10.0.0.2:47321': A, '10.0.0.9:47321': A });
+  const { servers } = await open(p.dir, { probe: net.probe, hostedFetch: saying({ id: A, name: 'PC', addresses: ['10.0.0.9:47321'] }).fetch });
+  await servers.identify(KEY_A);
+  const [entry] = (await p.stored()).hosted as { address: string; addresses: string[] }[];
+  assert.equal(entry!.address, stored[0]);
+  assert.deepEqual(entry!.addresses, [stored[0], stored[1], ...stored.slice(3), '10.0.0.9:47321']);
+});
+
+test('adding a server again keeps an address that still answers', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, '192.168.20.5:47321')] });
+  const net = network({ '192.168.20.5:47321': A, 'office-pc:47321': A });
+  const { servers } = await open(p.dir, { probe: net.probe });
+  await servers.addHostedServer({ hostId: A, addresses: ['office-pc:47321'] });
+  const [entry] = (await p.stored()).hosted as { address: string; addresses: string[] }[];
+  assert.equal(entry!.address, '192.168.20.5:47321');
+  // Stored ones are asked, and listed, first.
+  assert.deepEqual(entry!.addresses, ['192.168.20.5:47321', 'office-pc:47321']);
+});
+
+test('a moving server goes to an address the loaded pages may connect to', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321', '192.168.20.5:47321')] });
+  const net = network({ 'office-pc:47321': A });
+  const config = saying({ id: A, name: 'PC', addresses: ['10.0.0.9:47321'] });
+  const { servers } = await open(p.dir, { probe: net.probe, hostedFetch: config.fetch });
+  servers.allowedOrigins();
+  const keys: Record<string, string> = { 'office-pc:47321': A, '10.0.0.9:47321': A };
+  const later = network(keys);
+  const moving = (await open(p.dir, { probe: later.probe, hostedFetch: config.fetch })).servers;
+  moving.allowedOrigins();
+  await moving.identify(KEY_A);
+  delete keys['office-pc:47321'];
+  keys['192.168.20.5:47321'] = A;
+  assert.deepEqual(await moving.locate(KEY_A), { origin: 'https://192.168.20.5:47321' });
+});
+
+test('a trial is pinned but stored only when kept, and discarding leaves nothing', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null });
+  const net = network({ 'office-pc:47321': A });
+  const sent = recorder();
+  const { servers, pinned } = await open(p.dir, { probe: net.probe, hostedFetch: sent.fetch });
+  const tried = await servers.tryHosted({ hostId: A, addresses: ['office-pc:47321'] });
+  assert.ok('trial' in tried);
+  assert.deepEqual(pinned('office-pc'), [A]);
+  assert.deepEqual(servers.list().servers, []);
+  assert.deepEqual(servers.allowedOrigins(), []);
+  await tried.trial.send('/config.json');
+  assert.equal(sent.calls[0]!.url, 'https://office-pc:47321/config.json');
+  assert.equal(sent.calls[0]!.init?.credentials, 'omit');
+  tried.trial.discard();
+  assert.deepEqual(pinned('office-pc'), []);
+  assert.equal((await p.stored()).hosted, undefined);
+
+  const again = await servers.tryHosted({ hostId: A, addresses: ['office-pc:47321'] });
+  assert.ok('trial' in again);
+  const kept = await again.trial.keep({
+    name: 'Studio PC',
+    tokens: { accessToken: 'a', refreshToken: 'r', expiresIn: 900, user: { ...user, role: 'user' } },
+  });
+  assert.deepEqual(kept, { origin: 'https://office-pc:47321' });
+  // The page loaded before may not connect to it until it is loaded again.
+  assert.equal(servers.mayConnect(kept.origin), false);
+  servers.pagesReloading();
+  servers.allowedOrigins();
+  assert.equal(servers.mayConnect(kept.origin), true);
+  const state = servers.list();
+  assert.equal(state.selectedOrigin, 'https://office-pc:47321');
+  assert.deepEqual(state.servers.map((s) => [s.name, s.signedIn]), [['Studio PC', true]]);
+  assert.deepEqual(pinned('office-pc'), [A]);
+});
+
+test('a trial does not take a name another server has', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(B, 'office-pc:47321')] });
+  const net = network({ 'office-pc:47321': A });
+  const { servers } = await open(p.dir, { probe: net.probe });
+  assert.deepEqual(await servers.tryHosted({ hostId: A, addresses: ['office-pc:47321'] }), { result: 'address-in-use' });
+});
+
+/** An ordinary server signed in to, whose refresh is answered by `answer`. */
+async function refreshing(t: TestContext, answer: typeof fetch, options: Partial<DesktopServersOptions> = {}) {
+  const p = await profile(t, { servers: [ordinary] }, { [ordinary]: 'kept-refresh' });
+  const sent: string[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    sent.push((JSON.parse(String(init?.body)) as { refresh_token: string }).refresh_token);
+    return answer(input, init);
+  };
+  const { servers } = await open(p.dir, { fetchImpl, ...options });
+  const signedIn = () => servers.list().servers[0]!.signedIn;
+  return { servers, sent, signedIn };
+}
+
+const reply = (status: number, body: string): typeof fetch => async () => new Response(body, { status });
+
+test('only the server refusing the token signs out; anything else is no answer, and the same token is sent again', async (t) => {
+  const none: [string, typeof fetch][] = [
+    ['no connection', async () => Promise.reject(new TypeError('fetch failed'))],
+    ['server error', reply(500, '{"error":"internal_error"}')],
+    ['gateway error', reply(502, '<html>Bad gateway</html>')],
+    ['unavailable', reply(503, '')],
+    ['too many requests', reply(429, '{"error":"rate_limited"}')],
+    ['a sign-in page in the way', reply(401, '<html>Sign in to the network</html>')],
+    ['a refusal by something else', reply(403, '{"error":"blocked"}')],
+    ['a cut-off body', reply(200, '{"access_token":"ac')],
+    ['a wrong body', reply(200, '{}')],
+  ];
+  for (const [name, answer] of none) {
+    const { servers, sent, signedIn } = await refreshing(t, answer);
+    for (let i = 0; i < 2; i++) await assert.rejects(servers.getAccessToken(ordinary), /cannot be reached/, name);
+    assert.deepEqual([sent, signedIn()], [['kept-refresh', 'kept-refresh'], true], name);
+  }
+  for (const [status, error] of [[401, 'invalid_grant'], [401, 'token_reused'], [400, 'invalid_grant']] as const) {
+    const { servers, signedIn } = await refreshing(t, reply(status, JSON.stringify({ error })));
+    assert.equal(await servers.getAccessToken(ordinary), null, error);
+    assert.equal(signedIn(), false, error);
+  }
+});
+
+test('a refresh that gets no answer in time is given up, and can be tried again', async (t) => {
+  let asked = 0;
+  const silent: typeof fetch = async (_input, init) => {
+    asked += 1;
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+    });
+  };
+  const { servers, signedIn } = await refreshing(t, silent, { refreshTimeoutMs: 20 });
+  // Node does not wait for an AbortSignal's own timer.
+  const awake = setInterval(() => undefined, 1000);
+  t.after(() => clearInterval(awake));
+  for (let i = 0; i < 2; i++) await assert.rejects(servers.getAccessToken(ordinary), /cannot be reached/);
+  assert.deepEqual([asked, signedIn()], [2, true]);
+});
+
+test('a sign-out that gets no answer in time is given up, with the device signed out here', async (t) => {
+  let aborted = false;
+  const silent: typeof fetch = async (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+        reject(init.signal!.reason as Error);
+      });
+    });
+  const { servers, signedIn } = await refreshing(t, silent, { refreshTimeoutMs: 20 });
+  const gaveUp = new Promise((_resolve, reject) => setTimeout(() => reject(new Error('still waiting')), 5_000).unref());
+  // Node does not wait for an AbortSignal's own timer.
+  const awake = setInterval(() => undefined, 1000);
+  t.after(() => clearInterval(awake));
+  await Promise.race([servers.signOut(ordinary), gaveUp]);
+  assert.deepEqual([aborted, signedIn()], [true, false]);
+});
+
+const newTokens = { accessToken: 'a', refreshToken: 'new-refresh', expiresIn: 900, user: { ...user, role: 'user' as const } };
+
+test('a trial whose sign-in cannot be saved ends no session and selects nothing, so it can be tried again', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] }, { [KEY_A]: 'old-refresh' });
+  const sent = recorder();
+  let broken = true;
+  const full: TokenCipher = {
+    ...cipher,
+    encryptString: (plain) => {
+      if (broken && plain.includes('new-refresh')) throw new Error('disk full');
+      return cipher.encryptString(plain);
+    },
+  };
+  const { servers } = await open(p.dir, { probe: network({ 'office-pc:47321': A }).probe, hostedFetch: sent.fetch, cipher: full });
+  const tried = await servers.tryHosted({ hostId: A, addresses: ['office-pc:47321'] });
+  assert.ok('trial' in tried);
+  await assert.rejects(tried.trial.keep({ name: null, tokens: newTokens }), { message: 'sign-in-not-saved' });
+  assert.deepEqual(sent.calls, []);
+  assert.equal(servers.list().selectedOrigin, null);
+  assert.equal(servers.list().servers[0]!.signedIn, true);
+
+  broken = false;
+  await tried.trial.keep({ name: null, tokens: newTokens });
+  assert.equal(servers.list().selectedOrigin, 'https://office-pc:47321');
+  assert.deepEqual(sent.calls.map((c) => String(c.init?.body)), ['{"refresh_token":"old-refresh"}']);
+});
+
+test('a server removed while a trial is being kept is not selected, and keeps no sign-in', async (t) => {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] });
+  const sent = recorder();
+  const { servers } = await open(p.dir, { probe: network({ 'office-pc:47321': A }).probe, hostedFetch: sent.fetch });
+  const tried = await servers.tryHosted({ hostId: A, addresses: ['office-pc:47321'] });
+  assert.ok('trial' in tried);
+  const kept = assert.rejects(tried.trial.keep({ name: null, tokens: newTokens }), SignInClosed);
+  await servers.remove(KEY_A);
+  await kept;
+  assert.deepEqual(sent.calls.map((c) => String(c.init?.body)), ['{"refresh_token":"new-refresh"}']);
+  assert.deepEqual(servers.list(), { ...servers.list(), servers: [], selectedOrigin: null });
+  assert.equal((await open(p.dir)).servers.list().selectedOrigin, null);
+});
+
+/** A hosted server signed in to as `old-refresh`, whose refreshes wait until `answer` is called. */
+async function heldRefresh(t: TestContext, options: Partial<DesktopServersOptions> = {}) {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] }, { [KEY_A]: 'old-refresh' });
+  const sent: string[] = [];
+  let answer = () => {};
+  const gate = new Promise<void>((done) => (answer = done));
+  const hostedFetch: typeof fetch = async (input, init) => {
+    if (!String(input).endsWith('/refresh')) return new Response('{}', { status: 200 });
+    sent.push((JSON.parse(String(init?.body)) as { refresh_token: string }).refresh_token);
+    await gate;
+    return new Response(JSON.stringify({ access_token: 'rotated-access', refresh_token: 'rotated-refresh', expires_in: 900, user }), { status: 200 });
+  };
+  const { servers } = await open(p.dir, { probe: network({ 'office-pc:47321': A }).probe, hostedFetch, ...options });
+  const tried = await servers.tryHosted({ hostId: A, addresses: ['office-pc:47321'] });
+  assert.ok('trial' in tried);
+  return { p, servers, sent, answer, trial: tried.trial };
+}
+
+test('a refresh in flight while a new sign-in is saved answers with that sign-in, not as signed out', async (t) => {
+  const { servers, answer, trial } = await heldRefresh(t);
+  const refreshed = servers.getAccessToken(KEY_A);
+  await trial.keep({ name: null, tokens: newTokens });
+  answer();
+  assert.equal((await refreshed)?.accessToken, 'a');
+});
+
+test('a save that fails puts back the session with the token a refresh made of it meanwhile', async (t) => {
+  const full: TokenCipher = {
+    ...cipher,
+    encryptString: (plain) => {
+      if (plain.includes('new-refresh')) throw new Error('disk full');
+      return cipher.encryptString(plain);
+    },
+  };
+  const { p, servers, sent, answer, trial } = await heldRefresh(t, { cipher: full });
+  const refreshed = servers.getAccessToken(KEY_A);
+  // The refresh is answered while the new sign-in is being written.
+  const mkdir = fs.mkdir;
+  let writes = 0;
+  t.mock.method(fs, 'mkdir', async (...args: Parameters<typeof fs.mkdir>) => {
+    // The first folder made is for the configuration, the second for the tokens.
+    if (++writes === 2) {
+      answer();
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    return mkdir(...args);
+  });
+  await assert.rejects(trial.keep({ name: null, tokens: newTokens }), { message: 'sign-in-not-saved' });
+  assert.equal((await refreshed)?.accessToken, 'rotated-access');
+  // What the next start sends.
+  const after: string[] = [];
+  const again = await open(p.dir, {
+    probe: network({ 'office-pc:47321': A }).probe,
+    hostedFetch: async (_input, init) => {
+      after.push((JSON.parse(String(init?.body)) as { refresh_token: string }).refresh_token);
+      return new Response('{}', { status: 500 });
+    },
+  });
+  await assert.rejects(again.servers.getAccessToken(KEY_A), /cannot be reached/);
+  assert.deepEqual([sent, after], [['old-refresh'], ['rotated-refresh']]);
 });

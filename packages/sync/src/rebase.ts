@@ -14,6 +14,7 @@ import {
   type VersionedRecord,
 } from '@nb/ops';
 import type { InboxEntry } from './types.ts';
+import { opKind, recordIn } from './undo.ts';
 
 /**
  * Splits a pending queue into atomic submission units: consecutive operations sharing a `batchId`
@@ -78,19 +79,28 @@ export function splitIntoBatches(ops: readonly Operation[], markupOf: (op: Opera
 }
 
 /**
- * Returns the `basedOn` value for `group`: the numeric confirmed version when the optimistic view
- * matches confirmed state for that group, or the pending `opId` when chaining onto an earlier
- * local operation that has not yet been acknowledged.
+ * Returns the `basedOn` value for `group`: the id of the operation that last changed it, as this
+ * device sees it (confirmed, or one of its own still waiting). Never the version's number: a server
+ * put back to a backup gives the same numbers out again for other changes.
  */
-export function baseForGroup(
-  confirmedRecord: VersionedRecord | undefined,
-  viewRecord: VersionedRecord,
-  group: string,
-): number | string {
-  const viewVer = versionOf(viewRecord, group);
-  if (!confirmedRecord) return viewVer.op;
-  const confVer = versionOf(confirmedRecord, group);
-  return confVer.op === viewVer.op ? confVer.v : viewVer.op;
+export function baseForGroup(viewRecord: VersionedRecord, group: string): string {
+  return versionOf(viewRecord, group).op;
+}
+
+/**
+ * The same operations, with each version they name by number named by its operation instead, where
+ * `confirmed` still holds that number. For a queue saved before `baseForGroup` stopped using numbers.
+ */
+export function nameVersions(pending: readonly Operation[], confirmed: OpsState): Operation[] {
+  return pending.map((op) => {
+    const record = op.basedOn && recordIn(confirmed, opKind(op.type), op.entityId);
+    if (!record) return op;
+    const basedOn = Object.entries(op.basedOn!).map(([group, base]) => {
+      const version = versionOf(record, group);
+      return [group, base === version.v ? version.op : base];
+    });
+    return { ...op, basedOn: Object.fromEntries(basedOn) };
+  });
 }
 
 /** The markups and issues that rejected operations would have made. */
@@ -270,7 +280,6 @@ export function rebasePending(input: RebaseInput): RebaseOutput {
  */
 export function buildRetryOps(
   ops: readonly Operation[],
-  confirmed: OpsState,
   viewState: OpsState,
   newId: () => string,
   now: number,
@@ -300,41 +309,37 @@ export function buildRetryOps(
     } else if (cloned.type === 'markup.patch') {
       const viewRec = own(viewState.markups, cloned.entityId);
       if (!viewRec || viewRec.deleted) return null;
-      const confRec = own(confirmed.markups, cloned.entityId);
       const basedOn: Record<string, number | string> = {};
       for (const k of Object.keys(cloned.payload.set ?? {})) {
         const g = contentGroupKey(k as Exclude<ContentKey, 'fields'>);
-        basedOn[g] = baseForGroup(confRec, viewRec, g);
+        basedOn[g] = baseForGroup(viewRec, g);
       }
       for (const col of Object.keys(cloned.payload.fields ?? {})) {
         const g = columnGroupKey(col);
-        basedOn[g] = baseForGroup(confRec, viewRec, g);
+        basedOn[g] = baseForGroup(viewRec, g);
       }
       cloned.basedOn = basedOn;
     } else if (cloned.type === 'placement.patch') {
       const viewRec = own(viewState.placements, cloned.entityId);
       if (!viewRec || viewRec.deleted) return null;
-      const confRec = own(confirmed.placements, cloned.entityId);
       const basedOn: Record<string, number | string> = {};
       if (cloned.payload.geometry && Object.keys(cloned.payload.geometry).length) {
-        basedOn.geometry = baseForGroup(confRec, viewRec, 'geometry');
+        basedOn.geometry = baseForGroup(viewRec, 'geometry');
       }
       if (cloned.payload.placed && Object.values(cloned.payload.placed).some((v) => v !== undefined)) {
-        basedOn.state = baseForGroup(confRec, viewRec, 'state');
+        basedOn.state = baseForGroup(viewRec, 'state');
       }
       cloned.basedOn = basedOn;
     } else if (cloned.type === 'response.patch') {
       const viewRec = own(viewState.responses, cloned.entityId);
       if (!viewRec || viewRec.deleted) return null;
-      const confRec = own(confirmed.responses, cloned.entityId);
-      cloned.basedOn = { body: baseForGroup(confRec, viewRec, 'body') };
+      cloned.basedOn = { body: baseForGroup(viewRec, 'body') };
     } else if (cloned.type === 'issue.patch') {
       const viewRec = own(viewState.issues, cloned.entityId);
       if (!viewRec || viewRec.deleted) return null;
-      const confRec = own(confirmed.issues, cloned.entityId);
       const basedOn: Record<string, number | string> = {};
-      if (cloned.payload.title !== undefined) basedOn.title = baseForGroup(confRec, viewRec, 'title');
-      if (cloned.payload.checked !== undefined) basedOn.checked = baseForGroup(confRec, viewRec, 'checked');
+      if (cloned.payload.title !== undefined) basedOn.title = baseForGroup(viewRec, 'title');
+      if (cloned.payload.checked !== undefined) basedOn.checked = baseForGroup(viewRec, 'checked');
       cloned.basedOn = basedOn;
     } else if (cloned.basedOn) {
       const remapped: Record<string, number | string> = {};

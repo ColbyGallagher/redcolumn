@@ -16,7 +16,7 @@ interface ExportProps {
   /** What the cells above the table start with. */
   values: Partial<Record<RegisterValue, string>>;
   counts: Record<RegisterScope, number>;
-  /** Whether this app can fill in a client's own file (the Windows desktop app). */
+  /** Whether this app can fill in a client's own file (the desktop app). */
   canFill: boolean;
   /** `fill`: write into a copy of the template's client file instead of a new workbook. `thumbnails`: put the pictures in the template's thumbnail column. */
   onExport: (template: RegisterTemplate, scope: RegisterScope, values: Partial<Record<RegisterValue, string>>, options: { fill: boolean; thumbnails: boolean }) => Promise<void>;
