@@ -52,10 +52,10 @@ export interface Reason {
 
 export class RunnerError extends Error {
   readonly reason: Reason;
-  constructor(code: ReasonCode, at: ReasonPlace = 'backup', needed?: number) {
+  constructor(code: ReasonCode, at: ReasonPlace = 'backup', needed?: number, entries?: string[]) {
     super(code);
     this.name = 'RunnerError';
-    this.reason = needed === undefined ? { code, at } : { code, at, needed };
+    this.reason = { code, at, ...(needed !== undefined && { needed }), ...(entries && { entries }) };
   }
 }
 
