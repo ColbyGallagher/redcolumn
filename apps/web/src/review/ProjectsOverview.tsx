@@ -91,6 +91,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
     setCreating(true);
     setThenInvite(asked.thenInvite);
   }, [asked, list]);
+  // The list came to say no while the form was open: whom to ask is said in its place.
+  if (creating && list && !mayCreateProjects(list)) {
+    setCreating(false);
+    setThenInvite(false);
+    setRefused(true);
+  }
   const cards = useRef<HTMLUListElement>(null);
   const projects = list?.projects ?? [];
   const summaries = useProjectSummaries(workspace, userId, projects.filter((p) => p.role).map((p) => p.id));
