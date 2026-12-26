@@ -39,6 +39,9 @@ export function trayModel(view: HostView, t: (english: string) => string): TrayM
   return { status: statusLine(view, t), actions };
 }
 
+/** Shown while the server and the database stop, when nothing can be asked of them any more. */
+export const quittingModel = (t: (english: string) => string): TrayModel => ({ status: t('Stopping…'), actions: [] });
+
 export interface ResidencyOptions {
   view: () => HostView;
   windows: () => number;
@@ -50,6 +53,8 @@ export interface ResidencyOptions {
   quit: () => void;
   /** The app or Windows is closing down: hosting stopping then changes nothing here. */
   ending: () => boolean;
+  /** Hosting is off for a shutdown that may not happen, and will then be started again. */
+  resuming: () => boolean;
   /** The app has no window on purpose (`true`), or has one again. */
   background: (on: boolean) => void;
   t: (english: string) => string;
@@ -70,10 +75,14 @@ export function createResidency(options: ResidencyOptions) {
   const follow = (next: HostPhase) => {
     if (serving(next)) kept = true;
     else if (next === 'stopped' || next === 'not-set-up') kept = false;
-    wanted = wantedAfter(wanted, next) && (kept || next !== 'failed');
+    wanted = options.resuming() || (wantedAfter(wanted, next) && (kept || next !== 'failed'));
   };
   return {
     background: () => background,
+    /** The same again, in the words there are now. */
+    redraw: () => {
+      if (!options.ending()) draw(options.view());
+    },
     /** Every change of the hosting state. */
     update(): void {
       if (options.ending()) return;

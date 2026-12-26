@@ -36,6 +36,13 @@ export function stopQuestion(people: number, t: (english: string) => string): Qu
   };
 }
 
+/**
+ * Whether a window has yet to ask about unsaved changes. A page that hung cannot ask, and its
+ * window closes without it (main.ts), so it must not stand in front of the question about hosting.
+ */
+export const questionPending = (windows: Iterable<{ unsaved: boolean; confirmed: boolean; hung: boolean }>): boolean =>
+  [...windows].some((w) => w.unsaved && !w.confirmed && !w.hung);
+
 export interface QuitGateOptions {
   view: () => Pick<HostView, 'phase' | 'people'>;
   /** A window still has its question about unsaved changes to ask, which comes first. */
@@ -68,8 +75,10 @@ export function createQuitGate(options: QuitGateOptions) {
       .then((yes) => {
         asking = false;
         if (!yes) return options.cancelled();
+        // For the quit started here and no other: app.quit() comes through the gate before it returns.
         agreed = true;
         options.quit();
+        agreed = false;
       });
   };
 }
@@ -83,34 +92,60 @@ export interface SessionEndOptions {
   start: () => Promise<unknown>;
   /** For good: the app is going. */
   shutdown: () => Promise<unknown>;
+  /** How many times hosting has been asked to start or stop, by anyone (HostBridge.askCount). */
+  asks: () => number;
+  /** A shutdown was called off, and what was owed because of it is done. */
+  over?: () => void;
   limitMs?: number;
 }
 
 /**
  * Windows shutting down or signing out. Nothing is asked and nothing waits. Hosting stops at the
  * first word of it, which leaves the server and the database the most time, and starts again if the
- * session carries on after all (another program can stop a shutdown).
+ * session carries on after all (another program can stop a shutdown), unless someone has started or
+ * stopped it in the meantime.
  */
 export function createSessionEnd(options: SessionEndOptions) {
-  let ending = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let gone = false;
+  let resuming = false;
+  let wait: { asked: number; was: boolean; timer: ReturnType<typeof setTimeout> } | undefined;
+  // Anyone at the app asking something of hosting shows that the session is carrying on.
+  const waiting = () => wait !== undefined && options.asks() === wait.asked;
+
+  const calledOff = (): void => {
+    const { asked, was } = wait!;
+    wait = undefined;
+    if (!was || options.asks() !== asked) return options.over?.();
+    resuming = true;
+    void stopped
+      // Asked again: the stop may have taken until now.
+      .then(() => (options.asks() === asked ? options.start() : undefined))
+      .catch(() => undefined)
+      .then(() => {
+        resuming = false;
+        options.over?.();
+      });
+  };
+  let stopped: Promise<unknown> = Promise.resolve();
+
   return {
-    ending: () => ending,
+    ending: () => gone || waiting(),
+    /** Hosting is off for a shutdown, and is to be started again if that does not happen. */
+    resuming: () => resuming || (waiting() && wait!.was),
     /** `query-session-end`. Each window reports it; the first counts. */
     query(): void {
-      if (ending) return;
-      ending = true;
+      if (gone || waiting()) return;
+      clearTimeout(wait?.timer);
       const was = options.hosting();
-      const stopped = was ? options.stop().catch(() => undefined) : Promise.resolve();
-      timer = setTimeout(() => {
-        ending = false;
-        if (was) void stopped.then(() => options.start()).catch(() => undefined);
-      }, options.limitMs ?? SESSION_RESUME_MS);
+      stopped = was ? options.stop().catch(() => undefined) : Promise.resolve();
+      // Counted after the stop above, which is our own.
+      wait = { asked: options.asks(), was, timer: setTimeout(calledOff, options.limitMs ?? SESSION_RESUME_MS) };
     },
     /** `session-end`: it is happening. */
     end(): void {
-      clearTimeout(timer);
-      ending = true;
+      clearTimeout(wait?.timer);
+      wait = undefined;
+      gone = true;
       void options.shutdown().catch(() => undefined);
     },
   };
@@ -121,16 +156,26 @@ export interface Blocker {
   stop: (id: number) => void;
 }
 
-/** One hold on the computer's sleep, taken and let go as wanted. */
-export function createKeepAwake(blocker: Blocker) {
+export interface AwakeHosting {
+  onChange: (listener: () => void) => unknown;
+  settings: () => Promise<{ keepAwake: boolean }>;
+  current: () => { phase: HostPhase };
+}
+
+/** Holds the computer's sleep off, once, while others are served and the setting says so. */
+export function keepComputerAwake(hosting: AwakeHosting, blocker: Blocker): void {
   let id: number | undefined;
-  return (wanted: boolean): void => {
-    if (wanted && id === undefined) id = blocker.start();
-    else if (!wanted && id !== undefined) {
-      blocker.stop(id);
-      id = undefined;
-    }
-  };
+  hosting.onChange(() => {
+    void hosting.settings().then(({ keepAwake }) => {
+      // The phase is looked at after the file is read, so that a stop meanwhile is not missed.
+      const wanted = keepAwake && serving(hosting.current().phase);
+      if (wanted && id === undefined) id = blocker.start();
+      else if (!wanted && id !== undefined) {
+        blocker.stop(id);
+        id = undefined;
+      }
+    });
+  });
 }
 
 /** The server has 15 s to stop and the database 60 s, as when quitting. */

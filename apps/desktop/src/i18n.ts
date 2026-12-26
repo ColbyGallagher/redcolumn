@@ -43,7 +43,9 @@ const MAX_FILE_BYTES = 256 * 1024;
  */
 export async function saveStrings(file: string, value: unknown): Promise<void> {
   if (!setStrings(value)) return;
-  await writeAtomic(file, JSON.stringify(value));
+  const text = JSON.stringify(value);
+  // What could not be read back is not written: the last table that can be stays.
+  if (Buffer.byteLength(text) <= MAX_FILE_BYTES) await writeAtomic(file, text);
 }
 
 /** English where there is no file, or it is not a table. */

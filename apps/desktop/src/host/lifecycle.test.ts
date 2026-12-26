@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createKeepAwake, createQuitGate, createQuitHold, createSessionEnd, hostingOn, quitQuestion, stopForUpdate, type HostPhase, type QuitGateOptions } from './lifecycle';
+import { createQuitGate, createQuitHold, createSessionEnd, hostingOn, keepComputerAwake, questionPending, quitQuestion, stopForUpdate, type HostPhase, type QuitGateOptions } from './lifecycle';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const english = (text: string) => text;
@@ -31,7 +31,11 @@ function gate(more: Partial<QuitGateOptions> = {}, phase: HostPhase = 'running')
       log.push(['ask', people]);
       return new Promise((resolve) => (answer = resolve));
     },
-    quit: () => log.push('quit'),
+    // As app.quit does: the quit it starts comes through the gate before it returns.
+    quit: () => {
+      log.push('quit');
+      log.push(['held', quit()]);
+    },
     cancelled: () => log.push('cancelled'),
     ...more,
   });
@@ -57,9 +61,29 @@ test('a quit while hosting waits for the answer, and asks once', async () => {
   assert.equal(g.quit(), true);
   g.answer(true);
   await settle();
-  assert.deepEqual(g.log, [['ask', 3], 'quit']);
   // The quit that follows goes through.
-  assert.equal(g.quit(), false);
+  assert.deepEqual(g.log, [['ask', 3], 'quit', ['held', false]]);
+});
+
+test('agreeing covers only the quit it was asked for', async () => {
+  const g = gate();
+  g.quit();
+  g.answer(true);
+  await settle();
+  // Unsaved changes made while the question was up can still call that quit off. The next one asks.
+  assert.equal(g.quit(), true);
+  assert.deepEqual(g.log.at(-1), ['ask', 3]);
+});
+
+test('a window has a question to ask while it has unsaved changes and can still answer', () => {
+  const window = { unsaved: true, confirmed: false, hung: false };
+  assert.equal(questionPending([]), false);
+  assert.equal(questionPending([window]), true);
+  assert.equal(questionPending([{ ...window, unsaved: false }]), false);
+  assert.equal(questionPending([{ ...window, confirmed: true }]), false);
+  // A page that hung cannot ask, so it must not stand in front of the question about hosting.
+  assert.equal(questionPending([{ ...window, hung: true }]), false);
+  assert.equal(questionPending([{ ...window, hung: true }, window]), true);
 });
 
 test('keeping on hosting calls the quit off, and the next one asks again', async () => {
@@ -91,22 +115,30 @@ test('a question that cannot be shown does not hold the app open', async () => {
   const g = gate({ ask: async () => Promise.reject(new Error('no dialog')) });
   g.quit();
   await settle();
-  assert.deepEqual(g.log, ['quit']);
+  assert.deepEqual(g.log, ['quit', ['held', false]]);
 });
 
 function session(hosting = true) {
   const log: string[] = [];
+  let asks = 0;
+  // As the bridge does: every start and stop counts, whoever asked for it.
+  const does = (what: string) => async () => {
+    asks++;
+    log.push(what);
+  };
   const end = createSessionEnd({
     hosting: () => hosting,
-    stop: async () => void log.push('stop'),
-    start: async () => void log.push('start'),
+    stop: does('stop'),
+    start: does('start'),
     shutdown: async () => void log.push('shutdown'),
+    asks: () => asks,
+    over: () => log.push('over'),
     limitMs: 1000,
   });
-  return { log, end };
+  return { log, end, person: does('person') };
 }
 
-test('a session that is ending stops hosting at the first word of it', (t) => {
+test('a session that is ending stops hosting at the first word of it', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const s = session();
   s.end.query();
@@ -114,41 +146,78 @@ test('a session that is ending stops hosting at the first word of it', (t) => {
   assert.equal(s.end.ending(), true);
   s.end.end();
   t.mock.timers.tick(5000);
+  // A resume left waiting would show itself only after this.
+  await settle();
   assert.deepEqual(s.log, ['stop', 'shutdown']);
+  assert.equal(s.end.ending(), true);
 });
 
-test('a shutdown that was called off starts hosting again', async (t) => {
+test('a shutdown that was called off starts hosting again, and says when the wait is over', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const s = session();
   s.end.query();
+  assert.equal(s.end.resuming(), true);
   t.mock.timers.tick(999);
   await settle();
   assert.deepEqual(s.log, ['stop']);
   t.mock.timers.tick(1);
-  await settle();
-  assert.deepEqual(s.log, ['stop', 'start']);
   assert.equal(s.end.ending(), false);
+  await settle();
+  assert.deepEqual(s.log, ['stop', 'start', 'over']);
+  assert.equal(s.end.resuming(), false);
 });
 
 test('a called-off shutdown with hosting off starts nothing', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const s = session(false);
   s.end.query();
+  assert.equal(s.end.resuming(), false);
   t.mock.timers.tick(1000);
   await settle();
-  assert.deepEqual(s.log, []);
+  assert.deepEqual(s.log, ['over']);
 });
 
-test('the computer is held awake once, and let go once', () => {
+test('starting or stopping hosting during the wait is the last word', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = session();
+  s.end.query();
+  await s.person();
+  // The session is evidently carrying on: quitting asks again, and nothing is owed.
+  assert.equal(s.end.ending(), false);
+  assert.equal(s.end.resuming(), false);
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.deepEqual(s.log, ['stop', 'person', 'over']);
+  // A later word from Windows is taken afresh.
+  s.end.query();
+  assert.equal(s.end.ending(), true);
+});
+
+test('the computer is kept awake only while others are served and it is wanted', async () => {
   const log: unknown[] = [];
-  const awake = createKeepAwake({ start: () => (log.push('start'), 7), stop: (id) => void log.push(['stop', id]) });
-  awake(false);
-  awake(true);
-  awake(true);
-  awake(false);
-  awake(false);
-  awake(true);
-  assert.deepEqual(log, ['start', ['stop', 7], 'start']);
+  let phase: HostPhase = 'stopped';
+  let keepAwake = true;
+  let changed = () => {};
+  keepComputerAwake(
+    { onChange: (listener) => (changed = listener), settings: async () => ({ keepAwake }), current: () => ({ phase }) },
+    { start: () => (log.push('start'), 7), stop: (id) => void log.push(['stop', id]) },
+  );
+  const to = async (next: HostPhase, wanted = true) => {
+    phase = next;
+    keepAwake = wanted;
+    changed();
+    await settle();
+  };
+  await to('starting');
+  assert.deepEqual(log, []);
+  await to('running');
+  await to('backing-up');
+  assert.deepEqual(log, ['start']);
+  await to('stopped');
+  assert.deepEqual(log, ['start', ['stop', 7]]);
+  await to('running');
+  await to('running', false);
+  assert.deepEqual(log, ['start', ['stop', 7], 'start', ['stop', 7]]);
 });
 
 test('stopping for an update waits for the host, and can start it again', async () => {

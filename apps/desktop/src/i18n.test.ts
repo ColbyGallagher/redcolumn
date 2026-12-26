@@ -48,3 +48,24 @@ test('the last table is kept for a start with no window, and a damaged file leav
     removeTempDir(dir);
   }
 });
+
+test('a table too large to be read back is used now and not kept, and one is not read', async () => {
+  const dir = makeTempDir('rc-strings-');
+  try {
+    const file = path.join(dir, 'ui-strings.json');
+    await saveStrings(file, { Quit: 'Beenden' });
+    // 100 strings of 1999 two-byte letters: within what a page may send, and about 400 KB on disk.
+    const large = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`k${i}`, 'ä'.repeat(1999)]));
+    await saveStrings(file, { ...large, Quit: 'Fermer' });
+    assert.equal(t('Quit'), 'Fermer');
+    setStrings({});
+    await loadStrings(file);
+    assert.equal(t('Quit'), 'Beenden');
+    await writeFile(file, JSON.stringify({ ...large, Quit: 'Fermer' }));
+    setStrings({});
+    await loadStrings(file);
+    assert.equal(t('Quit'), 'Quit');
+  } finally {
+    removeTempDir(dir);
+  }
+});

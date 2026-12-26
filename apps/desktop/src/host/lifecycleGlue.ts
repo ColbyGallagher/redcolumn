@@ -5,8 +5,8 @@ import { app, BaseWindow, dialog, Menu, powerSaveBlocker, Tray, type BrowserWind
 import path from 'node:path';
 import { t } from '../i18n';
 import type { HostBridge } from './bridge';
-import { createKeepAwake, createQuitGate, createSessionEnd, hostingOn, quitQuestion, serving, stopForUpdate, stopQuestion, type Question } from './lifecycle';
-import { createResidency, type TrayAction, type TrayModel } from './residency';
+import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion, stopForUpdate, stopQuestion, type Question } from './lifecycle';
+import { createResidency, quittingModel, type TrayAction, type TrayModel } from './residency';
 
 export interface LifecycleHooks {
   /** A window still has its question about unsaved changes to ask. */
@@ -24,13 +24,16 @@ export interface LifecycleHooks {
 }
 
 export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
-  const awake = createKeepAwake({ start: () => powerSaveBlocker.start('prevent-app-suspension'), stop: (id) => powerSaveBlocker.stop(id) });
+  keepComputerAwake(bridge, { start: () => powerSaveBlocker.start('prevent-app-suspension'), stop: (id) => powerSaveBlocker.stop(id) });
 
   const session = createSessionEnd({
     hosting: () => hostingOn(bridge.current().phase),
     stop: () => bridge.stop(),
     start: () => bridge.start(),
     shutdown: () => bridge.shutdown(),
+    asks: () => bridge.askCount(),
+    // What was held back while the session might end is taken up now.
+    over: () => residency.update(),
   });
   /** Windows says it is shutting down to windows only, so each one is listened to. */
   const watch = (win: Pick<BaseWindow, 'on'>): void => {
@@ -46,6 +49,11 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
   const confirm = async ({ message, detail, buttons }: Question): Promise<boolean> => {
     const options: MessageBoxOptions = { type: 'question', message, detail, buttons, defaultId: 1, cancelId: 1, noLink: true };
     const win = hooks.front();
+    // Asked from the notification area, the app may be minimised or behind: a question of a window
+    // that is not on screen shows in a corner, behind what is.
+    if (win?.isMinimized()) win.restore();
+    if (win) win.focus();
+    else app.focus({ steal: true });
     const answer = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
     return answer.response === 0;
   };
@@ -54,15 +62,22 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
   const testing = !app.isPackaged && process.env.RECOLUMN_E2E === '1';
   let icon: Tray | null = null;
   let shown: TrayModel | null = null;
+  let leaving = false;
+  // Nothing opens a window once the app is going.
+  const open = () => {
+    if (!leaving) hooks.open();
+  };
   const act: Record<TrayAction, () => void> = {
-    open: () => hooks.open(),
+    open,
     invite: () => {
-      hooks.open();
+      open();
       bridge.request('invite');
     },
     stop: () => {
       const people = bridge.current().people ?? 0;
-      void (people ? confirm(stopQuestion(people, t)) : Promise.resolve(true)).then((yes) => (yes ? bridge.stop() : undefined));
+      void (people ? confirm(stopQuestion(people, t)) : Promise.resolve(true))
+        // Looked at again afterwards: a stop that ends a wait for Windows may change nothing else.
+        .then((yes) => (yes ? bridge.stop().then(() => residency.update()) : undefined));
     },
     retry: () => void bridge.retry(),
     quit: () => app.quit(),
@@ -77,15 +92,15 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     }
     if (!icon) {
       icon = new Tray(path.join(__dirname, '..', '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'));
-      icon.on('click', () => hooks.open());
+      icon.on('click', open);
     }
     icon.setToolTip(`redcolumn\n${model.status}`);
     const item = ({ id, label }: TrayModel['actions'][number]) => ({ label, click: act[id] });
-    const [open, ...rest] = model.actions;
-    icon.setContextMenu(Menu.buildFromTemplate([item(open!), { label: model.status, enabled: false }, { type: 'separator' }, ...rest.map(item)]));
+    const [first, ...rest] = model.actions;
+    const status = { label: model.status, enabled: false };
+    icon.setContextMenu(Menu.buildFromTemplate(first ? [item(first), status, { type: 'separator' }, ...rest.map(item)] : [status]));
   };
 
-  let leaving = false;
   // While there is no window, this one, never shown, hears Windows shutting down.
   let listener: BaseWindow | null = null;
   const residency = createResidency({
@@ -98,6 +113,7 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     firstStillHosting: () => bridge.firstStillHosting(),
     quit: () => app.quit(),
     ending: () => leaving || session.ending(),
+    resuming: () => session.resuming(),
     background: (on) => {
       if (on) {
         listener = new BaseWindow({ show: false });
@@ -110,11 +126,7 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     t,
   });
 
-  bridge.onChange(() => {
-    residency.update();
-    // The phase is looked at again after the file is read, so that a stop meanwhile is not missed.
-    void bridge.settings().then(({ keepAwake }) => awake(keepAwake && serving(bridge.current().phase)));
-  });
+  bridge.onChange(() => residency.update());
 
   const gate = createQuitGate({
     view: () => bridge.current(),
@@ -124,10 +136,13 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     cancelled: hooks.cancelled,
   });
   app.on('before-quit', (event) => gate(event, session.ending()));
+  // The server and the database take a few seconds to stop (ipc.ts holds the quit for them): the
+  // icon stays and says so, and goes when the app does.
   app.on('will-quit', () => {
     leaving = true;
-    draw(null);
+    if (shown) draw(quittingModel(t));
   });
+  app.on('quit', () => draw(null));
 
   if (testing) Object.assign(globalThis, { __rcTray: { model: () => shown, click: (id: TrayAction) => act[id]() } });
 
@@ -139,6 +154,10 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     },
     /** `false`: nothing to stay for. */
     lastWindowClosed: () => residency.lastWindowClosed(),
+    /** The interface language arrived or changed. */
+    redraw: () => residency.redraw(),
+    /** The start at sign-in, arriving while the app is already running. */
+    startIfStopped: () => bridge.startIfStopped(),
     background: () => residency.background(),
     /** For `UpdateService.beforeInstall`. */
     beforeInstall: () => stopForUpdate({ current: () => bridge.current(), stop: () => bridge.stop(), start: () => bridge.start() }),
