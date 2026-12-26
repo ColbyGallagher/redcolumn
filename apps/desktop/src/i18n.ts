@@ -50,9 +50,13 @@ export async function saveStrings(file: string, value: unknown): Promise<void> {
 
 /** English where there is no file, or it is not a table. */
 export async function loadStrings(file: string): Promise<void> {
+  let handle: fs.FileHandle | undefined;
   try {
-    if ((await fs.stat(file)).size <= MAX_FILE_BYTES) setStrings(JSON.parse(await fs.readFile(file, 'utf8')));
+    handle = await fs.open(file, 'r');
+    if ((await handle.stat()).size <= MAX_FILE_BYTES) setStrings(JSON.parse(await handle.readFile('utf8')));
   } catch {
     // Not kept yet, or damaged.
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
 }
