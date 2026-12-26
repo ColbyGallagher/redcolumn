@@ -11,7 +11,7 @@ import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegi
 import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
-import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
+import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type LengthUnit, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
@@ -88,7 +88,17 @@ import { itemQuantities, rollup } from './assemblies/quantities';
 import { MarkupSummaryDialog, type SummaryExportRequest } from './components/ExportDialog';
 import { lazyComponent } from './components/lazyComponent';
 import type { Category as PrefCategory } from './components/PreferencesDialog';
-import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits } from './settings/settings';
+import { settings, systemOf, useSettings, withDefaultUnits, type UnitSystem } from './settings/settings';
+import {
+  applyMeasureOverride,
+  quantityPrecisionValue,
+  quantityUnitOf,
+  scaleWithPrecision,
+  scaleWithQuantityUnit,
+  scaleWithUnitSystem,
+  type MeasureQuantity,
+  type MeasureUnitOverride,
+} from './measure/measureUnits';
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
@@ -1267,6 +1277,10 @@ export function App() {
   const [measureDefaults, setMeasureDefaults] = useState<MeasureDefaults>({ subject: '', label: '' });
   const measureDefaultsRef = useRef(measureDefaults);
   measureDefaultsRef.current = measureDefaults;
+  /** Tool-level unit/precision override for new measurements drawn while a measure tool is active (null: page default). */
+  const [measureUnitOverride, setMeasureUnitOverride] = useState<MeasureUnitOverride | null>(null);
+  const measureUnitOverrideRef = useRef(measureUnitOverride);
+  measureUnitOverrideRef.current = measureUnitOverride;
   // The side panels' open state and tab are remembered between sessions, separately for PDF and 3D modes.
   const readSavedPanel = (side: DockSide, keyPrefix = 'nb.panel') => {
     try {
@@ -1962,6 +1976,13 @@ export function App() {
         // The assembly chosen in one document is not one of another's.
         const d = measureDefaultsRef.current;
         return d.assemblyId && !front()?.store.assemblies().some((a) => a.id === d.assemblyId) ? { ...d, assemblyId: undefined } : d;
+      },
+      measureScale: (pageIndex, anchor) => {
+        const override = measureUnitOverrideRef.current;
+        const store = front()?.store;
+        if (!override || !store) return undefined;
+        const base = anchor ? store.scaleAt(pageIndex, anchor) : store.scaleFor(pageIndex);
+        return applyMeasureOverride(base, override);
       },
       manualQuantity: () => {
         const p = manualPendingRef.current;
@@ -12457,36 +12478,106 @@ export function App() {
           textMarkupStyle: selectedText?.type === 'table' && toolsState.tableCells?.id === selectedText.id ? (activeTools?.selectedCellStyle() ?? selectedText.style) : selectedText?.style,
           enabled: !!activeOpen && !activeReadOnly,
           pageScale: activeOpen?.store.scaleFor(pageIndex) ?? null,
-          // Units & Scale shows while measuring: a measure tool is active, or measurements are selected.
-          unitsScale:
-            activeOpen && hasFacet(activeOpen.store, 'setup') && (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool) || selectedMarkups.some((m) => isMeasureKind(m.type)))
-              ? {
-                  scale: scales[pageIndex] ?? null,
-                  disabled: activeReadOnly,
-                  // The area or volume tool, or only area (or only volume) measurements selected: the group offers that unit.
-                  quantity: ((): 'length' | 'area' | 'volume' => {
-                    if (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool)) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
-                    const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
-                    const [only] = kinds;
-                    return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
-                  })(),
-                  onPreset: (scale) => activeOpen.store.setScale([pageIndex], withDefaultUnits(scale)),
-                  onCustom: () => {
-                    setCustomScalePage(pageIndex);
-                    setCustomScalePane(paneB ? 'b' : 'a');
-                  },
-                  onUnitsChanged: () => {
-                    const current = scales[pageIndex];
-                    if (current) activeOpen.store.setScale([pageIndex], scaleInDefaultUnits(current));
-                  },
-                  onPrecision: (feetInches, precision) => {
-                    const current = scales[pageIndex];
-                    if (!current) return;
-                    const fi = feetInches && (current.unit === 'ft' || current.unit === 'in');
-                    activeOpen.store.setScale([pageIndex], { ...current, feetInches: fi, precision });
-                  },
+          // Markup Format › Units: overrides units/precision for the selected measurement(s), or for new
+          // measurements while a measure tool is active, without changing other measurements or the page scale.
+          unitsScale: (() => {
+            if (!activeOpen || !hasFacet(activeOpen.store, 'setup')) return null;
+            const measureToolActive = MEASURE_TOOLS.some((t) => t.tool === toolsState.tool);
+            const scalableSelected = selectedMarkups.filter((m) => isMeasureKind(m.type) && m.type !== 'count' && m.type !== 'angle' && m.type !== 'manual');
+            const hasSelectedMeasure = selectedMarkups.some((m) => isMeasureKind(m.type));
+            if (!measureToolActive && !hasSelectedMeasure) return null;
+
+            const pageScale = activeOpen.store.scaleFor(pageIndex);
+            const quantity: MeasureQuantity = (() => {
+              if (measureToolActive) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
+              const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
+              const [only] = kinds;
+              return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
+            })();
+
+            if (scalableSelected.length > 0) {
+              const canEditAll = !activeReadOnly && scalableSelected.every((m) => !m.locked && activeOpen.store.mayEdit(m));
+              const targetScales = scalableSelected.map((m) => activeOpen.store.scaleOf(m));
+              const systems = new Set(targetScales.map((s) => systemOf(s.unit)));
+              const unitSystem: UnitSystem | null = systems.size === 1 ? [...systems][0]! : null;
+              const unitValues = new Set<LengthUnit | 'default'>(
+                scalableSelected.map((m, i) => (m.measureScale ? quantityUnitOf(targetScales[i]!, quantity) : 'default')),
+              );
+              const unitValue: LengthUnit | 'default' | null = unitValues.size === 1 ? [...unitValues][0]! : null;
+              const precisions = new Set(targetScales.map((s) => quantityPrecisionValue(s, quantity)));
+              const precision: string | null = precisions.size === 1 ? [...precisions][0]! : null;
+              const fracOk = quantity === 'length' && targetScales.every((s) => s.unit === 'ft' || s.unit === 'in');
+              const updateSelected = (transform: (current: Scale) => Scale | undefined) => {
+                activeOpen.store.checkpoint();
+                activeOpen.store.batch(() => {
+                  for (const m of scalableSelected) {
+                    activeOpen.store.update(m.id, { measureScale: transform(activeOpen.store.scaleOf(m)) });
+                  }
+                });
+              };
+              return {
+                scale: targetScales[0]!,
+                pageScale,
+                disabled: !canEditAll,
+                quantity,
+                unitSystem,
+                unitValue,
+                precision,
+                fracOk,
+                onUnitSystem: (sys) => updateSelected((current) => scaleWithUnitSystem(current, sys)),
+                onUnit: (unit) => updateSelected((current) => (unit === 'default' ? undefined : scaleWithQuantityUnit(current, quantity, unit))),
+                onPrecision: (feetInches, prec) => updateSelected((current) => scaleWithPrecision(current, quantity, feetInches, prec)),
+              };
+            }
+
+            const effective = applyMeasureOverride(pageScale, measureUnitOverride) ?? pageScale;
+            const unitSystem = systemOf(effective.unit);
+            const unitValue: LengthUnit | 'default' = measureUnitOverride ? quantityUnitOf(effective, quantity) : 'default';
+            const precision = quantityPrecisionValue(effective, quantity);
+            const fracOk = quantity === 'length' && (effective.unit === 'ft' || effective.unit === 'in');
+            return {
+              scale: effective,
+              pageScale,
+              disabled: activeReadOnly || (!measureToolActive && scalableSelected.length === 0),
+              quantity,
+              unitSystem,
+              unitValue,
+              precision,
+              fracOk,
+              onUnitSystem: (sys) => setMeasureUnitOverride({ unitSystem: sys }),
+              onUnit: (unit) => {
+                if (unit === 'default') {
+                  setMeasureUnitOverride(null);
+                  return;
                 }
-              : null,
+                setMeasureUnitOverride((prev) => {
+                  const next: MeasureUnitOverride = { ...(prev ?? {}) };
+                  if (quantity === 'area') next.areaUnit = unit;
+                  else if (quantity === 'volume') next.volumeUnit = unit;
+                  else {
+                    next.unit = unit;
+                    if (next.feetInches && unit !== 'ft' && unit !== 'in') {
+                      next.feetInches = false;
+                      delete next.precision;
+                    }
+                  }
+                  return next;
+                });
+              },
+              onPrecision: (feetInches, prec) => {
+                setMeasureUnitOverride((prev) => {
+                  const next: MeasureUnitOverride = { ...(prev ?? {}) };
+                  if (quantity === 'area') next.areaPrecision = prec;
+                  else if (quantity === 'volume') next.volumePrecision = prec;
+                  else {
+                    next.feetInches = feetInches && (effective.unit === 'ft' || effective.unit === 'in');
+                    next.precision = prec;
+                  }
+                  return next;
+                });
+              },
+            };
+          })(),
           visibleTools: toolsFor(activeOpen?.store, ws.toolbarTools, [...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool)),
           author,
           onPlaceStamp: (s) => placeStamp(s),

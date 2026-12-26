@@ -10433,7 +10433,7 @@ msgstr "Bibliothèque communautaire"
 msgid "Getting the list from GitHub…"
 msgstr "Récupération de la liste depuis GitHub…"
 
-#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Imperial"
 msgstr "Impérial"
 
@@ -10441,7 +10441,7 @@ msgstr "Impérial"
 msgid "Listed from {code} when this opens. Nothing about you or your documents is sent."
 msgstr "Listé depuis {code} à l’ouverture. Rien sur vous ni sur vos documents n’est envoyé."
 
-#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Metric"
 msgstr "Métrique"
 
@@ -11422,12 +11422,32 @@ msgid "Add scale to more pages"
 msgstr "Ajouter l’échelle à d’autres pages"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Area:"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Assembly quantities"
 msgstr "Quantités de l’ouvrage"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Assembly:"
 msgstr "Ouvrage :"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default area unit for measurements on this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default length unit for measurements on this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default measurement unit system for this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default volume unit for measurements on this page"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Delete every viewport in this document?"
@@ -11465,6 +11485,10 @@ msgstr "Entrées :"
 msgid "Label:"
 msgstr "Libellé :"
 
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Length:"
+msgstr ""
+
 #: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/RibbonAssembly.tsx apps/web/src/components/ToolBar.tsx
 msgid "Manage assemblies…"
 msgstr "Gérer les ouvrages…"
@@ -11480,6 +11504,22 @@ msgstr "Sur le dessin"
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Page Scale"
 msgstr "Échelle de la page"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default area unit"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default length unit"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default units"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default volume unit"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Page:"
@@ -11542,6 +11582,10 @@ msgid "Total {kind} ({count}): {measure}"
 msgstr "Total {kind} ({count}) : {measure}"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Units:"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Use this page’s scale on other pages"
 msgstr "Utiliser l’échelle de cette page sur d’autres pages"
 
@@ -11564,6 +11608,10 @@ msgstr "Échelle de la fenêtre de vue"
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Viewports"
 msgstr "Fenêtres de vue"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Volume:"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Y scale preset"
@@ -17153,6 +17201,10 @@ msgid "PDF/A"
 msgstr "PDF/A"
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Page default ({unit})"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Pin the ribbon open"
 msgstr "Épingler le ruban ouvert"
 
@@ -17323,10 +17375,6 @@ msgstr "Supérieure sud-ouest"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Top View"
 msgstr "Vue de dessus"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Units & Scale"
-msgstr "Unités et échelle"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
