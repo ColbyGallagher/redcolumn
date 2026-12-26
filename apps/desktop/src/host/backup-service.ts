@@ -13,8 +13,11 @@ import { reasonOf, RunnerError, type ReasonCode } from './backup-reason';
 import { savedStatus, type BackupStatus, type Progress, type RunRequest } from './backup-runner';
 import { backupWarnings, BackupScheduler, type Warning } from './backup-schedule';
 import { stateStore } from './backup-state';
-import { HostError, type HostConfig, type HostErrorCode, type SecretCipher } from './config';
+import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type SecretCipher } from './config';
 import { HostControlError, HostController, type HostAccess, type HostHooks, type HostParts, type HostState } from './controller';
+import {
+  chooseRestore, deleteSetAside, listSetAside, liveDatabaseRunning, putBack, readRecord, restoreChoices, type RestoreChoice, type SwitchOptions, type Workspace,
+} from './restore-switch';
 import { isEmptyHost } from './empty-database';
 import { readPendingKey, removePendingKey, writePendingKey } from './pending-recovery-key';
 import { isLastGroup, makeRecoveryKey, parseRecoveryKey, recoveryKeyGroups } from './recovery-key';
@@ -43,7 +46,9 @@ export type BackupActionCode =
   | 'wrong_recovery_key'
   | 'no_recovery_key'
   | 'wrong_group'
-  | 'choose_folder_again';
+  | 'choose_folder_again'
+  /** This computer is hosting, or another copy of the app is at work here. */
+  | 'host_running';
 
 export type BackupAction = { ok: true } | { ok: false; code: BackupActionCode };
 
@@ -67,6 +72,8 @@ export interface HostBackupStatus {
   /** The record of the backups cannot be used (`state_lost`, `folder_mismatch` and so on), or host.json cannot be read. */
   problem: ReasonCode | HostErrorCode | null;
   updateRefused: UpdateRefusal | null;
+  /** A restore was part way through its switch and could not be finished: hosting waits until it can. */
+  restoreUnfinished: boolean;
   warnings: (Warning | 'no_folder' | 'recovery_key_unconfirmed')[];
 }
 
@@ -143,11 +150,72 @@ export class HostBackups {
 
   /** For the start of the app. Starts no server. */
   async initialize(): Promise<HostState> {
+    // A crash during a restore's switch can have left no workspace in place: before anything is read.
+    // Nothing is made on a computer that was not restoring.
+    if (await readRecord(this.options.parts.paths).then(Boolean, () => true)) await this.finishRestore();
     // Starts the backup process, which removes an unencrypted dump that a crash left.
     await this.client.status().catch((err) => this.options.log?.('backup_failed', reasonOf(err).code));
     const state = await this.controller.initialize();
     this.scheduler.start();
     return state;
+  }
+
+  /** Finishes, or clears away, what a restore was doing when the app ended. Starts nothing. */
+  async finishRestore(): Promise<HostState> {
+    return this.controller.finishRestore();
+  }
+
+  /** Workspaces that restores set aside, for the person to put back or delete. */
+  setAside(): Promise<Workspace[]> {
+    return listSetAside(this.options.parts.paths);
+  }
+
+  /** Hosts a set-aside workspace again and sets the current one aside. Hosting is stopped and stays so. */
+  putBack(id: string): Promise<BackupAction> {
+    return this.moveWorkspaces((paths, options) => putBack(paths, id, options));
+  }
+
+  /** Only on an explicit request that names it. */
+  deleteSetAside(id: string): Promise<BackupAction> {
+    return this.moveWorkspaces((paths) => deleteSetAside(paths, id), { stop: false });
+  }
+
+  /** What to choose between when the record of a restore cannot be read; otherwise empty. */
+  restoreChoices(): Promise<RestoreChoice[]> {
+    return restoreChoices(this.options.parts.paths);
+  }
+
+  chooseRestore(id: string): Promise<BackupAction> {
+    return this.moveWorkspaces((paths, options) => chooseRestore(paths, id, options));
+  }
+
+  /** Under the instance lock, and for a move with nothing running. */
+  private async moveWorkspaces(
+    move: (paths: HostPaths, options: SwitchOptions) => Promise<void>,
+    { stop = true }: { stop?: boolean } = {},
+  ): Promise<BackupAction> {
+    if (this.closed) return fail('cancelled');
+    if (this.changing || (stop && this.client.backingUp)) return fail('busy');
+    this.changing = true;
+    const { parts, log } = this.options;
+    try {
+      // Also lets go of the lock that a set up or running host holds.
+      if (stop) await this.controller.stop();
+      const done = await this.controller.locked(async () => {
+        if (stop && (await liveDatabaseRunning(parts))) return false;
+        // Nothing here starts a database in a workspace it moves or deletes.
+        await move(parts.paths, { stopStaging: async () => {} });
+        return true;
+      });
+      if (stop) await this.controller.initialize();
+      return done ? { ok: true } : fail('host_running');
+    } catch (err) {
+      log?.('restore_failed', codeOf(err));
+      if (stop) await this.controller.initialize().catch(() => undefined);
+      return fail(codeOf(err) === 'instance_locked' ? 'host_running' : codeOf(err));
+    } finally {
+      this.changing = false;
+    }
   }
 
   /** When the computer wakes: a backup may be due. */
@@ -360,6 +428,7 @@ export class HostBackups {
       lastError: saved?.lastError?.code ?? null,
       problem,
       updateRefused: this.refused,
+      restoreUnfinished: await this.options.parts.restoreUnfinished(),
       warnings,
     };
   }
