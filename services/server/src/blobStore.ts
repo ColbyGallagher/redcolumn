@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -263,8 +263,11 @@ async function consumeReadableSequential(
  */
 export class LocalDiskBlobStore implements BlobStore {
   readonly rootDir: string;
+  private readonly rename: typeof rename;
 
-  constructor(rootDir: string) {
+  /** `rename` is there so that a test can make one fail. */
+  constructor(rootDir: string, options: { rename?: typeof rename } = {}) {
+    this.rename = options.rename ?? rename;
     if (!rootDir || !rootDir.trim()) {
       throw new BlobValidationError('BlobStore rootDir must be non-empty');
     }
@@ -646,26 +649,46 @@ export class LocalDiskBlobStore implements BlobStore {
     await rm(partPath, { force: true });
   }
 
+  /**
+   * Moves an upload to the place its content names. Where a file is there already and Windows will not
+   * replace it, that file is taken for the upload only if it reads as the same content: a damaged one that
+   * another program holds open is tried again, and then the upload fails.
+   */
   private async moveIntoPlace(srcPath: string, destPath: string): Promise<void> {
-    try {
-      await rename(srcPath, destPath);
-    } catch (err) {
-      const code = err && typeof err === 'object' && 'code' in err ? (err as { code?: string }).code : undefined;
-      // On Windows, renaming over an existing identical content-addressed blob can throw
-      // EEXIST or EPERM. Never swallow ENOENT on srcPath.
-      if (code === 'EEXIST' || code === 'EPERM') {
-        try {
-          const existing = await lstat(destPath);
-          if (existing.isFile() && !existing.isSymbolicLink()) {
-            await rm(srcPath, { force: true });
-            return;
-          }
-        } catch {
-          // Destination does not exist; rethrow original rename error.
+    for (let wait = 50; ; wait *= 2) {
+      try {
+        return await this.rename(srcPath, destPath);
+      } catch (err) {
+        const code = err && typeof err === 'object' && 'code' in err ? (err as { code?: string }).code : undefined;
+        // What renaming over an existing file can throw on Windows. Never swallow ENOENT on srcPath.
+        if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') throw err;
+        // The name of a stored file is the SHA-256 of its content.
+        if (await holds(destPath, basename(destPath))) {
+          await rm(srcPath, { force: true });
+          return;
         }
+        if (wait > 1600) throw err;
+        await new Promise((resolve) => setTimeout(resolve, wait));
       }
-      throw err;
     }
+  }
+}
+
+/** Whether there is a plain file there with this content. One that cannot be read now does not count. */
+async function holds(path: string, sha256: string): Promise<boolean> {
+  try {
+    const hash = createHash('sha256');
+    const fh = await open(path, 'r');
+    try {
+      // Looked at once it is open, so that what is checked is what is read. A link does not count.
+      if (!(await fh.stat()).isFile() || (await lstat(path)).isSymbolicLink()) return false;
+      for await (const chunk of fh.createReadStream({ autoClose: false })) hash.update(chunk as Buffer);
+    } finally {
+      await fh.close();
+    }
+    return hash.digest('hex') === sha256;
+  } catch {
+    return false;
   }
 }
 
