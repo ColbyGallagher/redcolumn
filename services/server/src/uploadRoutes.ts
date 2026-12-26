@@ -99,8 +99,8 @@ class UploadNotActiveError extends Error {}
 
 /**
  * Whether the signed-in user may change the project's documents right now, by the role the
- * database holds for them. A server admin may on any project. With `lock`, the role cannot change
- * until the transaction `db` ends.
+ * database holds for them. A server admin may on any project. Nobody may on an archived one. With
+ * `lock`, neither the role nor the archiving can change until the transaction `db` ends.
  */
 async function mayUpload(
   db: Kysely<Database> | Transaction<Database>,
@@ -109,6 +109,9 @@ async function mayUpload(
   lock = false,
   roles: ReadonlySet<ProjectRole> = UPLOADER_ROLES,
 ): Promise<boolean> {
+  let projectQuery = db.selectFrom('projects').select('id').where('id', '=', projectId).where('archived_at', 'is', null);
+  if (lock) projectQuery = projectQuery.forShare();
+  if (!(await projectQuery.executeTakeFirst())) return false;
   if (session.user.isAdmin) return true;
   let query = db
     .selectFrom('project_members')
@@ -154,6 +157,7 @@ async function requireAuthenticatedProjectAccess(
     .selectFrom('projects')
     .select('id')
     .where('id', '=', projectId)
+    .where('archived_at', 'is', null)
     .executeTakeFirst();
 
   if (!project) {
