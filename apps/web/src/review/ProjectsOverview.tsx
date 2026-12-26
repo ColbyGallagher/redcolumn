@@ -7,7 +7,7 @@ import { NotificationsPopover } from './NotificationsPopover';
 import { onNewProjectRequested, requestMembers, takeNewProject } from './newProjectRequest';
 import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { describeListError } from './serverText';
+import { answerNewProject, askForProject, describeListError, mayCreateProjects } from './serverText';
 import { projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
@@ -69,16 +69,34 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
   const [creating, setCreating] = useState(false);
   /** The form was asked for by "Invite people": an invitation belongs to a project. */
   const [thenInvite, setThenInvite] = useState(false);
+  /** Asked for by the hosting window, and waiting for the list to say whether it may be used. */
+  const [asked, setAsked] = useState<{ thenInvite: boolean } | null>(null);
+  /** It may not: who can is said in its place. */
+  const [refused, setRefused] = useState(false);
   useEffect(() => {
     const look = () => {
       const request = takeNewProject();
-      if (!request) return;
-      setCreating(true);
-      setThenInvite(request.thenInvite);
+      if (request) setAsked(request);
     };
     look();
     return onNewProjectRequested(look);
   }, []);
+  useEffect(() => {
+    if (!asked) return;
+    const answer = answerNewProject(list);
+    if (answer === 'wait') return;
+    setAsked(null);
+    setRefused(answer === 'ask');
+    if (answer === 'ask') return;
+    setCreating(true);
+    setThenInvite(asked.thenInvite);
+  }, [asked, list]);
+  // The list came to say no while the form was open: whom to ask is said in its place.
+  if (creating && list && !mayCreateProjects(list)) {
+    setCreating(false);
+    setThenInvite(false);
+    setRefused(true);
+  }
   const cards = useRef<HTMLUListElement>(null);
   const projects = list?.projects ?? [];
   const summaries = useProjectSummaries(workspace, userId, projects.filter((p) => p.role).map((p) => p.id));
@@ -125,10 +143,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
       <header className="server-view-header">
         <h1 id={headingId}>{msg('Projects')}</h1>
         <div className="server-view-actions">
-          <NotificationsPopover offline={!!offline} refreshKey={refreshes} />
-          <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
-            {msg('New project')}
-          </button>
+          <NotificationsPopover getFetch={() => workspace.authenticatedFetch()} offline={!!offline} refreshKey={refreshes} />
+          {mayCreateProjects(list) && (
+            <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
+              {msg('New project')}
+            </button>
+          )}
           <button type="button" className="btn" onClick={() => void workspace.refreshAll()}>
             {msg('Refresh')}
           </button>
@@ -138,6 +158,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
         <div className="connect-error" role="alert">
           {describeListError(listError)}
         </div>
+      )}
+      {/* With no projects, the empty list below already says it. */}
+      {refused && list && !mayCreateProjects(list) && projects.length > 0 && (
+        <p role="status" className="connect-muted">
+          {askForProject(list)}
+        </p>
       )}
       {creating && (
         <div className="server-view-create">
@@ -154,13 +180,16 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
               setCreating(false);
               setThenInvite(false);
             }}
+            onRefused={() => void workspace.refresh()}
           />
         </div>
       )}
       {!list ? (
         listing && <p className="connect-muted">{msg('Loading…')}</p>
       ) : projects.length === 0 ? (
-        <p className="connect-muted">{msg('Projects and sessions assigned to your account will appear here.')}</p>
+        <p className="connect-muted">
+          {mayCreateProjects(list) ? msg('Projects and sessions assigned to your account will appear here.') : askForProject(list)}
+        </p>
       ) : (
         <ul ref={cards} className="project-cards" aria-label={msg('All projects')} onKeyDown={onCardKey}>
           {projects.map(card)}

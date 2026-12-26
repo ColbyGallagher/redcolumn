@@ -10,8 +10,8 @@ import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
 import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
-import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
-import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
+import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STATUSES, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type PagePlan, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
+import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type LengthUnit, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
@@ -22,6 +22,7 @@ import { editorContext } from './markup/editorContext';
 import { markupsFromJson } from './markup/readMarkupJson';
 import { cutoutBlocker, cutoutTargetOf } from './markup/cutoutTarget';
 import { parseRotationInput } from './markup/rotationInput';
+import { isMarkupClip, markupClipText, pasteSource } from './markupClipboard';
 import { isMarkupTool, MarkupTools, toolLabel, type FormWidgetHit, type TableDraft, type Tool } from './markup/MarkupTools';
 import { applyStitching, stitchSourceSheets } from './documents/bulkStitch';
 import { useAssemblies, useEstimating, useResolvedAssemblies, useBookmarks, useColumnSet, useLinks, usePlaces, useViewports, useManualStitch, useMarkups, useScales, useSheets, useStitch, useToolsState, useGeoRegions } from './markup/hooks';
@@ -88,7 +89,17 @@ import { itemQuantities, rollup } from './assemblies/quantities';
 import { MarkupSummaryDialog, type SummaryExportRequest } from './components/ExportDialog';
 import { lazyComponent } from './components/lazyComponent';
 import type { Category as PrefCategory } from './components/PreferencesDialog';
-import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits } from './settings/settings';
+import { settings, systemOf, useSettings, withDefaultUnits, type UnitSystem } from './settings/settings';
+import {
+  applyMeasureOverride,
+  quantityPrecisionValue,
+  quantityUnitOf,
+  scaleWithPrecision,
+  scaleWithQuantityUnit,
+  scaleWithUnitSystem,
+  type MeasureQuantity,
+  type MeasureUnitOverride,
+} from './measure/measureUnits';
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
@@ -294,7 +305,7 @@ import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
 import { titlesFromRegion } from './sheets/titleRegion';
-import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
+import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, remapText, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
 import { InstallDialog } from './components/InstallDialog';
@@ -573,9 +584,6 @@ function turnMarkups(store: AppDocument, ms: readonly Markup[], degrees: number,
     }
   });
 }
-
-/** Text written to the system clipboard when markups are copied, so pasting knows they are ours. */
-const MARKUP_CLIP = 'redcolumn markups';
 
 /** The drawing standard a document is read with, from this profile (none when it has none, or it was deleted here). */
 function standardOf(store: AppDocument): DrawingStandard | null {
@@ -1278,6 +1286,10 @@ export function App() {
   const [measureDefaults, setMeasureDefaults] = useState<MeasureDefaults>({ subject: '', label: '' });
   const measureDefaultsRef = useRef(measureDefaults);
   measureDefaultsRef.current = measureDefaults;
+  /** Tool-level unit/precision override for new measurements drawn while a measure tool is active (null: page default). */
+  const [measureUnitOverride, setMeasureUnitOverride] = useState<MeasureUnitOverride | null>(null);
+  const measureUnitOverrideRef = useRef(measureUnitOverride);
+  measureUnitOverrideRef.current = measureUnitOverride;
   // The side panels' open state and tab are remembered between sessions, separately for PDF and 3D modes.
   const readSavedPanel = (side: DockSide, keyPrefix = 'nb.panel') => {
     try {
@@ -1778,6 +1790,8 @@ export function App() {
   const lastPointer = useRef<{ x: number; y: number; viewer: TileViewer } | null>(null);
   /** Markups copied or cut, pasted into any open document. */
   const clipboard = useRef<Markup[]>([]);
+  /** The copy last written to the system clipboard; unlike `clipboard` when that write was refused. */
+  const systemCopy = useRef<Markup[] | null>(null);
   /** Pages cut or copied from the thumbnails, as a PDF of just those pages and what was on them, for Paste Pages. */
   const pageClipboard = useRef<{ bytes: ArrayBuffer; clips: PageClip[] } | null>(null);
   /** How many markups are on the clipboard; state so menus and shortcuts see copies at once. */
@@ -1802,6 +1816,7 @@ export function App() {
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
   const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
   const pasteImageRef = useRef<(file: Blob, at?: { pane: Pane; x: number; y: number }) => void>(() => {});
+  const pasteTextRef = useRef<(text: string) => void>(() => {});
   /** Images dropped on an open document, at a point on screen (Preferences › Images › Image Drag/Drop Behaviour). */
   const dropImagesRef = useRef<(pane: Pane, files: File[], x: number, y: number) => void>(() => {});
   /** The markups the Markups list's filter keeps (null: not filtering). */
@@ -2042,6 +2057,13 @@ export function App() {
         // The assembly chosen in one document is not one of another's.
         const d = measureDefaultsRef.current;
         return d.assemblyId && !front()?.store.assemblies().some((a) => a.id === d.assemblyId) ? { ...d, assemblyId: undefined } : d;
+      },
+      measureScale: (pageIndex, anchor) => {
+        const override = measureUnitOverrideRef.current;
+        const store = front()?.store;
+        if (!override || !store) return undefined;
+        const base = anchor ? store.scaleAt(pageIndex, anchor) : store.scaleFor(pageIndex);
+        return applyMeasureOverride(base, override);
       },
       manualQuantity: () => {
         const p = manualPendingRef.current;
@@ -3143,8 +3165,15 @@ export function App() {
     }
   }, [tabsA, tabsB, open, openB, activePane]);
 
+  /** Document opened by a pure page reorder: its pages' contents did not change, so skip re-analysis. */
+  const skipAnalyseDoc = useRef<PdfDocument | null>(null);
   useEffect(() => {
-    if (open) void analyseDocument(open);
+    if (!open) return;
+    if (skipAnalyseDoc.current === open.doc) {
+      skipAnalyseDoc.current = null;
+      return;
+    }
+    void analyseDocument(open);
   }, [open, analyseDocument]);
 
   // Keep an open stitched view in step with re-stitching.
@@ -3216,7 +3245,15 @@ export function App() {
    * `label` in the Undo History (a Live Session's shared file is not undone here).
    */
   const swapDocument = useCallback(
-    async (cur: OpenFile, intoB: boolean, edited: ArrayBuffer, remap?: (file: StoredFile) => void, pageFor: (was: number) => number = (was) => was, label = 'Change document') => {
+    async (
+      cur: OpenFile,
+      intoB: boolean,
+      edited: ArrayBuffer,
+      remap?: (file: StoredFile) => void,
+      pageFor: (was: number) => number = (was) => was,
+      label = 'Change document',
+      opts?: { textPlan?: PagePlan; skipAnalyse?: boolean },
+    ) => {
       const pane: Pane = intoB ? 'b' : 'a';
       if (!ctl || !ctlOf(pane)) return;
       // Before anything is written: a server document's file must never be changed or copied here.
@@ -3237,10 +3274,12 @@ export function App() {
         holdFor(cur.store, [file.hash]);
         cur.store.fileStep(label, cur.file.hash, file.hash, () => remap?.(file));
       }
-      forgetText(cur.file.id);
+      if (opts?.textPlan) remapText(cur.file.id, opts.textPlan);
+      else forgetText(cur.file.id);
 
       // Both writes above have finished with `edited`, so the engine can take it.
       const doc = await ctl.engine.open(edited);
+      if (opts?.skipAnalyse) skipAnalyseDoc.current = doc;
       await reopenInPane(cur, pane, { file, doc, store: cur.store }, pageFor);
       void refreshLibrary();
     },
@@ -3340,7 +3379,8 @@ export function App() {
         setError(msg('Pages of a Live Session document cannot be changed: everyone in the session shares the same file.'));
         return;
       }
-      const job = startJob(`Pages · ${cur.file.name}`, PAGES_JOB);
+      const isMoveOnly = ops.length > 0 && ops.every((op) => op.type === 'move');
+      const job = startJob(`Pages · ${cur.file.name}`, isMoveOnly ? { ...PAGES_JOB, shown: false } : PAGES_JOB);
       try {
         const oldSizes = cur.doc.pages.map((p) => ({ width: p.width, height: p.height }));
         // Page counts of inserted documents, needed to work out the new page numbering.
@@ -3363,6 +3403,7 @@ export function App() {
           },
           (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
+          isMoveOnly ? { textPlan: plan, skipAnalyse: true } : undefined,
         );
         // Inserted pages have no sheet information yet, and links to and from them are new; the tab now holds the new file.
         if (ops.some((op) => op.type === 'insert')) void detectSheetsOffline(openRefOf(intoB ? 'b' : 'a').current);
@@ -4575,10 +4616,15 @@ export function App() {
                 return t;
               };
               if (command.format === 'csv') {
-                const lines = rowsToCsv(rows, cols, true).split('\r\n');
-                const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-                if (!csv.length) csv.push(`File,${lines[0]}`);
-                for (const line of lines.slice(1)) csv.push(`${cell(cur.file.name)},${line}`);
+                // Prepend File as a real column rather than splitting serialized CSV on \r\n (which breaks multiline comments).
+                const fileCols = [{ key: '__file', label: msg('File'), defaultWidth: 160 }, ...cols];
+                const fileRows = rows.map((r) => ({ ...r, cells: { ...r.cells, __file: { text: cur.file.name, num: null } } }));
+                const built = rowsToCsv(fileRows, fileCols, true);
+                if (!csv.length) csv.push(built);
+                else {
+                  const firstBreak = built.indexOf('\r\n');
+                  if (firstBreak >= 0) csv.push(built.slice(firstBreak + 2));
+                }
               } else if (command.format === 'xml') {
                 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
                 xml.push(`  <File name="${esc(cur.file.name)}" pages="${cur.doc.pages.length}">`);
@@ -6586,14 +6632,23 @@ export function App() {
     window.addEventListener('keydown', onAppKey);
     const onPaste = (e: ClipboardEvent) => {
       clearTimeout(pasteFallback);
-      // Already taken by what had the focus (the Photos box).
-      if (e.defaultPrevented || isTypingTarget(e.target)) return;
+      // Already taken by what had the focus (the text editor, or the Photos box).
+      if (e.defaultPrevented) return;
       const data = e.clipboardData;
       const text = data?.getData('text/plain') ?? '';
+      if (isTypingTarget(e.target)) {
+        if (isMarkupClip(text)) e.preventDefault();
+        return;
+      }
       const image = [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));
       e.preventDefault();
-      if (image && !text.startsWith(MARKUP_CLIP)) pasteImageRef.current(image);
-      else {
+      const source = pasteSource(
+        { text, hasImage: !!image },
+        { hasMarkups: clipboard.current.length > 0, copyReachedSystem: systemCopy.current === clipboard.current },
+      );
+      if (source === 'image') pasteImageRef.current(image!);
+      else if (source === 'text') pasteTextRef.current(text);
+      else if (source === 'markups') {
         const paste = commandsRef.current.get('edit.paste');
         if (paste?.enabled) paste.run();
       }
@@ -7063,13 +7118,15 @@ export function App() {
         modifiedAt: now,
       };
       // Also on the app's own clipboard, so pasting works where the system clipboard is off limits.
-      clipboard.current = [markup];
+      const copied = [markup];
+      clipboard.current = copied;
       // Pasted back from the system clipboard, the picture is recognised by its pixel size and placed
       // at the size it was captured, not at a size that depends on the zoom.
       lastSnapshot.current = { width: canvas.width, height: canvas.height, markup };
       setClipboardCount(1);
       try {
         await inputWindow().navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        systemCopy.current = copied;
         setNotice(msg('Snapshot copied to the clipboard. Ctrl+V pastes it as an image.'));
       } catch {
         setNotice(msg('Snapshot copied. Ctrl+V pastes it as an image here.'));
@@ -7118,6 +7175,52 @@ export function App() {
         const m: Markup = { id: 'pasted', type: 'image', pageIndex: page, points: [[0, 0], [w, h]], style: { ...DEFAULT_STYLES.image }, image, status: 'none', author: authorRef.current, createdAt: now, modifiedAt: now };
         c.tools.paste([m], page, [centre[0] - w / 2, centre[1] - h / 2]);
       });
+  };
+  // Plain text pasted onto the page becomes a text box markup at the pointer (or the view's centre).
+  pasteTextRef.current = (raw) => {
+    const text = raw.replace(/\r\n?/g, '\n');
+    if (!text.trim()) return;
+    const pane: Pane = activePaneRef.current;
+    const { c, o } = paneParts(pane);
+    if (!c || !o || o.store.readOnly) return;
+    const viewer = c.viewer;
+    const at = lastPointer.current?.viewer === viewer ? lastPointer.current : null;
+    const page = at ? viewer.pageNearClient(at.x, at.y) : viewer.currentPageIndex;
+    const r = (pane === 'b' ? canvasBRef.current : canvasRef.current)?.getBoundingClientRect();
+    const centre = at ? viewer.clientToPage(at.x, at.y, page) : r ? viewer.clientToPage(r.left + r.width / 2, r.top + r.height / 2, page) : ([0, 0] as PagePoint);
+    const size = o.doc.pages[page];
+    const state = c.tools.getState();
+    const style = { ...state.styles.text };
+    const toolDef = state.defaults.text;
+    const maxW = Math.max(80, Math.min(320, size ? size.width * 0.6 : 320));
+    const now = Date.now();
+    const draft: Markup = {
+      id: 'pasted',
+      type: 'text',
+      pageIndex: page,
+      points: [[0, 0], [maxW, 40]],
+      style,
+      text,
+      ...(toolDef?.subject ? { subject: toolDef.subject } : {}),
+      ...(toolDef?.label ? { label: toolDef.label } : {}),
+      ...(toolDef?.layer ? { layer: toolDef.layer } : {}),
+      status: 'none',
+      author: authorRef.current,
+      createdAt: now,
+      modifiedAt: now,
+    };
+    const ctx = document.createElement('canvas').getContext('2d');
+    const measure = ctx ? textMeasurer(ctx, style) : null;
+    const fitted = measure ? autoSizedPoints(draft, (s) => measure(s, !!style.bold, !!style.italic)) : null;
+    const pts = fitted ?? draft.points;
+    const w = Math.max(24, pts[1]![0] - pts[0]![0]);
+    const h = Math.max(16, pts[1]![1] - pts[0]![1]);
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    if (size) {
+      centre[0] = clamp(centre[0], w / 2, Math.max(w / 2, size.width - w / 2));
+      centre[1] = clamp(centre[1], h / 2, Math.max(h / 2, size.height - h / 2));
+    }
+    c.tools.paste([{ ...draft, points: [[0, 0], [w, h]] }], page, [centre[0] - w / 2, centre[1] - h / 2]);
   };
   dropImagesRef.current = (pane, files, x, y) => {
     const { c, o } = paneParts(pane);
@@ -9199,7 +9302,10 @@ export function App() {
       clipboard.current = copied;
       setClipboardCount(copied.length);
       // Mark the system clipboard, so a later paste takes these rather than an older picture there.
-      void inputWindow().navigator.clipboard?.writeText(`${MARKUP_CLIP} (${copied.length})`).catch(() => {});
+      void inputWindow().navigator.clipboard?.writeText(markupClipText(copied.length)).then(
+        () => (systemCopy.current = copied),
+        () => {},
+      );
     }
     return copied.length > 0;
   };
@@ -12544,36 +12650,106 @@ export function App() {
           textMarkupStyle: selectedText?.type === 'table' && toolsState.tableCells?.id === selectedText.id ? (activeTools?.selectedCellStyle() ?? selectedText.style) : selectedText?.style,
           enabled: !!activeOpen && !activeReadOnly,
           pageScale: activeOpen?.store.scaleFor(pageIndex) ?? null,
-          // Units & Scale shows while measuring: a measure tool is active, or measurements are selected.
-          unitsScale:
-            activeOpen && hasFacet(activeOpen.store, 'setup') && (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool) || selectedMarkups.some((m) => isMeasureKind(m.type)))
-              ? {
-                  scale: scales[pageIndex] ?? null,
-                  disabled: activeReadOnly,
-                  // The area or volume tool, or only area (or only volume) measurements selected: the group offers that unit.
-                  quantity: ((): 'length' | 'area' | 'volume' => {
-                    if (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool)) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
-                    const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
-                    const [only] = kinds;
-                    return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
-                  })(),
-                  onPreset: (scale) => activeOpen.store.setScale([pageIndex], withDefaultUnits(scale)),
-                  onCustom: () => {
-                    setCustomScalePage(pageIndex);
-                    setCustomScalePane(paneB ? 'b' : 'a');
-                  },
-                  onUnitsChanged: () => {
-                    const current = scales[pageIndex];
-                    if (current) activeOpen.store.setScale([pageIndex], scaleInDefaultUnits(current));
-                  },
-                  onPrecision: (feetInches, precision) => {
-                    const current = scales[pageIndex];
-                    if (!current) return;
-                    const fi = feetInches && (current.unit === 'ft' || current.unit === 'in');
-                    activeOpen.store.setScale([pageIndex], { ...current, feetInches: fi, precision });
-                  },
+          // Markup Format › Units: overrides units/precision for the selected measurement(s), or for new
+          // measurements while a measure tool is active, without changing other measurements or the page scale.
+          unitsScale: (() => {
+            if (!activeOpen || !hasFacet(activeOpen.store, 'setup')) return null;
+            const measureToolActive = MEASURE_TOOLS.some((t) => t.tool === toolsState.tool);
+            const scalableSelected = selectedMarkups.filter((m) => isMeasureKind(m.type) && m.type !== 'count' && m.type !== 'angle' && m.type !== 'manual');
+            const hasSelectedMeasure = selectedMarkups.some((m) => isMeasureKind(m.type));
+            if (!measureToolActive && !hasSelectedMeasure) return null;
+
+            const pageScale = activeOpen.store.scaleFor(pageIndex);
+            const quantity: MeasureQuantity = (() => {
+              if (measureToolActive) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
+              const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
+              const [only] = kinds;
+              return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
+            })();
+
+            if (scalableSelected.length > 0) {
+              const canEditAll = !activeReadOnly && scalableSelected.every((m) => !m.locked && activeOpen.store.mayEdit(m));
+              const targetScales = scalableSelected.map((m) => activeOpen.store.scaleOf(m));
+              const systems = new Set(targetScales.map((s) => systemOf(s.unit)));
+              const unitSystem: UnitSystem | null = systems.size === 1 ? [...systems][0]! : null;
+              const unitValues = new Set<LengthUnit | 'default'>(
+                scalableSelected.map((m, i) => (m.measureScale ? quantityUnitOf(targetScales[i]!, quantity) : 'default')),
+              );
+              const unitValue: LengthUnit | 'default' | null = unitValues.size === 1 ? [...unitValues][0]! : null;
+              const precisions = new Set(targetScales.map((s) => quantityPrecisionValue(s, quantity)));
+              const precision: string | null = precisions.size === 1 ? [...precisions][0]! : null;
+              const fracOk = quantity === 'length' && targetScales.every((s) => s.unit === 'ft' || s.unit === 'in');
+              const updateSelected = (transform: (current: Scale) => Scale | undefined) => {
+                activeOpen.store.checkpoint();
+                activeOpen.store.batch(() => {
+                  for (const m of scalableSelected) {
+                    activeOpen.store.update(m.id, { measureScale: transform(activeOpen.store.scaleOf(m)) });
+                  }
+                });
+              };
+              return {
+                scale: targetScales[0]!,
+                pageScale,
+                disabled: !canEditAll,
+                quantity,
+                unitSystem,
+                unitValue,
+                precision,
+                fracOk,
+                onUnitSystem: (sys) => updateSelected((current) => scaleWithUnitSystem(current, sys)),
+                onUnit: (unit) => updateSelected((current) => (unit === 'default' ? undefined : scaleWithQuantityUnit(current, quantity, unit))),
+                onPrecision: (feetInches, prec) => updateSelected((current) => scaleWithPrecision(current, quantity, feetInches, prec)),
+              };
+            }
+
+            const effective = applyMeasureOverride(pageScale, measureUnitOverride) ?? pageScale;
+            const unitSystem = systemOf(effective.unit);
+            const unitValue: LengthUnit | 'default' = measureUnitOverride ? quantityUnitOf(effective, quantity) : 'default';
+            const precision = quantityPrecisionValue(effective, quantity);
+            const fracOk = quantity === 'length' && (effective.unit === 'ft' || effective.unit === 'in');
+            return {
+              scale: effective,
+              pageScale,
+              disabled: activeReadOnly || (!measureToolActive && scalableSelected.length === 0),
+              quantity,
+              unitSystem,
+              unitValue,
+              precision,
+              fracOk,
+              onUnitSystem: (sys) => setMeasureUnitOverride({ unitSystem: sys }),
+              onUnit: (unit) => {
+                if (unit === 'default') {
+                  setMeasureUnitOverride(null);
+                  return;
                 }
-              : null,
+                setMeasureUnitOverride((prev) => {
+                  const next: MeasureUnitOverride = { ...(prev ?? {}) };
+                  if (quantity === 'area') next.areaUnit = unit;
+                  else if (quantity === 'volume') next.volumeUnit = unit;
+                  else {
+                    next.unit = unit;
+                    if (next.feetInches && unit !== 'ft' && unit !== 'in') {
+                      next.feetInches = false;
+                      delete next.precision;
+                    }
+                  }
+                  return next;
+                });
+              },
+              onPrecision: (feetInches, prec) => {
+                setMeasureUnitOverride((prev) => {
+                  const next: MeasureUnitOverride = { ...(prev ?? {}) };
+                  if (quantity === 'area') next.areaPrecision = prec;
+                  else if (quantity === 'volume') next.volumePrecision = prec;
+                  else {
+                    next.feetInches = feetInches && (effective.unit === 'ft' || effective.unit === 'in');
+                    next.precision = prec;
+                  }
+                  return next;
+                });
+              },
+            };
+          })(),
           visibleTools: toolsFor(activeOpen?.store, ws.toolbarTools, [...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool)),
           author,
           onPlaceStamp: (s) => placeStamp(s),
@@ -12737,7 +12913,7 @@ export function App() {
                     doc={activeOpen.store}
                     pageIndex={pageIndex}
                     selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null}
-                    fetchImpl={serverWorkspace.fetch}
+                    fetchImpl={(activeOpen.store as ReviewDocument).serverFetch ?? serverWorkspace.fetch}
                     onExportAnnotatedPdf={async () => {
                       try {
                         const { annotatedPdfExportFileName } = await import('./review/annotatedPdfExport');

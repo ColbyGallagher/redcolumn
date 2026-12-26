@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatFixed, formatNumber, formatTrimmed, normalizeNumberText, numberLocale, numberSeparators, parseNumber, setNumberLocale, supportedNumberLocale } from './numbers.ts';
+import { formatFixed, formatNumber, formatTrimmed, normalizeNumberText, numberLocale, numberSeparators, parseNumber, setNumberLocale, stripNumberGrouping, supportedNumberLocale } from './numbers.ts';
 
 test('defaults to US English and falls back to it for unknown locales', () => {
   assert.equal(numberLocale(), 'en-US');
@@ -105,4 +105,16 @@ test('supportedNumberLocale is what setNumberLocale uses', () => {
   setNumberLocale('de-DE');
   assert.equal(numberLocale(), supportedNumberLocale('de-DE'));
   setNumberLocale('en-US');
+});
+
+test('stripNumberGrouping drops digit-group separators while keeping the locale decimal mark', () => {
+  assert.equal(stripNumberGrouping('3,213.54', 'en-US'), '3213.54');
+  assert.equal(stripNumberGrouping('3,213.54 sf', 'en-US'), '3213.54 sf');
+  assert.equal(stripNumberGrouping('-1,234,567.89 m', 'en-US'), '-1234567.89 m');
+  assert.equal(stripNumberGrouping('3.213,54', 'de-DE'), '3213,54');
+  assert.equal(stripNumberGrouping('1.500 mm', 'de-DE'), '1500 mm');
+  assert.equal(stripNumberGrouping('1,500 m', 'de-DE'), '1,500 m');
+  assert.equal(stripNumberGrouping('3\u00a0213,54 m', 'fr-FR'), '3213,54 m');
+  assert.equal(stripNumberGrouping("3'213.54 m", 'de-CH'), '3213.54 m');
+  assert.equal(stripNumberGrouping("12'-6 1/2\"", 'en-US'), "12'-6 1/2\"");
 });

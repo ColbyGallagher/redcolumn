@@ -123,3 +123,121 @@ export function buildFontList(opts: { starred?: readonly string[]; installed?: r
   for (const f of opts.installed ?? []) if (isNamedFont(f)) add(f, f, 'installed');
   return out;
 }
+
+/** Fixed row heights (px) shared by the picker's CSS and virtualized list layout. */
+export const FONT_GROUP_ROW_HEIGHT = 22;
+export const FONT_OPTION_ROW_HEIGHT = 28;
+
+export type FontPickerRow =
+  | { kind: 'group'; group: FontEntry['group']; top: number; height: number }
+  | { kind: 'option'; entry: FontEntry; index: number; top: number; height: number };
+
+export interface FontPickerLayout {
+  rows: FontPickerRow[];
+  /** Index into `rows` for each entry index `0..entries.length - 1`. */
+  optionRowIndex: number[];
+  totalHeight: number;
+}
+
+/** Flattens grouped font entries into positioned group headers and option rows for windowed rendering. */
+export function buildFontPickerLayout(
+  entries: readonly FontEntry[],
+  groupHeight = FONT_GROUP_ROW_HEIGHT,
+  optionHeight = FONT_OPTION_ROW_HEIGHT,
+): FontPickerLayout {
+  const rows: FontPickerRow[] = [];
+  const optionRowIndex = new Array<number>(entries.length);
+  let top = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    if (i === 0 || entries[i - 1]!.group !== entry.group) {
+      rows.push({ kind: 'group', group: entry.group, top, height: groupHeight });
+      top += groupHeight;
+    }
+    optionRowIndex[i] = rows.length;
+    rows.push({ kind: 'option', entry, index: i, top, height: optionHeight });
+    top += optionHeight;
+  }
+  return { rows, optionRowIndex, totalHeight: top };
+}
+
+export interface FontPickerWindow {
+  /** First row index to render (inclusive). */
+  start: number;
+  /** Last row index to render (exclusive). */
+  end: number;
+  /** Spacer height above the rendered rows (px). */
+  topPad: number;
+  /** Spacer height below the rendered rows (px). */
+  bottomPad: number;
+}
+
+/**
+ * The slice of rows overlapping `[scrollTop, scrollTop + viewportHeight]` plus `overscan` rows on
+ * each side, along with top and bottom spacer heights so the scrollbar reflects the full list.
+ */
+export function visibleFontRows(
+  layout: FontPickerLayout,
+  scrollTop: number,
+  viewportHeight: number,
+  overscan = 6,
+): FontPickerWindow {
+  const { rows, totalHeight } = layout;
+  if (!rows.length) return { start: 0, end: 0, topPad: 0, bottomPad: 0 };
+  const viewTop = Math.max(0, scrollTop);
+  const viewBottom = viewTop + Math.max(0, viewportHeight);
+
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const row = rows[mid]!;
+    if (row.top + row.height <= viewTop) lo = mid + 1;
+    else hi = mid;
+  }
+  const firstVisible = lo;
+
+  lo = firstVisible;
+  hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid]!.top < viewBottom) lo = mid + 1;
+    else hi = mid;
+  }
+  const lastVisible = lo;
+
+  const pad = Math.max(0, overscan);
+  const start = Math.max(0, firstVisible - pad);
+  const end = Math.min(rows.length, lastVisible + pad);
+  const topPad = start < rows.length ? rows[start]!.top : totalHeight;
+  const bottomPad = start < end
+    ? Math.max(0, totalHeight - (rows[end - 1]!.top + rows[end - 1]!.height))
+    : Math.max(0, totalHeight - topPad);
+  return { start, end, topPad, bottomPad };
+}
+
+/**
+ * The `scrollTop` that keeps option `optionIndex` in view (`block: 'nearest'`), without requiring
+ * the option's DOM node to be mounted yet. When scrolling up to the first option in a group, the
+ * group header directly above it is revealed too.
+ */
+export function scrollOffsetForOption(
+  layout: FontPickerLayout,
+  optionIndex: number,
+  scrollTop: number,
+  viewportHeight: number,
+): number {
+  const rowIdx = layout.optionRowIndex[optionIndex];
+  if (rowIdx === undefined || viewportHeight <= 0) return scrollTop;
+  const row = layout.rows[rowIdx]!;
+  const rowTop = row.top;
+  const rowBottom = row.top + row.height;
+  if (rowTop < scrollTop) {
+    const prev = rowIdx > 0 ? layout.rows[rowIdx - 1] : undefined;
+    return prev?.kind === 'group' ? prev.top : rowTop;
+  }
+  if (rowBottom > scrollTop + viewportHeight) {
+    return Math.max(0, rowBottom - viewportHeight);
+  }
+  return scrollTop;
+}

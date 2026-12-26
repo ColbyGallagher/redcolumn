@@ -15,8 +15,13 @@ export interface HostIdentityMessage {
   addresses: string[];
 }
 
+/** Who may create projects (projectCreation.ts, which this file may not import). */
+export type HostProjectCreation = 'everyone' | 'admins';
+
 export type ToServer =
-  | { type: 'start'; env: Record<string, string>; tls: HostTls; identity?: HostIdentityMessage }
+  | { type: 'start'; env: Record<string, string>; tls: HostTls; identity?: HostIdentityMessage; projectCreation?: HostProjectCreation }
+  /** Answered with the same, once taken. */
+  | { type: 'project-creation'; value: HostProjectCreation }
   | ({ type: 'tls' } & HostTls)
   | ({ type: 'identity' } & HostIdentityMessage)
   /** `except`: a user id, whose connections are not counted: the host's own app, to the person hosting. */
@@ -35,6 +40,7 @@ export type FailureCode =
 export type FromServer =
   | { type: 'ready'; port: number }
   | { type: 'status'; people: number; connections: number }
+  | { type: 'project-creation'; value: HostProjectCreation }
   | { type: 'migrations-pending'; count: number }
   | { type: 'failed'; code: FailureCode; message: string }
   | { type: 'stopped' };
@@ -75,7 +81,9 @@ function identityOf(value: unknown): HostIdentityMessage | null {
   return addresses.every((a) => typeof a === 'string') ? { id, name, addresses } : null;
 }
 
-/** Null for a message of an unknown type, or a bad identity, which are ignored. */
+const isProjectCreation = (value: unknown): value is HostProjectCreation => value === 'everyone' || value === 'admins';
+
+/** Null for a message of an unknown type, or a bad identity or choice, which are ignored. */
 export function parseToServer(value: unknown): Parsed {
   if (!isRecord(value)) return null;
   switch (value.type) {
@@ -85,6 +93,8 @@ export function parseToServer(value: unknown): Parsed {
     }
     case 'stop':
       return { message: { type: 'stop' } };
+    case 'project-creation':
+      return isProjectCreation(value.value) ? { message: { type: 'project-creation', value: value.value } } : null;
     case 'identity': {
       const identity = identityOf(value);
       return identity && { message: { type: 'identity', ...identity } };
@@ -110,9 +120,19 @@ export function parseToServer(value: unknown): Parsed {
       const missing = REQUIRED_SETTINGS.find((name) => !settings[name]?.trim());
       if (missing) return invalid(`${missing} is required.`);
       if (!isRecord(tls) || !isPem(tls.key) || !isPem(tls.cert)) return invalid('The key and certificate must be PEM text.');
+      const { projectCreation } = value;
+      if (projectCreation !== undefined && !isProjectCreation(projectCreation)) return invalid('The choice of who may create projects is not one of the two.');
       // A bad one is no reason not to host: the server then says nothing about itself.
       const identity = identityOf(value.identity);
-      return { message: { type: 'start', env: settings, tls: { key: tls.key, cert: tls.cert }, ...(identity ? { identity } : {}) } };
+      return {
+        message: {
+          type: 'start',
+          env: settings,
+          tls: { key: tls.key, cert: tls.cert },
+          ...(identity ? { identity } : {}),
+          ...(projectCreation ? { projectCreation } : {}),
+        },
+      };
     }
     default:
       return null;

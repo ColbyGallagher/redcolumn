@@ -161,6 +161,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
           retry: () => call('host:retry'),
           openLogs: () => call('host:open-logs'),
           connect: () => call('host:connect'),
+          setProjectCreation: (value: unknown) => call('host:set-project-creation', value),
         },
       }
     : {}),

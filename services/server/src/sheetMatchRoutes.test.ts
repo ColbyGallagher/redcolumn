@@ -265,6 +265,11 @@ describe('matching a new revision to sheets (Postgres 17)', { skip: !DATABASE_UR
       ],
     };
 
+    // The server's admin, who is not on the project: confirming is refused as for anybody off it.
+    const sam = await person('Sam Server');
+    await dbHandle.db.updateTable('users').set({ role: 'admin', is_admin: true }).where('id', '=', sam.user.id).execute();
+    assert.equal(((await (await call(sam, 'GET', matchPath)).json()) as { canConfirm: boolean }).canConfirm, false);
+
     // The walls: only a project admin of this project confirms, and others learn nothing of it.
     const unchanged = async () => {
       const state = await dbHandle.db.selectFrom('revision_sheet_matches').select('state').where('revision_id', '=', revisionId).executeTakeFirstOrThrow();
@@ -276,6 +281,7 @@ describe('matching a new revision to sheets (Postgres 17)', { skip: !DATABASE_UR
       [ben, 403, 'forbidden'],
       [vic, 403, 'forbidden'],
       [otto, 404, 'project_not_found'],
+      [sam, 404, 'project_not_found'],
       [null, 401, 'unauthenticated'],
     ] as const) {
       const res = await call(who, 'POST', matchPath, confirmation);

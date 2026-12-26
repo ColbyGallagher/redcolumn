@@ -71,3 +71,22 @@ describe('messages from the app', () => {
     assert.doesNotMatch(readFileSync(new URL('./hostMessages.ts', import.meta.url), 'utf8'), /^\s*(import|export .* from)\b/m);
   });
 });
+
+describe('who may create projects', () => {
+  const env = { DATABASE_URL: 'postgres://localhost/x', BLOB_DIR: 'blobs' };
+  const tls = { key: '-----BEGIN PRIVATE KEY-----', cert: '-----BEGIN CERTIFICATE-----' };
+
+  it('takes the two values, in the start message and afterwards, and nothing else', () => {
+    for (const projectCreation of ['everyone', 'admins']) {
+      const start = { type: 'start', env, tls, projectCreation };
+      assert.deepEqual(parseToServer(start), { message: start });
+      assert.deepEqual(parseToServer({ type: 'project-creation', value: projectCreation, extra: 1 }), {
+        message: { type: 'project-creation', value: projectCreation },
+      });
+    }
+    for (const value of [undefined, 'Everyone', 'nobody', true]) assert.equal(parseToServer({ type: 'project-creation', value }), null, String(value));
+    for (const projectCreation of ['nobody', 1, null]) {
+      assert.equal((parseToServer({ type: 'start', env, tls, projectCreation }) as { invalid?: string }).invalid, 'start', String(projectCreation));
+    }
+  });
+});

@@ -8,7 +8,7 @@ import {
   type ServerSessionsResponse,
   type ServerUser,
 } from '../connect/client.ts';
-import { defaultFetch, listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
+import { listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
 import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
@@ -99,6 +99,12 @@ export interface OfflineScope {
 
 /** How soon the server is tried again while it cannot be reached. */
 const RETRY_MS = 15_000;
+/**
+ * `fetch` from the page's own address, with its cookie: the server that serves this app in a browser.
+ * The only way to it is through the workspace, which the desktop app points at the chosen server, with
+ * its sign-in. So no request module has a default of its own (serverRequests.test.ts).
+ */
+const pageFetch: FetchLike = (input, init) => fetch(input, init);
 /** How far ahead of now a saved time may be before it is taken as a clock set back rather than drift. */
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -239,7 +245,7 @@ export class ServerWorkspace {
   private documentInFront: () => boolean = () => false;
 
   constructor(
-    fetchImpl: FetchLike = defaultFetch,
+    fetchImpl: FetchLike = pageFetch,
     upload: typeof uploadPdf = uploadPdf,
     channel: SessionChannel | null = null,
     viewStore: ViewStore | null = null,
@@ -280,7 +286,7 @@ export class ServerWorkspace {
     const next = options?.server ?? null;
     const same = next !== null && this.server?.storageKey === next.storageKey;
     this.server = next;
-    this.fetchImpl = options?.fetchImpl ?? defaultFetch;
+    this.fetchImpl = options?.fetchImpl ?? pageFetch;
     this.customSignOut = options?.signOut ?? null;
     if (same) return;
 
@@ -1071,7 +1077,7 @@ function windowChannel(): SessionChannel | null {
 const windowViewStore = (): ViewStore | null => (typeof window === 'undefined' ? null : localViewStore(window.location.origin));
 
 /** The server this app is served by. Nothing is asked of it until a view for it appears. */
-export const serverWorkspace = new ServerWorkspace(defaultFetch, uploadPdf, windowChannel(), windowViewStore(), windowOfflineCache());
+export const serverWorkspace = new ServerWorkspace(pageFetch, uploadPdf, windowChannel(), windowViewStore(), windowOfflineCache());
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // For a change of session no window announced: it is asked about again on coming back to this one.

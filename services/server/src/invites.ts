@@ -663,7 +663,9 @@ export async function listAccessibleSessions(
 
 /**
  * Gives each of these projects its admins, and on a hosted server returns the person hosting it (the
- * first server admin, made at setup) if they are on one of them.
+ * first server admin, made at setup) if they are on one of them. Somebody sharing no project with
+ * them is not told here. Somebody who may not create projects is still told a server admin's name,
+ * with or without a project (serverAdminName, projectCreation.ts), which is usually this person.
  */
 async function addContacts(db: Kysely<Database>, projects: AccessibleProject[], hosted: boolean): Promise<Contact | undefined> {
   if (!projects.length) return undefined;

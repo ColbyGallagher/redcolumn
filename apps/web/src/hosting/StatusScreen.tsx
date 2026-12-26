@@ -38,7 +38,17 @@ export function signedOutText(ownHost: DesktopHostState['ownHost']): string {
   }
 }
 
-export function Status({ state, busy, onStart, onStop, onConnect, onClose }: { state: DesktopHostState; busy: boolean; onStart: () => void; onStop: () => void; onConnect: () => void; onClose: () => void }) {
+interface StatusProps {
+  state: DesktopHostState;
+  busy: boolean;
+  onStart: () => void;
+  onStop: () => void;
+  onConnect: () => void;
+  onProjectCreation: (value: 'everyone' | 'admins') => void;
+  onClose: () => void;
+}
+
+export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreation, onClose }: StatusProps) {
   const signedOut = state.phase === 'running' && !!state.ownHost && state.ownHost !== 'connected' && state.ownHost !== 'connecting';
   return (
     <>
@@ -56,6 +66,33 @@ export function Status({ state, busy, onStart, onStop, onConnect, onClose }: { s
       )}
       <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
       <p>{msg('Hosting works on this computer only for now. Quitting redcolumn or closing its last window stops it.')}</p>
+      {state.projectCreation && (
+        <div className="host-choice">
+          <label className="host-check">
+            {/* Not `disabled` while busy: the focus would leave it. */}
+            <input
+              type="checkbox"
+              checked={state.projectCreation === 'everyone'}
+              aria-disabled={busy}
+              aria-describedby={state.activeProjectCreation ? 'host-creation-effect host-creation-pending' : 'host-creation-effect'}
+              onChange={(e) => {
+                if (!busy) onProjectCreation(e.target.checked ? 'everyone' : 'admins');
+              }}
+            />
+            <span>{msg('Let other people create projects on this server')}</span>
+          </label>
+          <p id="host-creation-effect" className="host-hint">
+            {msg('When this is off, only you and other server admins can create projects. Everyone else works in the projects they are invited to.')}
+          </p>
+          {state.activeProjectCreation && (
+            <p id="host-creation-pending" role="status" className="host-warning">
+              {state.activeProjectCreation === 'everyone'
+                ? msg('The running server still lets other people create projects. Stop hosting and start it again to apply your choice.')
+                : msg('The running server still lets only you and other server admins create projects. Stop hosting and start it again to apply your choice.')}
+            </p>
+          )}
+        </div>
+      )}
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>
           {msg('Close')}

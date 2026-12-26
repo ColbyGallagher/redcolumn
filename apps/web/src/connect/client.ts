@@ -50,6 +50,10 @@ export interface ServerSessionsResponse {
   sessions: ServerSessionSummary[];
   /** On a server hosted on someone's computer: who hosts it, where they are on one of the projects. */
   hostedBy?: ProjectContact;
+  /** Whether this person may create projects. A server too old to say lets everyone. */
+  canCreateProjects?: boolean;
+  /** A server admin to ask, sent only to somebody who may not. */
+  serverAdminName?: string;
 }
 
 export interface CreateProjectInput {
@@ -210,7 +214,7 @@ async function readErrorCode(res: Response): Promise<string> {
  * Always sends `credentials: 'same-origin'` so session cookies stay HttpOnly and
  * never touches `localStorage` or `sessionStorage`.
  */
-export function createServerClient(fetchImpl: FetchLike = fetch): ServerClient {
+export function createServerClient(fetchImpl: FetchLike): ServerClient {
   async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set('accept', 'application/json');
