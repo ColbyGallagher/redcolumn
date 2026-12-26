@@ -220,7 +220,7 @@ export class FakeHost {
       this.account = request.email;
       return { ok: true };
     },
-    probe: (_port, _hostId, signal) => this.step('probe', signal),
+    probe: (_port, _certificate, signal) => this.step('probe', signal),
     network: async () => ({ candidates: this.candidates, listen: this.listen }),
   };
 }
