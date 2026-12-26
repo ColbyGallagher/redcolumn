@@ -68,8 +68,10 @@ import { FirstUseHost, StepUpHost } from './components/StepUpDialog';
 import { TOOL_DRAG_TYPE, ToolChestPanel } from './components/ToolChest';
 import { QuickToolsColumn } from './components/QuickToolsColumn';
 import { SignaturesPanel } from './components/SignaturesPanel';
+import { applyItemNumbers } from './assemblies/itemNumberSync';
+import { mergeEditedLists } from './assemblies/itemLists';
 import { TemplatesDialog } from './components/TemplatesDialog';
-import { addToLibrary, copyIntoDocument, documentFile, libraryFile } from './assemblies/estimatingLibrary';
+import { addToLibrary, copyIntoDocument, documentFile, libraryFile, loadEstimatingLibrary, writeEstimatingLibrary } from './assemblies/estimatingLibrary';
 import { estimatingFromJson, estimatingToJson, mergeAssemblies, mergeEstimating, referencedRecords, resolveAssemblies, type TakeoffTemplate } from '@nb/markup';
 import { QuantitiesDialog } from './components/QuantitiesDialog';
 import { CommentsTableDialog } from './components/CommentsTableDialog';
@@ -313,7 +315,7 @@ import { installAssistant } from './desktop/installAssistant';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
-import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
+import { hasFacet, hasReplyFacet, hasTakeoff, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
 import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
 import { exportableMarkups, openCommentsLeftOut } from './review/exportableMarkups';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
@@ -327,7 +329,7 @@ import { consumeLaunchFiles, parseLaunch, stripLaunchQuery, takeSharedFiles } fr
 import { addBusyCheck } from './offline/updates';
 import { runningJobs } from './jobs/jobs';
 import { pickSplitPartner, touchRecent } from './splitPartner';
-import { pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
+import { dedupeByFile, pdfOf, pdfTabs, type OpenFile, type OpenModel, type OpenTab } from './documents/openTabs';
 import { commonTabPrefix, formatTabLabel, reorderById, splitMiddleLabel, stripPdfExtension } from './documents/tabLabel';
 import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink, afterFontNotice } from './fonts/fontNotices';
 
@@ -339,6 +341,7 @@ const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog
 const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').then((m) => m.ColumnsDialog));
 const AssembliesDialog = lazyComponent(() => import('./components/AssembliesDialog').then((m) => m.AssembliesDialog));
 const ItemsDialog = lazyComponent(() => import('./components/ItemsDialog').then((m) => m.ItemsDialog));
+const SyncItemNumbersDialog = lazyComponent(() => import('./components/SyncItemNumbersDialog').then((m) => m.SyncItemNumbersDialog));
 const ProductListsDialog = lazyComponent(() => import('./components/ProductListsDialog').then((m) => m.ProductListsDialog));
 const TakeoffReview = lazyComponent(() => import('./components/TakeoffReview').then((m) => m.TakeoffReview));
 const ProfilesDialog = lazyComponent(() => import('./components/ProfilesDialog').then((m) => m.ProfilesDialog));
@@ -1349,6 +1352,7 @@ export function App() {
   const [assembliesOpen, setAssembliesOpen] = useState(false);
   const [quantitiesOpen, setQuantitiesOpen] = useState(false);
   const [itemsOpen, setItemsOpen] = useState(false);
+  const [syncItemNosOpen, setSyncItemNosOpen] = useState(false);
   const [productListsOpen, setProductListsOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   /** The Comments table, for a Project or a Live Session; hidden while one of its rows is open. */
@@ -10655,6 +10659,7 @@ export function App() {
     hipValley: (kind) => activeTools?.setTool('polylength', { subject: kind === 'hip' ? 'Hip' : 'Valley', slope: hipValleySlope(kind) }),
     manualQuantity: () => setManualOpen(true),
     manageItems: () => setItemsOpen(true),
+    syncItemNumbers: () => setSyncItemNosOpen(true),
     manageProductLists: () => setProductListsOpen(true),
     manageTemplates: () => setTemplatesOpen(true),
     saveTemplate: () => {
@@ -14236,14 +14241,46 @@ export function App() {
           readOnly={activeReadOnly}
           usage={Object.fromEntries(Object.entries(Object.groupBy(assemblies.flatMap((a) => a.items.flatMap((i) => (i.itemId ? [i.itemId] : []))), (id) => id)).map(([id, l]) => [id, l?.length ?? 0]))}
           onSave={(items, lists) => {
-            activeOpen.store.setEstimating({ items, ...(lists.length ? { productLists: [...estimating.productLists, ...lists] } : {}) });
+            activeOpen.store.setEstimating({ items, ...(lists.length ? { productLists: mergeEditedLists(estimating.productLists, lists) } : {}) });
             setItemsOpen(false);
           }}
+          onExportCsv={(csv) => download(`${activeOpen.file.name.replace(/\.pdf$/i, '')} items.csv`, new Blob(['﻿' + csv], { type: 'text/csv' }))}
           onManageLists={() => {
             setItemsOpen(false);
             setProductListsOpen(true);
           }}
           onClose={() => setItemsOpen(false)}
+        />
+      )}
+      {syncItemNosOpen && activeOpen && (
+        <SyncItemNumbersDialog
+          library={loadEstimatingLibrary().items}
+          documents={dedupeByFile(pdfTabs([...tabsA, ...tabsB]))
+            .flatMap((t) => (hasTakeoff(t.store) ? [{ id: t.file.id, label: t.file.name, items: t.store.estimating().items, readOnly: t.store.readOnly }] : []))}
+          activeId={activeOpen.file.id}
+          onApply={(changes) => {
+            const lib = loadEstimatingLibrary();
+            const libItems = applyItemNumbers(lib.items, 'library', changes);
+            const ok = libItems === lib.items || writeEstimatingLibrary({ ...lib, items: libItems });
+            let docsUpdated = 0;
+            for (const t of dedupeByFile(pdfTabs([...tabsA, ...tabsB]))) {
+              if (!hasTakeoff(t.store) || t.store.readOnly) continue;
+              const items = applyItemNumbers(t.store.estimating().items, t.file.id, changes);
+              if (items === t.store.estimating().items) continue;
+              t.store.checkpoint();
+              t.store.setEstimating({ items });
+              docsUpdated++;
+            }
+            setSyncItemNosOpen(false);
+            setNotice(
+              ok
+                ? msg('{count, plural, one {Updated # item number.} other {Updated # item numbers.}}', { count: changes.length })
+                : docsUpdated
+                  ? msg('The documents were updated, but this browser would not keep the library (private window or storage full).')
+                  : msg('Nothing was changed: this browser would not keep the library (private window or storage full).'),
+            );
+          }}
+          onClose={() => setSyncItemNosOpen(false)}
         />
       )}
       {productListsOpen && activeOpen && (

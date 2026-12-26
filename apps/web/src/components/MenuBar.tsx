@@ -632,6 +632,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
               <Cmd id="tools.quantities" />
               <Cmd id="tools.takeoffReview" />
               <Cmd id="takeoff.items" />
+              <Cmd id="takeoff.syncItemNumbers" />
               <Cmd id="takeoff.productLists" />
               <Cmd id="takeoff.templates" />
               <Cmd id="takeoff.saveTemplate" />

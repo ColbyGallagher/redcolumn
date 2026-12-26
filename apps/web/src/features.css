@@ -9052,6 +9052,49 @@ tr.hidden-markup td {
   white-space: nowrap;
 }
 
+.est-resizable {
+  table-layout: fixed;
+}
+
+.est-resizable th {
+  position: relative;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.est-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  inline-size: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.est-resize:hover,
+.est-resize:focus-visible {
+  background: var(--accent, #4a90d9);
+}
+
+.est-resizable td {
+  vertical-align: top;
+}
+
+.est-resizable td select {
+  max-inline-size: 100%;
+}
+
+.est-desc {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 24px;
+  resize: none;
+  overflow: hidden;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .est-table td.empty {
   padding: 12px 4px;
   color: var(--muted);
