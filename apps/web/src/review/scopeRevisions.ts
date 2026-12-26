@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
+import { getJson, responseError, type FetchLike } from './documentsApi.ts';
 
 /** The revisions a review or session includes, and adding a newer one to it. */
 
@@ -77,7 +77,7 @@ export function pollDelayMs(view: ScopeRevisionsView | null, failures: number): 
 const path = (projectId: string, scopeId: string) =>
   `/api/projects/${encodeURIComponent(projectId)}/scopes/${encodeURIComponent(scopeId)}/revisions`;
 
-export function getScopeRevisions(projectId: string, scopeId: string, fetchImpl?: FetchLike): Promise<ScopeRevisionsView> {
+export function getScopeRevisions(projectId: string, scopeId: string, fetchImpl: FetchLike): Promise<ScopeRevisionsView> {
   return getJson<ScopeRevisionsView>(path(projectId, scopeId), fetchImpl);
 }
 
@@ -85,7 +85,7 @@ export async function addScopeRevision(
   projectId: string,
   scopeId: string,
   revisionId: string,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<void> {
   const res = await fetchImpl(path(projectId, scopeId), {
     method: 'POST',

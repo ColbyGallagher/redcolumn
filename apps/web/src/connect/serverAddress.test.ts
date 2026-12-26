@@ -51,7 +51,8 @@ test('an ordinary server is kept under its origin and never looked for', async (
   assert.equal(server.relocate, undefined);
   const failure = new Error('ipc');
   const send = createDesktopServerFetch(server, async () => Promise.reject(failure), network(NEW));
-  await assert.rejects(send('/api/sessions'), (err) => err === failure);
+  // As any request with no answer: a TypeError, which is never taken for a sign-out.
+  await assert.rejects(send('/api/sessions'), (err) => err instanceof TypeError && err.cause === failure);
   assert.equal(asked, 0);
 });
 

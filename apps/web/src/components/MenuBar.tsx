@@ -324,6 +324,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             </Submenu>
             <Cmd id="file.shortcuts" />
             <Cmd id="file.migrateRevu" />
+            {desktop() && <Cmd id="server.join" />}
             <Sep />
             <Cmd id="file.newPdf" />
             <Cmd id="file.newFromTemplate" />
@@ -596,6 +597,10 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             <Sep />
             <Cmd id="batch.summary" />
             <Cmd id="batch.print" />
+            <Cmd id="batch.download" />
+            <Sep />
+            <Cmd id="batch.script" />
+            <Cmd id="batch.sequences" />
           </>
         );
       case 'tools':
@@ -645,6 +650,11 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             <Cmd id="tools.lineStyles" />
             <Cmd id="tools.sketchToScale" />
             <Cmd id="tools.scripts" />
+            <Submenu label={msg('Capture')}>
+              <Cmd id="capture.addPhotos" />
+              <Cmd id="capture.takePhoto" />
+              <Cmd id="capture.viewPhotos" />
+            </Submenu>
             <Submenu label={msg('Sign & Certify')}>
               <Cmd id="tools.sign" />
               <Cmd id="tools.digitalIds" />

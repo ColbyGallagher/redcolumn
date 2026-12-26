@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { flatSize, guessCorners, warpQuad, type Pt } from '../documents/perspective';
 import { settings } from '../settings/settings';
+import { PHOTO_MAX_SIDE } from '../capture/photoFiles';
 
 interface Shot {
   id: string;
@@ -17,6 +18,14 @@ interface Props {
    */
   onDone: (pages: { jpeg?: Uint8Array; png?: Uint8Array; width: number; height: number }[]) => void;
   onCancel: () => void;
+  /**
+   * `photos`: site photos for a markup (Capture), kept whole as JPEG data URLs, with no corners to
+   * straighten. `pages` (the default) makes pages for a PDF.
+   */
+  mode?: 'pages' | 'photos';
+  onPhotos?: (photos: { data: string; width: number; height: number }[]) => void;
+  /** `photos` mode: how many more the markup can take. */
+  maxShots?: number;
 }
 
 /**
@@ -35,7 +44,8 @@ const TURNS = { none: 0, rotate90: 1, rotate180: 2, rotate270: 3 } as const;
  * File › Create › From Camera: photograph pages with the device camera, adjust each page's four
  * corners (found automatically where the paper stands out), and make a PDF of the straightened pages.
  */
-export function CameraDialog({ onDone, onCancel }: Props) {
+export function CameraDialog({ onDone, onCancel, mode = 'pages', onPhotos, maxShots = Infinity }: Props) {
+  const photos = mode === 'photos';
   const video = useRef<HTMLVideoElement>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,16 +55,22 @@ export function CameraDialog({ onDone, onCancel }: Props) {
 
   useEffect(() => {
     let live: MediaStream | null = null;
+    let closed = false;
     navigator.mediaDevices
       ?.getUserMedia({ video: { facingMode: 'environment', width: { ideal: PHOTO[settings.get().photoResolution].width }, height: { ideal: PHOTO[settings.get().photoResolution].height } } })
       .then((s) => {
+        // Answered after the dialog went: nothing else would ever turn the camera off.
+        if (closed) return s.getTracks().forEach((t) => t.stop());
         live = s;
         setStream(s);
         if (video.current) video.current.srcObject = s;
       })
       .catch((err: Error) => setError(err.name === 'NotAllowedError' ? msg('The camera is blocked for this site.') : msg('No camera: {message}', { message: err.message })));
     if (!navigator.mediaDevices) setError(msg('This browser has no camera access.'));
-    return () => live?.getTracks().forEach((t) => t.stop());
+    return () => {
+      closed = true;
+      live?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
 
   const capture = () => {
@@ -71,13 +87,37 @@ export function CameraDialog({ onDone, onCancel }: Props) {
     ctx.drawImage(v, -v.videoWidth / 2, -v.videoHeight / 2);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const shot: Shot = { id: crypto.randomUUID(), image, preview: canvas.toDataURL('image/jpeg', 0.6), corners: guessCorners(image) };
+    const whole: Pt[] = [[0, 0], [image.width, 0], [image.width, image.height], [0, image.height]];
+    const shot: Shot = { id: crypto.randomUUID(), image, preview: canvas.toDataURL('image/jpeg', 0.6), corners: photos ? whole : guessCorners(image) };
     setShots((s) => [...s, shot]);
-    setEditing(shot.id);
+    // A site photo is kept whole: nothing to straighten.
+    if (!photos) setEditing(shot.id);
   };
 
   const finish = async () => {
     setBusy(true);
+    if (photos) {
+      try {
+        const out: { data: string; width: number; height: number }[] = [];
+        for (const s of shots) {
+          const k = Math.min(1, PHOTO_MAX_SIDE[settings.get().photoResolution] / Math.max(s.image.width, s.image.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(s.image.width * k));
+          canvas.height = Math.max(1, Math.round(s.image.height * k));
+          const full = document.createElement('canvas');
+          full.width = s.image.width;
+          full.height = s.image.height;
+          full.getContext('2d')!.putImageData(s.image, 0, 0);
+          canvas.getContext('2d')!.drawImage(full, 0, 0, canvas.width, canvas.height);
+          out.push({ data: canvas.toDataURL('image/jpeg', 0.85), width: canvas.width, height: canvas.height });
+        }
+        onPhotos?.(out);
+      } catch (err) {
+        setError(msg('The photos could not be added: {value}', { value: err instanceof Error ? err.message : String(err) }));
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const pages: { jpeg?: Uint8Array; png?: Uint8Array; width: number; height: number }[] = [];
       const { photoResolution, scannedJpeg } = settings.get();
@@ -111,10 +151,12 @@ export function CameraDialog({ onDone, onCancel }: Props) {
           if (e.key === 'Escape') onCancel();
         }}
       >
-        <h3>{msg('Create PDF from Camera')}</h3>
+        <h3>{photos ? msg('Take Photos') : msg('Create PDF from Camera')}</h3>
         {error && <p className="error-text">{error}</p>}
         <div className="camera-body">
-          {current ? (
+          {current && photos ? (
+            <img className="camera-video" src={current.preview} alt={msg('Photo')} />
+          ) : current ? (
             <CornerEditor shot={current} onChange={(corners) => setShots((all) => all.map((s) => (s.id === current.id ? { ...s, corners } : s)))} />
           ) : (
             <video
@@ -132,13 +174,13 @@ export function CameraDialog({ onDone, onCancel }: Props) {
         </div>
         <div className="camera-strip">
           {shots.map((s, i) => (
-            <button key={s.id} className={`camera-thumb${s.id === editing ? ' active' : ''}`} onClick={() => setEditing(s.id === editing ? null : s.id)} title={msg('Page {number}: adjust its corners', { number: i + 1 })}>
-              <img src={s.preview} alt={msg('Page {number}', { number: i + 1 })} />
+            <button key={s.id} className={`camera-thumb${s.id === editing ? ' active' : ''}`} onClick={() => setEditing(s.id === editing ? null : s.id)} title={photos ? msg('Photo {number}', { number: i + 1 }) : msg('Page {number}: adjust its corners', { number: i + 1 })}>
+              <img src={s.preview} alt={photos ? msg('Photo {number}', { number: i + 1 }) : msg('Page {number}', { number: i + 1 })} />
               <span>{i + 1}</span>
             </button>
           ))}
         </div>
-        <p className="pref-hint">{current ? msg('Drag the corners onto the corners of the page, then take the next photo or create the PDF.') : msg('Point the camera at a page and take a photo; add as many pages as you like.')}</p>
+        <p className="pref-hint">{photos ? msg('Point the camera at what the markup is about and take as many photos as you like.') : current ? msg('Drag the corners onto the corners of the page, then take the next photo or create the PDF.') : msg('Point the camera at a page and take a photo; add as many pages as you like.')}</p>
         <div className="actions">
           <button type="button" className="btn" onClick={onCancel}>
             {msg('Cancel')}
@@ -148,14 +190,14 @@ export function CameraDialog({ onDone, onCancel }: Props) {
               setShots((all) => all.filter((s) => s.id !== current.id));
               setEditing(null);
             }}>
-              {msg('Delete Page')}
+              {photos ? msg('Delete Photo') : msg('Delete Page')}
             </button>
           )}
-          <button type="button" className="btn" disabled={!stream} onClick={() => (current ? setEditing(null) : capture())}>
-            {current ? msg('Next Photo') : msg('● Take Photo')}
+          <button type="button" className="btn" disabled={!stream || (!current && shots.length >= maxShots)} onClick={() => (current ? setEditing(null) : capture())}>
+            {current ? (photos ? msg('Back to Camera') : msg('Next Photo')) : msg('● Take Photo')}
           </button>
           <button type="button" className="btn primary" disabled={!shots.length || busy} onClick={() => void finish()}>
-            {busy ? msg('Working…') : msg('Create PDF ({count, plural, one {# page} other {# pages}})', { count: shots.length })}
+            {busy ? msg('Working…') : photos ? msg('Add {count, plural, one {# Photo} other {# Photos}}', { count: shots.length }) : msg('Create PDF ({count, plural, one {# page} other {# pages}})', { count: shots.length })}
           </button>
         </div>
       </div>

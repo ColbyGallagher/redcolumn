@@ -8,6 +8,7 @@ import {
   catalogColumns,
   choicesToRemember,
   columnFromInfo,
+  csvDelimiterOf,
   defaultBcf,
   defaultColumns,
   describeColumn,
@@ -28,6 +29,7 @@ import {
   type SummaryColumnInfo,
 } from '../summary/bcf';
 import { columnHasValues, distinctValues, statusSample } from '../summary/exportSummary';
+import type { CsvDelimiter } from '../csv/csv';
 import { summaryTitleFor } from '../storage/exportName';
 
 export interface SummaryFileInput {
@@ -615,6 +617,28 @@ export function MarkupSummaryDialog(props: Props) {
               ))}
             </fieldset>
             {config.ExportFormat === EXPORT_FORMAT.CSV && (
+              <label className="ms-field">
+                <span>{msg('CSV delimiter')}</span>
+                <select
+                  aria-label={msg('CSV delimiter')}
+                  value={csvDelimiterOf(config)}
+                  onChange={(e) => {
+                    const value = e.target.value as CsvDelimiter;
+                    setConfig((c) => {
+                      const next = { ...c };
+                      if (value === ',') delete next.CsvDelimiter;
+                      else next.CsvDelimiter = value;
+                      return next;
+                    });
+                  }}
+                >
+                  <option value=",">{msg('Comma (,)')}</option>
+                  <option value=";">{msg('Semicolon (;)')}</option>
+                  <option value={'\t'}>{msg('Tab')}</option>
+                </select>
+              </label>
+            )}
+            {config.ExportFormat === EXPORT_FORMAT.CSV && (
               <label className="ms-check">
                 {keyed(msgParts('{input}Column Headers', { input: <input type="checkbox" checked={config.IncludeHeaders} onChange={(e) => setConfig((c) => ({ ...c, IncludeHeaders: e.target.checked }))} /> }))}
               </label>
@@ -646,6 +670,11 @@ export function MarkupSummaryDialog(props: Props) {
                   {keyed(msgParts('{input}Include Status Author and Time', { input: <input type="checkbox" checked={config.IncludeStatusAuthorAndTime} disabled={!config.IncludeFullStatusHistory} onChange={(e) => setConfig((c) => ({ ...c, IncludeStatusAuthorAndTime: e.target.checked }))} /> }))}
                 </label>
               </>
+            )}
+            {(config.ExportFormat === EXPORT_FORMAT.PDF || config.ExportFormat === EXPORT_FORMAT.Print) && (
+              <label className="ms-check" title={msg('Each markup\'s photos (Capture), with their marks, under its row')}>
+                {keyed(msgParts('{input}Include Capture Media (Photos)', { input: <input type="checkbox" checked={config.IncludeMedia} onChange={(e) => setConfig((c) => ({ ...c, IncludeMedia: e.target.checked }))} /> }))}
+              </label>
             )}
             {config.ExportFormat === EXPORT_FORMAT.PDF && (
               <label className="ms-check">

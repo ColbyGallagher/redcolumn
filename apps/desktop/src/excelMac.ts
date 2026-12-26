@@ -173,6 +173,8 @@ ${body}
 on error errMsg number errNum
   -- -1712: Excel did not answer in time (a cell being edited, a dialog open).
   if errNum is -1712 then return "busy"
+  -- -1743: the person has not allowed redcolumn to control Excel (System Settings, Automation).
+  if errNum is -1743 then return "not-permitted"
   return "error: " & errMsg
 end try
 `;

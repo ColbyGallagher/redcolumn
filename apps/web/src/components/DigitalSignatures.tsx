@@ -483,7 +483,7 @@ const TSA_KEY = 'nb.tsaUrl';
  * browser cannot reach them: the page's security policy only allows its own site, and most of
  * these servers refuse browsers anyway.
  */
-const canTimestamp = () => !!desktop()?.pkiFetch;
+export const canTimestamp = () => !!desktop()?.pkiFetch;
 /** The time stamp server last used (and whether one is used; never where it cannot be reached). */
 export function savedTsa(): { on: boolean; url: string } {
   let saved: { on: boolean; url: string };

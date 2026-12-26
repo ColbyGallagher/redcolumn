@@ -44,7 +44,7 @@ export const DEFAULT_UNIT_CHOICES: Record<UnitSystem, Record<'length' | 'area' |
   imperial: { length: ['in', 'ft', 'yd', 'mi'], area: ['in', 'ft', 'yd', 'mi'], volume: ['in', 'ft', 'yd'] },
 };
 
-const SYSTEM_DEFAULTS: Record<UnitSystem, Pick<Settings, 'lengthUnit' | 'areaUnit' | 'volumeUnit'>> = {
+export const SYSTEM_DEFAULTS: Record<UnitSystem, Pick<Settings, 'lengthUnit' | 'areaUnit' | 'volumeUnit'>> = {
   metric: { lengthUnit: 'm', areaUnit: 'm', volumeUnit: 'm' },
   imperial: { lengthUnit: 'ft', areaUnit: 'ft', volumeUnit: 'ft' },
 };
@@ -80,7 +80,7 @@ export function switchUnitSystem(s: Settings, system: UnitSystem): Partial<Setti
  * default length unit. Scales in the other unit system are left as they are.
  */
 export function withDefaultUnits(scale: Scale, s: Settings = current): Scale {
-  if (systemOf(scale.unit) !== s.unitSystem) return scale;
+  if (scale.ownUnits || systemOf(scale.unit) !== s.unitSystem) return scale;
   const next: Scale = { ...scale, areaUnit: scale.areaUnit ?? s.areaUnit, volumeUnit: scale.volumeUnit ?? s.volumeUnit };
   const preset = SCALE_PRESETS.find((p) => p.label === scale.label)?.scale;
   if (preset && scale.unit === preset.unit && s.lengthUnit !== scale.unit) {

@@ -3,6 +3,7 @@ import { ColorMenu } from './ColorMenu';
 import { useCommitOnRequest } from './openEditors';
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTextStyle, contentBox, continueList, cssFont, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, shiftList, shiftSpans, styleRuns, textBlockShift, textLineHeight, textMeasurer, textPadding, textColor, toggleList, toggleSpanFlag, type ListKind, type Markup, type MarkupDocument, type Point, type SpanFlag, type StyledMeasure, type TextEdit, type TextSpan } from '@nb/markup';
+import { isMarkupClip } from '../markupClipboard';
 import { addRecentColor } from '../workspace/customColors';
 import { updateWorkspace } from '../workspace/profiles';
 import { readDom, readSelection, renderRuns, setSelection, type RichState } from './richEditorDom';
@@ -372,7 +373,8 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
   const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
     const pasted = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
-    if (!pasted) return;
+    // Copied markups leave only a marker there, which is not text to type.
+    if (!pasted || isMarkupClip(pasted)) return;
     const s = current();
     const text = s.text.slice(0, s.start) + pasted + s.text.slice(s.end);
     apply({ text, spans: shiftSpans(s.spans, s.text, text), start: s.start + pasted.length, end: s.start + pasted.length }, 'paste');

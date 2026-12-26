@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FolderIcon, PlusIcon, StudioHeader } from '../components/studio/chrome';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
@@ -43,6 +43,14 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
   const [signedOutHere, setSignedOutHere] = useState(false);
   const signedIn = phase === 'signed-in' && !!user;
   const userId = signedIn ? user.id : null;
+  /** Signed in with the prompt here, which goes: the first row of what replaces it takes the focus. */
+  const signedInHere = useRef(false);
+  const overviewRow = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (userId === null || !signedInHere.current) return;
+    signedInHere.current = false;
+    overviewRow.current?.focus();
+  }, [userId]);
 
   useEffect(() => {
     void workspace.activate();
@@ -56,6 +64,8 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
 
   const signOut = async () => {
     if (!user) return;
+    // The server this was chosen for, should the window change while the questions are open.
+    const on = workspace.storageKey;
     const upload =
       Object.values(workspace.getSnapshot().uploads).some((u) => u.busy) || isIssuingFor({ origin: workspace.storageKey, userId: user.id });
     if (!signOutAllowed({ ...NO_UNSENT_WORK, ...unsentChanges?.(), upload }, user.name, (question) => confirm(question))) return;
@@ -64,7 +74,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
     setSignedOutHere(true);
     // A failure shows with the sign-in prompt (`signOutFailed`), or leaves who is signed in as it was.
     void workspace
-      .signOut()
+      .signOut(on)
       .catch((err: unknown) => console.warn('Could not sign out:', err))
       .finally(() => setSigningOut(false));
   };
@@ -103,7 +113,14 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
             </button>
           </div>
         ) : !signedIn ? (
-          <SignInPrompt config={config} workspace={workspace} focusButton={signedOutHere} />
+          <SignInPrompt
+            config={config}
+            workspace={workspace}
+            focusButton={signedOutHere}
+            onSignedIn={() => {
+              signedInHere.current = true;
+            }}
+          />
         ) : (
           <>
             <div className="server-projects-who">
@@ -135,6 +152,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
             <ul className="server-project-list" aria-label={msg('Server projects')}>
               <li>
                 <button
+                  ref={overviewRow}
                   type="button"
                   className="server-nav-row server-overview-row"
                   aria-current={views.front === viewKey(OVERVIEW) ? 'page' : undefined}
