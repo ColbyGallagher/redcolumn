@@ -1,5 +1,5 @@
 // A person's own sign-ins: the list shown on their account page, and ending one or all of them.
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import type { Database } from './db.ts';
 import { revokeRefreshFamily } from './desktopAuth.ts';
 
@@ -135,51 +135,56 @@ export async function revokeAllAccountSessions(db: Kysely<Database>, userId: str
       .where('user_id', '=', userId)
       .where('consumed_at', 'is', null)
       .execute();
+    // A sign-in waiting on its second factor, or past it and not yet written, is refused.
+    await trx.deleteFrom('totp_challenges').where('user_id', '=', userId).execute();
     return revoked.map((row) => row.id);
   });
 }
 
 /**
  * Ends every other session and desktop device of the user while keeping `currentSessionId` active.
- * Used when two-factor authentication is turned on or off.
+ * Used when two-factor authentication is turned on or off, in the transaction that does so.
  */
-export async function revokeOtherAccountSessions(
-  db: Kysely<Database>,
+export async function revokeOtherSessionsIn(
+  trx: Transaction<Database>,
   userId: string,
   currentSessionId: string,
 ): Promise<string[]> {
   const now = new Date();
-  return db.transaction().execute(async (trx) => {
-    await trx.selectFrom('users').select('id').where('id', '=', userId).forNoKeyUpdate().executeTakeFirst();
-    const current = await trx
-      .selectFrom('sessions')
-      .select('refresh_family_id')
-      .where('id', '=', currentSessionId)
-      .where('user_id', '=', userId)
-      .executeTakeFirst();
-    const revoked = await trx
-      .updateTable('sessions')
-      .set({ revoked_at: now })
-      .where('user_id', '=', userId)
-      .where('id', '<>', currentSessionId)
-      .where('revoked_at', 'is', null)
-      .returning('id')
-      .execute();
-    let refreshQuery = trx
-      .updateTable('desktop_refresh_tokens')
-      .set({ revoked_at: now })
-      .where('user_id', '=', userId)
-      .where('revoked_at', 'is', null);
-    if (current?.refresh_family_id) {
-      refreshQuery = refreshQuery.where('family_id', '<>', current.refresh_family_id);
-    }
-    await refreshQuery.execute();
-    await trx
-      .updateTable('desktop_auth_codes')
-      .set({ consumed_at: now })
-      .where('user_id', '=', userId)
-      .where('consumed_at', 'is', null)
-      .execute();
-    return revoked.map((row) => row.id);
-  });
+  await trx.selectFrom('users').select('id').where('id', '=', userId).forNoKeyUpdate().executeTakeFirst();
+  const current = await trx
+    .selectFrom('sessions')
+    .select('refresh_family_id')
+    .where('id', '=', currentSessionId)
+    .where('user_id', '=', userId)
+    .executeTakeFirst();
+  const revoked = await trx
+    .updateTable('sessions')
+    .set({ revoked_at: now })
+    .where('user_id', '=', userId)
+    .where('id', '<>', currentSessionId)
+    .where('revoked_at', 'is', null)
+    .returning('id')
+    .execute();
+  let refreshQuery = trx
+    .updateTable('desktop_refresh_tokens')
+    .set({ revoked_at: now })
+    .where('user_id', '=', userId)
+    .where('revoked_at', 'is', null);
+  if (current?.refresh_family_id) {
+    refreshQuery = refreshQuery.where('family_id', '<>', current.refresh_family_id);
+  }
+  await refreshQuery.execute();
+  await trx
+    .updateTable('desktop_auth_codes')
+    .set({ consumed_at: now })
+    .where('user_id', '=', userId)
+    .where('consumed_at', 'is', null)
+    .execute();
+  return revoked.map((row) => row.id);
+}
+
+/** `revokeOtherSessionsIn`, in a transaction of its own. */
+export function revokeOtherAccountSessions(db: Kysely<Database>, userId: string, currentSessionId: string): Promise<string[]> {
+  return db.transaction().execute((trx) => revokeOtherSessionsIn(trx, userId, currentSessionId));
 }

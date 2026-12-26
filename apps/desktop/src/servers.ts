@@ -2,7 +2,10 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { readAnswer } from './answer';
 import { writeAtomic } from './atomic';
+import { sendDirect, type DirectSignInResult, type DirectTokens } from './directSignIn';
+import { parseHostBlock, shownHostName } from './hostBlock';
 import { listenForCode, SignInClosed } from './loopback';
 import { isHostId, normalizeHostName, parseHostAddress, pinnedAddressOrigin, PinStore, type HostAddress } from './pins';
 import { pkcePair } from './pkce';
@@ -21,9 +24,13 @@ export interface DesktopServerInfo {
   origin: string;
   /** Set for a hosted server: what stays the same when its address, and so `origin`, changes. */
   hostId: string | null;
+  /** What a hosted server's computer calls itself. Its own words: shown, and nothing more. */
+  name: string | null;
   preset: boolean;
   signedIn: boolean;
   user: DesktopServerUser | null;
+  /** The pages were loaded before it was added, so they may not connect to it yet. */
+  needsReload: boolean;
 }
 
 export interface DesktopServersState {
@@ -65,6 +72,7 @@ export interface DesktopServersOptions {
   listen?: typeof listenForCode;
   now?: () => number;
   deviceName?: string;
+  refreshTimeoutMs?: number;
 }
 
 /** A workspace hosted on someone's computer, identified by its key and not by its address. */
@@ -74,6 +82,8 @@ export interface HostedServer {
   address: HostAddress;
   /** Each has answered with this key. */
   addresses: HostAddress[];
+  /** From its /config.json. */
+  name?: string;
 }
 
 /** A HostedServer as servers.json holds it, with each address as `host:port`. */
@@ -81,11 +91,43 @@ interface StoredHostedServer {
   hostId: string;
   address: string;
   addresses: string[];
+  name?: string;
 }
 
-export type AddHostedResult =
-  | { result: 'added'; origin: string; state: DesktopServersState }
-  | { result: 'not-allowed' | 'address-in-use' | Exclude<ProbeResult, 'match'> };
+export type HostedRefusal = 'not-allowed' | 'address-in-use' | 'full' | Exclude<ProbeResult, 'match'>;
+
+export type AddHostedResult = { result: 'added'; origin: string; state: DesktopServersState } | { result: HostedRefusal };
+
+export interface HostedInput {
+  hostId: string;
+  addresses: readonly string[];
+}
+
+/**
+ * A hosted server that has shown its key and is pinned but not stored, for an invite that may yet be
+ * cancelled. One of `keep` or `discard` ends it.
+ */
+export interface HostedTrial {
+  hostId: string;
+  /** Whether this server was stored already. */
+  known: boolean;
+  /** Sends to the server, through the certificate check. */
+  send(path: string, init?: RequestInit): Promise<Response>;
+  /**
+   * For a server stored already whose address did not answer: moves it to one that did, before
+   * anything is asked of it by its key.
+   */
+  adopt(): Promise<void>;
+  /**
+   * Stores the server, selects it, and keeps the sign-in made on it, if one was. All or nothing:
+   * when that cannot be saved it throws, the trial stands, and it may be called again.
+   */
+  keep(input: { name: string | null; tokens?: DirectTokens & { user: DesktopServerUser } }): Promise<{ origin: string }>;
+  discard(): void;
+}
+
+/** How long a hosted server is given for its /config.json. */
+const CONFIG_MS = 10_000;
 
 interface StoredConfig {
   servers: string[];
@@ -107,6 +149,18 @@ interface CachedAccess {
 
 const MAX_HOSTED = 32;
 const MAX_ADDRESSES = 8;
+
+/** No longer than the server reads (desktopDirectAuth.ts). */
+const MAX_EMAIL = 320;
+const MAX_PASSWORD = 16 * 1024;
+const MAX_CHALLENGE = 128;
+const MAX_CODE = 64;
+
+/** How long ending a session that was not kept is tried for. Nothing waits for it. */
+const END_SESSION_MS = 10_000;
+
+/** The browser sign-in's failure when the token file cannot be written. The page words it (connect/desktopServer.ts). */
+const NOT_SAVED = 'sign-in-not-saved';
 
 /** How long after the addresses were last tried before they are tried again. */
 const PROBE_GAP_MS = 10_000;
@@ -141,7 +195,7 @@ export function parseHostedServers(value: unknown): HostedServer[] {
   const taken = new Set<string>();
   for (const item of Array.isArray(value) ? value.slice(0, MAX_HOSTED) : []) {
     if (!item || typeof item !== 'object') continue;
-    const { hostId, address, addresses } = item as Record<string, unknown>;
+    const { hostId, address, addresses, name } = item as Record<string, unknown>;
     const list = parseAddresses(addresses);
     const current = parseHostAddress(address);
     const inUse = current && list?.find((a) => addressText(a) === addressText(current));
@@ -149,10 +203,16 @@ export function parseHostedServers(value: unknown): HostedServer[] {
     if (ids.has(hostId) || list.some((a) => taken.has(a.host))) continue;
     ids.add(hostId);
     for (const a of list) taken.add(a.host);
-    out.push({ hostId, address: inUse, addresses: list });
+    const shown = shownHostName(name);
+    out.push({ hostId, address: inUse, addresses: list, ...(shown ? { name: shown } : {}) });
   }
   return out;
 }
+
+/** How long a refresh, or telling the server of a sign-out, is given before it counts as unanswered. */
+const REFRESH_TIMEOUT_MS = 30_000;
+/** What a redcolumn server answers when the refresh token is no longer good. */
+const REFUSALS = new Set(['invalid_grant', 'token_reused']);
 
 const ENC_PREFIX = Buffer.from('enc:');
 /** Refresh proactively when less than 60 seconds remain on the 15-minute access token. */
@@ -211,6 +271,7 @@ export class DesktopServers {
   private readonly listen: typeof listenForCode;
   private readonly now: () => number;
   private readonly deviceName: string;
+  private readonly refreshTimeoutMs: number;
 
   private userServers: string[] = [];
   /** As stored. activeHosted() is what may be used. */
@@ -226,7 +287,21 @@ export class DesktopServers {
   /** The search for a hosted server's address under way, and when the last one ended, by key. */
   private locating = new Map<string, Promise<void>>();
   private locatedAt = new Map<string, number>();
+  /** Hosted servers pinned for now but not stored (tryHosted). */
+  private trials = new Set<HostedServer>();
+  /** Every address a hosted server was reached at since the start: a window may still be on one. */
+  private used = new Set<string>();
+  /** The origins every page loaded so far may connect to (allowedOrigins). */
+  private served: Set<string> | null = null;
   private activeFlow: { close: (reason?: Error) => void } | null = null;
+  /** Counts, by key, each sign-in kept and each sign-out: a direct sign-in begun before the last one keeps nothing. */
+  private signInTurns = new Map<string, number>();
+  /** Settles when every write of the token file asked for so far is over. */
+  private saving: Promise<unknown> = Promise.resolve();
+  /** How many of them succeeded. */
+  private saved = 0;
+  /** Refresh tokens that could not be saved, whose sessions have been ended: never to be put back. */
+  private readonly unsaved = new Set<string>();
 
   constructor(options: DesktopServersOptions) {
     this.configFile = path.join(options.dir, 'servers.json');
@@ -241,6 +316,7 @@ export class DesktopServers {
     this.listen = options.listen ?? listenForCode;
     this.now = options.now ?? Date.now;
     this.deviceName = options.deviceName ?? os.hostname();
+    this.refreshTimeoutMs = options.refreshTimeoutMs ?? REFRESH_TIMEOUT_MS;
   }
 
   async load(): Promise<void> {
@@ -281,7 +357,12 @@ export class DesktopServers {
       selectedOrigin: this.selected && this.originFor(this.selected),
     };
     if (this.hosted.length) {
-      payload.hosted = this.hosted.map((h) => ({ hostId: h.hostId, address: addressText(h.address), addresses: h.addresses.map(addressText) }));
+      payload.hosted = this.hosted.map((h) => ({
+        hostId: h.hostId,
+        address: addressText(h.address),
+        addresses: h.addresses.map(addressText),
+        ...(h.name ? { name: h.name } : {}),
+      }));
     }
     await writeAtomic(this.configFile, JSON.stringify(payload, null, 2), { mode: 0o600 });
   }
@@ -310,7 +391,26 @@ export class DesktopServers {
     }
   }
 
-  private async saveTokens(): Promise<void> {
+  /**
+   * Writes the token file after the writes asked for before, so an older one cannot land after a
+   * newer one. What is written is what is held when its turn comes. `failed` runs before the next
+   * one starts, so that one does not write what is about to be taken back.
+   */
+  private saveTokens(failed?: () => void): Promise<void> {
+    const write = this.saving
+      .then(() => this.writeTokens())
+      .then(
+        () => void this.saved++,
+        (err: unknown) => {
+          failed?.();
+          throw err;
+        },
+      );
+    this.saving = write.catch(() => undefined);
+    return write;
+  }
+
+  private async writeTokens(): Promise<void> {
     if (!this.cipher.isEncryptionAvailable()) {
       // Never write unencrypted refresh tokens to disk.
       return;
@@ -366,7 +466,9 @@ export class DesktopServers {
     const hostId = hostIdIn(key);
     if (!hostId) return this.configuredOrigins().includes(key) ? key : null;
     const server = this.activeHosted().find((h) => h.hostId === hostId);
-    return server ? originOf(server.address) : null;
+    if (!server) return null;
+    this.used.add(addressText(server.address));
+    return originOf(server.address);
   }
 
   private configuredOrigins(): string[] {
@@ -401,12 +503,13 @@ export class DesktopServers {
       const addresses = server.addresses.filter((a) => isServerAllowedByPolicy(originOf(a), this.policy) && !ordinary.has(a.host));
       if (!addresses.length) return [];
       const address = addresses.includes(server.address) ? server.address : addresses[0]!;
-      return [{ hostId: server.hostId, address, addresses }];
+      return [{ ...server, address, addresses }];
     });
   }
 
   private syncPins(): void {
-    this.pins.replace(this.activeHosted().map(({ hostId, addresses }) => ({ hostId, hosts: addresses.map((a) => a.host) })));
+    const all = [...this.activeHosted(), ...this.trials];
+    this.pins.replace(all.map(({ hostId, addresses }) => ({ hostId, hosts: addresses.map((a) => a.host) })));
   }
 
   /** Whether `origin` is listed as a server that is not a hosted one. */
@@ -416,7 +519,8 @@ export class DesktopServers {
 
   /** How to reach `origin`: a hosted server's requests must pass Chromium's certificate check. */
   private fetchFor(origin: string): typeof fetch {
-    if (this.isOrdinary(origin) || !this.hosted.some((h) => h.addresses.some((a) => originOf(a) === origin))) {
+    const hosted = [...this.hosted, ...this.trials];
+    if (this.isOrdinary(origin) || !hosted.some((h) => h.addresses.some((a) => originOf(a) === origin))) {
       return this.fetchImpl;
     }
     const hostedFetch = this.hostedFetch;
@@ -427,11 +531,37 @@ export class DesktopServers {
     };
   }
 
+  /** Whether every page loaded so far may connect to `origin`: if not, they need a reload first. */
+  mayConnect(origin: string): boolean {
+    return this.served?.has(origin) ?? false;
+  }
+
+  /** Every page is about to be loaded again, so what the old ones could connect to no longer counts. */
+  pagesReloading(): void {
+    this.served = null;
+  }
+
+  /** Ends on the server a sign-in made on a trial that is not being kept. Best effort. */
+  async endTrialSession(trial: HostedTrial, refreshToken: string): Promise<void> {
+    await trial
+      .send('/api/auth/desktop/logout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        signal: AbortSignal.timeout(END_SESSION_MS),
+      })
+      .then(() => undefined, () => undefined);
+  }
+
   /** Origins currently permitted for CSP `connect-src` and renderer requests. */
   allowedOrigins(): string[] {
     // Every address of a hosted server, so that moving to another one needs no reload.
     const hosted = this.activeHosted().flatMap((h) => h.addresses.map(originOf));
-    return [...new Set([...this.configuredOrigins(), ...hosted])];
+    const origins = [...new Set([...this.configuredOrigins(), ...hosted])];
+    // Asked for by each page as it loads.
+    const before = this.served;
+    this.served = new Set(before ? origins.filter((o) => before.has(o)) : origins);
+    return origins;
   }
 
   list(): DesktopServersState {
@@ -442,12 +572,15 @@ export class DesktopServers {
       const cached = this.accessTokens.get(key);
       const stored = this.refreshTokens.get(key);
       const user = cached?.user ?? stored?.user ?? null;
+      const hostId = hostIdIn(key);
       return {
         origin,
-        hostId: hostIdIn(key),
+        hostId,
+        name: (hostId && this.hosted.find((h) => h.hostId === hostId)?.name) || null,
         preset: presetSet.has(origin),
         signedIn: stored !== undefined || cached !== undefined,
         user,
+        needsReload: this.served !== null && !this.served.has(origin),
       };
     });
     const canAdd =
@@ -485,39 +618,157 @@ export class DesktopServers {
   /**
    * Adds a workspace hosted on another computer, or replaces the addresses of one already known.
    * Only addresses where its key answers now are stored and pinned, and only then may Chromium
-   * contact them. The arguments come from an invite link the person accepted, or from this
-   * computer's own host: never from the network.
+   * contact them. Addresses already known are asked too, so one that still answers, which a window
+   * may be using, is not dropped. The arguments come from an invite link the person accepted, or
+   * from this computer's own host: never from the network.
    */
-  async addHostedServer(input: { hostId: string; addresses: readonly string[] }): Promise<AddHostedResult> {
+  async addHostedServer(input: HostedInput): Promise<AddHostedResult> {
+    const found = await this.findHosted(input);
+    if ('result' in found) return found;
+    const origin = await this.storeHosted(found.entry);
+    if (!origin) return { result: 'address-in-use' };
+    return { result: 'added', origin, state: this.list() };
+  }
+
+  /** As addHostedServer, but storing nothing until it is kept. */
+  async tryHosted(input: HostedInput): Promise<{ trial: HostedTrial } | { result: HostedRefusal }> {
+    const found = await this.findHosted(input);
+    if ('result' in found) return found;
+    const { entry } = found;
+    const { hostId } = entry;
+    const known = this.hosted.some((h) => h.hostId === hostId);
+    this.trials.add(entry);
+    this.syncPins();
+    const discard = () => {
+      if (this.trials.delete(entry)) this.syncPins();
+    };
+    const send = (route: string, init?: RequestInit) => {
+      // A stored server may have moved since, but its address is used only if it has just answered.
+      const current = this.originFor(hostKey(hostId));
+      const origin = current && entry.addresses.some((a) => originOf(a) === current) ? current : originOf(entry.address);
+      return this.fetchFor(origin)(new URL(route, origin).href, init);
+    };
+    return {
+      trial: {
+        hostId,
+        known,
+        send,
+        discard,
+        adopt: async () => {
+          if (this.hosted.some((h) => h.hostId === hostId)) await this.storeHosted(this.withAnswered(entry));
+        },
+        keep: async ({ name, tokens }) => {
+          const key = hostKey(hostId);
+          const known = this.hosted.some((h) => h.hostId === hostId);
+          // A sign-out, or a removal, from here on ends this sign-in too.
+          const turn = this.signInTurns.get(key);
+          // Looked at again: another may have been added, with one of these names, since.
+          const origin = await this.storeHosted({ ...this.withAnswered(entry), ...(name ? { name } : {}) });
+          if (!origin) throw new Error('Another workspace uses this address.');
+          // Chosen now: remove() forgets a hosted server while this waits.
+          const send = this.fetchFor(origin);
+          if (this.signInTurns.get(key) !== turn || !this.originFor(key)) {
+            if (tokens) this.endSession(send, origin, tokens.refreshToken);
+            throw new SignInClosed();
+          }
+          const before = { refresh: this.refreshTokens.get(key), access: this.accessTokens.get(key), selected: this.selected };
+          let ours: number | undefined;
+          try {
+            if (tokens) {
+              const { id, email, name: userName, role, isAdmin } = tokens.user;
+              // The join holds these tokens to try saving again, so a failure does not end their session.
+              const kept = await this.keepSignIn(key, { ...tokens, user: { id, email, name: userName, role, isAdmin } }, send, origin, { retried: true });
+              if (kept !== 'kept') throw kept === 'failed' ? new Error(NOT_SAVED) : new SignInClosed();
+              ours = this.signInTurns.get(key);
+            }
+            this.selected = key;
+            await this.saveConfig();
+          } catch (err) {
+            // Not left listed as signed in, or listed at all if it was not: the join says it failed.
+            if (ours !== undefined && this.signInTurns.get(key) === ours) {
+              if (before.refresh) this.refreshTokens.set(key, before.refresh);
+              else this.refreshTokens.delete(key);
+              if (before.access) this.accessTokens.set(key, before.access);
+              else this.accessTokens.delete(key);
+              await this.saveTokens().catch(() => undefined);
+            }
+            if (this.selected === key) this.selected = before.selected;
+            if (!known) this.hosted = this.hosted.filter((h) => h.hostId !== hostId);
+            this.syncPins();
+            await this.saveConfig().catch(() => undefined);
+            throw err;
+          }
+          discard();
+          // Only now: the session before this one goes on until this one is saved.
+          if (tokens && before.refresh) this.endSession(send, origin, before.refresh.refreshToken);
+          return { origin };
+        },
+      },
+    };
+  }
+
+  /**
+   * What is stored for this key with the addresses that have just answered added: it moves to one of
+   * them unless the one in use is among them.
+   */
+  private withAnswered(answered: HostedServer): HostedServer {
+    const stored = this.hosted.find((h) => h.hostId === answered.hostId);
+    if (!stored) return answered;
+    const live = new Set(answered.addresses.map(addressText));
+    const address = live.has(addressText(stored.address)) ? stored.address : answered.address;
+    // Those that answered first (stored ones ahead), so that they are what is left if there are too many.
+    const all = new Map([...answered.addresses, ...stored.addresses].map((a) => [addressText(a), a]));
+    return { ...stored, address, addresses: [...all.values()].slice(0, MAX_ADDRESSES) };
+  }
+
+  private takenNames(hostId: string): Set<string> {
+    return new Set([...this.ordinaryHosts(), ...this.hosted.filter((h) => h.hostId !== hostId).flatMap((h) => h.addresses.map((a) => a.host))]);
+  }
+
+  /**
+   * Without the host names another server, hosted or not, already has. A pin has no port: this key
+   * would be accepted at the other server's address too, so no name is ever shared.
+   */
+  private freeAddresses(hostId: string, list: readonly HostAddress[]): HostAddress[] {
+    const taken = this.takenNames(hostId);
+    return list.filter((a) => !taken.has(a.host));
+  }
+
+  private async findHosted(input: HostedInput): Promise<{ entry: HostedServer } | { result: HostedRefusal }> {
     const { hostId } = input;
     const given = parseAddresses(input.addresses);
     if (!isHostId(hostId) || !given) throw new Error('That is not a hosted server.');
     const allowed = given.filter((a) => isServerAllowedByPolicy(originOf(a), this.policy));
     if (!allowed.length) return { result: 'not-allowed' };
-    const others = () => this.hosted.filter((h) => h.hostId !== hostId);
-    /**
-     * Without the host names another server, hosted or not, already has. A pin has no port: this key
-     * would be accepted at the other server's address too, so no name is ever shared.
-     */
-    const free = (list: readonly HostAddress[]) => {
-      const taken = new Set([...this.ordinaryHosts(), ...others().flatMap((h) => h.addresses.map((a) => a.host))]);
-      return list.filter((a) => !taken.has(a.host));
-    };
-    const candidates = free(allowed);
-    if (!candidates.length) return { result: 'address-in-use' };
-    const found = await this.probe(candidates, hostId);
+    const free = this.freeAddresses(hostId, allowed);
+    if (!free.length) return { result: 'address-in-use' };
+    const stored = this.activeHosted().find((h) => h.hostId === hostId);
+    // Those stored first, so that a link full of other addresses cannot push out one that still answers.
+    const asked = [...new Map([...(stored?.addresses ?? []), ...free].map((a) => [addressText(a), a])).values()];
+    // Said before anything is sent: an invite accepted and then not kept could not be used again.
+    if (!this.hosted.some((h) => h.hostId === hostId) && this.hosted.length >= MAX_HOSTED) return { result: 'full' };
+    const found = await this.probe(asked, hostId);
     if (found.result !== 'match') return { result: found.result };
-
-    // Looked at again: the list may have changed while the addresses were tried.
-    const addresses = free(found.addresses);
     const previous = this.hosted.find((h) => h.hostId === hostId);
-    const address = addresses.find((a) => previous && originOf(a) === originOf(previous.address)) ?? addresses[0];
+    // Looked at again: the list may have changed while the addresses were tried.
+    const addresses = this.freeAddresses(hostId, found.addresses).slice(0, MAX_ADDRESSES);
+    const address = addresses.find((a) => previous && addressText(a) === addressText(previous.address)) ?? addresses[0];
     if (!address) return { result: 'address-in-use' };
+    return { entry: { hostId, address, addresses, ...(previous?.name ? { name: previous.name } : {}) } };
+  }
+
+  /** Stores the entry in place of any with its key, and returns its origin; null when its names are taken by now. */
+  private async storeHosted(found: HostedServer): Promise<string | null> {
+    const { hostId } = found;
+    const others = () => this.hosted.filter((h) => h.hostId !== hostId);
+    const addresses = this.freeAddresses(hostId, found.addresses);
+    const address = addresses.find((a) => addressText(a) === addressText(found.address)) ?? addresses[0];
+    if (!address) return null;
     if (others().length >= MAX_HOSTED) {
       throw new Error('There are too many hosted workspaces. Remove one first.');
     }
-
-    const entry: HostedServer = { hostId, address, addresses };
+    const previous = this.hosted.find((h) => h.hostId === hostId);
+    const entry: HostedServer = { ...found, address, addresses };
     this.hosted = [...others(), entry];
     const origin = originOf(address);
     this.syncPins();
@@ -527,13 +778,71 @@ export class DesktopServers {
       // Only this entry goes back: others may have been added or removed meanwhile.
       if (this.hosted.includes(entry)) {
         // Not if another server has taken one of its names since.
-        const back = previous && free(previous.addresses).length === previous.addresses.length;
+        const back = previous && this.freeAddresses(hostId, previous.addresses).length === previous.addresses.length;
         this.hosted = [...others(), ...(back ? [previous] : [])];
         this.syncPins();
       }
       throw err;
     }
-    return { result: 'added', origin, state: this.list() };
+    return origin;
+  }
+
+  /**
+   * After connecting to a hosted server: reads what it says about itself and, when that is about
+   * this key, keeps its name and any new address of its that answers with the key. Addresses are
+   * only added: none that may be in use is taken away.
+   */
+  async identify(name: string): Promise<DesktopServersState> {
+    const key = this.keyNamed(name);
+    const hostId = key && hostIdIn(key);
+    const origin = key && hostId && this.originFor(key);
+    if (!hostId || !origin) return this.list();
+    let block;
+    try {
+      const res = await this.fetchFor(origin)(new URL('/config.json', origin).href, { signal: AbortSignal.timeout(CONFIG_MS) });
+      const body = res.ok ? ((await readAnswer(res)) as { host?: unknown } | null) : null;
+      block = parseHostBlock(body?.host, hostId);
+    } catch {
+      return this.list();
+    }
+    const stored = this.hosted.find((h) => h.hostId === hostId);
+    if (!block || !stored) return this.list();
+    const known = new Set(stored.addresses.map(addressText));
+    const listed = block.addresses.map((a) => parseHostAddress(a)!);
+    const fresh = this.freeAddresses(hostId, listed).filter((a) => !known.has(addressText(a)) && isServerAllowedByPolicy(originOf(a), this.policy));
+    let added: HostAddress[] = [];
+    if (fresh.length) {
+      // With room for too few, the known ones are asked too, to see which can make way.
+      const full = stored.addresses.length + fresh.length > MAX_ADDRESSES;
+      const found = await this.probe(full ? [...fresh, ...stored.addresses] : fresh, hostId);
+      if (found.result === 'match') added = found.addresses;
+    }
+    // Looked at again: the entry may have changed or gone while the server was asked.
+    const now = this.hosted.find((h) => h.hostId === hostId);
+    if (!now) return this.list();
+    const have = new Set(now.addresses.map(addressText));
+    const answering = new Set(added.map(addressText));
+    const next = [...now.addresses];
+    let spare = next.filter((a) => !answering.has(addressText(a)) && !this.used.has(addressText(a)) && a !== now.address);
+    let changed = false;
+    for (const a of this.freeAddresses(hostId, added)) {
+      if (have.has(addressText(a))) continue;
+      if (next.length >= MAX_ADDRESSES) {
+        const drop = spare.shift();
+        if (!drop) break;
+        next.splice(next.indexOf(drop), 1);
+      }
+      next.push(a);
+      changed = true;
+    }
+    const shown = block.name ?? now.name;
+    if (changed || shown !== now.name) {
+      now.addresses = next;
+      if (shown) now.name = shown;
+      this.syncPins();
+      await this.saveConfig().catch((err: unknown) => console.warn('Could not save what a hosted server says about itself:', err));
+    }
+    return this.list();
   }
 
   async remove(name: string): Promise<DesktopServersState> {
@@ -543,6 +852,8 @@ export class DesktopServers {
       throw new Error('This server is configured by your organisation and cannot be removed.');
     }
     await this.signOut(key).catch(() => undefined);
+    // A sign-in may have been kept while the server was being told.
+    while (this.refreshTokens.has(key) || this.accessTokens.has(key)) await this.signOut(key).catch(() => undefined);
     this.userServers = this.userServers.filter((item) => item !== key);
     this.hosted = this.hosted.filter((h) => hostKey(h.hostId) !== key);
     this.syncPins();
@@ -585,6 +896,8 @@ export class DesktopServers {
       throw new Error('Add this server before signing in.');
     }
 
+    // A sign-out, or a removal, from here on ends this sign-in too.
+    const turn = this.signInTurns.get(key);
     this.activeFlow?.close(new SignInClosed());
     const state = randomBytes(16).toString('base64url');
     const { verifier, challenge } = pkcePair();
@@ -606,7 +919,9 @@ export class DesktopServers {
       const current = this.originFor(key);
       if (!current) throw new Error('Add this server before signing in.');
       const tokenUrl = new URL('/api/auth/desktop/token', current).href;
-      const res = await this.fetchFor(current)(tokenUrl, {
+      // Chosen now: remove() forgets a hosted server while this waits.
+      const send = this.fetchFor(current);
+      const res = await send(tokenUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -620,7 +935,7 @@ export class DesktopServers {
         }),
       });
 
-      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      const body = await readAnswer(res);
       if (!res.ok || !body) {
         const errCode = typeof body?.error === 'string' ? body.error : `http_${res.status}`;
         throw new Error(`Sign-in failed (${errCode}).`);
@@ -634,10 +949,12 @@ export class DesktopServers {
         throw new Error('The server returned an invalid sign-in response.');
       }
 
-      const expiresAt = this.now() + expiresIn * 1000;
-      this.refreshTokens.set(key, { refreshToken, user });
-      this.accessTokens.set(key, { accessToken, expiresAt, user });
-      await this.saveTokens();
+      if (this.signInTurns.get(key) !== turn || !this.originFor(key)) {
+        this.endSession(send, current, refreshToken);
+        throw new SignInClosed();
+      }
+      const kept = await this.keepSignIn(key, { accessToken, refreshToken, expiresIn, user }, send, current);
+      if (kept !== 'kept') throw kept === 'failed' ? new Error(NOT_SAVED) : new SignInClosed();
 
       return { origin: current, user };
     } finally {
@@ -647,9 +964,130 @@ export class DesktopServers {
   }
 
   /**
+   * Keeps a new sign-in, or nothing of it, ending its session on the server: `failed` when it cannot
+   * be saved, `superseded` when a sign-out, a removal or a later sign-in came while it was being saved.
+   * With `retried`, the caller tries saving again, so a failure leaves the session for that.
+   */
+  private async keepSignIn(
+    key: string,
+    tokens: { accessToken: string; refreshToken: string; expiresIn: number; user: DesktopServerUser },
+    send: typeof fetch,
+    origin: string,
+    { retried = false }: { retried?: boolean } = {},
+  ): Promise<'kept' | 'superseded' | 'failed'> {
+    const { accessToken, refreshToken, expiresIn, user } = tokens;
+    const before = { refresh: this.refreshTokens.get(key), access: this.accessTokens.get(key) };
+    this.endTurn(key);
+    const turn = this.signInTurns.get(key);
+    this.refreshTokens.set(key, { refreshToken, user });
+    this.accessTokens.set(key, { accessToken, expiresAt: this.now() + expiresIn * 1000, user });
+    const saved = this.saved;
+    /** Ours, or what a refresh has made of it since. */
+    let ended = refreshToken;
+    try {
+      await this.saveTokens(() => {
+        if (!retried) this.unsaved.add(refreshToken);
+        // Put back as it was, unless something else has changed it since.
+        const current = this.refreshTokens.get(key);
+        if (this.signInTurns.get(key) !== turn || !current) return;
+        ended = current.refreshToken;
+        const back = before.refresh && !this.unsaved.has(before.refresh.refreshToken) ? before : null;
+        if (back?.refresh) this.refreshTokens.set(key, back.refresh);
+        else this.refreshTokens.delete(key);
+        if (back?.access) this.accessTokens.set(key, back.access);
+        else this.accessTokens.delete(key);
+      });
+    } catch {
+      if (!retried) this.endSession(send, origin, ended);
+      // A write made meanwhile may have carried it to the file.
+      if (this.saved !== saved) await this.saveTokens().catch(() => undefined);
+      return 'failed';
+    }
+    if (this.signInTurns.get(key) === turn) return 'kept';
+    this.endSession(send, origin, refreshToken);
+    return 'superseded';
+  }
+
+  private endTurn(key: string): void {
+    this.signInTurns.set(key, (this.signInTurns.get(key) ?? 0) + 1);
+  }
+
+  /**
+   * The first step of signing in with a password typed into the app, to a hosted server only: its
+   * pin says who receives it. Any other server is answered 'off' and nothing is sent, whatever the
+   * page believes, and signs in through the system browser.
+   */
+  async signInDirect(name: string, email: string, password: string): Promise<DirectSignInResult> {
+    if (!email || email.length > MAX_EMAIL || !password || password.length > MAX_PASSWORD) return { error: 'credentials' };
+    return this.directSignIn(name, '/api/auth/desktop/password', { email, password });
+  }
+
+  /** The second step, for an account with two-factor on. */
+  async signInCode(name: string, challengeToken: string, code: string): Promise<DirectSignInResult> {
+    if (!challengeToken || challengeToken.length > MAX_CHALLENGE) return { error: 'expired' };
+    if (!code || code.length > MAX_CODE) return { error: 'code' };
+    return this.directSignIn(name, '/api/auth/desktop/mfa', { challenge_token: challengeToken, code });
+  }
+
+  private async directSignIn(name: string, route: string, fields: Record<string, string>): Promise<DirectSignInResult> {
+    const key = this.keyNamed(name);
+    const hostId = key && hostIdIn(key);
+    if (!key || !hostId) return { error: 'off' };
+    if (!this.originFor(key)) throw new Error('Add this server before signing in.');
+    const turn = this.signInTurns.get(key);
+    const superseded = () => this.signInTurns.get(key) !== turn || !this.originFor(key);
+
+    const reached = await this.reachHosted(key, hostId);
+    if (reached !== 'match') return { error: reached };
+    const origin = this.originFor(key);
+    if (!origin || superseded()) return { error: 'interrupted' };
+    const send = this.fetchFor(origin);
+    const reply = await sendDirect(send, new URL(route, origin).href, { ...fields, device_name: this.deviceName });
+    if (!('tokens' in reply)) return reply;
+    const { user, ...tokens } = reply.tokens;
+    const unkept = !isServerUser(user) ? 'failed' : superseded() ? 'interrupted' : null;
+    if (unkept || !isServerUser(user)) {
+      this.endSession(send, origin, tokens.refreshToken);
+      return { error: unkept ?? 'failed' };
+    }
+    // Only these fields: whatever else the server put there does not reach the page.
+    const { id, email, name: userName, role, isAdmin } = user;
+    const kept = { id, email, name: userName, role, isAdmin };
+    const outcome = await this.keepSignIn(key, { ...tokens, user: kept }, send, origin);
+    if (outcome !== 'kept') return { error: outcome === 'failed' ? 'failed' : 'interrupted' };
+    return { user: kept };
+  }
+
+  /** Ends, on the server, a session that is not being kept here. Best effort, and not waited for. */
+  private endSession(send: typeof fetch, origin: string, refreshToken: string): void {
+    void send(new URL('/api/auth/desktop/logout', origin).href, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(END_SESSION_MS),
+    }).catch(() => undefined);
+  }
+
+  /**
+   * Whether the hosted server's key answers, asked before a password is sent, moving to another of
+   * its addresses if the one in use no longer does.
+   */
+  private async reachHosted(key: string, hostId: string): Promise<'match' | 'wrong-computer' | 'unreachable'> {
+    const server = this.activeHosted().find((h) => h.hostId === hostId);
+    if (!server) return 'unreachable';
+    const { result } = await this.probe([server.address], hostId);
+    if (result === 'match') return 'match';
+    await this.locate(key);
+    const moved = this.originFor(key);
+    if (moved && moved !== originOf(server.address)) return 'match';
+    return result === 'wrong-key' ? 'wrong-computer' : 'unreachable';
+  }
+
+  /**
    * Returns a valid short-lived Bearer access token for the server `name`, transparently refreshing
    * via the stored refresh token when expired or when `forceRefresh` is true.
-   * Returns `null` when signed out or when the refresh token is no longer valid.
+   * Returns `null` when signed out or when the server refuses the refresh token, and rejects when
+   * the server gave no answer: the sign-in is kept, to be tried again.
    */
   async getAccessToken(
     name: string,
@@ -685,12 +1123,11 @@ export class DesktopServers {
       return null;
     }
     /*
-     * No answer, or one that says nothing about the sign-in. For a hosted server that is an error
-     * and not null, which the page takes to mean signed out: it may only have moved.
+     * No answer, or one that says nothing about the sign-in. That is an error and not null, which
+     * the page takes to mean signed out.
      */
-    const noAnswer = () => {
-      if (hostIdIn(key)) throw new Error('The server cannot be reached.');
-      return null;
+    const noAnswer = (): never => {
+      throw new Error('The server cannot be reached.');
     };
 
     const refreshUrl = new URL('/api/auth/desktop/refresh', origin).href;
@@ -703,18 +1140,21 @@ export class DesktopServers {
           accept: 'application/json',
         },
         body: JSON.stringify({ refresh_token: stored.refreshToken }),
+        signal: AbortSignal.timeout(this.refreshTimeoutMs),
       });
     } catch {
       // Network/server unreachable: keep refresh token so we can retry when back online.
       return noAnswer();
     }
 
+    const body = await readAnswer(res);
     if (res.status === 401 || res.status === 400 || res.status === 403) {
-      if (this.refreshTokens.get(key)?.refreshToken === stored.refreshToken) {
-        this.refreshTokens.delete(key);
-        this.accessTokens.delete(key);
-        await this.saveTokens().catch(() => undefined);
-      }
+      // A proxy or a network's sign-in page can answer with these too.
+      if (typeof body?.error !== 'string' || !REFUSALS.has(body.error)) return noAnswer();
+      if (this.refreshTokens.get(key)?.refreshToken !== stored.refreshToken) return this.heldAccess(key);
+      this.refreshTokens.delete(key);
+      this.accessTokens.delete(key);
+      await this.saveTokens().catch(() => undefined);
       return null;
     }
 
@@ -722,7 +1162,6 @@ export class DesktopServers {
       return noAnswer();
     }
 
-    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     // Cut off or not what was asked for, as from a connection that was lost partway.
     if (!body) return noAnswer();
     const accessToken = typeof body.access_token === 'string' ? body.access_token : '';
@@ -731,17 +1170,33 @@ export class DesktopServers {
     const user = isServerUser(body.user) ? body.user : stored.user;
     if (!accessToken || !nextRefresh) return noAnswer();
 
+    const expiresAt = this.now() + expiresIn * 1000;
     // Guard against a concurrent signOut() or fresh signIn() while the refresh was in flight.
     if (this.refreshTokens.get(key)?.refreshToken !== stored.refreshToken) {
-      return null;
+      // The new sign-in may still fail to be saved and put this session back: with the token it has now.
+      Object.assign(stored, { refreshToken: nextRefresh, user });
+      await this.saving;
+      if (this.refreshTokens.get(key) !== stored) return this.heldAccess(key);
+      this.accessTokens.set(key, { accessToken, expiresAt, user });
+      await this.saveTokens();
+      return { accessToken, expiresAt, user };
     }
 
-    const expiresAt = this.now() + expiresIn * 1000;
     this.refreshTokens.set(key, { refreshToken: nextRefresh, user });
     this.accessTokens.set(key, { accessToken, expiresAt, user });
     await this.saveTokens();
 
     return { accessToken, expiresAt, user };
+  }
+
+  /**
+   * What a refresh overtaken by a sign-in or a sign-out answers, once that is written or given up:
+   * the sign-in there is now, or null when there is none.
+   */
+  private async heldAccess(key: string): Promise<DesktopAccessTokenResult | null> {
+    await this.saving;
+    const held = this.accessTokens.get(key);
+    return held ? { accessToken: held.accessToken, expiresAt: held.expiresAt, user: held.user } : null;
   }
 
   async signOut(name: string): Promise<void> {
@@ -751,6 +1206,7 @@ export class DesktopServers {
     const origin = this.originFor(key) ?? (hostIdIn(key) ? null : key);
     const stored = this.refreshTokens.get(key);
     const cached = this.accessTokens.get(key);
+    this.endTurn(key);
     // Chosen now: remove() forgets a hosted server while this waits.
     const send = origin ? this.fetchFor(origin) : null;
     this.refreshTokens.delete(key);
@@ -771,6 +1227,7 @@ export class DesktopServers {
         method: 'POST',
         headers,
         body: JSON.stringify(stored ? { refresh_token: stored.refreshToken } : {}),
+        signal: AbortSignal.timeout(this.refreshTimeoutMs),
       });
     } catch {
       // Best-effort revocation; local tokens are already cleared.
@@ -812,7 +1269,9 @@ export class DesktopServers {
     if (!now || !stored) return;
     const answering = new Set(found.addresses.map(addressText));
     if (answering.has(addressText(now.address))) return;
-    const next = now.addresses.find((a) => answering.has(addressText(a)));
+    // Best one that every page may already connect to: another needs a reload first.
+    const reachable = now.addresses.filter((a) => answering.has(addressText(a)));
+    const next = reachable.find((a) => this.served?.has(originOf(a))) ?? reachable[0];
     if (!next) return;
     stored.address = next;
     await this.saveConfig().catch((err: unknown) => console.warn('Could not save the new address of a hosted server:', err));

@@ -9,19 +9,25 @@ import {
   type ServerProjectSummary,
 } from '../connect/client';
 import { AccessChangeConfirmDialog } from './AccessChangeConfirmDialog';
+import type { FetchLike } from './documentsApi';
 import {
   needsAccessConfirmation,
   previewMemberAccess,
   type AccessChangePreview,
   type MemberChangeAction,
 } from './accessPreview';
+import { inviteLink, type HostedInvites } from './inviteLink';
 import './review.css';
 
 export interface ProjectMembersPanelProps {
   client: ServerClient;
+  /** The signed-in person's `fetch`, asked for when a call is made: in the desktop app it goes to the chosen server. */
+  getFetch: () => FetchLike;
   project: ServerProjectSummary;
   currentUserId: string;
   serverOrigin: string;
+  /** Set for a server hosted on someone's computer: its invite links are for the desktop app. */
+  hosted?: HostedInvites | null;
   onClose?: () => void;
   /** `message` explains why, unless the viewer left the project themselves. */
   onProjectAccessLost?: (message?: string) => void;
@@ -64,19 +70,13 @@ function describeMemberError(err: unknown): string {
   return msg('Could not reach the server. Check your connection and try again.');
 }
 
-function buildFullInviteUrl(origin: string, invitePath: string): string {
-  try {
-    return new URL(invitePath, origin).toString();
-  } catch {
-    return invitePath;
-  }
-}
-
 export function ProjectMembersPanel({
   client,
+  getFetch,
   project,
   currentUserId,
   serverOrigin,
+  hosted = null,
   onClose,
   onProjectAccessLost,
 }: ProjectMembersPanelProps) {
@@ -157,7 +157,7 @@ export function ProjectMembersPanel({
     setBusyUserId(userId);
     setError(null);
     try {
-      const preview = await previewMemberAccess(project.id, userId, { action: 'update_role', role: nextRole });
+      const preview = await previewMemberAccess(project.id, userId, { action: 'update_role', role: nextRole }, getFetch());
       if (needsAccessConfirmation(preview)) {
         setPendingChange({ userId, action: { action: 'update_role', role: nextRole }, preview });
         setBusyUserId(null);
@@ -196,7 +196,7 @@ export function ProjectMembersPanel({
     setBusyUserId(userId);
     setError(null);
     try {
-      const preview = await previewMemberAccess(project.id, userId, { action: 'remove' });
+      const preview = await previewMemberAccess(project.id, userId, { action: 'remove' }, getFetch());
       if (needsAccessConfirmation(preview)) {
         setPendingChange({ userId, action: { action: 'remove' }, preview });
         setBusyUserId(null);
@@ -220,9 +220,12 @@ export function ProjectMembersPanel({
         email: inviteEmail.trim() || null,
         role: inviteRole,
       });
-      setGeneratedLink({ inviteId: res.invite.id, url: buildFullInviteUrl(serverOrigin, res.inviteUrl) });
-      setInviteEmail('');
       setInvites((prev) => [res.invite, ...prev]);
+      const url = await inviteLink(res.inviteUrl, serverOrigin, hosted);
+      setGeneratedLink(url ? { inviteId: res.invite.id, url } : null);
+      // The invitation is made either way, and is listed below to be revoked.
+      if (url) setInviteEmail('');
+      else setError(msg('The hosting computer did not say where it can be reached, so there is no link to share. Ask the person hosting to update redcolumn.'));
     } catch (err) {
       setError(describeMemberError(err));
     } finally {
@@ -355,6 +358,12 @@ export function ProjectMembersPanel({
                   {inviting ? msg('Creating…') : msg('Create invite link')}
                 </button>
               </form>
+
+              {hosted && generatedLink && (
+                <p className="connect-muted">
+                  {msg('Send this link only to the person it is for. They need redcolumn installed and must be on the same network as the hosting computer.')}
+                </p>
+              )}
 
               {generatedLink && (
                 <div className="review-invite-link-box">

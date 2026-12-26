@@ -136,10 +136,31 @@ contextBridge.exposeInMainWorld('redcolumn', {
     remove: (server: string) => call('servers:remove', server),
     select: (server: string | null) => call('servers:select', server),
     signIn: (server: string) => call('servers:sign-in', server),
+    signInDirect: (server: string, email: string, password: string) => call('servers:sign-in-direct', server, email, password),
+    signInCode: (server: string, challengeToken: string, code: string) => call('servers:sign-in-code', server, challengeToken, code),
     signOut: (server: string) => call('servers:sign-out', server),
     locate: (server: string) => call('servers:locate', server),
+    identify: (server: string) => call('servers:identify', server),
     accessToken: (server: string, forceRefresh?: boolean) => call('servers:access-token', server, forceRefresh === true),
     reload: () => call('servers:reload'),
+  },
+  join: {
+    state: () => call('join:state'),
+    read: (text: string) => call('join:read', text),
+    connect: () => call('join:connect'),
+    create: (name: string, email: string, password: string) => call('join:create', name, email, password),
+    signIn: (email: string, password: string) => call('join:sign-in', email, password),
+    code: (code: string) => call('join:code', code),
+    restart: () => call('join:restart'),
+    save: () => call('join:save'),
+    accept: () => call('join:accept'),
+    cancel: () => call('join:cancel'),
+    reload: () => call('join:reload'),
+    onChange(cb: (view: unknown) => void) {
+      const listener = (_event: unknown, view: unknown) => cb(view);
+      ipcRenderer.on('join:changed', listener);
+      return () => unsubscribe('join:changed', listener as (...args: unknown[]) => void);
+    },
   },
   assistantInfo: () => call('assistant:get'),
   setAssistantEnabled: (on: boolean) => call('assistant:set', on),
@@ -155,6 +176,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
     return bytes ? new Uint8Array(bytes) : null;
   },
   setUnsavedChanges: (on: boolean) => ipcRenderer.send('window:unsaved', on === true),
+  setHoldsOnlyCopy: (on: boolean) => ipcRenderer.send('window:only-copy', on === true),
   // The system's regional format (Windows: Region › Regional format), for Number Format: Match the system.
   systemLocale: info.systemLocale,
   // Translations of the text the main process shows, sent once the page has chosen its language.
@@ -168,9 +190,10 @@ contextBridge.exposeInMainWorld('redcolumn', {
     return () => unsubscribe('window:close-request', listener);
   },
   closeWindow: () => ipcRenderer.send('window:close'),
-  // Sync to Excel on this computer drives Excel through COM, so it exists on Windows only (and not
-  // where policy turns it off: the main process has no handlers for it then).
-  ...(process.platform === 'win32' && !info.policy.disableExcelSync
+  // Sync to Excel and Quantity Link on this computer (not where policy turns them off: the main
+  // process has no handlers then). Filling in a client's register file needs Excel through COM on
+  // Windows; elsewhere the page fills the copy in and saves it itself.
+  ...(!info.policy.disableExcelSync
     ? {
         excel: {
           pick: (suggestedName: string) => call('excel:pick', suggestedName),
@@ -178,7 +201,10 @@ contextBridge.exposeInMainWorld('redcolumn', {
           read: (id: string) => call('excel:read', id),
           pickSource: () => call('excel:pick-source'),
           readSource: (id: string) => call('excel:read-source', id),
-          fill: (sourceId: string, suggestedName: string, fill: unknown) => call('excel:fill', sourceId, suggestedName, fill),
+          pickExisting: () => call('excel:pick-existing'),
+          setCells: (id: string, cells: unknown) => call('excel:set-cells', id, cells),
+          replace: (id: string, data: Uint8Array, base: string) => call('excel:replace', id, data, base),
+          ...(process.platform === 'win32' ? { fill: (sourceId: string, suggestedName: string, fill: unknown) => call('excel:fill', sourceId, suggestedName, fill) } : {}),
           open: (id: string) => call('excel:open', id),
           show: (id: string) => call('excel:show', id),
         },

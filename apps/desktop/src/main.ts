@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { assistantNodePath, mcpLaunch } from './assistant/argv';
@@ -12,13 +13,17 @@ import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { FolderStore } from './folderDrive';
-import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
+import { checkCells, checkFill, checkLive, checkSheets, checkTable, EXCEL_NEEDS, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
 import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOutput, type StaplerOutputTarget } from './stapler';
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
 import { DEV_ORIGIN, isDev } from './dev';
 import { openIntoWindow } from './open-file';
-import { captureOpenFiles, LaunchQueue, type LaunchItem } from './launch';
+import { captureOpenFiles, joinLinks, LaunchQueue, type LaunchItem } from './launch';
+import { isJoinLink, redactJoinLinks } from './joinLink';
+import { JoinFlow } from './join';
+import { reloadPages } from './reload';
+import { JoinPages } from './joinPages';
 import { LINK_SCHEME } from './links';
 import { createCertificateVerifier, PinStore } from './pins';
 import { fromApp, persistAllowlist, registerPathIpc, rememberDir, restoreAllowlist, restoreLastDir, startDir } from './paths';
@@ -35,7 +40,9 @@ import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { checkHotFolderTiming, HotFolder } from './hot-folder';
 import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, officeFailureText, showOnce, stopOfficeConversions, type OfficeResult } from './office';
 import { pdfArguments, staplerArguments } from './pdf-args';
+import { installPdfService, pdfServiceApp } from './pdf-service';
 import { createUpdater } from './updater';
+import { quickActionsApp, refreshQuickActions } from './finder-actions';
 import { blockedRequests, describePolicy, failedPolicy, loadPolicy, type ManagedPolicy } from './policy';
 import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WindowStateStore, type SavedWindowState } from './window-state';
 
@@ -51,12 +58,17 @@ const noteArgv = (argv: readonly string[]) => {
     const office = officeArguments(argv);
     if (office.length) void openOfficeFiles(office);
   }
+  // A Finder Quick Action while every window is closed (macOS keeps the app running) needs one.
+  if (appStarted && !quitting && !focusedLaunches() && staplerArguments(argv)?.files.length) createWindow();
   const queue = focusedLaunches();
   if (queue) queue.noteArgv(argv);
-  else waitingArgv.push([...argv]);
+  // Without its join links, which hold a token and already wait in `joinLinks`.
+  else waitingArgv.push(argv.filter((a) => !isJoinLink(a)));
 };
 /** True once the first window has been made: from then on a file goes to a window, or to a new one when all were closed. */
 let appStarted = false;
+/** Set once the servers are loaded, before the first window. */
+let joinPages: JoinPages | null = null;
 /**
  * Opens a file this app made or took in (a converted PDF, a hot-folder file). With every window
  * closed (macOS keeps the app running) it opens a new window for it; queued by noteArgv it would
@@ -113,6 +125,8 @@ interface WindowState {
   win: BrowserWindow;
   /** The page has documents with unsaved changes (it reports this as they change). */
   unsaved: boolean;
+  /** The page holds changes that are nowhere else, so it must not be loaded again. */
+  holdsOnlyCopy: boolean;
   /** The page dealt with its unsaved changes, so the next close goes ahead. */
   confirmed: boolean;
   launches: LaunchQueue;
@@ -141,7 +155,10 @@ if (!app.requestSingleInstanceLock()) {
     app.exit(1);
   } else app.quit();
 } else {
+  // The start command line's join link first: one a listener below brings is newer and replaces it.
+  joinLinks.receive(process.argv);
   app.on('second-instance', (_event, argv) => {
+    joinLinks.receive(argv);
     noteArgv(argv);
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -152,6 +169,7 @@ if (!app.requestSingleInstanceLock()) {
   // macOS hands a clicked comment link to the running app (or the starting one) as an event.
   app.on('open-url', (event, url) => {
     event.preventDefault();
+    joinLinks.receive([url]);
     noteArgv([url]);
   });
   // Managed policy (policy.ts) is read while Electron starts, and everything below waits for it.
@@ -179,6 +197,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     hostedFetch: (input, init) => net.fetch(String(input), init),
   });
   await servers.load();
+  joinPages = new JoinPages(new JoinFlow(servers, os.hostname()));
   registerAppProtocol(() => servers.allowedOrigins());
   const blocked = blockedRequests(policy);
   if (blocked.length) session.defaultSession.webRequest.onBeforeRequest({ urls: blocked }, (_details, callback) => callback({ cancel: true }));
@@ -437,9 +456,10 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     return writeStaplerOutput(allowlist, staplerOutputDirs, target, str(fileName), bytes(data));
   });
 
-  // Sync to Excel on this computer: Windows only, since it drives Excel through COM. The page gets IDs, never paths.
+  // Sync to Excel and Quantity Link on this computer. An open workbook is written through Excel (COM on Windows,
+  // AppleScript on a Mac); a closed one as a file, with no Excel needed. The page gets IDs, never paths.
   // Policy can turn it off: the channels are then never registered, and the preload leaves `excel` out.
-  if (process.platform === 'win32' && !policy.disableExcelSync) {
+  if (!policy.disableExcelSync) {
     const excelFile = path.join(app.getPath('userData'), 'excel-links.json');
     const excel = await loadExcelLinks(excelFile);
     handle('excel:pick', async (suggestedName) => {
@@ -449,13 +469,13 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
       if (result.canceled || !result.filePath) return null;
       const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
-      const id = excel.add(filePath);
+      const id = excel.add(filePath, 'sync');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
       return { id, name: path.basename(filePath) };
     });
-    handle('excel:write', (id, xlsx, table, extra, live) => writeWorkbook(excel.path(id), bytes(xlsx), checkTable(table), 'Markups', undefined, checkSheets(extra), checkLive(live)));
+    handle('excel:write', (id, xlsx, table, extra, live) => writeWorkbook(excel.path(id, EXCEL_NEEDS.write), bytes(xlsx), checkTable(table), 'Markups', undefined, checkSheets(extra), checkLive(live)));
     // Two-way sync reads the sheet it wrote and the hidden sheet beside it, nothing else in the workbook.
-    handle('excel:read', (id) => readWorkbookNow(excel.path(id), ['Markups', '_redcolumn']));
+    handle('excel:read', (id) => readWorkbookNow(excel.path(id, EXCEL_NEEDS.read), ['Markups', '_redcolumn']));
     // A comment register in the client's own file: the page picks the client's blank file, reads it to
     // place the rows, and Excel fills a copy in. The client's file itself is only ever read.
     handle('excel:pick-source', async () => {
@@ -465,25 +485,44 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       const filePath = result.filePaths[0];
       if (result.canceled || !filePath || !/\.xlsx$/i.test(filePath)) return null;
       const data = await readSource(filePath);
-      const id = excel.add(filePath);
+      const id = excel.add(filePath, 'source');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
       return { id, name: path.basename(filePath), bytes: data };
     });
-    handle('excel:read-source', (id) => readSource(excel.path(id)));
-    handle('excel:fill', async (sourceId, suggestedName, fill) => {
-      const source = excel.path(sourceId);
-      const request = checkFill(fill);
+    handle('excel:read-source', (id) => readSource(excel.path(id, EXCEL_NEEDS.readSource), excel.has(id, 'source') ? 'register' : 'workbook'));
+    // Quantity Link: the person picks a workbook of their own; the page reads it, and its cells are set
+    // through Excel while it is open, or the page's updated copy replaces the file while it is closed.
+    handle('excel:pick-existing', async () => {
       const win = mainWindow;
-      const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
-      const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
-      const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
-      if (result.canceled || !result.filePath) return null;
-      const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
-      await fillWorkbook(source, filePath, request);
-      const id = excel.add(filePath);
+      const options = { title: t('Choose the workbook to link'), properties: ['openFile' as const], filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+      const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+      const filePath = result.filePaths[0];
+      if (result.canceled || !filePath || !/\.xlsx$/i.test(filePath)) return null;
+      const data = await readSource(filePath, 'workbook');
+      const id = excel.add(filePath, 'linked');
       await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
-      return { id, name: path.basename(filePath) };
+      return { id, name: path.basename(filePath), bytes: data };
     });
+    handle('excel:set-cells', (id, cells) => setCellsNow(excel.path(id, EXCEL_NEEDS.setCells), checkCells(cells)));
+    handle('excel:replace', (id, data, base) => {
+      if (typeof base !== 'string' || !/^[0-9a-f]{64}$/.test(base)) throw new Error('That request is not allowed.');
+      return replaceWorkbook(excel.path(id, EXCEL_NEEDS.replace), bytes(data), base);
+    });
+    if (process.platform === 'win32')
+      handle('excel:fill', async (sourceId, suggestedName, fill) => {
+        const source = excel.path(sourceId, EXCEL_NEEDS.fillSource);
+        const request = checkFill(fill);
+        const win = mainWindow;
+        const name = `${str(suggestedName).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Comment register'}.xlsx`;
+        const options = { title: t('Save the filled-in register'), defaultPath: path.join(path.dirname(source), name), filters: [{ name: t('Excel Workbook'), extensions: ['xlsx'] }] };
+        const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+        if (result.canceled || !result.filePath) return null;
+        const filePath = /\.xlsx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
+        await fillWorkbook(source, filePath, request);
+        const id = excel.add(filePath);
+        await fs.writeFile(excelFile, JSON.stringify(excel.saved()));
+        return { id, name: path.basename(filePath) };
+      });
     handle('excel:open', async (id) => {
       const failed = await shell.openPath(excel.path(id));
       if (failed) throw new Error(failed);
@@ -518,14 +557,56 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   handle('servers:remove', (server) => servers.remove(str(server)));
   handle('servers:select', (server) => servers.select(server === null || server === undefined ? null : str(server)));
   handle('servers:sign-in', (server) => servers.signIn(str(server)));
+  // In-app sign-in, for hosted servers only (DesktopServers checks). Tokens stay here: the page is told who signed in.
+  handle('servers:sign-in-direct', (server, email, password) => servers.signInDirect(str(server), str(email), str(password)));
+  handle('servers:sign-in-code', (server, challengeToken, code) => servers.signInCode(str(server), str(challengeToken), str(code)));
   handle('servers:sign-out', (server) => servers.signOut(str(server)));
   handle('servers:locate', (server) => servers.locate(str(server)));
+  handle('servers:identify', (server) => servers.identify(str(server)));
   handle('servers:access-token', (server, forceRefresh) => servers.getAccessToken(str(server), { forceRefresh: forceRefresh === true }));
+  const reloadAll = () => {
+    const pages = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed()).map((win) => win.webContents);
+    reloadPages(pages, () => servers.pagesReloading());
+  };
   ipcMain.handle('servers:reload', (event) => {
     if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.reload();
-    }
+    reloadAll();
+  });
+
+  // Joining a shared workspace from an invite link (join.ts). The link's token and the sign-in tokens
+  // stay here; a window is given only what it shows.
+  const joining = (channel: string, fn: (pages: JoinPages, page: Electron.WebContents, ...args: unknown[]) => unknown) => {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
+      return fn(joinPages!, event.sender, ...args);
+    });
+  };
+  joining('join:state', (pages, page) => pages.state(page));
+  joining('join:read', (pages, page, text) => pages.read(page, str(text)));
+  joining('join:connect', (pages, page) => pages.run(page, (join) => join.connect()));
+  joining('join:create', (pages, page, name, email, password) => {
+    const input = { name: str(name), email: str(email), password: str(password) };
+    return pages.run(page, (join) => join.create(input));
+  });
+  joining('join:sign-in', (pages, page, email, password) => {
+    const input = { email: str(email), password: str(password) };
+    return pages.run(page, (join) => join.signIn(input));
+  });
+  joining('join:code', (pages, page, code) => {
+    const input = str(code);
+    return pages.run(page, (join) => join.code(input));
+  });
+  joining('join:restart', (pages, page) => pages.run(page, (join) => join.restart()));
+  joining('join:save', (pages, page) => pages.run(page, (join) => join.save()));
+  joining('join:accept', (pages, page) => pages.run(page, (join) => join.accept()));
+  joining('join:cancel', (pages, page) => pages.run(page, (join) => join.cancel()));
+  // A newly added server is in the pages' content security policy only once they are loaded again.
+  ipcMain.handle('join:reload', (event) => {
+    if (!windows.has(event.sender) || !fromApp(event)) throw new Error('Denied');
+    // Changes a reload would lose, whether or not they are in a document that is shown.
+    if (anyUnsaved() || [...windows.values()].some((w) => w.holdsOnlyCopy)) return false;
+    reloadAll();
+    return true;
   });
 
   // The endpoint file is shared with the person's running app, so a smoke run keeps its own.
@@ -558,6 +639,16 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     quitting = true;
   });
 
+  // Print to redcolumn (the print dialog's PDF menu), for the installed Mac app only.
+  const printApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : pdfServiceApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
+  const writePdfService = () => {
+    if (!printApp) return;
+    const services = path.join(app.getPath('home'), 'Library', 'PDF Services');
+    const printed = path.join(app.getPath('documents'), 'redcolumn', 'Printed');
+    void installPdfService(services, printApp, printed).catch((err) => console.warn('PDF Services:', err));
+  };
+  writePdfService();
+
   // The hot folder (Documents/redcolumn/Hot Folder): watched when the person has made it, as a real
   // folder (not a link). Files saved there (by Microsoft Print to PDF, a plotter driver or a scanner) open here.
   const hotDir = path.join(app.getPath('documents'), 'redcolumn', 'Hot Folder');
@@ -586,10 +677,15 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     const timing = checkHotFolderTiming(value);
     if (timing) hot?.configure(timing);
   });
+  // Finder Quick Actions (Combine, Convert, Open in redcolumn) for the installed Mac app, written in
+  // the interface language once the page has sent its translations (it does so at every start).
+  const finderApp = smoke || process.env.RECOLUMN_E2E === '1' ? null : quickActionsApp({ platform: process.platform, packaged: app.isPackaged, execPath: process.execPath });
   // The page's translations of the text the main process shows (dialog titles and the like).
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
-    setStrings(strings);
+    if (!setStrings(strings)) return;
+    writePdfService();
+    if (finderApp) void refreshQuickActions(app.getPath('home'), finderApp, t).catch((err) => console.warn('Finder Quick Actions:', err));
   });
   // Unsaved changes: the page says whether it has any; closing the window then asks the page first.
   ipcMain.on('window:unsaved', (event, on) => {
@@ -598,6 +694,11 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     state.unsaved = on === true;
   });
   // The page's theme: the title-bar buttons are drawn over it, so their symbols must contrast.
+  ipcMain.on('window:only-copy', (event, on) => {
+    const state = windows.get(event.sender);
+    if (!state || !fromApp(event)) return;
+    state.holdsOnlyCopy = on === true;
+  });
   ipcMain.on('window:theme-symbols', (event, color) => {
     const state = windows.get(event.sender);
     if (!state || !fromApp(event)) return;
@@ -640,6 +741,16 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   app.on('web-contents-created', (_event, contents) => harden(contents));
   createWindow();
   appStarted = true;
+  // Invite links, the one the app was started with included. The window asks what to show as it loads.
+  joinLinks.listen((result) => {
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+    const owner = joinPages!.opened(result, mainWindow!.webContents);
+    const win = [...windows.values()].find((w) => w.win.webContents === owner)?.win;
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
   // open-file from here on (Finder Open With on a running app): to the front window, or a new one if all were closed.
   openFiles.start((filePath) => {
     if (isOfficeFile(filePath)) void openOfficeFiles([filePath]);
@@ -701,7 +812,7 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   mainWindow = win;
   // Each window has its own queue; files opened from outside go to the one in front.
   const queue = new LaunchQueue(allowlist);
-  const state: WindowState = { win, unsaved: false, confirmed: false, launches: queue };
+  const state: WindowState = { win, unsaved: false, holdsOnlyCopy: false, confirmed: false, launches: queue };
   const contents = win.webContents;
   windows.set(contents, state);
   queue.attach(win);
@@ -752,7 +863,7 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   let hung = false;
   win.on('unresponsive', () => (hung = true));
   win.on('responsive', () => (hung = false));
-  win.webContents.on('render-process-gone', () => (state.unsaved = false));
+  win.webContents.on('render-process-gone', () => (state.unsaved = state.holdsOnlyCopy = false));
   win.on('close', (event) => {
     if (!background && shown && windowStateStore) {
       const next = win.isMinimized() ? undefined : captureBounds() ?? undefined;
@@ -764,6 +875,7 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   });
   win.on('closed', () => {
     windows.delete(contents);
+    joinPages?.closed(contents);
     if (mainWindow === win) mainWindow = [...windows.values()].find((w) => !w.win.isDestroyed())?.win ?? null;
   });
   if (isDev()) void win.loadURL(DEV_ORIGIN);
@@ -792,11 +904,11 @@ function smokeTest(win: BrowserWindow) {
         poll();
       })`)
       .then((info: { rendered: boolean }) => {
-        console.log(JSON.stringify({ ...info, errors }));
+        console.log(JSON.stringify({ ...info, errors: errors.map(redactJoinLinks) }));
         app.exit(info.rendered && !errors.length ? 0 : 1);
       })
       .catch((err) => {
-        console.error(err);
+        console.error(redactJoinLinks(String(err instanceof Error ? err.stack : err)));
         app.exit(1);
       });
   });

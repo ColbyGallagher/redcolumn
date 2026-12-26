@@ -1,4 +1,4 @@
-import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
+import { getJson, responseError, type FetchLike } from './documentsApi.ts';
 
 export type UserNotificationKind =
   | 'item_submitted'
@@ -29,7 +29,7 @@ export interface NotificationsResponse {
 
 export async function listNotifications(
   options: { unreadOnly?: boolean; limit?: number } = {},
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<NotificationsResponse> {
   const params = new URLSearchParams();
   if (options.unreadOnly) params.set('unreadOnly', 'true');
@@ -47,7 +47,7 @@ export async function listNotifications(
 
 export async function markNotificationRead(
   notificationId: string,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<void> {
   const res = await fetchImpl(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
     method: 'POST',
@@ -58,7 +58,7 @@ export async function markNotificationRead(
   if (!res.ok) throw await responseError(res);
 }
 
-export async function markAllNotificationsRead(fetchImpl: FetchLike = defaultFetch): Promise<void> {
+export async function markAllNotificationsRead(fetchImpl: FetchLike): Promise<void> {
   const res = await fetchImpl('/api/notifications/read-all', {
     method: 'POST',
     credentials: 'same-origin',

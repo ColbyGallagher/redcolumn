@@ -141,4 +141,35 @@ test.describe('font picker', () => {
     });
     await expect(app.page.getByText('This document uses fonts not installed here: Nonexistent Face 9000.')).toBeVisible({ timeout: 10_000 });
   });
+
+  test('a large installed font list only mounts visible rows and supports keyboard End and filtering', async ({ app }) => {
+    await selectedTextBox(app);
+    await app.page.evaluate(() => {
+      const fonts = Array.from({ length: 500 }, (_, i) => {
+        const name = `E2E Face ${String(i).padStart(4, '0')}`;
+        return { family: name, style: 'Regular', postscriptName: `E2EFace${i}-Regular`, blob: async () => new Blob([new Uint8Array(64)]) };
+      });
+      (window as unknown as { queryLocalFonts: () => Promise<unknown[]> }).queryLocalFonts = async () => fonts;
+    });
+    await openPicker(app);
+    await app.page.getByRole('button', { name: 'Show installed fonts…' }).click();
+    await expect(options(app).filter({ hasText: 'E2E Face 0000' })).toHaveCount(1);
+    // Only the visible window + overscan should be mounted, never all 504 entries.
+    const mountedCount = await options(app).count();
+    expect(mountedCount).toBeLessThan(40);
+
+    // Pressing End jumps to the last font (even though it was not mounted yet) and Enter selects it.
+    await app.page.keyboard.press('End');
+    await expect(options(app).filter({ hasText: 'E2E Face 0499' })).toHaveCount(1);
+    await app.page.keyboard.press('Enter');
+    expect(await textMarkup(app)).toBe('E2E Face 0499');
+
+    // Reopening and filtering finds a font from anywhere in the list.
+    await openPicker(app);
+    await app.page.getByLabel('Filter fonts').fill('0321');
+    await expect(options(app)).toHaveText(['E2E Face 0321']);
+    await app.page.keyboard.press('Enter');
+    expect(await textMarkup(app)).toBe('E2E Face 0321');
+    expect(app.errors).toEqual([]);
+  });
 });

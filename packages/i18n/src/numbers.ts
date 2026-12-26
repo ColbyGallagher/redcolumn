@@ -111,6 +111,21 @@ function patternsFor(locale: string) {
 }
 
 /**
+ * Drops digit-group marks from properly grouped numbers in `text` (`1,250.5` → `1250.5` in
+ * English, `1.250,5` → `1250,5` in German, `1 250,5` → `1250,5` in French, `12,34,567` →
+ * `1234567` in Indian English) while keeping the locale's decimal mark and everything else intact.
+ */
+export function stripNumberGrouping(text: string, locale = current): string {
+  const { grouped, mark } = patternsFor(locale);
+  return text.replace(grouped, (m) => {
+    // Every group three digits, or Indian twos before a last three.
+    const lens = m.split(mark).slice(1).map((d) => d.length);
+    const ok = lens.at(-1) === 3 && (lens.every((n) => n === 3) || lens.slice(0, -1).every((n) => n === 2));
+    return ok ? m.replace(mark, '') : m;
+  });
+}
+
+/**
  * Rewrites the numbers in typed text into JavaScript's format (`.` decimal, no digit groups),
  * leaving everything else alone, so a parser for `1.5 m` or `25'-6 1/2"` also reads `1,5 m` and
  * `1.250,5 m` in a decimal-comma locale.
@@ -121,15 +136,9 @@ function patternsFor(locale: string) {
  *   in a digit group stays a decimal point, so `1.5` and `0.250` typed the English way still work.
  */
 export function normalizeNumberText(text: string, locale = current): string {
-  const { grouped, mark, decimal } = patternsFor(locale);
-  let t = text.replace(grouped, (m) => {
-    // Every group three digits, or Indian twos before a last three.
-    const lens = m.split(mark).slice(1).map((d) => d.length);
-    const ok = lens.at(-1) === 3 && (lens.every((n) => n === 3) || lens.slice(0, -1).every((n) => n === 2));
-    return ok ? m.replace(mark, '') : m;
-  });
-  if (decimal) t = t.replace(decimal, '.');
-  return t;
+  const { decimal } = patternsFor(locale);
+  const t = stripNumberGrouping(text, locale);
+  return decimal ? t.replace(decimal, '.') : t;
 }
 
 /** A number typed in the number locale (`1,5` in German, `1.5` or `1,250.5` in English), or null. */

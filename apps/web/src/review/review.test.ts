@@ -195,6 +195,38 @@ test('closing loses changes only when something is unsent and is not saved on th
   await ada.doc.destroy();
 });
 
+test('a device that stops taking saves leaves the window holding the only copy, until it takes one again', async () => {
+  let broken = false;
+  class Full extends MemorySyncPersistence {
+    override save(...args: Parameters<MemorySyncPersistence['save']>): Promise<void> {
+      return broken ? Promise.reject(new Error('quota exceeded')) : super.save(...args);
+    }
+  }
+  const server = new FakeSyncServer();
+  const inner = await SyncDocument.open({
+    key: 'https://server.example|ada|doc-1:revision-1', streamId: 'doc-1', projectStreamId: 'project-1', scopeId: 'scope-1', revisionId: 'revision-1',
+    pages: ['page-1'], actor: { userId: 'ada', partyId: null, groupId: null }, persistence: new Full(),
+    transport: server.createTransport({ userId: 'ada', partyId: null, groupId: null }),
+  });
+  const info = { projectId: 'project-1', documentId: 'doc-1', projectName: 'Wharf Pavilion', documentTitle: 'S-101.pdf', documentNumber: 'S-101', revisionLabel: '1', userId: 'ada', userName: 'Ada Admin', role: 'reviewer' as const, statuses: STATUSES, rules: RULES.reviewer };
+  const doc = new ReviewDocument(inner, quietTransport, info, new Map());
+  doc.keptOnDevice = true;
+  let told = 0;
+  doc.sync.subscribe(() => told++);
+  broken = true;
+  doc.add(rectangle('first', 'ada'));
+  await assert.rejects(inner.whenPersisted());
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(doc.holdsOnlyCopy, true);
+  assert.ok(told > 0, 'whoever watches is told');
+  broken = false;
+  doc.add(rectangle('second', 'ada'));
+  await inner.whenPersisted();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(doc.holdsOnlyCopy, false);
+  await doc.destroy();
+});
+
 test('two documents held for one revision are both kept', async () => {
   const server = new FakeSyncServer();
   const first = await withUnsent(server);

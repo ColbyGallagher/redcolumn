@@ -8,7 +8,7 @@ import type { ColumnSet } from './columns';
 import type { Estimating } from './estimating';
 import type { Markup, Point, Reply } from './model';
 import type { PagePlan } from './pages';
-import type { Portal } from './portals';
+import type { Portal, PortalPeerChange } from './portals';
 import type { ImportedExtras, LinkStatus, PageClip, StoredLink, StoredManualStitch, StoredStitchGroup } from './store';
 import type { Viewport } from './viewports';
 
@@ -58,7 +58,7 @@ export interface DocumentSetup {
   /** The scale at a point: its viewport's, else the page's. */
   scaleAt(pageIndex: number, p: Point): Scale;
   /** The scale a markup is measured at: its viewport's, else its page's. */
-  scaleOf(m: Pick<Markup, 'points' | 'pageIndex'>): Scale;
+  scaleOf(m: Pick<Markup, 'points' | 'pageIndex' | 'measureScale'>): Scale;
   hasScale(pageIndex: number): boolean;
   /** Whether a point has a real scale: a calibrated viewport's, else its page's. */
   isScaledAt(pageIndex: number, p: Point): boolean;
@@ -165,9 +165,19 @@ export interface ReplyFacet {
 export interface PortalFacet {
   portals(): Portal[];
   /** Adds a portal, or replaces the one with its id. Says what linking or unlinking pages did. */
-  setPortal(portal: Portal): { copied: number; adopted: number; unlinked: number };
+  setPortal(portal: Portal): { copied: number; adopted: number; unlinked: number; moved?: number };
   removePortal(id: string): void;
   breakPortalLinks(ids: Iterable<string>): void;
+}
+
+/** Portals that follow sheets drawn elsewhere on the page, or in other documents. */
+export interface PortalAlignFacet {
+  /** Portals across documents: what local edits did to items mirrored into another document. */
+  onPortalPeerChanges(listener: (changes: PortalPeerChange[]) => void): () => void;
+  /** Copies follow changes made in another open document a portal links. */
+  applyPortalPeerChanges(changes: readonly PortalPeerChange[]): void;
+  /** A linked page's drawing moved (Slip Sheet): the portal's alignment and its copies there follow. */
+  realignPortalPages(transforms: ReadonlyMap<number, { scale: number; dx: number; dy: number }>): void;
 }
 
 /** Links between sheets, the bookmark tree and Places, and the drawing standard sheets are read with. */

@@ -12,7 +12,7 @@ export interface HistoryPanelProps {
   /** The markup in front of the person, when there is one: its history can be shown alone. */
   markupId: string | null;
   /** Authenticated server fetch (required in desktop mode where the page origin is `app://redcolumn`). */
-  fetchImpl?: FetchLike;
+  fetchImpl: FetchLike;
 }
 
 const time = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });

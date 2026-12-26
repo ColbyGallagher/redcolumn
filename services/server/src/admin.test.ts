@@ -423,10 +423,105 @@ describe('deploy bundle sanity checks', () => {
     assert.doesNotMatch(backupSh, /\$\$/);
     assert.match(restoreSh, /redcolumn-admin restore/);
     assert.match(restoreSh, /redcolumn-admin verify/);
+    // Apps must not go on from a position the server gave them before the restore.
+    assert.match(restoreSh, /redcolumn-admin restore --from[^]* restart server [^]*redcolumn-admin verify\r?\n/);
     assert.match(restoreSh, /mktemp -d/);
     assert.match(restoreSh, /tar -xf - -C/);
     assert.doesNotMatch(restoreSh, /\$\$/);
   });
+});
+
+// --- restore.sh, run with a stand-in for docker ------------------------------------------------
+
+/** Every docker call the script makes, answered from the environment and noted in $CALLS. */
+const STAND_IN_DOCKER = `
+docker() {
+  case "$*" in
+    *" mktemp "*) echo /stand-in ;;
+    *" tar "*) cat >/dev/null ;;
+    *" redcolumn-admin restore "*) echo restore >>"$CALLS"; return "$RESTORE_EXIT" ;;
+    *" restart server") echo restart >>"$CALLS"; return "$RESTART_EXIT" ;;
+    *" up "*) local line="$*"; echo "\${line#*compose.yaml }" >>"$CALLS"; return "$WAIT_EXIT" ;;
+    *" redcolumn-admin verify") echo verify >>"$CALLS" ;;
+  esac
+}
+export -f docker
+exec bash "$1" backup --yes
+`;
+
+const hasBash = await execFileAsync('bash', ['-c', 'exit 0']).then(
+  () => true,
+  () => false,
+);
+
+describe('restore.sh', { skip: hasBash ? false : 'bash is not installed' }, () => {
+  let dir = '';
+  before(async () => {
+    dir = await makeTempDir('redcolumn-restore-sh-');
+    await mkdir(join(dir, 'backup'));
+    await writeFile(join(dir, 'backup', 'manifest.json'), '{}');
+    await writeFile(join(dir, 'backup', 'database.dump'), '');
+    // A Windows checkout ends lines with CRLF, which bash does not read.
+    const script = await readFile(join(DEPLOY_DIR, 'restore.sh'), 'utf8');
+    await writeFile(join(dir, 'restore.sh'), script.replaceAll('\r\n', '\n'));
+    await writeFile(join(dir, 'stand-in.sh'), STAND_IN_DOCKER);
+  });
+  after(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function restore(exits: { restore?: number; restart?: number; wait?: number } = {}) {
+    await writeFile(join(dir, 'calls'), '');
+    const env = {
+      ...process.env,
+      CALLS: 'calls',
+      RESTORE_EXIT: String(exits.restore ?? 0),
+      RESTART_EXIT: String(exits.restart ?? 0),
+      WAIT_EXIT: String(exits.wait ?? 0),
+    };
+    const run = await execFileAsync('bash', ['stand-in.sh', './restore.sh'], { cwd: dir, env }).then(
+      (done) => ({ code: 0, stderr: done.stderr }),
+      (err: { code: number; stderr: string }) => ({ code: err.code, stderr: err.stderr }),
+    );
+    const calls = (await readFile(join(dir, 'calls'), 'utf8')).split('\n').filter(Boolean);
+    return { ...run, calls };
+  }
+
+  // Waits for the health check without making the container again from a changed configuration.
+  const WAIT = 'up -d --no-deps --no-recreate --wait server';
+
+  it('restarts the server and waits for it to be healthy before verifying', async () => {
+    const run = await restore();
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(run.calls, ['restore', 'restart', WAIT, 'verify']);
+  });
+
+  it('restarts after a failed restore, and ends with the status of the restore', async () => {
+    const run = await restore({ restore: 3 });
+    assert.equal(run.code, 3);
+    assert.match(run.stderr, /the restore failed/);
+    assert.doesNotMatch(run.stderr, /did not restart/);
+    assert.deepEqual(run.calls, ['restore', 'restart', WAIT]);
+  });
+
+  it('reports both when the restore and the restart fail', async () => {
+    const run = await restore({ restore: 3, restart: 4 });
+    assert.equal(run.code, 3);
+    assert.match(run.stderr, /the restore failed/);
+    assert.match(run.stderr, /also did not restart/);
+    assert.doesNotMatch(run.stderr, /database was restored/);
+    assert.deepEqual(run.calls, ['restore', 'restart']);
+  });
+
+  for (const [what, exits] of [['restart', { restart: 4 }], ['health check', { wait: 4 }]] as const) {
+    it(`says what to do when only the ${what} fails`, async () => {
+      const run = await restore(exits);
+      assert.equal(run.code, 4);
+      assert.doesNotMatch(run.stderr, /the restore failed/);
+      assert.match(run.stderr, /database was restored[^]*did not restart[^]*redcolumn-admin verify/);
+      assert.ok(!run.calls.includes('verify'));
+    });
+  }
 });
 
 // --- Postgres 17 integration tests -------------------------------------------------------------
