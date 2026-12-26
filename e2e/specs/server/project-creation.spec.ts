@@ -34,7 +34,7 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 test('without the right to create projects, none is offered and the empty list says whom to ask', async ({ page }) => {
   await signIn(page, () => ({ projects: [], sessions: [], canCreateProjects: false, serverAdminName: 'Ada Example' }));
-  const ask = 'Ask Ada Example or a server admin to create a project or invite you to one.';
+  const ask = "Ask a project's Admin to invite you, or ask Ada Example or a server admin to create a project.";
   await expect(view(page).getByText(ask)).toBeVisible();
   await expect(panel(page).getByText(ask)).toBeVisible();
   await expect(page.getByRole('button', { name: 'New project' })).toHaveCount(0);
@@ -43,7 +43,7 @@ test('without the right to create projects, none is offered and the empty list s
 
 test('a server that names no admin still says whom to ask', async ({ page }) => {
   await signIn(page, () => ({ projects: [], sessions: [], canCreateProjects: false }));
-  await expect(view(page).getByText('Ask a server admin to create a project or invite you to one.')).toBeVisible();
+  await expect(view(page).getByText("Ask a project's Admin to invite you, or ask a server admin to create a project.")).toBeVisible();
 });
 
 test('an older server, which does not say, offers projects to everyone', async ({ page }) => {

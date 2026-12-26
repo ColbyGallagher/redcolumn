@@ -17,8 +17,8 @@ export function mayCreateProjects(list: ServerSessionsResponse | null): boolean 
 /** For somebody with no project who may not create one: whom to ask. */
 export function askForProject(list: ServerSessionsResponse): string {
   return list.serverAdminName
-    ? msg('Ask {name} or a server admin to create a project or invite you to one.', { name: list.serverAdminName })
-    : msg('Ask a server admin to create a project or invite you to one.');
+    ? msg("Ask a project's Admin to invite you, or ask {name} or a server admin to create a project.", { name: list.serverAdminName })
+    : msg("Ask a project's Admin to invite you, or ask a server admin to create a project.");
 }
 
 export function sessionStateLabel(state: ServerSessionSummary['state']): string {

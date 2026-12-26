@@ -29046,11 +29046,11 @@ msgid "A PDF is still being sent. It stops, and can be resumed if {name} signs i
 msgstr "Um PDF ainda está a ser enviado. Pára, e pode ser retomado se {name} iniciar sessão aqui novamente antes de esta página ser recarregada."
 
 #: apps/web/src/review/serverText.ts
-msgid "Ask a server admin to create a project or invite you to one."
+msgid "Ask a project's Admin to invite you, or ask a server admin to create a project."
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
-msgid "Ask {name} or a server admin to create a project or invite you to one."
+msgid "Ask a project's Admin to invite you, or ask {name} or a server admin to create a project."
 msgstr ""
 
 #: apps/web/src/review/serverText.ts

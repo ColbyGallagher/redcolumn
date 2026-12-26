@@ -21,8 +21,8 @@ describe('offering to create a project', () => {
   it('names the server admin to ask when the server does', () => {
     assert.equal(
       askForProject({ ...list, canCreateProjects: false, serverAdminName: 'Ada Example' }),
-      'Ask Ada Example or a server admin to create a project or invite you to one.',
+      "Ask a project's Admin to invite you, or ask Ada Example or a server admin to create a project.",
     );
-    assert.equal(askForProject({ ...list, canCreateProjects: false }), 'Ask a server admin to create a project or invite you to one.');
+    assert.equal(askForProject({ ...list, canCreateProjects: false }), "Ask a project's Admin to invite you, or ask a server admin to create a project.");
   });
 });
