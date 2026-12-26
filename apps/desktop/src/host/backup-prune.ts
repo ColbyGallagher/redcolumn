@@ -153,7 +153,7 @@ async function isOurs(repo: BackupRepo, name: string, path: string): Promise<boo
   return false;
 }
 
-async function removeUnused(repo: BackupRepo, used: ReadonlyMap<string, number>, before: number): Promise<number> {
+async function removeUnused(repo: BackupRepo, used: ReadonlyMap<string, number>, before: number, keep: ReadonlySet<string>): Promise<number> {
   const root = join(repo.dir, OBJECTS);
   const list = async (path: string) => {
     const info = await lstatOrNull(repo.io, path);
@@ -167,7 +167,7 @@ async function removeUnused(repo: BackupRepo, used: ReadonlyMap<string, number>,
     const names = await list(folder);
     await removeTemporary(repo, folder, names, before);
     for (const name of names) {
-      if (!/^[0-9a-f]{64}$/.test(name) || !name.startsWith(shard) || used.has(name)) continue;
+      if (!/^[0-9a-f]{64}$/.test(name) || !name.startsWith(shard) || used.has(name) || keep.has(name)) continue;
       const path = join(objectFolder(repo, name), name);
       const info = await lstatOrNull(repo.io, path);
       // A new one may belong to a backup that another computer is making.
@@ -309,7 +309,9 @@ export function pruneBackups(repo: BackupRepo, options: PruneOptions): Promise<P
     if (!result.objectsKept) {
       // It must still be this repository that objects are taken from.
       await checkRepo(repo);
-      result.objectsRemoved = await removeUnused(repo, uses, before);
+      // The object of a lost file stays also with no backup left that names it.
+      const keep = new Set([...(options.protect ?? [])].map((sha256) => repo.keys.objectName(Buffer.from(sha256, 'hex'))));
+      result.objectsRemoved = await removeUnused(repo, uses, before, keep);
       await removeTemporary(repo, folder, entries, before);
       await removeTemporary(repo, repo.dir, await repo.io.readdir(repo.dir).catch((err) => Promise.reject(toBackupError(err))), before);
     }

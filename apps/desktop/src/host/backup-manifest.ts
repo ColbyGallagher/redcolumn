@@ -103,7 +103,7 @@ function entry(raw: unknown, path: string): ManifestFile {
  * were lost before it was made: they are checked as the rest are, and are not among these.
  */
 export function manifestFiles(text: string): ManifestFile[] {
-  let raw: { version?: unknown; database?: { file?: unknown }; blobs?: unknown; lost?: unknown };
+  let raw: { version?: unknown; database?: { file?: unknown }; blobs?: unknown; lost?: unknown; unreadable?: unknown };
   try {
     raw = JSON.parse(text) ?? {};
   } catch {
@@ -113,22 +113,28 @@ export function manifestFiles(text: string): ManifestFile[] {
   if ((raw.version !== 1 && raw.version !== LOST_VERSION) || raw.database?.file !== DUMP_FILE || !Array.isArray(raw.blobs)) {
     throw new BackupError('source_invalid');
   }
-  const lost: unknown = raw.version === LOST_VERSION ? raw.lost : [];
-  if (!Array.isArray(lost) || (raw.version === LOST_VERSION && lost.length === 0)) throw new BackupError('source_invalid');
-  if (raw.blobs.length + lost.length >= MANIFEST_MAX_FILES) throw new BackupError('too_large');
+  const v2 = raw.version === LOST_VERSION;
+  const lost: unknown = (v2 && raw.lost) || [];
+  const unreadable: unknown = (v2 && raw.unreadable) || [];
+  if (!Array.isArray(lost) || !Array.isArray(unreadable) || (v2 && lost.length + unreadable.length === 0)) {
+    throw new BackupError('source_invalid');
+  }
+  const leftOut: unknown[] = [...lost, ...unreadable];
+  if (raw.blobs.length + leftOut.length >= MANIFEST_MAX_FILES) throw new BackupError('too_large');
 
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
   const blobEntry = (blob: unknown) => {
     const path = (blob as { path?: unknown } | null)?.path;
     if (typeof path !== 'string' || !isSafePath(path)) throw new BackupError('source_invalid');
     // Windows and macOS do not tell these apart.
     const folded = path.normalize('NFC').toUpperCase();
-    if (seen.has(folded)) throw new BackupError('source_invalid');
-    seen.add(folded);
+    const other = seen.get(folded);
+    if (other !== undefined) throw new BackupError('source_invalid', 'backup', [other, path]);
+    seen.set(folded, path);
     return entry(blob, `${BLOBS}/${path}`);
   };
   const files = [entry(raw.database, DUMP_FILE), ...raw.blobs.map(blobEntry)];
-  const gone = lost.map(blobEntry);
+  const gone = leftOut.map(blobEntry);
 
   const sizes = new Map<string, number>();
   for (const file of [...files, ...gone]) {
@@ -141,10 +147,23 @@ export function manifestFiles(text: string): ManifestFile[] {
   return files;
 }
 
-/** A manifest with the files of this content taken from its blobs and named as lost. */
-export function withLost(text: string, lost: ReadonlySet<string>): string {
+/** Why a backup is made without a file: there is no good copy of it, or one that cannot be read now. */
+export type LeftOutReason = 'missing' | 'unreadable';
+
+/** A manifest with the files of this content taken from its blobs and named as left out, in `lost` or `unreadable`. */
+export function withLeftOut(text: string, leftOut: ReadonlyMap<string, LeftOutReason>): string {
   const manifest = JSON.parse(text) as { blobs: { sha256: string }[] };
-  const blobs = manifest.blobs.filter((blob) => !lost.has(blob.sha256));
-  const gone = manifest.blobs.filter((blob) => lost.has(blob.sha256));
-  return `${JSON.stringify({ ...manifest, version: LOST_VERSION, blobs, lost: gone }, null, 2)}\n`;
+  const blobs = manifest.blobs.filter((blob) => !leftOut.has(blob.sha256));
+  const named = (reason: LeftOutReason) => {
+    const list = manifest.blobs.filter((blob) => leftOut.get(blob.sha256) === reason);
+    return list.length > 0 ? list : undefined;
+  };
+  return `${JSON.stringify({ ...manifest, version: LOST_VERSION, blobs, lost: named('missing'), unreadable: named('unreadable') }, null, 2)}\n`;
+}
+
+/** How many files a manifest that has been checked names as left out, each only where there are any. */
+export function leftOutCounts(text: string): { missingFiles?: number; unreadableFiles?: number } {
+  const { version, lost, unreadable } = JSON.parse(text) as { version: number; lost?: unknown[]; unreadable?: unknown[] };
+  if (version !== LOST_VERSION) return {};
+  return { ...(lost?.length && { missingFiles: lost.length }), ...(unreadable?.length && { unreadableFiles: unreadable.length }) };
 }

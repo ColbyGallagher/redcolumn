@@ -12,6 +12,7 @@ import { BackupError, type BackupErrorCode } from './backup-error';
 import { sealedSize } from './backup-format';
 import { lstatOrNull, readSealed, toBackupError } from './backup-io';
 import {
+  leftOutCounts,
   LOST_VERSION,
   BACKUP_KINDS, isSnapshotName, MANIFEST_FILE, manifestFiles, PART_BYTES, partsOf, SNAPSHOT_MAX_BYTES, SNAPSHOT_NAME, snapshotTime,
   type ManifestFile, type Part, type Snapshot,
@@ -125,6 +126,9 @@ export interface BackupInfo {
   kind: Snapshot['kind'] | null;
   /** 'ok', or why it cannot be restored. 'ok' does not mean the content has been read: verify does that. */
   status: 'ok' | 'incomplete' | BackupErrorCode;
+  /** Files it was made without, which a restore cannot bring back. Absent when it has them all. */
+  missingFiles?: number;
+  unreadableFiles?: number;
 }
 
 /** Its own function, so that nothing of one snapshot is held while the next is read. */
@@ -133,12 +137,13 @@ async function statusOf(
   name: string,
   seen: Map<string, number>,
   damaged: ReadonlySet<string>,
-): Promise<Pick<BackupInfo, 'kind' | 'status'>> {
+): Promise<Omit<BackupInfo, 'name' | 'createdAt'>> {
   try {
     const { snapshot } = await readSnapshot(repo, name);
     let bad = false;
     for (const { object } of partsOf(snapshot)) bad ||= damaged.has(object);
-    return { kind: snapshot.kind, status: !bad && (await hasAllObjects(repo, snapshot, seen)) ? 'ok' : 'incomplete' };
+    const status = !bad && (await hasAllObjects(repo, snapshot, seen)) ? 'ok' : 'incomplete';
+    return { kind: snapshot.kind, status, ...leftOutCounts(snapshot.manifest) };
   } catch (err) {
     return { kind: null, status: await fileProblem(repo, err) };
   }

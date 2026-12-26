@@ -10,16 +10,16 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { Dump } from './backup-dump';
 import { BackupError } from './backup-error';
 import { parseRepoFile, unwrapBackupKey } from './backup-format';
-import { defaultIo, lstatOrNull, retrying, type BackupIo } from './backup-io';
+import { defaultIo, lstatOrNull, type BackupIo } from './backup-io';
 import {
-  DUMP_FILE, isSnapshotName, manifestFiles, MANIFEST_FILE, PART_BYTES, type BackupKind, type ManifestFile, type Part,
+  DUMP_FILE, isSnapshotName, manifestFiles, MANIFEST_FILE, PART_BYTES, type BackupKind, type LeftOutReason, type ManifestFile, type Part,
 } from './backup-manifest';
 import { DEFAULT_RETENTION, neededObjects, pruneBackups, removeLeftovers, removeSnapshot } from './backup-prune';
 import {
   fileProblem, isWithin, listBackups, readFileParts, readSnapshot, restoreBackup, snapshotEntries, verifyBackups,
   type BackupInfo, type VerifyResult,
 } from './backup-read';
-import { explainReason, reasonOf, RunnerError, type Reason, type ReasonCode } from './backup-reason';
+import { explainReason, reasonOf, RunnerError, type Reason } from './backup-reason';
 import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, openWithRecoveryKey, REPO_FILE, type BackupRepo } from './backup-repo';
 import { verifyShare } from './backup-rotate';
 import { emptyState, isFileUses, reconcile, stateStore, type BackupState, type FileUse, type LeftOutFile, type StateStore } from './backup-state';
@@ -134,6 +134,8 @@ export interface NewStoreRequest extends RestoreSource {
   backupKey: Buffer;
   /** The record of backups of the restored host, which is not yet the one in use. */
   stateFile: string;
+  /** Files the restored data lacks. */
+  leftOut?: LeftOutFile[];
 }
 
 export type Step = 'preparing' | 'dumping' | 'encrypting' | 'cleaning' | 'checking';
@@ -199,7 +201,8 @@ export const statusOfState = (state: BackupState, folderProblem: Reason | null =
   damaged: without(state.damaged, state.unneeded).length,
   badFiles: state.badFiles,
   lostFiles: state.lostFiles,
-  leftOut: state.leftOut,
+  // What was said yes to is the record's own affair.
+  leftOut: state.leftOut.map(({ acceptedAs: _, ...file }) => file),
   unreadableFiles: state.unreadableFiles,
   folderProblem,
   unknown: state.unknown,
@@ -262,9 +265,16 @@ export function wantedFiles(bad: BadFile[], manifest: ManifestFile[]): Map<strin
 }
 
 /** Errors of a file on disk that say it is there and may be read later. */
-const HELD = new Set(['EACCES', 'EPERM', 'EBUSY']);
+const HELD = new Set(['EACCES', 'EPERM', 'EBUSY', 'UNKNOWN']);
 /** Errors that say it is not there, or that the disk cannot give its bytes back. */
-const GONE = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'EIO', 'UNKNOWN']);
+const GONE = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'EIO']);
+/** The longest wait before a last look at files that are held: about 3 seconds in all, however many. */
+const LAST_WAIT_MS = 1600;
+
+const sameUse = (a: FileUse, b: FileUse) => a.project === b.project && a.document === b.document;
+/** Whether what a person said yes to still says all there is. */
+const covers = (yes: LeftOutFile['acceptedAs'], reason: LeftOutReason, uses: FileUse[]) =>
+  !!yes && (reason === 'unreadable' || yes.reason === 'missing') && uses.every((use) => yes.uses.some((old) => sameUse(old, use)));
 
 /** A copy that is wrong or not there. Any other failure says nothing of whether there is one. */
 const NO_COPY = new Set(['damaged', 'missing', 'newer_version']);
@@ -493,7 +503,7 @@ export class BackupRunner {
    * The store a restored host writes to (plan 7.3): a new one, never the one it came from, which the
    * old computer may still be writing to. Its record goes where the restored host will look for it.
    */
-  newStore({ folder, store, recoveryKey, backupKey, stateFile }: NewStoreRequest): Promise<{ folder: string }> {
+  newStore({ folder, store, recoveryKey, backupKey, stateFile, leftOut = [] }: NewStoreRequest): Promise<{ folder: string }> {
     return this.exclusive(
       () =>
         this.fromFolder(folder, async () => {
@@ -501,7 +511,9 @@ export class BackupRunner {
           await this.refuseDataFolder(parent);
           const repo = await createRepository({ parent, recoveryKey, backupKey, io: this.io, writer: this.writer });
           const createdAt = this.now().toISOString();
-          await stateStore(stateFile).save({ ...emptyState(), repo: { dir: repo.dir, repoFile: repo.repoFile, createdAt } });
+          // What the restored data is known to lack, so that it is said before the first backup of it.
+          const filled = { leftOut, lostFiles: leftOut.length, badFiles: leftOut.length };
+          await stateStore(stateFile).save({ ...emptyState(), repo: { dir: repo.dir, repoFile: repo.repoFile, createdAt }, ...filled });
           return { folder: repo.dir };
         }),
       async () => emptyState(),
@@ -675,16 +687,17 @@ export class BackupRunner {
       dumpedAt.setUTCMilliseconds(0);
       await this.deps.dump({ databaseUrl, pgBinDir, blobDir, outDir: source, listBadFiles: true }, signal);
       onProgress?.({ step: 'encrypting' });
-      const { stored, lost } = await this.copiesOfBadFiles(repo, source, signal);
+      const { stored, leftOut } = await this.copiesOfBadFiles(repo, source, signal);
       // What an update is undone with leaves nothing out that a person has not said to.
-      if (request.kind === 'before-update' && this.state.leftOut.some((file) => !file.accepted)) {
-        throw new RunnerError('files_lost', 'data');
+      const waiting = this.state.leftOut.filter((file) => !file.accepted);
+      if (request.kind === 'before-update' && waiting.length > 0) {
+        throw new RunnerError(waiting.some((file) => file.reason === 'missing') ? 'files_lost' : 'files_unreadable', 'data');
       }
       const options: WriteOptions = {
         source,
         blobsDir: blobDir,
         stored,
-        lost,
+        leftOut,
         settings: request.settings,
         kind: request.kind,
         now: () => new Date(dumpedAt),
@@ -708,32 +721,42 @@ export class BackupRunner {
 
   /**
    * For each stored file the dump found bad, and no good copy of, the parts of a backup in the store that
-   * hold its content and read back good: the new backup is then complete. One with no copy there, and none on
-   * disk, is lost: the new backup names it and is made without it. It is not taken as lost while the store or
-   * the disk cannot be read.
+   * hold its content and read back good: the new backup is then complete. One with no such copy, and none
+   * to be read on the disk, is left out: `missing` when it is known that there is none, and `unreadable` when
+   * the disk or the store holds something that cannot be read now. The backup is made without it and names it.
+   * A store that is away fails the backup.
    */
   private async copiesOfBadFiles(repo: BackupRepo, source: string, signal?: AbortSignal) {
     const stored = new Map<string, Part[]>();
-    const lost = new Set<string>();
+    const leftOut = new Map<string, LeftOutReason>();
     const bad = await badFilesIn(source);
+    const sought = bad.filter((file) => !file.goodCopy);
+    // What is no longer bad is forgotten at once, with any yes given to it: this run may yet fail.
+    const still = new Set(sought.map((file) => file.sha256));
+    await this.save({ leftOut: this.state.leftOut.filter((file) => still.has(file.sha256)) });
     if (bad.length === 0) {
-      await this.save({ badFiles: 0, lostFiles: 0, unreadableFiles: 0, leftOut: [] });
-      return { stored, lost };
+      await this.save({ badFiles: 0, lostFiles: 0, unreadableFiles: 0 });
+      return { stored, leftOut };
     }
     const manifest = manifestFiles(await readFile(join(source, MANIFEST_FILE), 'utf8'));
-    const sought = bad.filter((file) => !file.goodCopy);
     const wanted = wantedFiles(sought, manifest);
     const damaged = new Set<string>();
+    const good = new Set<string>();
     const tried = new Set<string>();
-    let trouble: ReasonCode | undefined;
+    /** Content that something in the store may hold and could not be read. */
+    const unread = new Set<string>();
+    let unreadBackup = false;
     const look = async (file: ManifestFile, parts: Part[]) => {
       // Most backups name the same objects, which are read once.
       const key = `${file.sha256} ${parts.map((part) => part.object).join()}`;
       if (tried.has(key)) return;
       tried.add(key);
+      // fileProblem in here throws for a folder that does not answer.
       const problem = await readsAs(repo, file, parts, damaged, signal);
-      if (problem === null) stored.set(file.sha256, parts);
-      else if (!NO_COPY.has(problem)) trouble ??= problem;
+      if (problem === null) {
+        stored.set(file.sha256, parts);
+        for (const part of parts) good.add(part.object);
+      } else if (!NO_COPY.has(problem)) unread.add(file.sha256);
     };
 
     // The store names a small file's object by its content, whether or not a backup still lists it.
@@ -751,42 +774,68 @@ export class BackupRunner {
           if (!stored.has(sha256) && Object.hasOwn(snapshot.parts, sha256)) await look(file!, snapshot.parts[sha256]!);
         }
       } catch (err) {
-        const code = await fileProblem(repo, err);
-        if (!NO_COPY.has(code)) trouble ??= code;
+        if (!NO_COPY.has(await fileProblem(repo, err))) unreadBackup = true;
       }
     }
-    await this.save({ damaged: union(this.state.damaged, [...damaged]) });
+    await this.save({ damaged: without(union(this.state.damaged, [...damaged]), [...good]) });
 
     const files = sought.filter((file) => !stored.has(file.sha256));
-    for (const sha256 of new Set(files.map((file) => file.sha256))) {
-      const paths = files.filter((file) => file.sha256 === sha256).map((file) => file.path);
-      if (!(await this.onDisk(paths, wanted.get(sha256)!, signal))) lost.add(sha256);
+    const onDisk = await this.onDisk(
+      [...new Set(files.map((file) => file.sha256))].map((sha256) => ({
+        file: wanted.get(sha256)!,
+        paths: files.filter((file) => file.sha256 === sha256).map((file) => file.path),
+      })),
+      signal,
+    );
+    for (const [sha256, found] of onDisk) {
+      leftOut.set(sha256, found === 'held' || unreadBackup || unread.has(sha256) ? 'unreadable' : 'missing');
     }
-    // A copy may be in what could not be read.
-    if (lost.size > 0 && trouble) throw new RunnerError(trouble);
 
-    const accepted = new Set(this.state.leftOut.filter((file) => file.accepted).map((file) => file.sha256));
-    const listed = [...lost].map((sha256): LeftOutFile => {
-      const uses = bad.filter((file) => file.sha256 === sha256).flatMap((file) => file.uses ?? []);
-      const once = new Map(uses.map((use) => [JSON.stringify([use.project, use.document]), use]));
-      return { sha256, reason: 'missing', uses: [...once.values()], accepted: accepted.has(sha256) };
+    const before = new Map(this.state.leftOut.map((file) => [file.sha256, file]));
+    const listed = [...leftOut].map(([sha256, reason]): LeftOutFile => {
+      const all = bad.filter((file) => file.sha256 === sha256).flatMap((file) => file.uses ?? []);
+      const uses = [...new Map(all.map((use) => [JSON.stringify([use.project, use.document]), use])).values()];
+      const acceptedAs = before.get(sha256)?.acceptedAs;
+      return { sha256, reason, uses, accepted: covers(acceptedAs, reason, uses), ...(acceptedAs && { acceptedAs }) };
     });
-    await this.save({ badFiles: bad.length, lostFiles: bad.filter((file) => lost.has(file.sha256)).length, leftOut: listed });
-    return { stored, lost };
+    const paths = (reason: LeftOutReason) => bad.filter((file) => leftOut.get(file.sha256) === reason).length;
+    await this.save({ badFiles: bad.length, lostFiles: paths('missing'), unreadableFiles: paths('unreadable'), leftOut: listed });
+    return { stored, leftOut };
   }
 
   /**
-   * Whether the disk holds this content after all, at one of these paths. Throws where that cannot be told:
-   * the folder of the stored files cannot be listed, or a file is held by another program.
+   * The content the disk does not give: `held` where a file of it is there and cannot be read now, `gone`
+   * otherwise. Content it does give is not listed. Held files are looked at again after a wait, all together.
+   * Throws where nothing can be told: the folder of the stored files cannot be listed, or an error says
+   * nothing of the file.
    */
-  private async onDisk(paths: string[], file: ManifestFile, signal?: AbortSignal): Promise<boolean> {
-    const { blobDir } = this.deps.paths;
-    await this.io.readdir(blobDir).catch(() => Promise.reject(new RunnerError('io_error', 'data')));
+  private async onDisk(sought: { file: ManifestFile; paths: string[] }[], signal?: AbortSignal) {
+    const found = new Map<string, 'held' | 'gone'>();
+    if (sought.length === 0) return found;
+    await this.io.readdir(this.deps.paths.blobDir).catch(() => Promise.reject(new RunnerError('io_error', 'data')));
+    let pending = sought;
+    for (let wait = 50; pending.length > 0; wait *= 2) {
+      const held: typeof sought = [];
+      for (const entry of pending) {
+        const result = await this.lookOnDisk(entry.paths, entry.file, signal);
+        if (result === 'held') held.push(entry);
+        if (result !== 'good') found.set(entry.file.sha256, result);
+        else found.delete(entry.file.sha256);
+      }
+      if (wait > LAST_WAIT_MS) break;
+      if (held.length > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      pending = held;
+    }
+    return found;
+  }
+
+  private async lookOnDisk(paths: string[], file: ManifestFile, signal?: AbortSignal): Promise<'good' | 'held' | 'gone'> {
     const buffer = Buffer.alloc(1024 * 1024);
+    let held = false;
     for (const path of paths) {
       let handle: Awaited<ReturnType<BackupIo['open']>> | undefined;
       try {
-        handle = await retrying(() => this.io.open(join(blobDir, ...path.split('/')), 'r'));
+        handle = await this.io.open(join(this.deps.paths.blobDir, ...path.split('/')), 'r');
         const hash = createHash('sha256');
         let size = 0;
         for (;;) {
@@ -796,16 +845,17 @@ export class BackupRunner {
           hash.update(buffer.subarray(0, bytesRead));
           size += bytesRead;
         }
-        if (size === file.sizeBytes && hash.digest('hex') === file.sha256) return true;
+        if (size === file.sizeBytes && hash.digest('hex') === file.sha256) return 'good';
       } catch (err) {
         if (err instanceof RunnerError) throw err;
         const code = (err as NodeJS.ErrnoException).code ?? '';
-        if (!GONE.has(code)) throw new RunnerError(HELD.has(code) ? 'file_locked' : 'io_error', 'data');
+        if (HELD.has(code)) held = true;
+        else if (!GONE.has(code)) throw new RunnerError('io_error', 'data');
       } finally {
         await handle?.close().catch(() => undefined);
       }
     }
-    return false;
+    return held ? 'held' : 'gone';
   }
 
   /** A backup made before an update is what the update is undone with: all of it is read. */
@@ -911,7 +961,13 @@ export class BackupRunner {
    */
   accept(files: string[]): Promise<BackupStatus> {
     return this.exclusive(async () => {
-      await this.save({ leftOut: this.state.leftOut.map((file) => (files.includes(file.sha256) ? { ...file, accepted: true } : file)) });
+      const leftOut = this.state.leftOut.map((file) =>
+        files.includes(file.sha256) ? { ...file, accepted: true, acceptedAs: { reason: file.reason, uses: file.uses } } : file,
+      );
+      // Why an update was refused is put right: it is not warned about until the next one.
+      const code = this.state.lastError?.code;
+      const settled = (code === 'files_lost' || code === 'files_unreadable') && leftOut.every((file) => file.accepted);
+      await this.save({ leftOut, ...(settled && { lastError: null }) });
       return statusOfState(this.state);
     });
   }

@@ -9,7 +9,7 @@ import { BackupError } from './backup-error';
 import { CHUNK_BYTES, sealedSize } from './backup-format';
 import { ensureFolder, lstatOrNull, readFull, readSealed, retrying, toBackupError, writeNewFile, writeSealed, type BackupIo } from './backup-io';
 import {
-  LOST_VERSION, withLost,
+  LOST_VERSION, withLeftOut, type LeftOutReason,
   BLOBS, limitUsed, MANIFEST_FILE, MANIFEST_MAX_BYTES, manifestFiles, PART_BYTES, SNAPSHOT_MAX_BYTES, stamp,
   type BackupKind, type ManifestFile, type Part, type Snapshot,
 } from './backup-manifest';
@@ -32,8 +32,8 @@ export interface WriteOptions {
    * hold it. The caller has just read them in full.
    */
   stored?: ReadonlyMap<string, readonly Part[]>;
-  /** Files, by SHA-256, that have no good copy anywhere: the backup names them as lost and is made without. */
-  lost?: ReadonlySet<string>;
+  /** Files, by SHA-256, that the backup is made without, and names, with why. */
+  leftOut?: ReadonlyMap<string, LeftOutReason>;
   /**
    * Awaited with the backup's name before its snapshot is written. The host saves it as pending, and at its
    * next start adds it to `known` if the file is there: a crash cannot then leave a backup it does not know.
@@ -217,11 +217,11 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     await repairRepoFile(repo);
 
     let manifest = await readManifest(repo.io, source);
-    const lost = options.lost?.size ? options.lost : null;
-    if (lost) {
+    const leftOut = options.leftOut?.size ? options.leftOut : null;
+    if (leftOut) {
       // Checked first as it is: what is rewritten is what was read.
       manifestFiles(manifest);
-      manifest = withLost(manifest, lost);
+      manifest = withLeftOut(manifest, leftOut);
     }
     const parts: Record<string, Part[]> = {};
     const wanted = new Map<string, PlannedPart & { fileSize: number }>();
@@ -270,7 +270,7 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
 
     const now = options.now?.() ?? new Date();
     now.setUTCMilliseconds(0);
-    const snapshot: Snapshot = { version: lost ? LOST_VERSION : 1, createdAt: now.toISOString(), kind, manifest, parts, settings };
+    const snapshot: Snapshot = { version: leftOut ? LOST_VERSION : 1, createdAt: now.toISOString(), kind, manifest, parts, settings };
     const content = Buffer.from(JSON.stringify(snapshot));
     if (content.length > snapshotMaxBytes) throw new BackupError('too_large');
     const bytesWritten = missing.reduce((sum, part) => sum + sealedSize(part.size), sealedSize(content.length));

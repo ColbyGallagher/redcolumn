@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rename } from 'node:fs/promises';
 import { writeAtomic } from '../atomic';
 import { retrying } from './backup-io';
-import { stamp } from './backup-manifest';
+import { stamp, type LeftOutReason } from './backup-manifest';
 import { RunnerError, type Reason } from './backup-reason';
 
 /** Where a stored file is used, in the words a person knows. */
@@ -26,10 +26,12 @@ export interface LeftOutFile {
    * `missing`: there is no good copy of it anywhere. `unreadable`: it, or a copy of it, is there and cannot be
    * read now.
    */
-  reason: 'missing' | 'unreadable';
+  reason: LeftOutReason;
   uses: FileUse[];
-  /** A person has said to go on without it. */
+  /** A person has said to go on without it, and nothing has changed since that asks again. */
   accepted: boolean;
+  /** What they said yes to: a new use, or an unreadable file that is now missing, is asked about again. */
+  acceptedAs?: { reason: LeftOutReason; uses: FileUse[] };
 }
 
 export interface BackupState {
@@ -113,8 +115,10 @@ const isReason = (v: unknown) => v === null || (isRecord(v) && isText(v.code) &&
 
 export const isFileUses = (v: unknown): v is FileUse[] =>
   Array.isArray(v) && v.every((use) => isRecord(use) && isText(use.project) && (use.document === undefined || isText(use.document)));
+const isLeftOutReason = (v: unknown) => v === 'missing' || v === 'unreadable';
 export const isLeftOut = (v: unknown): v is LeftOutFile[] =>
-  Array.isArray(v) && v.every((file) => isRecord(file) && isText(file.sha256) && (file.reason === 'missing' || file.reason === 'unreadable') && isFileUses(file.uses) && typeof file.accepted === 'boolean');
+  Array.isArray(v) && v.every((file) => isRecord(file) && isText(file.sha256) && isLeftOutReason(file.reason) && isFileUses(file.uses) && typeof file.accepted === 'boolean' &&
+    (file.acceptedAs === undefined || (isRecord(file.acceptedAs) && isLeftOutReason(file.acceptedAs.reason) && isFileUses(file.acceptedAs.uses))));
 
 const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => boolean> = {
   repo: (v) => v === null || (isRecord(v) && isText(v.dir) && isText(v.repoFile) && isText(v.createdAt)),

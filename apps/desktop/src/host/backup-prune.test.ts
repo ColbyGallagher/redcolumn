@@ -73,6 +73,16 @@ test('a backup that lists a lost file is kept, whatever its age', async (t) => {
   assert.ok((await stored(repo)).includes(dump(1)));
 });
 
+test('the object of a lost file is kept when no backup names it any more', async (t) => {
+  const { repo, made, dump } = await threeDays(t);
+  await rm(join(repo.dir, 'snapshots', made[0]!));
+  await utimes(objectPath(repo, dump(1)), PAST, PAST);
+  await pruneBackups(repo, { ...later, protect: new Set([sha('dump 1')]) });
+  assert.ok((await stored(repo)).includes(dump(1)));
+  await pruneBackups(repo, later);
+  assert.ok(!(await stored(repo)).includes(dump(1)));
+});
+
 test('the last backups made before an update are kept beside the daily ones', () => {
   const list = [name(day(1), 'before-update'), name(day(2), 'before-update'), name(day(3, 6), 'before-update'), name(day(3, 12))];
   assert.deepEqual(kept(list, { keepDaily: 1, keepWeekly: 0, keepBeforeUpdate: 2 }), ['01-02T12', '01-03T06', '01-03T12']);

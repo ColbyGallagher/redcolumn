@@ -23,6 +23,8 @@ test('paths that could leave the folder or mean another file are refused', () =>
   }
   assert.deepEqual(manifestFiles(manifest([{ path: 'a', ...entry }])).map((f) => f.path), ['database.dump', 'blobs/a']);
   assert.throws(() => manifestFiles(manifest([{ path: 'a', ...entry }, { path: 'A', ...entry }])), code('source_invalid'));
+  // Both are named, as they are one path to Windows.
+  assert.throws(() => manifestFiles(manifest([{ path: 'a/plan', ...entry }, { path: 'a/PLAN', ...entry }])), (err) => String((err as BackupError).entries) === 'a/plan,a/PLAN');
   // One content cannot have two sizes.
   assert.throws(() => manifestFiles(manifest([{ path: 'a', ...entry, sizeBytes: 2 }])), code('source_invalid'));
   assert.throws(() => manifestFiles('null'), code('source_invalid'));

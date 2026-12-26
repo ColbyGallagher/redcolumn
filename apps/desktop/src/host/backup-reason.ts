@@ -20,6 +20,8 @@ export type ReasonCode =
   | 'files_missing'
   /** A backup before an update: some stored files are lost for good, and no person has accepted that. */
   | 'files_lost'
+  /** The same for files that cannot be read now. */
+  | 'files_unreadable'
   /** The programs that make the dump could not be run. */
   | 'tools_unavailable'
   /** The state file is damaged or from a newer version: nothing is changed until that is put right. */
@@ -44,6 +46,8 @@ export interface Reason {
   at: ReasonPlace;
   /** `disk_full` before a restore: the bytes it needs free. */
   needed?: number;
+  /** `source_invalid`: the two files that are one to Windows. For the log and the main process, never the page. */
+  entries?: string[];
 }
 
 export class RunnerError extends Error {
@@ -57,7 +61,7 @@ export class RunnerError extends Error {
 
 export const reasonOf = (err: unknown): Reason => {
   if (err instanceof RunnerError) return err.reason;
-  if (err instanceof BackupError) return { code: err.code, at: 'backup' };
+  if (err instanceof BackupError) return { code: err.code, at: 'backup', ...(err.entries && { entries: err.entries }) };
   return { code: 'io_error', at: 'backup' };
 };
 
