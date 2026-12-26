@@ -5,6 +5,7 @@ import { DocIcon } from '../components/studio/chrome';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
 import { CarryPanel } from './CarryPanel';
 import { isDerivedDraftId, mayDerive } from './derivedDrafts';
+import { describeDerivedError, onlyAdminsIssue } from './derivedText';
 import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
 import {
   importLocalPdfToProject,
@@ -38,6 +39,8 @@ const PROCESSING_POLL_MS = 1500;
 
 function describeDocumentsError(err: unknown): string {
   if (err instanceof ServerClientError) {
+    const derived = describeDerivedError(err);
+    if (derived) return derived;
     switch (err.code) {
       case 'unauthenticated':
         return msg('Your session has expired. Please sign in again.');
@@ -306,7 +309,7 @@ export function ProjectDocumentsPanel({
       await onMakeDerivedRevision?.(target);
     } catch (err) {
       if (!mounted.current) return;
-      if (err instanceof ServerClientError && err.status === 403) setError(msg('Only a project admin can issue a new revision.'));
+      if (err instanceof ServerClientError && err.status === 403) setError(onlyAdminsIssue());
       else if (err instanceof ServerClientError || isUnreachable(err)) setError(describeDocumentsError(err));
       else setError(msg('Could not open the document: {value}', { value: err instanceof Error ? err.message : String(err) }));
     }

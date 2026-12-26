@@ -26730,10 +26730,6 @@ msgid "Issuing…"
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Only a project admin can issue a new revision."
-msgstr ""
-
-#: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Revision label"
 msgstr ""
 
@@ -28251,6 +28247,18 @@ msgstr ""
 
 #: apps/web/src/review/derivedFile.ts
 msgid "This drawing is digitally signed, and issuing your changes would break the signature. It can only be issued unchanged: remove the changes, then issue it."
+msgstr ""
+
+#: apps/web/src/review/derivedText.ts
+msgid "Only a project admin or server admin can issue an edited revision."
+msgstr ""
+
+#: apps/web/src/review/derivedText.ts
+msgid "The server cannot take this description of the changes. Shorten it and try again."
+msgstr ""
+
+#: apps/web/src/review/derivedText.ts
+msgid "The server could not tell which revision this draft was made from. Start again from that revision."
 msgstr ""
 
 #: apps/web/src/review/derivedWorkingCopy.ts

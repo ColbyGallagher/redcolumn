@@ -4,6 +4,7 @@ import { ServerClientError } from '../connect/client';
 import { listFiles, type StoredFile } from '../storage/fileStore';
 import { deleteWorkingCopy } from './deleteWorkingCopy';
 import { issueAttemptFor, issueKey, leftOutOfIssue, MAX_SUMMARY_LENGTH, readDraft, suggestSummary, writeDraft, type DerivedDraft, type IssueAttempt } from './derivedDrafts';
+import { describeDerivedError, onlyAdminsIssue } from './derivedText';
 import { listDocuments } from './documentsApi';
 import { draftSnapshot, isIssuing, onIssuingChanged, startIssuing, tidyIssuedCopy, watchIssuing, type IssuingStore } from './issuingDrafts';
 import { serverWorkspace } from './serverWorkspace';
@@ -23,11 +24,13 @@ function describeIssueError(err: unknown): string {
   // Not `instanceof`: its module is loaded only when a revision is issued.
   if (err instanceof Error && err.name === 'SignedDraftError') return err.message;
   if (err instanceof ServerClientError) {
+    const derived = describeDerivedError(err);
+    if (derived) return derived;
     if (err.code === 'revision_label_conflict') return msg('This document already has a revision with that label.');
     if (err.code === 'invalid_revision_label') return msg('Give the revision a label of up to 64 characters.');
     if (err.code === 'invalid_total_bytes') return msg('The file is empty or larger than the server accepts.');
     if (err.status === 401) return msg('Your session has expired. Please sign in again.');
-    if (err.status === 403) return msg('Only a project admin can issue a new revision.');
+    if (err.status === 403) return onlyAdminsIssue();
     if (err.status === 404) return msg('This document is not available. You may no longer have access to it.');
     return msg('Request failed ({code}).', { code: err.code });
   }
