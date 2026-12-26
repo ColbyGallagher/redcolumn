@@ -7,7 +7,7 @@ import { NotificationsPopover } from './NotificationsPopover';
 import { onNewProjectRequested, requestMembers, takeNewProject } from './newProjectRequest';
 import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { describeListError } from './serverText';
+import { askForProject, describeListError, mayCreateProjects } from './serverText';
 import { projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
@@ -125,10 +125,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
       <header className="server-view-header">
         <h1 id={headingId}>{msg('Projects')}</h1>
         <div className="server-view-actions">
-          <NotificationsPopover offline={!!offline} refreshKey={refreshes} />
-          <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
-            {msg('New project')}
-          </button>
+          <NotificationsPopover getFetch={() => workspace.authenticatedFetch()} offline={!!offline} refreshKey={refreshes} />
+          {mayCreateProjects(list) && (
+            <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
+              {msg('New project')}
+            </button>
+          )}
           <button type="button" className="btn" onClick={() => void workspace.refreshAll()}>
             {msg('Refresh')}
           </button>
@@ -154,13 +156,16 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
               setCreating(false);
               setThenInvite(false);
             }}
+            onRefused={() => void workspace.refresh()}
           />
         </div>
       )}
       {!list ? (
         listing && <p className="connect-muted">{msg('Loading…')}</p>
       ) : projects.length === 0 ? (
-        <p className="connect-muted">{msg('Projects and sessions assigned to your account will appear here.')}</p>
+        <p className="connect-muted">
+          {mayCreateProjects(list) ? msg('Projects and sessions assigned to your account will appear here.') : askForProject(list)}
+        </p>
       ) : (
         <ul ref={cards} className="project-cards" aria-label={msg('All projects')} onKeyDown={onCardKey}>
           {projects.map(card)}

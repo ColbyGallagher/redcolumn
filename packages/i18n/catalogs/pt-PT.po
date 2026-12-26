@@ -7733,7 +7733,7 @@ msgstr ""
 msgid "Show the Quick Access Toolbar"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/ExportDialog.tsx
 msgid "Tab"
 msgstr ""
 
@@ -8434,6 +8434,14 @@ msgid "Browse for a folder"
 msgstr "Procurar uma pasta"
 
 #: apps/web/src/components/ExportDialog.tsx
+msgid "CSV delimiter"
+msgstr ""
+
+#: apps/web/src/components/ExportDialog.tsx
+msgid "Comma (,)"
+msgstr ""
+
+#: apps/web/src/components/ExportDialog.tsx
 msgid "Could not read that file."
 msgstr "Não foi possível ler esse ficheiro."
 
@@ -8536,6 +8544,10 @@ msgstr "Guardar…"
 #: apps/web/src/components/ExportDialog.tsx
 msgid "Select all columns"
 msgstr "Selecionar todas as colunas"
+
+#: apps/web/src/components/ExportDialog.tsx
+msgid "Semicolon (;)"
+msgstr ""
 
 #: apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/studio/chrome.tsx
 msgid "Sort By"
@@ -10429,7 +10441,7 @@ msgstr "Biblioteca da comunidade"
 msgid "Getting the list from GitHub…"
 msgstr "A obter a lista do GitHub…"
 
-#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Imperial"
 msgstr ""
 
@@ -10437,7 +10449,7 @@ msgstr ""
 msgid "Listed from {code} when this opens. Nothing about you or your documents is sent."
 msgstr "Listado a partir de {code} quando isto abre. Nada sobre si ou os seus documentos é enviado."
 
-#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Metric"
 msgstr "Métrico"
 
@@ -11418,12 +11430,32 @@ msgid "Add scale to more pages"
 msgstr "Adicionar escala a mais páginas"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Area:"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Assembly quantities"
 msgstr "Quantidades da composição"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Assembly:"
 msgstr "Composição:"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default area unit for measurements on this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default length unit for measurements on this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default measurement unit system for this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default volume unit for measurements on this page"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Delete every viewport in this document?"
@@ -11461,6 +11493,10 @@ msgstr "Entradas:"
 msgid "Label:"
 msgstr "Etiqueta:"
 
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Length:"
+msgstr ""
+
 #: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/RibbonAssembly.tsx apps/web/src/components/ToolBar.tsx
 msgid "Manage assemblies…"
 msgstr "Gerir composições…"
@@ -11476,6 +11512,22 @@ msgstr "No desenho"
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Page Scale"
 msgstr "Escala da página"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default area unit"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default length unit"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default units"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default volume unit"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Page:"
@@ -11538,6 +11590,10 @@ msgid "Total {kind} ({count}): {measure}"
 msgstr "Total de {kind} ({count}): {measure}"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Units:"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Use this page’s scale on other pages"
 msgstr "Usar a escala desta página noutras páginas"
 
@@ -11560,6 +11616,10 @@ msgstr "Escala da janela de vista"
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Viewports"
 msgstr "Janelas de vista"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Volume:"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Y scale preset"
@@ -17149,6 +17209,10 @@ msgid "PDF/A"
 msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Page default ({unit})"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Pin the ribbon open"
 msgstr "Manter o friso aberto"
 
@@ -17319,10 +17383,6 @@ msgstr "Em cima, sudoeste"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Top View"
 msgstr "Vista superior"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Units & Scale"
-msgstr "Unidades e escala"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
@@ -27634,6 +27694,10 @@ msgid "Description (optional)"
 msgstr "Descrição (opcional)"
 
 #: apps/web/src/review/CreateProjectForm.tsx
+msgid "Only server admins can create projects on this server. Ask a server admin to create it and invite you."
+msgstr ""
+
+#: apps/web/src/review/CreateProjectForm.tsx
 msgid "Please enter a valid project name."
 msgstr "Introduza um nome de projeto válido."
 
@@ -28378,6 +28442,10 @@ msgid "You are not a member of this project."
 msgstr "Não é membro deste projeto."
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Admin"
 msgstr "Administração"
 
@@ -28404,6 +28472,10 @@ msgstr "Expira em {date}"
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Invite member"
 msgstr "Convidar membro"
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses."
+msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Link-only invitation"
@@ -28438,6 +28510,10 @@ msgid "Project members"
 msgstr "Membros do projeto"
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Reviewer"
 msgstr "Revisor"
 
@@ -28464,6 +28540,10 @@ msgstr ""
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Shareable single-use invite link"
 msgstr "Ligação de convite partilhável, de uso único"
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close."
+msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "There is no invite link yet: the hosting computer gives no address that another computer could use. It may accept connections only from itself, or not be on a network."
@@ -29808,6 +29888,14 @@ msgstr ""
 #: apps/web/src/review/serverText.ts
 msgid "A PDF is still being sent. It stops, and can be resumed if {name} signs in here again before this page is reloaded."
 msgstr "Um PDF ainda está a ser enviado. Pára, e pode ser retomado se {name} iniciar sessão aqui novamente antes de esta página ser recarregada."
+
+#: apps/web/src/review/serverText.ts
+msgid "Ask a project's Admin to invite you, or ask a server admin to create a project."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "Ask a project's Admin to invite you, or ask {name} or a server admin to create a project."
+msgstr ""
 
 #: apps/web/src/review/serverText.ts
 msgid "Sign out now?"

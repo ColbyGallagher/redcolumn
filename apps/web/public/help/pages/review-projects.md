@@ -33,12 +33,48 @@ The names are kept with the copy of your projects on this computer, so they are 
 
 ## Find your projects
 
-The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one. Open a project to see its sections:
+The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one, unless your server keeps that to server admins. Open a project to see its sections:
 
 - **Documents**: the drawings in the project. **Add PDF…** puts a new one in.
 - **Register** (comment register): every comment and markup in the project, which you can filter by document, discipline, status or tick, and export to Excel or PDF.
-- **Members**: who is on the project. Project admins invite people and set their role (**Admin**, **Reviewer** or **Viewer**). **Invite member** can send an email invitation or **Create invite link**, a single-use link to share.
+- **Members**: who is on the project. Project admins invite people and set their role (**Admin**, **Reviewer** or **Viewer**; see the table below). **Invite member** can send an email invitation or **Create invite link**, a single-use link to share.
 - **Review sessions**: the sessions in the project.
+
+## What each role may do
+
+A person's role is set for one project, in its **Members** dialog. Whoever creates a project is its first **Admin**.
+
+| What you can do | Admin | Reviewer | Viewer |
+|---|---|---|---|
+| Read documents, comments, history and the register, and export them | Yes | Yes | Yes |
+| Add markups and comments | Yes | Yes | No |
+| Change or delete your own comments | Yes | Yes | No |
+| Change or delete other people's comments | Yes | No | No |
+| Reply, change a status and tick | Yes | Yes | No |
+| Close an issue | Only where the Process settings allow it | Only where the Process settings allow it | No |
+| Add PDFs and new revisions | Yes | Yes | No |
+| Issue an edited copy of a revision as a new revision | Yes | No | No |
+| Confirm which sheets of a new revision match the old ones | Yes | No | No |
+| Add document revisions to a review session | Yes | No | No |
+| Approve or return other people's comments in a check | Only for their own group's comments, or as a named checker | Only as a named checker | Only as a named checker |
+| Send comments to another side | Only from a side that sends comments | Only from a side that sends comments | No |
+| Change the Process settings | Yes | No | No |
+| Invite people, set roles and remove members | Yes | No | No |
+| Create a new project (unless the server keeps that to server admins) | Yes | Yes | Yes |
+
+- **Yes** and **No** hold however the **Process** settings are set. **Only …** depends on them, and on which side a person is on.
+- **Who can close a comment?** in the Process settings decides who closes issues. A new project has one side, where Admins close issues. **Firm and client (2 sides)** gives closing to the Client side, any Reviewer there included, and **Certified review (3 sides)** gives closing to the Certifier side. Admins on other sides then cannot close, not even issues they raised. A list that names particular people stops everyone else, Admins included.
+- The Process settings can name anyone on a side, a Viewer included, as a checker of what that side sends, and can require a check before it is sent.
+- A side that only replies, with no route that carries comments, is not stopped from adding markups and raising issues, but those cannot be sent to the other side.
+- Where a project has more than one side, no role shows or changes another side's comments before they have been sent over.
+- A locked or closed review session takes no new comments, replies or status changes. Uploads and invitations still work.
+- A project always keeps at least one Admin.
+
+### Server admins
+
+A **server admin** looks after the server itself, and is not a project role. Server admins are made with the server's `create-admin` command or by the hosting setup. A server admin is listed every project that is not archived. On a project they are not on, they can still add documents and revisions, issue edited revisions and confirm sheet matches, and must be added to it to open its documents, register or members.
+
+Whoever runs the server chooses who may create projects: everyone with an account (the usual choice), or only server admins (`PROJECT_CREATION=admins`). Where only server admins may, others are not offered **New project**, and ask a project's admin to invite them, or a server admin to create the project. A project's admins manage its members either way.
 
 ## Review a document
 

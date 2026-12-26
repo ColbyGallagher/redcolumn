@@ -34,10 +34,7 @@ export function createDesktopServerFetch(
 ): (input: string, init?: RequestInit) => Promise<Response> {
   const address: ServerAddress = typeof server === 'string' ? { storageKey: server, origin: server } : server;
 
-  const resolveUrl = (input: string): string => {
-    if (input.startsWith('/')) return `${address.origin.replace(/\/+$/, '')}${input}`;
-    return input;
-  };
+  const resolveUrl = (input: string): string => `${address.origin.replace(/\/+$/, '')}${input}`;
 
   const sendWithToken = async (url: string, init: RequestInit | undefined, token: string | null): Promise<Response> => {
     const headers = new Headers(init?.headers);
@@ -77,6 +74,9 @@ export function createDesktopServerFetch(
   };
 
   return async (input: string, init?: RequestInit): Promise<Response> => {
+    // The token goes with the request, so only a path on this server is taken: not an address, and not
+    // "//host" or "/\host", which a browser reads as one.
+    if (!/^\/(?![/\\])/.test(input)) throw new Error('A server request takes a path that starts with one "/"');
     const used = address.origin;
     try {
       return await send(input, init);

@@ -70,14 +70,14 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
       return;
     }
     try {
-      const notices = await listLaneNotices(activeProjectId);
+      const notices = await listLaneNotices(activeProjectId, workspace.authenticatedFetch());
       if (!isCancelled?.()) {
         setLaneNotices(notices);
       }
     } catch {
       // Non-blocking: ignore transient errors fetching optional lane join notices.
     }
-  }, [activeProjectId, offline]);
+  }, [activeProjectId, offline, workspace]);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,7 +125,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
               {msg('Members')}
             </button>
           )}
-          <NotificationsPopover offline={!!offline} refreshKey={notifRefreshKey} />
+          <NotificationsPopover getFetch={() => workspace.authenticatedFetch()} offline={!!offline} refreshKey={notifRefreshKey} />
           <button type="button" className="btn" onClick={refresh}>
             {msg('Refresh')}
           </button>
@@ -209,7 +209,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
           {section === 'process' ? (
             <section className="server-view-section">
               <h2>{msg('Review process')}</h2>
-              <ProcessSettingsPanel key={project.id} projectId={project.id} />
+              <ProcessSettingsPanel key={project.id} projectId={project.id} getFetch={() => workspace.authenticatedFetch()} />
             </section>
           ) : section === 'register' ? (
             <section className="server-view-section">
@@ -271,6 +271,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
           <Dialog title={msg('Members')} className="wide server-members-dialog" onClose={() => setMembersOpen(false)}>
             <ProjectMembersPanel
               client={workspace.client}
+              getFetch={() => workspace.authenticatedFetch()}
               project={project}
               currentUserId={user.id}
               // Invitation links name where a hosted server is now.

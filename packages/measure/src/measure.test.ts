@@ -251,7 +251,11 @@ test('circles, arcs and volumes measure; cutouts come off areas and volumes', as
   // A wall: 10 long, 3 high.
   assert.deepEqual(measureDetails('polylength', [[0, 0], [10, 0]], 1, { depth: 3 }), { length: 10, wallArea: 30 });
   const d = measureDetails('area', square, 1, { depth: 2 });
-  assert.deepEqual([d.length, d.area, d.volume], [40, 100, 200]);
+  assert.deepEqual([d.length, d.area, d.volume, d.width, d.height], [40, 100, 200, 10, 10]);
+  // Separate Y scale stretches height independently of width.
+  const rect = [[0, 0], [4, 0], [4, 3], [0, 3]] as const;
+  const stretched = measureDetails('area', rect, 1, {}, 2);
+  assert.deepEqual([stretched.width, stretched.height], [4, 6]);
   assert.equal(formatFractionalInches(6.5), '6 1/2"');
   assert.equal(formatFractionalInches(0.25), '1/4"');
   assert.equal(formatFractionalInches(3), '3"');
