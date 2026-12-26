@@ -6,7 +6,7 @@ import '../connect/connect.css';
 import { CreateProjectForm } from './CreateProjectForm';
 import { OfflineNotice } from './OfflineNotice';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { describeListError, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
+import { askForProject, describeListError, mayCreateProjects, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
 import { isIssuingFor } from './issuingDrafts';
 import { settleDraftsBeforeSignOut } from './signOutDrafts';
 import { OVERVIEW, projectView, viewKey } from './serverViews';
@@ -85,7 +85,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
         title={msg('Server projects')}
         onRefresh={() => void workspace.refreshAll()}
         plus={
-          signedIn ? (
+          signedIn && mayCreateProjects(list) ? (
             <button
               type="button"
               className={creating ? 'rc-icon-btn on' : 'rc-icon-btn'}
@@ -146,6 +146,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
                     workspace.showNewProject(user.id, created.project.id);
                   }}
                   onCancel={() => setCreating(false)}
+                  onRefused={() => void workspace.refresh()}
                 />
               </div>
             )}
@@ -190,7 +191,9 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
               list.projects.length === 0 && (
                 <>
                   <p className="rc-empty">{msg('No projects or review sessions yet.')}</p>
-                  <p className="rc-empty">{msg('Projects and sessions assigned to your account will appear here.')}</p>
+                  <p className="rc-empty">
+                    {mayCreateProjects(list) ? msg('Projects and sessions assigned to your account will appear here.') : askForProject(list)}
+                  </p>
                 </>
               )
             )}

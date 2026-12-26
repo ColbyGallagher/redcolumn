@@ -15,6 +15,7 @@ import {
   revokeProjectInvite,
   updateProjectMemberRole,
 } from './projects.ts';
+import { mayCreateProjects, type ReadProjectCreation } from './projectCreation.ts';
 
 async function authenticateRequest(
   request: FastifyRequest,
@@ -36,6 +37,7 @@ async function authenticateRequest(
 }
 
 export interface ProjectRoutesHooks {
+  projectCreation: ReadProjectCreation;
   /** Called after a member's role changed or a member was removed. */
   onMembershipChanged?: () => void;
 }
@@ -44,13 +46,16 @@ export function registerProjectRoutes(
   app: FastifyInstance,
   db: Kysely<Database>,
   config: ServerConfig,
-  hooks: ProjectRoutesHooks = {},
+  hooks: ProjectRoutesHooks,
 ): void {
   app.post<{ Body: { name?: unknown; number?: unknown; description?: unknown } }>(
     '/api/projects',
     async (request, reply) => {
       const user = await authenticateRequest(request, reply, db, config);
       if (!user) return;
+      if (!mayCreateProjects(hooks.projectCreation(), user)) {
+        return reply.code(403).send({ error: 'project_creation_forbidden' });
+      }
 
       const name = typeof request.body?.name === 'string' ? request.body.name : '';
       const number = typeof request.body?.number === 'string' ? request.body.number : null;

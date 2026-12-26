@@ -11,7 +11,7 @@ If your organisation runs its own redcolumn server, you can review drawings toge
 
 ## Find your projects
 
-The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one. Open a project to see its sections:
+The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one, unless your server keeps that to server admins. Open a project to see its sections:
 
 - **Documents**: the drawings in the project. **Add PDF…** puts a new one in.
 - **Register** (comment register): every comment and markup in the project, which you can filter by document, discipline, status or tick, and export to Excel or PDF.
@@ -38,6 +38,7 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 | Send comments to another side | Yes | Yes | No |
 | Change the Process settings | Yes | No | No |
 | Invite people, set roles and remove members | Yes | No | No |
+| Create a new project (unless the server keeps that to server admins) | Yes | Yes | Yes |
 
 - The table is what a project allows to start with. Its **Process** settings can change what a reviewer may do: they can name reviewers to close issues or to check comments, require a check before comments are sent, and put a person on a side that only replies and does not start comments.
 - Where a project has more than one side, no role shows or changes another side's comments before they have been sent over.
@@ -47,6 +48,8 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 ### Server admins
 
 A **server admin** looks after the server itself, and is not a project role. An account becomes a server admin when it is made with the server's `create-admin` command or from an invitation for an admin account. A server admin is listed every project that is not archived, but to open its documents, register or members they have to be added to the project like anybody else.
+
+Whoever runs the server chooses who may create projects: everyone with an account (the usual choice), or only server admins (`PROJECT_CREATION=admins`). Where only server admins may, others are not offered **New project**, and ask a server admin to create the project or to have them invited to one. A project's admins manage its members either way.
 
 ## Review a document
 

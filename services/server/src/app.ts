@@ -54,6 +54,7 @@ import { ReviewStore } from './reviewStore.ts';
 import { createSmtpTransport, type EmailTransport } from './smtpMailer.ts';
 import { registerStaticWebApp } from './static.ts';
 import { SyncHub, type SyncHubOptions } from './syncHub.ts';
+import { mayCreateProjects, serverAdminName, type ProjectCreation } from './projectCreation.ts';
 import { deriveTotpKeys } from './totp.ts';
 import { isTotpEnabled } from './totpStore.ts';
 import { registerUploadRoutes } from './uploadRoutes.ts';
@@ -112,6 +113,8 @@ export interface BuildServerOptions {
   notifications?: NotificationSink;
   /** Optional email transport override (defaults to SMTP when `config.smtp` is set). */
   emailTransport?: EmailTransport;
+  /** Who may create projects, in place of `config.projectCreation`. */
+  projectCreation?: ProjectCreation;
   /** Stands in for the HTTP AI placement provider (used in tests). Unused unless `config.aiPlacement` is set. */
   placementProvider?: PlacementProvider;
   /** PEM key and certificate. With them the server speaks HTTPS and wss, TLS 1.2 or later. */
@@ -142,6 +145,8 @@ export interface ServerInstance {
   blobStore: BlobStore;
   jobRunner: JobRunner;
   reviewStore?: ReviewStore;
+  /** Changes who may create projects, from the next request on. */
+  setProjectCreation: (value: ProjectCreation) => void;
 }
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -172,6 +177,7 @@ export function securityHeadersFor(
 export function buildServer(options: BuildServerOptions): ServerInstance {
   const { config, db, pool } = options;
   const logger = options.logger ?? createLogger(config.logLevel);
+  let projectCreation = options.projectCreation ?? config.projectCreation;
   const broadcaster =
     options.broadcaster ??
     new InProcessBroadcaster({
@@ -562,7 +568,12 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         return reply.code(401).send({ error: 'unauthenticated' });
       }
       const data = await listAccessibleSessions(db, session.user);
-      return reply.code(200).send(data);
+      const canCreateProjects = mayCreateProjects(projectCreation, session.user);
+      return reply.code(200).send({
+        ...data,
+        canCreateProjects,
+        ...(canCreateProjects ? {} : { serverAdminName: await serverAdminName(db) }),
+      });
     });
 
     registerAccountRoutes(auth, {
@@ -600,6 +611,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
 
     // A removed member stops receiving a project's documents at once.
     registerProjectRoutes(auth, db, config, {
+      projectCreation: () => projectCreation,
       onMembershipChanged: () => {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
@@ -640,5 +652,8 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     stopReporting();
   });
 
-  return { app, broadcaster, pipeline, ws, blobStore, jobRunner, reviewStore };
+  const setProjectCreation = (value: ProjectCreation) => {
+    projectCreation = value;
+  };
+  return { app, broadcaster, pipeline, ws, blobStore, jobRunner, reviewStore, setProjectCreation };
 }

@@ -26858,6 +26858,10 @@ msgid "Description (optional)"
 msgstr "Descrição (opcional)"
 
 #: apps/web/src/review/CreateProjectForm.tsx
+msgid "Only server admins can create projects on this server. Ask a server admin to create it and invite you."
+msgstr ""
+
+#: apps/web/src/review/CreateProjectForm.tsx
 msgid "Please enter a valid project name."
 msgstr "Introduza um nome de projeto válido."
 
@@ -29040,6 +29044,14 @@ msgstr ""
 #: apps/web/src/review/serverText.ts
 msgid "A PDF is still being sent. It stops, and can be resumed if {name} signs in here again before this page is reloaded."
 msgstr "Um PDF ainda está a ser enviado. Pára, e pode ser retomado se {name} iniciar sessão aqui novamente antes de esta página ser recarregada."
+
+#: apps/web/src/review/serverText.ts
+msgid "Ask a server admin to create a project or invite you to one."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "Ask {name} or a server admin to create a project or invite you to one."
+msgstr ""
 
 #: apps/web/src/review/serverText.ts
 msgid "Sign out now?"

@@ -9,6 +9,7 @@ import { describe, it } from 'node:test';
 import { DEFAULT_STATUSES, expandRoleAssignment, type ActionKind, type Grant, type ProjectConfig } from '@nb/policy';
 import { DEFAULT_CLOSING, policyConfig, statusRules, type ProjectAccess } from './documentAccess.ts';
 import { projectConfigFor } from './processSettings.ts';
+import { mayCreateProjects } from './projectCreation.ts';
 import { canManageProcess } from './processStore.ts';
 import { PROJECT_ROLES } from './projects.ts';
 import type { ProjectRole } from './schema.ts';
@@ -90,6 +91,8 @@ const RULES: Record<string, (role: ProjectRole) => boolean> = {
   "Approve or return other people's comments in a check": (role) => has(inProcess(role), 'check.review'),
   'Send comments to another side': (role) => has(inProcess(role), 'release'),
   'Change the Process settings': canManageProcess,
+  // The server's own setting, which no project role changes: `projectCreation.test.ts` has both values.
+  'Create a new project (unless the server keeps that to server admins)': () => mayCreateProjects('everyone', { isAdmin: false }),
 };
 
 /** Checked where the request arrives, against a database: `projects.test.ts`, `register.test.ts`. */

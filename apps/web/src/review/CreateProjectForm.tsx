@@ -7,12 +7,17 @@ export interface CreateProjectFormProps {
   client: ServerClient;
   onCreated: (result: CreateProjectResponse) => void;
   onCancel?: () => void;
+  /** The server no longer lets this person create projects, so what it offers is out of date. */
+  onRefused?: () => void;
 }
 
 function describeCreateError(err: unknown): string {
   if (err instanceof ServerClientError) {
     if (err.code === 'invalid_request') {
       return msg('Please enter a valid project name.');
+    }
+    if (err.code === 'project_creation_forbidden') {
+      return msg('Only server admins can create projects on this server. Ask a server admin to create it and invite you.');
     }
     if (err.code === 'unauthenticated') {
       return msg('Your session has expired. Please sign in again.');
@@ -22,7 +27,7 @@ function describeCreateError(err: unknown): string {
   return msg('Could not reach the server. Check your connection and try again.');
 }
 
-export function CreateProjectForm({ client, onCreated, onCancel }: CreateProjectFormProps) {
+export function CreateProjectForm({ client, onCreated, onCancel, onRefused }: CreateProjectFormProps) {
   const [name, setName] = useState('');
   const [number, setNumber] = useState('');
   const [description, setDescription] = useState('');
@@ -50,6 +55,7 @@ export function CreateProjectForm({ client, onCreated, onCancel }: CreateProject
       onCreated(created);
     } catch (err) {
       setError(describeCreateError(err));
+      if (err instanceof ServerClientError && err.code === 'project_creation_forbidden') onRefused?.();
     } finally {
       setSubmitting(false);
     }
