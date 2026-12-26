@@ -42,6 +42,7 @@
 
 import type { ColumnType, CustomColumn } from '@nb/markup';
 import { escapeRegExp } from '@nb/i18n';
+import type { CsvDelimiter } from '../csv/csv';
 
 export const BCF_VERSION = 3;
 
@@ -141,7 +142,14 @@ export interface BcfConfig {
   IncludeStatusAuthorAndTime: boolean;
   ShowEmptyColumns: boolean;
   ShowUnselectedColumns: boolean;
+  /** Optional CSV column delimiter; omitted when comma (the default) so Revu .bcf files stay identical. */
+  CsvDelimiter?: CsvDelimiter;
   [key: string]: unknown;
+}
+
+/** The CSV delimiter a config uses: semicolon or tab when chosen, else comma. */
+export function csvDelimiterOf(config: Pick<BcfConfig, 'CsvDelimiter'>): CsvDelimiter {
+  return config.CsvDelimiter === ';' || config.CsvDelimiter === '\t' ? config.CsvDelimiter : ',';
 }
 
 const ROOT_ORDER = [
@@ -284,6 +292,8 @@ export function parseBcf(text: string): BcfConfig {
     ShowEmptyColumns: asBool(raw.ShowEmptyColumns, false),
     ShowUnselectedColumns: asBool(raw.ShowUnselectedColumns, false),
   };
+  if (raw.CsvDelimiter === ';' || raw.CsvDelimiter === '\t') config.CsvDelimiter = raw.CsvDelimiter;
+  else delete config.CsvDelimiter;
   return orderObject(config, ROOT_ORDER) as BcfConfig;
 }
 
@@ -316,7 +326,9 @@ export function serializeBcf(config: BcfConfig): string {
     return orderObject(column, COLUMN_ORDER);
   });
   const Sorts = config.Sorts.filter((s) => s.Item1).map((s) => orderObject({ ...s }, SORT_ORDER));
-  return JSON.stringify(orderObject({ ...config, Columns, Sorts }, ROOT_ORDER));
+  const out: Record<string, unknown> = { ...config, Columns, Sorts };
+  if (out.CsvDelimiter !== ';' && out.CsvDelimiter !== '\t') delete out.CsvDelimiter;
+  return JSON.stringify(orderObject(out, ROOT_ORDER));
 }
 
 /** A fresh config in the shape Revu saves, with the columns given (all included). */

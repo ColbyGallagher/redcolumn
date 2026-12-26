@@ -400,6 +400,61 @@ test('a cell without a number does not set the decimals of a total', () => {
   assert.deepEqual(sumRows('Wall', table, [0, 1, 2], 0, 'en-US').map((r) => r.texts), [['Wall', '30']]);
 });
 
+test('CSV export omits thousands separators on measurements, respects FormatNumbers, and supports custom delimiters', async () => {
+  const { setNumberLocale } = await import('@nb/i18n');
+  // 10 pt line calibrated to 3213.54 m.
+  const scale = calibratedScale(10, 3213.54, 'm');
+  const wall = markup({ id: 'w1', subject: 'Wall', type: 'length', comment: '=check note' });
+  const src = source([wall]);
+  src.ctx = { ...src.ctx, scaleOf: () => scale };
+
+  const base = defaultBcf('t', defaultColumns([], 'f.pdf', ['subject', 'measurement', 'comment']));
+  const csvConfig: BcfConfig = { ...base, ExportFormat: 0, IncludeUnits: true, FormatNumbers: true, IncludeTotals: false };
+  const pdfConfig: BcfConfig = { ...base, ExportFormat: 2, IncludeUnits: true, FormatNumbers: true, IncludeTotals: false };
+
+  try {
+    setNumberLocale('en-US');
+    const csvLines = buildSummary(csvConfig, [src])[0]!.text!.split('\r\n');
+    // No thousands separator in CSV (unquoted 3213.54), and formula-like comment is neutralized.
+    assert.deepEqual(csvLines, ['Subject,Measurement,Unit,Comments', "Wall,3213.54,m,'=check note"]);
+    // PDF still shows thousands separators for human reading.
+    const pdfRows = buildSummary(pdfConfig, [src])[0]!.pdf!.rows;
+    assert.equal(pdfRows[0]!.cells[1], '3,213.54');
+
+    // German locale: no dot grouping in CSV; semicolon delimiter keeps decimal commas unquoted.
+    setNumberLocale('de-DE');
+    const semiConfig: BcfConfig = { ...applyIncludeMode(csvConfig, 'both'), CsvDelimiter: ';' };
+    const semiLines = buildSummary(semiConfig, [src])[0]!.text!.split('\r\n');
+    assert.deepEqual(semiLines, [
+      'Subject;Measurement;Unit;Comments',
+      "Wall;3213,54;m;'=check note",
+      'Wall total;3213,54;m;',
+    ]);
+
+    // FormatNumbers off: plain point decimal for both measurement rows and totals, even in de-DE.
+    const plainConfig: BcfConfig = { ...applyIncludeMode(csvConfig, 'both'), FormatNumbers: false };
+    const plainLines = buildSummary(plainConfig, [src])[0]!.text!.split('\r\n');
+    assert.deepEqual(plainLines, [
+      'Subject,Measurement,Unit,Comments',
+      "Wall,3213.54,m,'=check note",
+      'Wall total,3213.54,m,',
+    ]);
+
+    // Tab delimiter round-trips through serializeBcf / parseBcf and rememberedChoices.
+    const tabConfig: BcfConfig = { ...csvConfig, CsvDelimiter: '\t' };
+    assert.equal(parseBcf(serializeBcf(tabConfig)).CsvDelimiter, '\t');
+    assert.equal(rememberedChoices(choicesToRemember(tabConfig), 't')?.CsvDelimiter, '\t');
+    const tabLines = buildSummary(tabConfig, [src])[0]!.text!.split('\r\n');
+    assert.equal(tabLines[0], 'Subject\tMeasurement\tUnit\tComments');
+    assert.equal(tabLines[1], "Wall\t3213,54\tm\t'=check note");
+
+    // Default comma delimiter is omitted when serializing .bcf so Revu files stay clean.
+    assert.equal('CsvDelimiter' in JSON.parse(serializeBcf({ ...csvConfig, CsvDelimiter: ',' })), false);
+  } finally {
+    setNumberLocale('en-US');
+  }
+});
+
 test('a Revu CSV .bcf with IncludeTotalsStyle 0 and ShowEmptyColumns false keeps all chosen columns, populates Page Index and writes no total rows', () => {
   const bcf = parseBcf(
     JSON.stringify({
