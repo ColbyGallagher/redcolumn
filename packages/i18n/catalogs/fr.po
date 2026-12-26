@@ -27610,7 +27610,7 @@ msgid "You are not a member of this project."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. To start with, cannot close issues, change the comments of other people or manage members."
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
@@ -27630,10 +27630,6 @@ msgid "Create invite link"
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Does everything a reviewer does, and invites and removes people, sets roles and the Process, closes issues and issues edited revisions."
-msgstr ""
-
-#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Email (optional for link-only invite)"
 msgstr ""
 
@@ -27643,6 +27639,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Invite member"
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
@@ -27678,7 +27678,7 @@ msgid "Project members"
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Reads and exports what they are shown. Cannot add, change or reply to anything."
+msgid "Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
@@ -27706,7 +27706,7 @@ msgid "Shareable single-use invite link"
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "The project's Process settings can change what a reviewer may do, for instance who may close issues or check comments, and which side only replies."
+msgid "The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx

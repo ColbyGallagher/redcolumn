@@ -238,12 +238,12 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
   await view(ada).getByRole('button', { name: 'Members', exact: true }).click();
   const members = ada.getByRole('dialog', { name: 'Members' });
   // Each role says what it may do, where it is chosen.
-  await expect(members.getByRole('combobox', { name: /^Role for / }).first()).toHaveAccessibleDescription(/invites and removes people/);
+  await expect(members.getByRole('combobox', { name: /^Role for / }).first()).toHaveAccessibleDescription(/Invites and removes people/);
   const inviteRole = members.locator('.review-invite-form select');
   await expect(inviteRole).toHaveAccessibleDescription(/Adds PDFs and revisions/);
   await inviteRole.selectOption('viewer');
   await expect(inviteRole).toHaveAccessibleDescription(/Cannot add, change or reply/);
-  await expect(members).toContainText('Process settings can change what a reviewer may do');
+  await expect(members).toContainText('Process settings decide who may close issues');
   await members.getByRole('button', { name: 'Create invite link' }).click();
   const link = members.locator('.review-invite-link-field input');
   await expect(link).toHaveValue(/\/invite\//);
