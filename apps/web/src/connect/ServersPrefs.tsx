@@ -6,6 +6,8 @@ import { keyed } from '../i18n/keyed';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { notifyDesktopServerChanged, signInThroughBrowser } from './desktopServer';
+import { requestJoin } from './joinRequest';
+import { ReloadNotice } from './ReloadNotice';
 import { storageKeyOf } from './serverAddress';
 import { removeServer, signOutServer } from './signOutServer';
 import './connect.css';
@@ -47,7 +49,7 @@ export function ServersPrefs() {
   }
 
   const allBlocked = state.managed.allowedServers !== null && state.managed.allowedServers.length === 0;
-  const needsReload = pendingReloadOrigins.size > 0;
+  const needsReload = pendingReloadOrigins.size > 0 || state.servers.some((s) => s.needsReload);
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -180,14 +182,7 @@ export function ServersPrefs() {
         </p>
       )}
 
-      {needsReload && (
-        <div className="servers-prefs-reload" role="status">
-          <span>{msg('Reload redcolumn to allow connections to the newly added server.')}</span>
-          <button type="button" className="btn small primary" onClick={() => void bridge.reload()}>
-            {msg('Reload now')}
-          </button>
-        </div>
-      )}
+      {needsReload && <ReloadNotice />}
 
       {state.servers.length === 0 ? (
         <p className="pref-note">{msg('No review servers configured.')}</p>
@@ -195,15 +190,18 @@ export function ServersPrefs() {
         <ul className="servers-prefs-list">
           {state.servers.map((server) => {
             const active = state.selectedOrigin === server.origin;
-            const awaitingReload = pendingReloadOrigins.has(server.origin);
+            const awaitingReload = server.needsReload || pendingReloadOrigins.has(server.origin);
             return (
               <li key={server.origin} className={`servers-prefs-item${active ? ' active' : ''}`}>
                 <div className="servers-prefs-meta">
                   <div className="servers-prefs-origin">
-                    <strong>{server.origin}</strong>
+                    <strong>
+                      <bdi>{server.name ?? server.origin}</bdi>
+                    </strong>
                     {active && <span className="connect-badge">{msg('Active')}</span>}
                     {server.preset && <span className="connect-badge">{msg('Managed')}</span>}
                   </div>
+                  {server.name && <div className="pref-note">{server.origin}</div>}
                   <div className="pref-note">
                     {awaitingReload
                       ? msg('Reload required before connecting. Choose Reload now above.')
@@ -251,6 +249,14 @@ export function ServersPrefs() {
             );
           })}
         </ul>
+      )}
+
+      {desktop()?.join && (
+        <p className="servers-prefs-join">
+          <button type="button" className="btn small" onClick={requestJoin}>
+            {msg('Join a Shared Workspace…')}
+          </button>
+        </p>
       )}
 
       {state.managed.canAdd && !allBlocked && (

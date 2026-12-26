@@ -270,6 +270,168 @@ test.describe('document pages', () => {
     await expect.poll(async () => (await app.search('LEVEL 1 PLAN'))[0], { timeout: 20_000 }).toBe(12);
   });
 
+  test('dragging the last sheet to the first position scrolls up in a single drag, stops outside the edge zone, and keeps scroll on reorder or cancel', async ({ app }) => {
+    // 3 + 12 pages: more than the panel shows at once.
+    await app.cmd('document.thumbnails');
+    const thumbs = app.page.locator('.thumbs .thumb');
+    await expect.poll(() => thumbs.count()).toBe(3);
+    const pdf = await PDFDocument.create();
+    for (let k = 0; k < 12; k++) pdf.addPage([300, 300]);
+    const chooser = app.page.waitForEvent('filechooser');
+    await app.cmd('document.insertPages');
+    await (await chooser).setFiles({ name: 'many.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+    await expect.poll(() => thumbs.count(), { timeout: 20_000 }).toBe(15);
+
+    const scroller = () =>
+      app.page.evaluate(() => {
+        for (let p: HTMLElement | null = document.querySelector('.pages-panel'); p; p = p.parentElement) {
+          const o = getComputedStyle(p).overflowY;
+          if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) {
+            const r = p.getBoundingClientRect();
+            const head = p.querySelector('.pages-head')?.getBoundingClientRect();
+            const zoom = p.querySelector('.thumb-zoom')?.getBoundingClientRect();
+            const visibleTop = head ? Math.max(r.top, head.bottom) : r.top;
+            const visibleBottom = zoom ? Math.min(r.bottom, zoom.top) : r.bottom;
+            return { top: visibleTop, bottom: visibleBottom, x: r.left + r.width / 2, scrollTop: p.scrollTop, maxScroll: p.scrollHeight - p.clientHeight };
+          }
+        }
+        return null;
+      });
+    const setScroll = (top: number) =>
+      app.page.evaluate((t) => {
+        for (let p: HTMLElement | null = document.querySelector('.pages-panel'); p; p = p.parentElement) {
+          const o = getComputedStyle(p).overflowY;
+          if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) {
+            p.scrollTop = t;
+            return;
+          }
+        }
+      }, top);
+
+    // 1. Reordering partway down the list keeps the scroll position instead of jumping to the top.
+    const info = (await scroller())!;
+    const mid = Math.round(info.maxScroll / 2);
+    await setScroll(mid);
+    expect((await scroller())!.scrollTop).toBeGreaterThan(100);
+    const midVisible = await app.page.evaluate(() => {
+      const panel = document.querySelector('.pages-panel')!;
+      const head = panel.querySelector('.pages-head')?.getBoundingClientRect().bottom ?? panel.getBoundingClientRect().top;
+      const zoom = panel.querySelector('.thumb-zoom')?.getBoundingClientRect().top ?? panel.getBoundingClientRect().bottom;
+      return [...panel.querySelectorAll('.thumbs .thumb')]
+        .map((el, i) => ({ i, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.top >= head && r.bottom <= zoom)
+        .map(({ i }) => i);
+    });
+    expect(midVisible.length).toBeGreaterThanOrEqual(2);
+    const fromMid = midVisible[1]!;
+    const toMid = midVisible[0]!;
+    const toMidBox = (await thumbs.nth(toMid).boundingBox())!;
+    await thumbs.nth(fromMid).dragTo(thumbs.nth(toMid), { targetPosition: { x: toMidBox.width * 0.2, y: toMidBox.height * 0.2 } });
+    // Wait a couple of frames after the reload so any stale scrollIntoView would have fired.
+    await app.page.waitForTimeout(500);
+    expect(Math.abs((await scroller())!.scrollTop - mid)).toBeLessThan(20);
+
+    // 2. Cancelling a drag does not reset the scroll position either.
+    const fromCancelBox = (await thumbs.nth(toMid).boundingBox())!;
+    await app.page.mouse.move(fromCancelBox.x + fromCancelBox.width / 2, fromCancelBox.y + fromCancelBox.height / 2);
+    await app.page.mouse.down();
+    await app.page.mouse.move(fromCancelBox.x + fromCancelBox.width / 2, fromCancelBox.y + fromCancelBox.height / 2 + 20, { steps: 4 });
+    await app.page.keyboard.press('Escape');
+    await app.page.mouse.up();
+    await app.page.waitForTimeout(200);
+    expect(Math.abs((await scroller())!.scrollTop - mid)).toBeLessThan(20);
+
+    // 3. Dragging the last sheet (index 14) up to the first position (index 0) in a single drag:
+    //    auto-scrolls upward when near the top of the visible thumbnail area (just below .pages-head),
+    //    stops when moved out of the edge zone into the middle, and completes the drop at position 0.
+    // Give the last page a label so we can verify it landed at index 0.
+    await setScroll(info.maxScroll);
+    const last = thumbs.nth(14);
+    await last.locator('span').first().dblclick();
+    await app.page.locator('.thumb-label-edit').fill('LAST-SHEET');
+    await app.page.keyboard.press('Enter');
+    await expect(last.locator('span').first()).toContainText('LAST-SHEET');
+
+    const atBottom = (await scroller())!;
+    expect(atBottom.scrollTop).toBeGreaterThan(100);
+    const lastBox = (await last.boundingBox())!;
+    await app.page.mouse.move(lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2);
+    await app.page.mouse.down();
+    await app.page.mouse.move(lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2 - 20, { steps: 4 });
+
+    // Hold 20 px inside the top edge of the visible thumbnail area (right below .pages-head) -> scrolls up.
+    await app.page.mouse.move(atBottom.x, atBottom.top + 20, { steps: 4 });
+    await expect.poll(async () => (await scroller())!.scrollTop, { timeout: 5000 }).toBeLessThan(atBottom.scrollTop - 50);
+
+    // Move out of the edge zone into the middle -> auto-scroll stops.
+    const midY = (atBottom.top + atBottom.bottom) / 2;
+    await app.page.mouse.move(atBottom.x, midY, { steps: 2 });
+    await app.page.waitForTimeout(100);
+    const paused = (await scroller())!.scrollTop;
+    await app.page.waitForTimeout(250);
+    expect((await scroller())!.scrollTop).toBe(paused);
+
+    // Move back into the top edge zone and hold until the list reaches the very top (scrollTop === 0).
+    await app.page.mouse.move(atBottom.x, atBottom.top + 10, { steps: 2 });
+    await expect.poll(async () => (await scroller())!.scrollTop, { timeout: 10_000 }).toBe(0);
+
+    // Drop on the first half of the first thumbnail -> last sheet becomes page 1.
+    const firstBox = (await thumbs.nth(0).boundingBox())!;
+    await app.page.mouse.move(firstBox.x + firstBox.width * 0.2, firstBox.y + firstBox.height * 0.2, { steps: 4 });
+    await app.page.mouse.up();
+    await expect.poll(async () => thumbs.nth(0).locator('span').first().textContent(), { timeout: 20_000 }).toContain('LAST-SHEET');
+    // Wait for step 3's background page op to finish: the DOM updated optimistically via pendingMove,
+    // while PagesPanel ignores new drags until busyPages clears and the reordered document swaps in.
+    await expect.poll(async () => (await sheetNumbers(app, 15))[0], { timeout: 20_000 }).toBe('LAST-SHEET');
+    await expect.poll(async () => (await app.command('document.rotatePages')).enabled, { timeout: 20_000 }).toBe(true);
+    expect((await scroller())!.scrollTop).toBe(0);
+
+    // 4. Scrollwheel works while a thumbnail is grabbed, and dropping moves it to the scrolled-to
+    //    position without triggering a text-reading loading bar.
+    const topBox = (await thumbs.nth(0).boundingBox())!;
+    await app.page.mouse.move(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2);
+    await app.page.mouse.down();
+    await app.page.mouse.move(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2 + 12, { steps: 3 });
+    await expect(app.page.locator('.thumb-drag-ghost')).toBeVisible();
+    // Keep the pointer in the middle of the panel (outside the edge-scroll zones) and wheel down.
+    await app.page.mouse.move(atBottom.x, midY, { steps: 2 });
+    await app.page.mouse.wheel(0, 600);
+    await expect.poll(async () => (await scroller())!.scrollTop, { timeout: 5000 }).toBeGreaterThan(100);
+    // Wait for Chromium's smooth wheel-scroll animation to settle before capturing wheelScroll and dropping.
+    await app.page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let el: HTMLElement | null = document.querySelector('.pages-panel');
+          while (el) {
+            const o = getComputedStyle(el).overflowY;
+            if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight) break;
+            el = el.parentElement;
+          }
+          if (!el) return resolve();
+          let last = el.scrollTop;
+          let stable = 0;
+          const step = () => {
+            if (el!.scrollTop === last) {
+              if (++stable >= 3) return resolve();
+            } else {
+              last = el!.scrollTop;
+              stable = 0;
+            }
+            requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+    const wheelScroll = (await scroller())!.scrollTop;
+    // Drop onto whichever thumbnail is now under the cursor, and verify LAST-SHEET moved out of
+    // position 0 immediately while scroll stayed put and no "Reading text" job bar appeared.
+    await app.page.mouse.up();
+    await expect(thumbs.nth(0).locator('span').first()).not.toContainText('LAST-SHEET');
+    await app.page.waitForTimeout(300);
+    expect(Math.abs((await scroller())!.scrollTop - wheelScroll)).toBeLessThan(20);
+    await expect(app.page.getByText('Reading text')).toHaveCount(0);
+  });
+
   test('Ctrl+A in the thumbnails selects every page', async ({ app }) => {
     await app.cmd('document.thumbnails');
     const thumbs = app.page.locator('.thumbs .thumb');

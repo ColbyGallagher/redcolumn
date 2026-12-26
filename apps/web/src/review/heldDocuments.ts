@@ -12,6 +12,17 @@ import type { ReviewDocument } from './ReviewDocument.ts';
 export class HeldDocuments {
   /** Each held document, with how to stop watching it. */
   private readonly held = new Map<ReviewDocument, () => void>();
+  private readonly listeners = new Set<() => void>();
+
+  /** Told whenever a document is taken in or let go. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private changed(): void {
+    for (const listener of [...this.listeners]) listener();
+  }
 
   /** Whether any changes would go with the window. */
   get holdsChanges(): boolean {
@@ -34,6 +45,7 @@ export class HeldDocuments {
       });
     };
     this.held.set(doc, doc.sync.subscribe(settle));
+    this.changed();
     // Its author may have come back, and it may have sent everything, while the save was waited for.
     settle();
     return 'held';
@@ -56,6 +68,7 @@ export class HeldDocuments {
     if (!stop) return false;
     this.held.delete(doc);
     stop();
+    this.changed();
     return true;
   }
 }

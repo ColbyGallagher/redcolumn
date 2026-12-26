@@ -4,6 +4,7 @@ import { describeSignInNotSaved } from './authErrors.ts';
 import type { ServerUser } from './client.ts';
 import type { AppConfig, ServerModeConfig } from './config.ts';
 import { LOCAL_MODE_CONFIG } from './config.ts';
+import { parseHostBlock } from './hostBlock.ts';
 import { serverToken, type ServerAddress } from './serverAddress.ts';
 
 export type DesktopFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -33,10 +34,7 @@ export function createDesktopServerFetch(
 ): (input: string, init?: RequestInit) => Promise<Response> {
   const address: ServerAddress = typeof server === 'string' ? { storageKey: server, origin: server } : server;
 
-  const resolveUrl = (input: string): string => {
-    if (input.startsWith('/')) return `${address.origin.replace(/\/+$/, '')}${input}`;
-    return input;
-  };
+  const resolveUrl = (input: string): string => `${address.origin.replace(/\/+$/, '')}${input}`;
 
   const sendWithToken = async (url: string, init: RequestInit | undefined, token: string | null): Promise<Response> => {
     const headers = new Headers(init?.headers);
@@ -76,6 +74,9 @@ export function createDesktopServerFetch(
   };
 
   return async (input: string, init?: RequestInit): Promise<Response> => {
+    // The token goes with the request, so only a path on this server is taken: not an address, and not
+    // "//host" or "/\host", which a browser reads as one.
+    if (!/^\/(?![/\\])/.test(input)) throw new Error('A server request takes a path that starts with one "/"');
     const used = address.origin;
     try {
       return await send(input, init);
@@ -217,10 +218,12 @@ export async function loadDesktopServerConfig(
         typeof data.auth === 'object' &&
         typeof (data.auth as Record<string, unknown>).local === 'boolean'
       ) {
+        const host = parseHostBlock(data.host, address.storageKey);
         return {
           mode: 'server',
           origin: base(),
           version: data.version,
+          ...(host ? { host, ...(host.name ? { name: host.name } : {}) } : {}),
           auth: {
             local: (data.auth as { local: boolean }).local,
             // Heeded from a hosted server only: any other signs in through the browser, whatever it says.

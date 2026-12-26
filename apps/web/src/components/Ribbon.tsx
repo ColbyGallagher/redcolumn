@@ -6,10 +6,10 @@ import type { ModelAction, ModelViewEntry, ViewDirection } from '@nb/model3d';
 import { DIRECTIONS as MODEL_DIRECTIONS } from '../commands/model3dCommands';
 import { createPortal } from 'react-dom';
 import type { Command } from '../commands/appCommands';
-import { AREA_LABELS, VOLUME_LABELS, DECIMAL_PRECISIONS, FRACTION_PRECISIONS, UNIT_PRECISION, type LengthUnit } from '@nb/measure';
-import { precisionText, precisionValue } from '../measure/scalePresets';
-import { DEFAULT_UNIT_CHOICES, settings, switchUnitSystem, useSettings, type Settings, type UnitSystem } from '../settings/settings';
-import { ScaleControl } from './ScaleControl';
+import { AREA_LABELS, VOLUME_LABELS, DECIMAL_PRECISIONS, FRACTION_PRECISIONS, type LengthUnit } from '@nb/measure';
+import { precisionText } from '../measure/scalePresets';
+import { quantityUnitOf } from '../measure/measureUnits';
+import { DEFAULT_UNIT_CHOICES, systemOf, useSettings, type UnitSystem } from '../settings/settings';
 import { shortcutLabel } from '../commands/shortcuts';
 import { isMarkupTool, toolLabel, type Tool } from '../markup/MarkupTools';
 import { FOLLOW_START, followFormat } from '../markup/selectionFormat';
@@ -523,7 +523,7 @@ const GROUP_ICONS: Record<string, ReactNode> = {
   'Quick Tools': TOOL_ICON.get('pen'),
   Edit: ICONS['edit.delete'],
   Markup: ICONS['edit.editText'],
-  'Units & Scale': ICONS['document.scaleRegions'],
+  Units: ICONS['document.scaleRegions'],
   Cutout: ICONS['tool.cutout'],
   Properties: MENU_ICONS.properties,
   'Smart Fill': TOOL_ICON.get('dynamicFill'),
@@ -1192,19 +1192,31 @@ function SlopePicker() {
 
 
 /**
- * Markup Format › Units & Scale: the measuring units (the Preferences › Units settings, so there is one
- * source of truth: the area or volume unit while measuring areas or volumes, else the length unit) and the current page's
- * scale, close at hand while measuring. Changing the units rewords the page's scale, and with it every
- * measurement on the page.
+ * Markup Format › Units: overrides the measuring units and precision for the selected measurement(s),
+ * or for new measurements drawn while a measure tool is active, without changing other measurements
+ * or the page scale.
  */
-function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged, onPrecision, quantity = 'length' }: UnitsScaleProps) {
-  const prefs = useSettings();
-  const change = (patch: Partial<Settings>) => {
-    settings.set(patch);
-    onUnitsChanged();
-  };
-  const prec = precisionValue(scale, `d${UNIT_PRECISION[prefs.lengthUnit]}`);
-  const fracOk = scale ? scale.unit === 'ft' || scale.unit === 'in' : prefs.lengthUnit === 'ft' || prefs.lengthUnit === 'in';
+function UnitsScale({
+  pageScale,
+  disabled,
+  quantity = 'length',
+  unitSystem,
+  unitValue,
+  precision,
+  fracOk,
+  onUnitSystem,
+  onUnit,
+  onPrecision,
+}: UnitsScaleProps) {
+  const activeSystem: UnitSystem = unitSystem ?? systemOf(pageScale.unit);
+  const pageUnit = quantityUnitOf(pageScale, quantity);
+  const pageUnitText = quantity === 'area' ? AREA_LABELS[pageUnit] : quantity === 'volume' ? VOLUME_LABELS[pageUnit] : pageUnit;
+  const pageDefaultLabel = msg('Page default ({unit})', { unit: pageUnitText });
+  const unitLabel = quantity === 'area' ? msg('Area') : quantity === 'volume' ? msg('Volume') : msg('Length');
+  const unitAriaLabel = quantity === 'area' ? msg('Area unit') : quantity === 'volume' ? msg('Volume unit') : msg('Length unit');
+  const unitChoices = DEFAULT_UNIT_CHOICES[activeSystem][quantity];
+  const optionLabel = (u: LengthUnit) => (quantity === 'area' ? AREA_LABELS[u] : quantity === 'volume' ? VOLUME_LABELS[u] : lengthUnitName(u));
+
   return (
     <div className="rb-props">
       <div className="prop-cluster">
@@ -1212,69 +1224,66 @@ function UnitsScale({ scale, disabled, onPreset, onCustom, onUnitsChanged, onPre
           <div className="prop-line">
             <label className="field">
               {msg('Units')}
-              <select aria-label={msg('Units')} value={prefs.unitSystem} disabled={disabled} onChange={(e) => change(switchUnitSystem(prefs, e.target.value as UnitSystem))}>
+              <select
+                aria-label={msg('Units')}
+                value={unitSystem ?? ''}
+                disabled={disabled}
+                onChange={(e) => onUnitSystem(e.target.value as UnitSystem)}
+              >
+                {unitSystem === null && (
+                  <option value="" disabled>
+                    {msg('Mixed')}
+                  </option>
+                )}
                 <option value="metric">{msg('Metric')}</option>
                 <option value="imperial">{msg('Imperial')}</option>
               </select>
             </label>
           </div>
           <div className="prop-line">
-            {quantity === 'area' ? (
-              // Areas: the area unit (Preferences › Units › Area), which every area is shown in.
-              <label className="field">
-                {msg('Area')}
-                <select aria-label={msg('Area unit')} value={prefs.areaUnit} disabled={disabled} onChange={(e) => change({ areaUnit: e.target.value as LengthUnit })}>
-                  {DEFAULT_UNIT_CHOICES[prefs.unitSystem].area.map((u) => (
-                    <option key={u} value={u}>
-                      {AREA_LABELS[u]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : quantity === 'volume' ? (
-              // Volumes: the volume unit (Preferences › Units › Volume), which every volume is shown in.
-              <label className="field">
-                {msg('Volume')}
-                <select aria-label={msg('Volume unit')} value={prefs.volumeUnit} disabled={disabled} onChange={(e) => change({ volumeUnit: e.target.value as LengthUnit })}>
-                  {DEFAULT_UNIT_CHOICES[prefs.unitSystem].volume.map((u) => (
-                    <option key={u} value={u}>
-                      {VOLUME_LABELS[u]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <label className="field">
-                {msg('Length')}
-                <select aria-label={msg('Length unit')} value={prefs.lengthUnit} disabled={disabled} onChange={(e) => change({ lengthUnit: e.target.value as LengthUnit })}>
-                  {DEFAULT_UNIT_CHOICES[prefs.unitSystem].length.map((u) => (
-                    <option key={u} value={u}>
-                      {lengthUnitName(u)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <label className="field">
+              {unitLabel}
+              <select
+                aria-label={unitAriaLabel}
+                value={unitValue ?? ''}
+                disabled={disabled}
+                onChange={(e) => onUnit(e.target.value as LengthUnit | 'default')}
+              >
+                {unitValue === null && (
+                  <option value="" disabled>
+                    {msg('Mixed')}
+                  </option>
+                )}
+                <option value="default">{pageDefaultLabel}</option>
+                {unitChoices.map((u) => (
+                  <option key={u} value={u}>
+                    {optionLabel(u)}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         </div>
       </div>
       <div className="prop-cluster">
         <div className="prop-cluster-items">
           <div className="prop-line">
-            <ScaleControl scale={scale} disabled={disabled} onPreset={onPreset} onCustom={onCustom} />
-          </div>
-          <div className="prop-line">
             <label className="field">
               {msg('Precision')}
               <select
                 aria-label={msg('Precision')}
-                value={prec}
-                disabled={disabled || !scale}
+                value={precision ?? ''}
+                disabled={disabled}
                 onChange={(e) => {
                   const value = e.target.value;
                   onPrecision(value[0] === 'f', Number(value.slice(1)));
                 }}
               >
+                {precision === null && (
+                  <option value="" disabled>
+                    {msg('Mixed')}
+                  </option>
+                )}
                 {DECIMAL_PRECISIONS.map((p) => (
                   <option key={`d${p}`} value={`d${p}`}>
                     {precisionText(`d${p}`)}
@@ -1721,7 +1730,7 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
               </Group>
             )}
             {toolbar.unitsScale && (
-              <Group id="Units & Scale" label={msg('Units & Scale')} wide>
+              <Group id="Units" label={msg('Units')} wide>
                 <UnitsScale {...toolbar.unitsScale} />
               </Group>
             )}

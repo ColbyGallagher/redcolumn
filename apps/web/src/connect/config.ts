@@ -1,3 +1,5 @@
+import type { HostBlock } from './hostBlock.ts';
+
 export interface LocalModeConfig {
   mode: 'local';
 }
@@ -18,6 +20,10 @@ export interface ServerModeConfig {
     desktopDirect?: boolean;
   };
   authProviders?: AuthProviderInfo[];
+  /** Desktop app, hosted servers only: what the server says about itself, when it is about the key held. */
+  host?: HostBlock;
+  /** Desktop app, hosted servers only: the computer's name, to show instead of its address. */
+  name?: string;
 }
 
 export type AppConfig = LocalModeConfig | ServerModeConfig;
