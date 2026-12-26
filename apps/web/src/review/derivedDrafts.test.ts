@@ -151,11 +151,12 @@ test('a retry is a new upload when anything the file is built from changes', () 
   }
 });
 
-test('the server’s admins are offered a derived revision, as its project admins are', () => {
-  assert.equal(mayDerive('project_admin', { isAdmin: false }), true);
-  assert.equal(mayDerive('reviewer', { isAdmin: false }), false);
-  assert.equal(mayDerive(null, { isAdmin: true }), true);
-  assert.equal(mayDerive('viewer', null), false);
+test('a derived revision is offered by the project role alone', () => {
+  assert.equal(mayDerive('project_admin'), true);
+  assert.equal(mayDerive('reviewer'), false);
+  // A server admin who is not on the project has no role in it.
+  assert.equal(mayDerive(null), false);
+  assert.equal(mayDerive('viewer'), false);
 });
 
 test('signing out asks about unissued drafts, and keeps or discards them as told', async () => {
