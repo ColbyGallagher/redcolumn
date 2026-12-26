@@ -1004,3 +1004,65 @@ test('a server removed while a trial is being kept is not selected, and keeps no
   assert.deepEqual(servers.list(), { ...servers.list(), servers: [], selectedOrigin: null });
   assert.equal((await open(p.dir)).servers.list().selectedOrigin, null);
 });
+
+/** A hosted server signed in to as `old-refresh`, whose refreshes wait until `answer` is called. */
+async function heldRefresh(t: TestContext, options: Partial<DesktopServersOptions> = {}) {
+  const p = await profile(t, { servers: [], selectedOrigin: null, hosted: [hostedEntry(A, 'office-pc:47321')] }, { [KEY_A]: 'old-refresh' });
+  const sent: string[] = [];
+  let answer = () => {};
+  const gate = new Promise<void>((done) => (answer = done));
+  const hostedFetch: typeof fetch = async (input, init) => {
+    if (!String(input).endsWith('/refresh')) return new Response('{}', { status: 200 });
+    sent.push((JSON.parse(String(init?.body)) as { refresh_token: string }).refresh_token);
+    await gate;
+    return new Response(JSON.stringify({ access_token: 'rotated-access', refresh_token: 'rotated-refresh', expires_in: 900, user }), { status: 200 });
+  };
+  const { servers } = await open(p.dir, { probe: network({ 'office-pc:47321': A }).probe, hostedFetch, ...options });
+  const tried = await servers.tryHosted({ hostId: A, addresses: ['office-pc:47321'] });
+  assert.ok('trial' in tried);
+  return { p, servers, sent, answer, trial: tried.trial };
+}
+
+test('a refresh in flight while a new sign-in is saved answers with that sign-in, not as signed out', async (t) => {
+  const { servers, answer, trial } = await heldRefresh(t);
+  const refreshed = servers.getAccessToken(KEY_A);
+  await trial.keep({ name: null, tokens: newTokens });
+  answer();
+  assert.equal((await refreshed)?.accessToken, 'a');
+});
+
+test('a save that fails puts back the session with the token a refresh made of it meanwhile', async (t) => {
+  const full: TokenCipher = {
+    ...cipher,
+    encryptString: (plain) => {
+      if (plain.includes('new-refresh')) throw new Error('disk full');
+      return cipher.encryptString(plain);
+    },
+  };
+  const { p, servers, sent, answer, trial } = await heldRefresh(t, { cipher: full });
+  const refreshed = servers.getAccessToken(KEY_A);
+  // The refresh is answered while the new sign-in is being written.
+  const mkdir = fs.mkdir;
+  let writes = 0;
+  t.mock.method(fs, 'mkdir', async (...args: Parameters<typeof fs.mkdir>) => {
+    // The first folder made is for the configuration, the second for the tokens.
+    if (++writes === 2) {
+      answer();
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    return mkdir(...args);
+  });
+  await assert.rejects(trial.keep({ name: null, tokens: newTokens }), { message: 'sign-in-not-saved' });
+  assert.equal((await refreshed)?.accessToken, 'rotated-access');
+  // What the next start sends.
+  const after: string[] = [];
+  const again = await open(p.dir, {
+    probe: network({ 'office-pc:47321': A }).probe,
+    hostedFetch: async (_input, init) => {
+      after.push((JSON.parse(String(init?.body)) as { refresh_token: string }).refresh_token);
+      return new Response('{}', { status: 500 });
+    },
+  });
+  await assert.rejects(again.servers.getAccessToken(KEY_A), /cannot be reached/);
+  assert.deepEqual([sent, after], [['old-refresh'], ['rotated-refresh']]);
+});

@@ -1078,11 +1078,10 @@ export class DesktopServers {
     if (res.status === 401 || res.status === 400 || res.status === 403) {
       // A proxy or a network's sign-in page can answer with these too.
       if (typeof body?.error !== 'string' || !REFUSALS.has(body.error)) return noAnswer();
-      if (this.refreshTokens.get(key)?.refreshToken === stored.refreshToken) {
-        this.refreshTokens.delete(key);
-        this.accessTokens.delete(key);
-        await this.saveTokens().catch(() => undefined);
-      }
+      if (this.refreshTokens.get(key)?.refreshToken !== stored.refreshToken) return this.heldAccess(key);
+      this.refreshTokens.delete(key);
+      this.accessTokens.delete(key);
+      await this.saveTokens().catch(() => undefined);
       return null;
     }
 
@@ -1098,17 +1097,33 @@ export class DesktopServers {
     const user = isServerUser(body.user) ? body.user : stored.user;
     if (!accessToken || !nextRefresh) return noAnswer();
 
+    const expiresAt = this.now() + expiresIn * 1000;
     // Guard against a concurrent signOut() or fresh signIn() while the refresh was in flight.
     if (this.refreshTokens.get(key)?.refreshToken !== stored.refreshToken) {
-      return null;
+      // The new sign-in may still fail to be saved and put this session back: with the token it has now.
+      Object.assign(stored, { refreshToken: nextRefresh, user });
+      await this.saving;
+      if (this.refreshTokens.get(key) !== stored) return this.heldAccess(key);
+      this.accessTokens.set(key, { accessToken, expiresAt, user });
+      await this.saveTokens();
+      return { accessToken, expiresAt, user };
     }
 
-    const expiresAt = this.now() + expiresIn * 1000;
     this.refreshTokens.set(key, { refreshToken: nextRefresh, user });
     this.accessTokens.set(key, { accessToken, expiresAt, user });
     await this.saveTokens();
 
     return { accessToken, expiresAt, user };
+  }
+
+  /**
+   * What a refresh overtaken by a sign-in or a sign-out answers, once that is written or given up:
+   * the sign-in there is now, or null when there is none.
+   */
+  private async heldAccess(key: string): Promise<DesktopAccessTokenResult | null> {
+    await this.saving;
+    const held = this.accessTokens.get(key);
+    return held ? { accessToken: held.accessToken, expiresAt: held.expiresAt, user: held.user } : null;
   }
 
   async signOut(name: string): Promise<void> {
