@@ -22,6 +22,11 @@ test('hosting is resumed once, after an update that came soon enough', async () 
     now += RESUME_LIMIT_MS;
     assert.equal(await marker.take(), false);
     assert.equal(existsSync(file), false);
+    // A note from the future (the clock was put back) is not one to act on.
+    await marker.set();
+    now -= 1;
+    assert.equal(await marker.take(), false);
+    assert.equal(existsSync(file), false);
     await marker.set();
     await marker.clear();
     assert.equal(await marker.take(), false);
