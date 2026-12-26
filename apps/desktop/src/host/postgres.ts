@@ -4,7 +4,8 @@
 // The order of setting an instance up. Holding the instance lock, the controller does this, and can
 // do all of it again after a crash at any step, as long as there is no host.json:
 //   1. readHostConfig: a host.json means setup is finished, and nothing below is done again.
-//   2. loadOrCreateSecrets: keeps a secrets.bin that is there.
+//   2. writeSetupRecord, unless there is data that no earlier record accounts for (config.ts), then
+//      loadOrCreateSecrets: keeps a secrets.bin that is there.
 //   3. The port: readDatabasePort, or choosePort when there is no database yet.
 //   4. init(), unless inspect() says `ready`. It builds in staging, and renaming the result into
 //      pgdata is the one step that makes a database exist.

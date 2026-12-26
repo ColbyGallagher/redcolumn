@@ -37,7 +37,7 @@ export class FakeClock implements Clock {
     for (;;) {
       const next = this.waiting.filter((w) => w.at <= end).sort((a, b) => a.at - b.at)[0];
       if (!next) break;
-      this.time = next.at;
+      this.time = Math.max(this.time, next.at);
       next.wake();
       await this.settle();
     }
