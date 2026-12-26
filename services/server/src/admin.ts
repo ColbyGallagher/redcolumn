@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
-import { copyFile, mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type pg from 'pg';
@@ -22,7 +22,7 @@ const SHA256_RE = /^[0-9a-f]{64}$/;
 
 /** A refusal a caller can tell apart without reading the message. */
 export class AdminError extends Error {
-  readonly code: 'output_not_empty' | 'backup_invalid' | 'backup_newer' | 'verification_failed' | 'files_missing';
+  readonly code: 'output_not_empty' | 'backup_invalid' | 'backup_newer' | 'backup_not_trusted' | 'verification_failed' | 'files_missing';
   constructor(code: AdminError['code'], message: string) {
     super(message);
     this.name = 'AdminError';
@@ -599,6 +599,38 @@ export async function runBackup(options: {
   return manifest;
 }
 
+/** How an antivirus or indexer that is reading a new file makes moving it fail, for a moment or longer. */
+const HELD_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
+
+async function whileHeld(action: () => Promise<void>): Promise<void> {
+  for (let wait = 50; ; wait *= 2) {
+    try {
+      return await action();
+    } catch (err) {
+      if (wait > 1600 || !HELD_CODES.has((err as NodeJS.ErrnoException).code ?? '')) throw err;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+}
+
+/**
+ * Moves a restored file into its place. One that cannot be moved is copied there, and the copy checked.
+ * `seen` is shared by the files of one restore: once one had to be copied, the others are tried once, as a
+ * wait of seconds for each of thousands of files would be hours.
+ */
+export async function moveFile(from: string, to: string, sha256: string, move: typeof rename = rename, seen = { copied: false }): Promise<void> {
+  try {
+    await (seen.copied ? move(from, to) : whileHeld(() => move(from, to)));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? '';
+    // EXDEV: another disk, where there is no moving.
+    if (code !== 'EXDEV' && !HELD_CODES.has(code)) throw err;
+    await whileHeld(() => copyFile(from, to));
+    if ((await hashFileSha256(to)).sha256 !== sha256) throw new Error('The copy of a restored file is not the file');
+    seen.copied = true;
+  }
+}
+
 export async function runRestore(options: {
   databaseUrl: string;
   pool: pg.Pool;
@@ -608,6 +640,8 @@ export async function runRestore(options: {
   /** Folder holding pg_dump and pg_restore. Without it they are found on `PATH`. */
   pgBinDir?: string;
   execPgRestore?: PgRestoreExecutor;
+  /** Takes the files out of `fromDir` in place of copying them, where the disk is the same. */
+  moveBlobs?: boolean;
 }): Promise<{ manifest: BackupManifest; verification: VerifyReport }> {
   const { databaseUrl, pool, blobDir, fromDir } = options;
   const migrationsDir = options.migrationsDir ?? DEFAULT_MIGRATIONS_DIR;
@@ -648,11 +682,13 @@ export async function runRestore(options: {
 
   await mkdir(blobDir, { recursive: true });
   const blobsRoot = join(fromDir, BLOBS_SUBDIR);
+  const seen = { copied: false };
   for (const entry of manifest.blobs) {
     const src = safeResolveUnder(blobsRoot, entry.path);
     const dst = safeResolveUnder(blobDir, entry.path);
     await mkdir(dirname(dst), { recursive: true });
-    await copyFile(src, dst);
+    if (options.moveBlobs) await moveFile(src, dst, entry.sha256, rename, seen);
+    else await copyFile(src, dst);
   }
 
   const verification = await runVerify({

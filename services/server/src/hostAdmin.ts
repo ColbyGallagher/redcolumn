@@ -18,7 +18,6 @@ import type { Logger } from 'pino';
 import {
   AdminError,
   defaultExecPgDump,
-  defaultExecPgRestore,
   runBackup,
   runRestore,
   runVerify,
@@ -32,6 +31,7 @@ import type { Database } from './schema.ts';
 import { createLogger } from './logger.ts';
 import { checkMigrations, MigrationRefusal, runMigrations } from './migrate.ts';
 import { scramClient, SIGN_IN_REFUSED } from './scramClient.ts';
+import { endSignIns, restoreUntrusted } from './untrustedRestore.ts';
 
 export const MAX_REQUEST_BYTES = 64 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -42,8 +42,6 @@ const TOOL_AUTH = 'scram-sha-256';
 
 const execPgDump: PgDumpExecutor = (databaseUrl, outFile, options) =>
   defaultExecPgDump(databaseUrl, outFile, { ...options, requireAuth: TOOL_AUTH });
-const execPgRestore: PgRestoreExecutor = (databaseUrl, dumpFile, options) =>
-  defaultExecPgRestore(databaseUrl, dumpFile, { ...options, requireAuth: TOOL_AUTH });
 
 export type HostAdminRequest =
   | {
@@ -72,7 +70,8 @@ export type MigrationState = 'current' | 'pending' | 'newer' | 'mismatched';
 export type HostAdminSuccess =
   | { ok: true; task: 'createAdmin'; userId: string; email: string }
   | { ok: true; task: 'backup' | 'backupInPlace'; schemaVersion: string | null; blobCount: number }
-  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[] }
+  /** `admins`: who can administer the restored host, as the backup had them. */
+  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[] }
   | { ok: true; task: 'verify' }
   | {
       ok: true;
@@ -101,6 +100,8 @@ export type HostAdminErrorCode =
   | 'output_not_empty'
   | 'backup_invalid'
   | 'backup_newer'
+  /** `restore`: the dump holds more than the migrations make, or asks for more than loading rows. */
+  | 'backup_not_trusted'
   | 'pg_tools_unavailable'
   | 'backup_failed'
   /** A file the database lists is missing from the blob folder, or is damaged. */
@@ -400,25 +401,36 @@ async function runTask(
     }
     case 'restore': {
       const { databaseUrl, blobDir, fromDir, pgBinDir } = request;
-      const restore = tools.execPgRestore ?? execPgRestore;
+      // The dump is not trusted: only its rows are taken (untrustedRestore.ts).
+      const restore: PgRestoreExecutor =
+        tools.execPgRestore ??
+        ((url, dumpFile, options) => restoreUntrusted(url, dumpFile, { ...options, pool, requireAuth: TOOL_AUTH }));
       const { manifest, verification } = await runRestore({
         databaseUrl,
         pool,
         blobDir,
         fromDir,
         pgBinDir,
+        // The written-out backup is thrown away after this: moving needs room for the files only once.
+        moveBlobs: true,
         execPgRestore: async (...args) => {
           // One transaction: it replaces the database only if it succeeds.
           await restore(...args);
           onDatabaseReplaced();
         },
       });
+      // After the rows have been counted against the backup's, and before anything is served from them.
+      await endSignIns(pool);
+      const { rows: admins } = await pool.query<{ name: string; email: string }>(
+        'SELECT name, email FROM users WHERE is_admin AND disabled_at IS NULL ORDER BY email_lower',
+      );
       return {
         ok: true,
         task: request.task,
         schemaVersion: manifest.schemaVersion,
         blobCount: manifest.blobs.length,
         pendingMigrations: verification.migrations.pending,
+        admins,
       };
     }
     case 'verify': {

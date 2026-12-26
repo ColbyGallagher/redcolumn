@@ -10,11 +10,12 @@ import { BackupClient } from './backup-client';
 import type { AdminProgram } from './backup-dump';
 import { parseRepoFile, unwrapBackupKey } from './backup-format';
 import { reasonOf, RunnerError, type ReasonCode } from './backup-reason';
-import { savedStatus, type BackupStatus, type Progress, type RunRequest } from './backup-runner';
+import { savedStatus, type BackupStatus, type Progress, type RestorableStore, type RunRequest } from './backup-runner';
 import { backupWarnings, BackupScheduler, type Warning } from './backup-schedule';
 import { stateStore } from './backup-state';
 import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type SecretCipher } from './config';
 import { HostControlError, HostController, type HostAccess, type HostHooks, type HostParts, type HostState } from './controller';
+import { restoreWorkspace, type RestoreInput, type RestoreResult, type RestoreStep } from './restore';
 import {
   chooseRestore, deleteSetAside, listSetAside, liveDatabaseRunning, putBack, readRecord, restoreChoices, type RestoreChoice, type SwitchOptions, type Workspace,
 } from './restore-switch';
@@ -86,7 +87,7 @@ export interface ChooseFolderOptions {
   replaceDamagedState?: boolean;
 }
 
-const fail = (code: BackupActionCode): BackupAction => ({ ok: false, code });
+const fail = (code: BackupActionCode): { ok: false; code: BackupActionCode } => ({ ok: false, code });
 
 function codeOf(err: unknown): BackupActionCode {
   if (err instanceof HostError) return err.code;
@@ -103,6 +104,8 @@ export function folderLabel(repoDir: string): FolderLabel {
   return { name, drive, network };
 }
 
+export type Restorable = { ok: true; stores: RestorableStore[] } | { ok: false; code: BackupActionCode };
+
 export class HostBackups {
   readonly controller: HostController;
   private readonly options: HostBackupsOptions;
@@ -115,6 +118,7 @@ export class HostBackups {
   private progress: Progress | null = null;
   private refused: UpdateRefusal | null = null;
   private closed = false;
+  private restoring: { abort: AbortController; done: Promise<unknown> } | null = null;
 
   constructor(options: HostBackupsOptions) {
     this.options = options;
@@ -198,15 +202,18 @@ export class HostBackups {
     if (this.changing || (stop && this.client.backingUp)) return fail('busy');
     this.changing = true;
     const { parts, log } = this.options;
+    let release: (() => void) | undefined;
     try {
       // Also lets go of the lock that a set up or running host holds.
       if (stop) await this.controller.stop();
+      if (stop) release = this.controller.hold();
       const done = await this.controller.locked(async () => {
         if (stop && (await liveDatabaseRunning(parts))) return false;
         // Nothing here starts a database in a workspace it moves or deletes.
         await move(parts.paths, { stopStaging: async () => {} });
         return true;
       });
+      release?.();
       if (stop) await this.controller.initialize();
       return done ? { ok: true } : fail('host_running');
     } catch (err) {
@@ -214,6 +221,7 @@ export class HostBackups {
       if (stop) await this.controller.initialize().catch(() => undefined);
       return fail(codeOf(err) === 'instance_locked' ? 'host_running' : codeOf(err));
     } finally {
+      release?.();
       this.changing = false;
     }
   }
@@ -375,6 +383,59 @@ export class HostBackups {
     return { ok: true };
   }
 
+  /** What can be restored from a folder, with the key the person typed. Reads only. */
+  async restorable(folder: string, recoveryKey: string): Promise<Restorable> {
+    const parsed = parseRecoveryKey(recoveryKey);
+    if (!parsed.ok) return fail('recovery_key_typo');
+    if (this.closed) return fail('cancelled');
+    if (this.changing || this.client.backingUp) return fail('busy');
+    try {
+      return { ok: true, ...(await this.client.restorable({ folder, recoveryKey: parsed.key })) };
+    } catch (err) {
+      return fail(codeOf(err));
+    } finally {
+      this.client.release();
+    }
+  }
+
+  /**
+   * Restores in place of what is here, which is set aside (restore.ts). Hosting is stopped first and
+   * stays stopped. `cancelRestore` calls it off until the switch.
+   */
+  restore(input: RestoreInput, onProgress?: (step: RestoreStep) => void): Promise<RestoreResult> {
+    if (this.closed) return Promise.resolve({ ok: false, code: 'cancelled' });
+    if (this.changing) return Promise.resolve({ ok: false, code: 'busy' });
+    this.changing = true;
+    const abort = new AbortController();
+    const done = this.restoreStopped(input, abort.signal, onProgress).finally(() => {
+      this.changing = false;
+      this.restoring = null;
+      this.client.release();
+    });
+    this.restoring = { abort, done };
+    return done;
+  }
+
+  private async restoreStopped(input: RestoreInput, signal: AbortSignal, onProgress?: (step: RestoreStep) => void): Promise<RestoreResult> {
+    const { parts, cipher, log } = this.options;
+    try {
+      // Cancels a running backup and waits for it. A failed host, such as a damaged one, can be restored over.
+      await this.controller.stop();
+    } catch {
+      return { ok: false, code: 'busy' };
+    }
+    const release = this.controller.hold();
+    const result = await restoreWorkspace({ parts, client: this.client, cipher, log }, input, { signal, onProgress }).finally(release);
+    if (result.ok) this.refused = null;
+    // What is on disk now, either way.
+    await this.controller.initialize().catch((err) => log?.('restore_failed', codeOf(err)));
+    return result;
+  }
+
+  cancelRestore(): void {
+    this.restoring?.abort.abort();
+  }
+
   /** The groups to show, joined with hyphens, or `null` once it has been confirmed. */
   async recoveryKey(): Promise<string | null> {
     const key = await readPendingKey(this.options.parts.paths, this.options.cipher);
@@ -437,6 +498,8 @@ export class HostBackups {
   async shutdown(): ReturnType<HostController['shutdown']> {
     this.closed = true;
     this.scheduler.stop();
+    this.restoring?.abort.abort();
+    await this.restoring?.done.catch(() => undefined);
     const state = await this.controller.shutdown();
     await this.client.close();
     return state;

@@ -40,14 +40,16 @@ export type ReasonPlace = 'backup' | 'data';
 export interface Reason {
   code: ReasonCode;
   at: ReasonPlace;
+  /** `disk_full` before a restore: the bytes it needs free. */
+  needed?: number;
 }
 
 export class RunnerError extends Error {
   readonly reason: Reason;
-  constructor(code: ReasonCode, at: ReasonPlace = 'backup') {
+  constructor(code: ReasonCode, at: ReasonPlace = 'backup', needed?: number) {
     super(code);
     this.name = 'RunnerError';
-    this.reason = { code, at };
+    this.reason = needed === undefined ? { code, at } : { code, at, needed };
   }
 }
 

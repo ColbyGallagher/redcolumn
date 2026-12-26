@@ -8,7 +8,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { defaultExecPgDump, pgToolPath } from './admin.ts';
+import { AdminError, defaultExecPgDump, pgToolPath } from './admin.ts';
 import { authenticateLocalUser, createLocalUser, createSession } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import {
@@ -20,8 +20,9 @@ import {
   type HostAdminTools,
 } from './hostAdmin.ts';
 import { createLogger } from './logger.ts';
-import { listMigrationFiles } from './migrate.ts';
+import { listMigrationFiles, runMigrations } from './migrate.ts';
 import { databaseProxy, IMPOSTORS } from './testImpostor.ts';
+import { createRestoreRole, ENDED_BY_RESTORE, KEPT_BY_RESTORE, refusedByRole, restoreUntrusted } from './untrustedRestore.ts';
 import { makeTempDir, removeTempDir } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -515,6 +516,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       schemaVersion: backup.schemaVersion,
       blobCount: 1,
       pendingMigrations: [],
+      admins: [{ name: 'Ada Lovelace', email: 'ada@northbridge.example' }],
     });
     assert.deepEqual(await readFile(join(restoredBlobs, storageKey)), sheet);
     if (realTools) {
@@ -668,6 +670,10 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     it(`lets neither pg_dump nor pg_restore answer "${asked}"`, async (t) => {
       if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
       const database = await databaseProxy(urlFor(names.main));
+      // A restore needs an empty database.
+      const empty = `rc_host_scram_${randomUUID().slice(0, 8)}`;
+      await admin.pool.query(`CREATE DATABASE ${empty}`);
+      const target = await databaseProxy(urlFor(empty));
       try {
         const fromDir = join(root, `for restore ${asked}`);
         assert.equal((await call({ task: 'backup', blobDir, outDir: fromDir })).result.ok, true);
@@ -679,15 +685,17 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
         expectFailure(backup, 'backup_failed');
         database.assertNothingGiven(asked);
 
-        database.become('real');
-        database.becomeAfter(GOODBYE, asked);
+        // pg_restore connects after its own role has been made.
+        target.becomeAfter('CREATE ROLE rc_restore_', asked);
         const restore = (
-          await call({ task: 'restore', databaseUrl: database.url, blobDir: join(root, 'not restored'), fromDir })
+          await call({ task: 'restore', databaseUrl: target.url, blobDir: join(root, 'not restored'), fromDir })
         ).result;
         assert.equal(expectFailure(restore, 'restore_failed').databaseChanged, false);
-        database.assertNothingGiven(asked);
+        target.assertNothingGiven(asked);
       } finally {
         database.close();
+        target.close();
+        await admin.pool.query(`DROP DATABASE IF EXISTS ${empty} WITH (FORCE)`);
       }
     });
   }
@@ -987,6 +995,377 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     } finally {
       await handle.pool.query('DROP VIEW rc_in_the_way');
       await handle.pool.query(`DELETE FROM users WHERE id = 'later'`);
+    }
+  });
+
+  /** A backup of a database of its own, made from ours with \`change\` applied, restored into another empty one. */
+  async function restoreChanged(change: string, migrations?: number, ask?: string) {
+    const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
+    const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${source}`);
+    await admin.pool.query(`CREATE DATABASE ${target}`);
+    const from = createDb(urlFor(source));
+    const to = createDb(urlFor(target));
+    try {
+      const only = migrations === undefined ? undefined : new Set(listMigrationFiles().slice(0, migrations).map((m) => m.version));
+      await runMigrations(from.pool, undefined, undefined, only);
+      if (change) await from.pool.query(change);
+      const fromDir = join(root, source);
+      const made = (await call({ task: 'backup', databaseUrl: urlFor(source), blobDir: join(root, `${source} blobs`), outDir: fromDir })).result;
+      assert.equal(made.ok, true, JSON.stringify(made));
+      const result = (await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: join(root, `${target} blobs`), fromDir })).result;
+      const found = async (query: string) => (await to.pool.query(query)).rows;
+      const objects = await found(
+        `SELECT proname AS name FROM pg_proc WHERE proname LIKE 'rc_%' UNION ALL SELECT relname FROM pg_class WHERE relname LIKE 'rc_%'
+         UNION ALL SELECT tgname FROM pg_trigger WHERE tgname LIKE 'rc_%'`,
+      );
+      const roles = await found(`SELECT 1 FROM pg_roles WHERE rolname LIKE 'rc_restore_%'`);
+      const users = await found(`SELECT to_regclass('public.users') IS NOT NULL AS there`);
+      const sessions = users[0].there ? await found('SELECT id FROM users') : [];
+      return { result, objects, roles, users: sessions, counts: ask ? await found(ask) : [] };
+    } finally {
+      await from.close();
+      await to.close();
+      for (const name of [source, target]) await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    }
+  }
+
+  const PROGRAM = `CREATE FUNCTION rc_run() RETURNS integer LANGUAGE plpgsql AS 'BEGIN COPY (SELECT 1) TO PROGRAM ''exit 0''; RETURN 1; END';`;
+  const HOSTILE: [string, string][] = [
+    ['a materialized view that runs a program', `${PROGRAM} CREATE MATERIALIZED VIEW rc_view AS SELECT rc_run();`],
+    ['a function of its own', PROGRAM],
+    ['a view', 'CREATE VIEW rc_view AS SELECT id FROM users'],
+    ['a trigger on one of our tables', `CREATE FUNCTION rc_run() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+      CREATE TRIGGER rc_trigger BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION rc_run();`],
+    ['an index on an expression', `CREATE FUNCTION rc_run(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT $1';
+      CREATE INDEX rc_index ON users (rc_run(email));`],
+    ['an extension', 'CREATE EXTENSION pg_trgm'],
+    ['a large object', "SELECT lo_from_bytea(0, 'rc')"],
+  ];
+  for (const [what, change] of HOSTILE) {
+    it(`refuses to restore ${what}, and makes none of it`, async (t) => {
+      if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+      const { result, objects, roles } = await restoreChanged(change);
+      expectFailure(result, 'backup_not_trusted');
+      assert.deepEqual(objects, []);
+      assert.deepEqual(roles, []);
+    });
+  }
+
+  it('restores the rows of a backup into the schema of its own migrations', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    const account = `INSERT INTO users (id, email, email_lower, name, password_hash, role, is_admin)
+      VALUES ('one', 'ada@northbridge.example', 'ada@northbridge.example', 'Ada', 'fictional', 'admin', true)`;
+    const all = listMigrationFiles().length;
+    for (const count of [all, all - 2]) {
+      const { result, users, roles } = await restoreChanged(account, count);
+      assert.ok(result.ok && result.task === 'restore', JSON.stringify(result));
+      assert.equal(result.pendingMigrations.length, all - count);
+      assert.deepEqual(users, [{ id: 'one' }]);
+      assert.deepEqual(roles, []);
+    }
+  });
+
+  it('ends every session and open sign-in of a restored database, and keeps the accounts', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    const later = "NOW() + INTERVAL '1 day'";
+    const rows = `INSERT INTO users (id, email, email_lower, name, password_hash, role, is_admin)
+        VALUES ('one', 'ada@northbridge.example', 'ada@northbridge.example', 'Ada', 'fictional', 'admin', true);
+      INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ('s', 'one', 's', ${later});
+      INSERT INTO desktop_auth_codes (id, code_hash, user_id, redirect_uri, code_challenge, code_challenge_method, expires_at)
+        VALUES ('c', 'c', 'one', 'http://127.0.0.1/', 'c', 'S256', ${later});
+      INSERT INTO desktop_refresh_tokens (id, family_id, user_id, token_hash, expires_at) VALUES ('r', 'f', 'one', 'r', ${later});
+      INSERT INTO totp_challenges (id, token_hash, user_id, expires_at) VALUES ('h', 'h', 'one', ${later});
+      INSERT INTO invites (id, token_hash, email, email_lower, role, expires_at)
+        VALUES ('open', 'o', 'eve@northbridge.example', 'eve@northbridge.example', 'admin', ${later});
+      INSERT INTO invites (id, token_hash, email, email_lower, role, expires_at, accepted_at)
+        VALUES ('used', 'u', 'ada@northbridge.example', 'ada@northbridge.example', 'admin', ${later}, NOW());
+      INSERT INTO user_recovery_codes (id, user_id, code_hash) VALUES ('k', 'one', 'k')`;
+    const { result, counts } = await restoreChanged(rows, undefined, `SELECT
+      (SELECT COUNT(*) FROM sessions)::int AS sessions, (SELECT COUNT(*) FROM desktop_auth_codes)::int AS codes,
+      (SELECT COUNT(*) FROM desktop_refresh_tokens)::int AS refresh, (SELECT COUNT(*) FROM totp_challenges)::int AS challenges,
+      (SELECT string_agg(id, ',') FROM invites) AS invites, (SELECT COUNT(*) FROM users)::int AS users,
+      (SELECT COUNT(*) FROM user_recovery_codes)::int AS recovery`);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(counts, [{ sessions: 0, codes: 0, refresh: 0, challenges: 0, invites: 'used', users: 1, recovery: 1 }]);
+  });
+
+  it('has decided, for every table that holds a way to sign in, whether a restore ends it', async () => {
+    const name = `rc_host_tables_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${name}`);
+    const db = createDb(urlFor(name));
+    try {
+      await runMigrations(db.pool);
+      const { rows } = await db.pool.query<{ name: string }>(
+        `SELECT DISTINCT table_name AS name FROM information_schema.columns
+         WHERE table_schema = 'public' AND (column_name ~ '(token|expires|challenge|secret|code_hash|refresh|device)'
+           OR table_name ~ '(token|session|challenge|device|invite|code|secret|auth|totp)')`,
+      );
+      // A new one has to be added to one of the two lists (untrustedRestore.ts).
+      const decided = new Set([...Object.keys(ENDED_BY_RESTORE), ...KEPT_BY_RESTORE]);
+      assert.deepEqual(rows.map((r) => r.name).filter((table) => !decided.has(table)), []);
+    } finally {
+      await db.close();
+      await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    }
+  });
+
+  it('loads rows as a role that can run nothing on the computer and make nothing', async () => {
+    const name = `rc_host_role_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${name}`);
+    const db = createDb(urlFor(name));
+    try {
+      await runMigrations(db.pool);
+      const role = await createRestoreRole(db.pool, urlFor(name));
+      const as = createDb(role.databaseUrl);
+      try {
+        const [me] = (await as.pool.query(
+          `SELECT rolsuper, rolcreaterole, rolcreatedb, pg_has_role('pg_execute_server_program', 'MEMBER') AS run,
+             pg_has_role('pg_read_server_files', 'MEMBER') AS read, pg_has_role('pg_write_server_files', 'MEMBER') AS write
+           FROM pg_roles WHERE rolname = current_user`,
+        )).rows;
+        assert.deepEqual(me, { rolsuper: false, rolcreaterole: false, rolcreatedb: false, run: false, read: false, write: false });
+        for (const refused of [
+          "COPY (SELECT 1) TO PROGRAM 'exit 0'",
+          'CREATE FUNCTION public.rc_run() RETURNS integer LANGUAGE sql AS \'SELECT 1\'',
+          'CREATE TABLE public.rc_table (id integer)',
+          'ALTER TABLE users ADD COLUMN rc_column integer',
+          'SELECT value FROM app_secret',
+        ]) {
+          await assert.rejects(as.pool.query(refused), { code: '42501' }, refused);
+        }
+        // Whatever the superuser is called here: it is not always postgres.
+        const [owner] = (await admin.pool.query('SELECT quote_ident(current_user) AS name, rolsuper FROM pg_roles WHERE rolname = current_user')).rows;
+        assert.equal(owner.rolsuper, true);
+        await assert.rejects(as.pool.query(`RESET ROLE; SET ROLE ${owner.name}`), { code: '42501' });
+      } finally {
+        await as.close();
+      }
+      await role.drop();
+    } finally {
+      await db.close();
+      await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    }
+  });
+
+  /** A backup of a database of its own with `change` applied, and an empty database to load it into. */
+  async function dumped(change: string, migrations: number | undefined, check: (made: {
+    fromDir: string;
+    dump: string;
+    source: ReturnType<typeof createDb>;
+    target: ReturnType<typeof createDb>;
+    url: string;
+    blobDir: string;
+  }) => Promise<void>) {
+    const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
+    const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${source}`);
+    await admin.pool.query(`CREATE DATABASE ${target}`);
+    const from = createDb(urlFor(source));
+    const to = createDb(urlFor(target));
+    try {
+      const only = migrations === undefined ? undefined : new Set(listMigrationFiles().slice(0, migrations).map((m) => m.version));
+      await runMigrations(from.pool, undefined, undefined, only);
+      if (change) await from.pool.query(change);
+      const fromDir = join(root, source);
+      const blobDir = join(root, `${source} blobs`);
+      const made = (await call({ task: 'backup', databaseUrl: urlFor(source), blobDir, outDir: fromDir })).result;
+      assert.equal(made.ok, true, JSON.stringify(made));
+      await check({ fromDir, dump: join(fromDir, 'database.dump'), source: from, target: to, url: urlFor(target), blobDir });
+    } finally {
+      await from.close();
+      await to.close();
+      for (const name of [source, target]) await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    }
+  }
+
+  /**
+   * Writes `text` in place of the statement in the archive that starts and ends as given, padded to the
+   * same length: every string there has a length prefix, and the data is found by its offset.
+   */
+  async function rewriteStatement(dump: string, start: string, end: string, text: string) {
+    const archive = await readFile(dump);
+    const from = archive.indexOf(start);
+    assert.ok(from > 0, `the archive has no ${start}`);
+    const length = archive.indexOf(end, from) + end.length - from;
+    assert.ok(text.length + 1 <= length, `${text} does not fit in ${length}`);
+    archive.write(`${text.padEnd(length - 1)}\n`, from, 'latin1');
+    await writeFile(dump, archive);
+  }
+  const users = (dump: string, text: string) => rewriteStatement(dump, 'COPY public.users (', ') FROM stdin;\n', text);
+  const ACCOUNT = `INSERT INTO users (id, email, email_lower, name, password_hash, role, is_admin)
+    VALUES ('one', 'ada@northbridge.example', 'ada@northbridge.example', 'Ada', 'fictional', 'admin', true)`;
+  const notTrusted = (err: unknown) => err instanceof AdminError && err.code === 'backup_not_trusted';
+
+  it('runs what slips into the archive as the limited role, which can run no program', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    await dumped(ACCOUNT, undefined, async ({ dump, target, url }) => {
+      // Relative to the server's data folder.
+      const marker = `rc-${randomUUID().slice(0, 6)}`;
+      await users(dump, `COPY (SELECT 1) TO PROGRAM 'echo x>${marker}';COPY public.users FROM stdin;`);
+      // Without the look at the text, so that it is the role that has to hold.
+      await assert.rejects(restoreUntrusted(url, dump, { pool: target.pool, checkText: async () => {} }), notTrusted);
+      const { rows } = await target.pool.query('SELECT pg_stat_file($1, true)::text AS found', [marker]);
+      assert.deepEqual(rows, [{ found: null }]);
+    });
+  });
+
+  for (const [what, edit] of [
+    ['a second statement before its COPY', (dump: string) => users(dump, 'SELECT 1;COPY public.users FROM stdin;')],
+    ['a search path of its own', (dump: string) => rewriteStatement(dump, "SELECT pg_catalog.set_config('search_path'", ');\n', "SELECT pg_catalog.set_config('search_path', '', true );")],
+  ] as const) {
+    it(`refuses an archive with ${what}, before loading anything`, async (t) => {
+      if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+      await dumped(ACCOUNT, undefined, async ({ dump, target, url }) => {
+        await edit(dump);
+        await assert.rejects(restoreUntrusted(url, dump, { pool: target.pool }), notTrusted);
+        const { rows } = await target.pool.query(`SELECT to_regclass('public.users') AS users`);
+        assert.deepEqual(rows, [{ users: null }]);
+      });
+    });
+  }
+
+  it("tells PostgreSQL's refusal of the role from a disk that refuses the server", () => {
+    assert.equal(refusedByRole('pg_restore: error: could not execute query: ERROR:  permission denied to COPY to or from an external program'), true);
+    assert.equal(refusedByRole('pg_restore: error: could not execute query: ERROR:  must be owner of table users'), true);
+    assert.equal(refusedByRole('pg_restore: error: COPY failed: ERROR:  could not extend file "base/5/16399": Permission denied'), false);
+  });
+
+  it('applies only the migrations the backup had, puts the foreign keys back, and refuses a database that is not empty', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    const older = listMigrationFiles().length - 2;
+    await dumped(ACCOUNT, older, async ({ dump, source, target, url }) => {
+      const applied = async (db: typeof source) => (await db.pool.query('SELECT version FROM schema_migrations ORDER BY version')).rows;
+      const keys = async (db: typeof source) =>
+        (await db.pool.query(`SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE contype = 'f' ORDER BY 1, 2`)).rows;
+      await restoreUntrusted(url, dump, { pool: target.pool });
+      assert.equal((await applied(target)).length, older);
+      assert.deepEqual(await applied(target), await applied(source));
+      assert.ok((await keys(source)).length > 0);
+      assert.deepEqual(await keys(target), await keys(source));
+      await assert.rejects(restoreUntrusted(url, dump, { pool: target.pool }), /not empty/);
+      assert.equal((await target.pool.query('SELECT id FROM users')).rows.length, 1);
+    });
+  });
+
+  /**
+   * A row in every table, made from the catalogue: a new table gets one too, or fails here by name.
+   * Each text is 'x' and each number 1, so that every reference finds its row.
+   */
+  async function fillEveryTable(db: ReturnType<typeof createDb>, blobDir: string) {
+    const file = Buffer.from('Fictional plan A-101');
+    const sha = createHash('sha256').update(file).digest('hex');
+    /** Where a check, or a file on disk, asks for more than a value of the type. */
+    const values: Record<string, unknown> = {
+      'users.role': 'admin',
+      'users.is_admin': true,
+      'assets.project_id': 'x',
+      'assets.size_bytes': file.length,
+      // A stream's number is that of its last event.
+      'streams.seq': 1,
+      'assets.storage_key': `projects/x/${sha}`,
+      'desktop_auth_codes.code_challenge_method': 'S256',
+      // A group belongs to a workspace or a project, and only a session has a review above it.
+      'groups.project_id': null,
+      'scopes.parent_review_id': null,
+    };
+    // A column held to a list takes the first of it.
+    const { rows: lists } = await db.pool.query<{ table: string; definition: string }>(
+      `SELECT conrelid::regclass::text AS table, pg_get_constraintdef(oid) AS definition FROM pg_constraint
+       WHERE contype = 'c' AND connamespace = 'public'::regnamespace`,
+    );
+    for (const { table, definition } of lists) {
+      const list = /^CHECK \(\(([a-z_]+) = ANY \(ARRAY\['([^']*)'/.exec(definition);
+      if (list) values[`${table}.${list[1]}`] ??= list[2];
+    }
+    const byType: Record<string, unknown> = {
+      text: 'x', integer: 1, bigint: 1, smallint: 1, boolean: false, numeric: 1, 'double precision': 1, real: 1,
+      jsonb: '{}', json: '{}', bytea: Buffer.from('x'), ARRAY: '{}', uuid: '00000000-0000-4000-8000-000000000001',
+      'timestamp with time zone': '2026-01-02T03:04:05Z', date: '2026-01-02',
+    };
+    await mkdir(join(blobDir, 'projects', 'x'), { recursive: true });
+    await writeFile(join(blobDir, 'projects', 'x', sha), file);
+    const { rows: tables } = await db.pool.query<{ name: string }>(
+      `SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migrations' ORDER BY 1`,
+    );
+    const client = await db.pool.connect();
+    try {
+      // No references are looked at while the rows go in: the restore puts every foreign key to them.
+      await client.query('SET session_replication_role = replica');
+      for (const { name } of tables) {
+        const { rows: present } = await client.query(`SELECT 1 FROM "${name}" LIMIT 1`);
+        if (present.length > 0) continue;
+        const { rows: columns } = await client.query<{ name: string; type: string; needed: boolean }>(
+          `SELECT c.column_name AS name, c.data_type AS type,
+             (c.is_nullable = 'NO' AND c.column_default IS NULL) OR EXISTS (
+               SELECT 1 FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY(k.conkey)
+               WHERE k.conrelid = format('public.%I', c.table_name)::regclass AND k.contype IN ('p', 'f') AND a.attname = c.column_name
+             ) AS needed
+           FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = $1
+             AND c.is_generated = 'NEVER' AND c.identity_generation IS DISTINCT FROM 'ALWAYS' ORDER BY c.ordinal_position`,
+          [name],
+        );
+        const given = columns.filter((c) => c.needed || `${name}.${c.name}` in values);
+        const row = given.map((c) => {
+          if (`${name}.${c.name}` in values) return values[`${name}.${c.name}`];
+          return c.name.endsWith('sha256') ? sha : byType[c.type];
+        });
+        const into = given.length
+          ? `(${given.map((c) => `"${c.name}"`).join(', ')}) VALUES (${given.map((_, i) => `$${i + 1}`).join(', ')})`
+          : 'DEFAULT VALUES';
+        await client.query(`INSERT INTO "${name}" ${into}`, row).catch((err: Error) => assert.fail(`${name}: ${err.message}`));
+      }
+    } finally {
+      await client.query('SET session_replication_role = origin');
+      client.release();
+    }
+    return tables.map((table) => table.name);
+  }
+
+  it('restores a row of every table, lists the admins and moves the files in', async (t) => {
+    if (!realTools) return t.skip('pg_dump and pg_restore are not installed');
+    const source = `rc_host_src_${randomUUID().slice(0, 8)}`;
+    const target = `rc_host_to_${randomUUID().slice(0, 8)}`;
+    await admin.pool.query(`CREATE DATABASE ${source}`);
+    await admin.pool.query(`CREATE DATABASE ${target}`);
+    const from = createDb(urlFor(source));
+    const to = createDb(urlFor(target));
+    try {
+      await runMigrations(from.pool);
+      const { rows: triggers } = await from.pool.query(
+        `SELECT tgrelid::regclass::text AS table, tgname AS trigger FROM pg_trigger
+         WHERE NOT tgisinternal AND (tgtype & 4) <> 0 AND tgrelid::regclass::text NOT LIKE 'pg_%'`,
+      );
+      assert.deepEqual(
+        triggers,
+        [],
+        'a restore loads rows as a role that may only insert: decide whether an insert trigger must run then, what rights it needs and whether it changes restored rows',
+      );
+      const blobDir = join(root, `${source} blobs`);
+      const tables = await fillEveryTable(from, blobDir);
+      const counts = async (db: typeof from) =>
+        Object.fromEntries(
+          await Promise.all(tables.map(async (name) => [name, (await db.pool.query(`SELECT COUNT(*)::int AS n FROM "${name}"`)).rows[0]!.n as number])),
+        );
+      const fromDir = join(root, source);
+      assert.equal((await call({ task: 'backup', databaseUrl: urlFor(source), blobDir, outDir: fromDir })).result.ok, true);
+      const restored = join(root, `${target} blobs`);
+      const { result } = await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: restored, fromDir });
+      assert.ok(result.ok && result.task === 'restore', JSON.stringify(result));
+      const before = await counts(from);
+      assert.deepEqual(tables.filter((name) => before[name]! < 1), []);
+      // Ways in are ended (the one invitation here is unused); everything else is there.
+      const expected = Object.fromEntries(tables.map((name) => [name, name in ENDED_BY_RESTORE ? 0 : before[name]]));
+      assert.deepEqual(await counts(to), expected);
+      assert.deepEqual(result.admins, [{ name: 'x', email: 'x' }]);
+      // Moved, not copied: a restore needs room for them once.
+      const [asset] = (await to.pool.query<{ storage_key: string }>('SELECT storage_key FROM assets')).rows;
+      assert.equal(await readFile(join(restored, asset!.storage_key), 'utf8'), 'Fictional plan A-101');
+      await assert.rejects(access(join(fromDir, 'blobs', asset!.storage_key)), { code: 'ENOENT' });
+    } finally {
+      await from.close();
+      await to.close();
+      for (const name of [source, target]) await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     }
   });
 
