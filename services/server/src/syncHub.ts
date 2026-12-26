@@ -7,7 +7,7 @@ import type { Broadcaster } from './broadcaster.ts';
 import { resolveDocumentAccess, statusRules, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
 import type { OpPipeline, PipelineRejection } from './pipeline.ts';
-import { Allowance, parsePointer, PointerOutbox } from './pointerRelay.ts';
+import { Allowance, parsePointer, PointerOutbox, PointerThrottle } from './pointerRelay.ts';
 import { CursorSealer, ensureReaderRole, eventsBetween, readFeed, type FeedPosition, type FeedUnit } from './syncFeed.ts';
 
 /*
@@ -203,7 +203,10 @@ export class SyncSession {
   private disposed = false;
   private readonly pointers: PointerOutbox;
   /** This connection's own allowance for pointer moves, apart from everything else it sends. */
-  private readonly pointerAllowance = new Allowance();
+  private readonly moves = new PointerThrottle<Subscription>(new Allowance(), (sub, at) => {
+    sub.pointing = true;
+    this.hub.relayPointer(sub, this.connection, at);
+  });
 
   constructor(hub: SyncHub, connection: SyncConnection) {
     this.hub = hub;
@@ -259,6 +262,7 @@ export class SyncSession {
     if (sub.closed) return;
     sub.closed = true;
     sub.unsubscribe();
+    this.moves.forget(sub);
     if (this.subscriptions.get(sub.streamId) === sub) this.subscriptions.delete(sub.streamId);
     this.hub.unwatch(sub);
   }
@@ -523,18 +527,24 @@ export class SyncSession {
     this.hub.announcePresence(streamId);
   }
 
-  /** Where this connection's pointer is on a stream it has open. Held nowhere once passed on. */
+  /**
+   * Where this connection's pointer is on a stream it has open. Kept only while it waits for the
+   * allowance.
+   */
   setPointer(streamId: string, value: unknown): void {
     const sub = this.subscriptions.get(streamId);
     if (!sub) return;
     const at = parsePointer(value, MAX_PAGE_INDEX);
     if (at === undefined) return;
-    if (at === null) {
-      // Never dropped, or the pointer would stay on the others' screens. It can only follow a move.
-      if (!sub.pointing) return;
-    } else if (!this.pointerAllowance.take()) return;
-    sub.pointing = at !== null;
-    this.hub.relayPointer(sub, this.connection, at);
+    if (at !== null) {
+      this.moves.move(sub, at);
+      return;
+    }
+    // Never held back, or the pointer would stay on the others' screens. It can only follow a move.
+    this.moves.forget(sub);
+    if (!sub.pointing) return;
+    sub.pointing = false;
+    this.hub.relayPointer(sub, this.connection, null);
   }
 
   close(streamId: string): void {
@@ -568,6 +578,7 @@ export class SyncSession {
   dispose(): void {
     this.disposed = true;
     for (const sub of [...this.subscriptions.values()]) this.drop(sub);
+    this.moves.dispose();
     this.pointers.dispose();
     this.hub.forget(this);
   }

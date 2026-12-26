@@ -461,6 +461,15 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     for (const v of [sender, other]) v.ws.close();
   });
 
+  it('leaves the arrow where the pointer came to rest after more moves than are allowed', async () => {
+    const { ada, ben, fixture } = await team();
+    const sender = await rawViewer(ada, fixture, ['pointers']);
+    const other = await rawViewer(ben, fixture, ['pointers']);
+    for (let x = 1; x <= 200; x++) sender.point({ pageIndex: 0, x, y: 0 });
+    await waitFor(() => other.moves().at(-1)?.at?.x === 200, 'the last place');
+    for (const v of [sender, other]) v.ws.close();
+  });
+
   it('passes no pointer to or from a member who was removed', async () => {
     const { ada, ben, fixture } = await team();
     const a = await rawViewer(ada, fixture, ['pointers']);
