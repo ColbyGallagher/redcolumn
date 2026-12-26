@@ -13,6 +13,7 @@ import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
+import { questionPending } from './host/lifecycle';
 import { hostLifecycle } from './host/lifecycleGlue';
 import { FolderStore } from './folderDrive';
 import { checkFill, checkLive, checkSheets, checkTable, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, writeWorkbook } from './excel';
@@ -127,12 +128,18 @@ interface WindowState {
   holdsOnlyCopy: boolean;
   /** The page dealt with its unsaved changes, so the next close goes ahead. */
   confirmed: boolean;
+  /** The page stopped answering, so it is not asked about anything. */
+  hung: boolean;
+  /** The last close of the window was part of a quit, which confirming it goes on with. */
+  closeQuits: boolean;
   launches: LaunchQueue;
 }
 const windows = new Map<Electron.WebContents, WindowState>();
 const anyUnsaved = () => [...windows.values()].some((w) => w.unsaved);
-/** A quit is under way, so confirming the close quits rather than only closing the window. */
+/** A quit is under way, so a window that closes now closes as part of it. */
 let quitting = false;
+/** The quit got past every window: the app is going. */
+let leaving = false;
 let windowStateStore: WindowStateStore | null = null;
 /** Set where hosting is offered (host/lifecycleGlue.ts); everywhere else closing and quitting are untouched. */
 let lifecycle: ReturnType<typeof hostLifecycle> | null = null;
@@ -229,7 +236,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   const hosting = registerHostIpc({ smoke, servers, windows: () => windows.keys() });
   if (hosting)
     lifecycle = hostLifecycle(hosting, {
-      pending: () => [...windows.values()].some((w) => w.unsaved && !w.confirmed),
+      pending: () => questionPending(windows.values()),
       front: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
       cancelled: () => {
         quitting = false;
@@ -630,6 +637,14 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   });
   app.on('before-quit', () => {
     quitting = true;
+    // The windows are asked to close before this runs. A quit one of them held off is over, and must
+    // not turn a later close into a quit. (A window remembers in closeQuits that it was part of one.)
+    setImmediate(() => {
+      if (!leaving) quitting = false;
+    });
+  });
+  app.on('will-quit', () => {
+    leaving = true;
   });
 
   // The hot folder (Documents/redcolumn/Hot Folder): watched when the person has made it, as a real
@@ -687,7 +702,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     const state = windows.get(event.sender);
     if (!state || !fromApp(event)) return;
     state.confirmed = true;
-    if (quitting) app.quit();
+    if (state.closeQuits) app.quit();
     else state.win.close();
   });
   // A tab dragged out of a window (or "Move to New Window"): the document opens in a window of its own,
@@ -791,7 +806,7 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   lifecycle?.watch(win);
   // Each window has its own queue; files opened from outside go to the one in front.
   const queue = new LaunchQueue(allowlist);
-  const state: WindowState = { win, unsaved: false, holdsOnlyCopy: false, confirmed: false, launches: queue };
+  const state: WindowState = { win, unsaved: false, holdsOnlyCopy: false, confirmed: false, hung: false, closeQuits: false, launches: queue };
   const contents = win.webContents;
   windows.set(contents, state);
   queue.attach(win);
@@ -839,16 +854,16 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   });
   // With unsaved changes the page asks Save, Don't Save or Cancel for each document, and closes the
   // window itself when done. A page that crashed or hung cannot answer, so it does not hold the window open.
-  let hung = false;
-  win.on('unresponsive', () => (hung = true));
-  win.on('responsive', () => (hung = false));
+  win.on('unresponsive', () => (state.hung = true));
+  win.on('responsive', () => (state.hung = false));
   win.webContents.on('render-process-gone', () => (state.unsaved = state.holdsOnlyCopy = false));
   win.on('close', (event) => {
+    state.closeQuits = quitting;
     if (!background && shown && windowStateStore) {
       const next = win.isMinimized() ? undefined : captureBounds() ?? undefined;
       windowStateStore.flushSync(next);
     }
-    if (state.confirmed || !state.unsaved || hung || win.webContents.isCrashed()) return;
+    if (state.confirmed || !state.unsaved || state.hung || win.webContents.isCrashed()) return;
     event.preventDefault();
     win.webContents.send('window:close-request');
   });

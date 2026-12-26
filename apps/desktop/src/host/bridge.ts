@@ -105,6 +105,7 @@ export class HostBridge {
   private readonly ready: Promise<unknown>;
   /** Counts the requests to stop, so that a setup that was cancelled does not go on to start. */
   private stops = 0;
+  private asks = 0;
   /** Setup and the first start are one piece of work: between them the controller says `stopped`. */
   private firstStart = false;
   private ownHost: HostView['ownHost'];
@@ -205,6 +206,7 @@ export class HostBridge {
   /** First setup, then the first start. */
   async setUp(value: unknown): Promise<HostView> {
     const { controller } = this.options;
+    this.asks++;
     const input = parseSetUpInput(value);
     if (!input) return this.view(controller.state(), 'invalid_input');
     const stops = this.stops;
@@ -278,12 +280,19 @@ export class HostBridge {
     return this.view(this.options.controller.state(), answered.refused);
   }
 
+  /** How many times hosting has been asked to start or stop. Quitting is not one. */
+  asked(): number {
+    return this.asks;
+  }
+
   start(): Promise<HostView> {
+    this.asks++;
     return this.signBackIn(this.answer(() => this.options.controller.start()));
   }
 
   /** Also how a setup that is under way is cancelled. */
   stop(): Promise<HostView> {
+    this.asks++;
     this.stops++;
     this.firstStart = false;
     this.giveUpSignIn();
@@ -293,6 +302,7 @@ export class HostBridge {
   /** "Try again". With no finished setup it only looks again, and setup is begun by the person. */
   retry(): Promise<HostView> {
     const { controller } = this.options;
+    this.asks++;
     return this.signBackIn(
       this.answer(async () => {
         const config = await controller.config().catch(() => null);

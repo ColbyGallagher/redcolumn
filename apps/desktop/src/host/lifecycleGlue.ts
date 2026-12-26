@@ -3,7 +3,7 @@
 import { app, dialog, powerSaveBlocker, type BrowserWindow } from 'electron';
 import { t } from '../i18n';
 import type { HostBridge } from './bridge';
-import { createKeepAwake, createQuitGate, createSessionEnd, hostingOn, quitQuestion, serving } from './lifecycle';
+import { createQuitGate, createSessionEnd, hostingOn, keepComputerAwake, quitQuestion } from './lifecycle';
 
 export interface LifecycleHooks {
   /** A window still has its question about unsaved changes to ask. */
@@ -15,17 +15,14 @@ export interface LifecycleHooks {
 }
 
 export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
-  const awake = createKeepAwake({ start: () => powerSaveBlocker.start('prevent-app-suspension'), stop: (id) => powerSaveBlocker.stop(id) });
-  bridge.onChange(() => {
-    // The phase is looked at again after the file is read, so that a stop meanwhile is not missed.
-    void bridge.settings().then(({ keepAwake }) => awake(keepAwake && serving(bridge.current().phase)));
-  });
+  keepComputerAwake(bridge, { start: () => powerSaveBlocker.start('prevent-app-suspension'), stop: (id) => powerSaveBlocker.stop(id) });
 
   const session = createSessionEnd({
     hosting: () => hostingOn(bridge.current().phase),
     stop: () => bridge.stop(),
     start: () => bridge.start(),
     shutdown: () => bridge.shutdown(),
+    asks: () => bridge.asked(),
   });
 
   const gate = createQuitGate({

@@ -400,3 +400,15 @@ test('keeping the computer awake is on until it is turned off, and only a yes or
   // Told, so that the hold on the computer's sleep is let go at once.
   assert.deepEqual(seen, ['stopped']);
 });
+
+test('counts what is asked of hosting, but not quitting', async () => {
+  const b = bridge();
+  assert.equal(b.asked(), 0);
+  await b.start();
+  await b.stop();
+  await b.retry();
+  await b.setUp({});
+  assert.equal(b.asked(), 4);
+  await b.shutdown();
+  assert.equal(b.asked(), 4);
+});
