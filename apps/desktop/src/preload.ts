@@ -219,9 +219,10 @@ contextBridge.exposeInMainWorld('redcolumn', {
     return () => unsubscribe('window:close-request', listener);
   },
   closeWindow: () => ipcRenderer.send('window:close'),
-  // Sync to Excel on this computer drives Excel through COM, so it exists on Windows only (and not
-  // where policy turns it off: the main process has no handlers for it then).
-  ...(process.platform === 'win32' && !info.policy.disableExcelSync
+  // Sync to Excel and Quantity Link on this computer (not where policy turns them off: the main
+  // process has no handlers then). Filling in a client's register file needs Excel through COM on
+  // Windows; elsewhere the page fills the copy in and saves it itself.
+  ...(!info.policy.disableExcelSync
     ? {
         excel: {
           pick: (suggestedName: string) => call('excel:pick', suggestedName),
@@ -229,7 +230,10 @@ contextBridge.exposeInMainWorld('redcolumn', {
           read: (id: string) => call('excel:read', id),
           pickSource: () => call('excel:pick-source'),
           readSource: (id: string) => call('excel:read-source', id),
-          fill: (sourceId: string, suggestedName: string, fill: unknown) => call('excel:fill', sourceId, suggestedName, fill),
+          pickExisting: () => call('excel:pick-existing'),
+          setCells: (id: string, cells: unknown) => call('excel:set-cells', id, cells),
+          replace: (id: string, data: Uint8Array, base: string) => call('excel:replace', id, data, base),
+          ...(process.platform === 'win32' ? { fill: (sourceId: string, suggestedName: string, fill: unknown) => call('excel:fill', sourceId, suggestedName, fill) } : {}),
           open: (id: string) => call('excel:open', id),
           show: (id: string) => call('excel:show', id),
         },

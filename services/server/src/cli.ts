@@ -255,6 +255,7 @@ export async function runCli(argv: readonly string[], io: CliIo = DEFAULT_IO): P
           ? `Turned off two-factor sign-in for ${result.email} (${result.userId})`
           : `Two-factor sign-in was not on for ${result.email} (${result.userId}); sign-in lockout cleared`,
       );
+      io.stdout('Existing sessions stay signed in. To end them, use reset-password.');
       return 0;
     }
 
