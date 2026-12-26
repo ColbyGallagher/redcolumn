@@ -259,7 +259,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
 
   /** Whether there are changes, not sent or refused, that are not saved on this device. */
   get holdsOnlyCopy(): boolean {
-    return !this.keptOnDevice && this.hasUnsettled;
+    return (!this.keptOnDevice || this.sync.saveFailed) && this.hasUnsettled;
   }
 
   private get hasUnsettled(): boolean {

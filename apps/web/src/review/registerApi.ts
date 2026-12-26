@@ -1,5 +1,5 @@
 import type { OpsState, StatusDef } from '@nb/ops';
-import { defaultFetch, getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
+import { getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 
 /** Client-side types and calls for the live project register, export previews, and revision export snapshots. */
 
@@ -128,7 +128,7 @@ export interface AudienceQueryOptions {
 
 export function getProjectRegister(
   projectId: string,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
   options: AudienceQueryOptions = {},
 ): Promise<ProjectRegisterData> {
   const qs = options.audienceLaneId ? `?audienceLaneId=${encodeURIComponent(options.audienceLaneId)}` : '';
@@ -138,7 +138,7 @@ export function getProjectRegister(
 export async function previewProjectExport(
   projectId: string,
   body: { audienceLaneId?: string | null; revisionId?: string | null },
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<AudienceExportPreview> {
   const res = await fetchImpl(`/api/projects/${encodeURIComponent(projectId)}/exports/preview`, {
     method: 'POST',
@@ -153,7 +153,7 @@ export async function previewProjectExport(
 
 export function getRevisionSnapshot(
   target: RevisionTarget,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
   options: AudienceQueryOptions = {},
 ): Promise<RevisionSnapshotInfo> {
   const qs = options.audienceLaneId ? `?audienceLaneId=${encodeURIComponent(options.audienceLaneId)}` : '';
