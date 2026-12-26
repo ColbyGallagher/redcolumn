@@ -260,6 +260,41 @@ test('asked again while a called-off shutdown is still to be made good, and it h
   assert.deepEqual(s.log, ['stop', 'shutdown']);
 });
 
+test('asked again while the start after a called-off shutdown has only begun: that start is stopped', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const log: string[] = [];
+  let hosting = true;
+  let asks = 0;
+  const end = createSessionEnd({
+    hosting: () => hosting,
+    stop: async () => {
+      asks++;
+      hosting = false;
+      log.push('stop');
+    },
+    // Reads its settings first: it does not count as hosting until later.
+    start: () => {
+      asks++;
+      log.push('start');
+      return new Promise(() => {});
+    },
+    shutdown: async () => void log.push('shutdown'),
+    asks: () => asks,
+    limitMs: 1000,
+  });
+  end.query();
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.deepEqual(log, ['stop', 'start']);
+  end.query();
+  assert.deepEqual(log, ['stop', 'start', 'stop']);
+  assert.equal(end.ending(), true);
+  // Called off again: hosting is still owed its start.
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.deepEqual(log, ['stop', 'start', 'stop', 'start']);
+});
+
 test('the computer is kept awake only while others are served and it is wanted', async () => {
   const log: unknown[] = [];
   let phase: HostPhase = 'stopped';
