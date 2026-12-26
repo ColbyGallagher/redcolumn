@@ -142,3 +142,10 @@ test('a malformed saved dock tree falls back to the older fields', async () => {
     assert.deepEqual(d.bottom[0]!.tabs, ['markups']);
   }
 });
+
+test('a password written into an imported profile’s sequences is not kept', () => {
+  const sign = { idId: 'me', password: 'hand-typed', reason: 'Issue' };
+  const sequences = [{ id: 's', name: 'Issue', steps: [{ kind: 'sign', sign }, { kind: 'from-a-newer-version', option: 1 }, null] }, 'junk'];
+  const p = profiles.importJson(JSON.stringify({ format: 'nb-profile', version: 1, name: 'Edited', state: { sequences } }));
+  assert.deepEqual(p.state.sequences, [{ id: 's', name: 'Issue', steps: [{ kind: 'sign', sign: { ...sign, password: '' } }, { kind: 'from-a-newer-version', option: 1 }, null] }, 'junk']);
+});
