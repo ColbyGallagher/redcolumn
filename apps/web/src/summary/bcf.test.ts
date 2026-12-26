@@ -57,7 +57,10 @@ test('BatchConfig.bcf is Revu JSON version 3 with the saved columns, sort and ou
   assert.equal(config.IncludeReplies, true);
   assert.equal(config.IncludeContent, true);
   assert.equal(config.IncludeTotals, true);
-  assert.equal(includeMode(config), 'both');
+  assert.equal(config.IncludeTotalsStyle, 0);
+  // In Revu 21, IncludeTotalsStyle 0 means Markups only for CSV even though PDF's IncludeTotals is true.
+  assert.equal(includeMode(config), 'markups');
+  assert.equal(includeMode({ ...config, ExportFormat: 2 }), 'both');
   assert.equal(config.IncludeHeaders, true);
   assert.equal(config.IncludeIDColumn, true);
   assert.equal(config.OpenDocument, true);
@@ -96,6 +99,7 @@ test('a basic filter is an OR of Equals, and [All] writes no Filter', () => {
   assert.deepEqual(readFilter(undefined), { values: null, custom: false });
   assert.equal(readFilter({ AndConditions: [{ OrConditions: [{ Test: 2, Value: 'x' }] }] }).custom, true);
   assert.equal(includeMode(applyIncludeMode(defaultBcf('t', []), 'totals')), 'totals');
+  assert.equal(includeMode(applyIncludeMode(defaultBcf('t', []), 'both')), 'both');
   assert.equal(includeMode(applyIncludeMode(defaultBcf('t', []), 'markups')), 'markups');
 });
 
@@ -147,9 +151,8 @@ function source(markups: Markup[], scope: SummarySource['scope'] = { kind: 'all'
   return { id: 'f', fileName: 'bluebeam-sample-do-not-edit.pdf', pageCount: 2, currentPage: 1, scope, markups, ctx };
 }
 
-test('CSV export follows columns, filters, sort, ids, replies, status and empty columns', () => {
+test('CSV export follows columns, filters, sort, ids, replies, status and keeps chosen empty columns', () => {
   const config = parseBcf(real);
-  config.IncludeTotals = false;
   config.Columns = config.Columns.map((c) => (c.Key === 'Subject' ? { ...c, Filter: filterFromValues(['Line']) } : c));
   config.Sorts = [{ Item1: 'Subject', Item2: false }];
   const markups = [
@@ -172,10 +175,12 @@ test('CSV export follows columns, filters, sort, ids, replies, status and empty 
   const csv = file?.text ?? '';
   const lines = csv.split('\r\n');
   assert.match(lines[0]!, /^ID,Parent,Subject,/);
-  assert.equal(lines[0]!.includes('Layer'), false);
-  assert.equal(lines[0]!.includes('Space'), false);
+  // Chosen columns with no values are kept in CSV even when ShowEmptyColumns is false, matching Revu 21.
+  assert.equal(lines[0]!.includes('Layer'), true);
+  assert.equal(lines[0]!.includes('Space'), true);
   assert.match(lines[0]!, /CUSTOM COLUMN 1/);
   assert.match(lines[0]!, /CUSTOM COLUMN NUMBER/);
+  // IncludeTotalsStyle: 0 exports markups only (header + 2 Line markups, no total rows).
   assert.equal(lines.length, 3);
   assert.match(lines[1]!, /DSFSDFDG/);
   assert.match(lines[1]!, /7\.00/);
@@ -315,7 +320,7 @@ test('feet and inches stay whole under IncludeUnits: one unit ft, one total', ()
 test('totals read the numbers the way the number locale writes them', async () => {
   const { setNumberLocale } = await import('@nb/i18n');
   const cols: CustomColumn[] = [{ id: 'cost', name: 'Cost', type: 'number', decimals: 2, total: 'sum' }];
-  const config: BcfConfig = { ...defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:cost'])), IncludeTotals: true, IncludeContent: true, FormatNumbers: true };
+  const config: BcfConfig = { ...applyIncludeMode(defaultBcf('t', defaultColumns(cols, 'f.pdf', ['subject', 'custom:cost'])), 'both'), FormatNumbers: true };
   const src = source([markup({ id: 'a', subject: 'Door', fields: { cost: '10.5' } }), markup({ id: 'b', subject: 'Door', fields: { cost: '2.25' } })]);
   src.ctx = { ...src.ctx, columns: cols };
   try {
@@ -393,4 +398,126 @@ test('a cell without a number does not set the decimals of a total', () => {
   };
   // 10 + 20 = 30 with no decimals; "v1.2345" is not a number (it made 30.0000).
   assert.deepEqual(sumRows('Wall', table, [0, 1, 2], 0, 'en-US').map((r) => r.texts), [['Wall', '30']]);
+});
+
+test('CSV export omits thousands separators on measurements, respects FormatNumbers, and supports custom delimiters', async () => {
+  const { setNumberLocale } = await import('@nb/i18n');
+  // 10 pt line calibrated to 3213.54 m.
+  const scale = calibratedScale(10, 3213.54, 'm');
+  const wall = markup({ id: 'w1', subject: 'Wall', type: 'length', comment: '=check note' });
+  const src = source([wall]);
+  src.ctx = { ...src.ctx, scaleOf: () => scale };
+
+  const base = defaultBcf('t', defaultColumns([], 'f.pdf', ['subject', 'measurement', 'comment']));
+  const csvConfig: BcfConfig = { ...base, ExportFormat: 0, IncludeUnits: true, FormatNumbers: true, IncludeTotals: false };
+  const pdfConfig: BcfConfig = { ...base, ExportFormat: 2, IncludeUnits: true, FormatNumbers: true, IncludeTotals: false };
+
+  try {
+    setNumberLocale('en-US');
+    const csvLines = buildSummary(csvConfig, [src])[0]!.text!.split('\r\n');
+    // No thousands separator in CSV (unquoted 3213.54), and formula-like comment is neutralized.
+    assert.deepEqual(csvLines, ['Subject,Measurement,Unit,Comments', "Wall,3213.54,m,'=check note"]);
+    // PDF still shows thousands separators for human reading.
+    const pdfRows = buildSummary(pdfConfig, [src])[0]!.pdf!.rows;
+    assert.equal(pdfRows[0]!.cells[1], '3,213.54');
+
+    // German locale: no dot grouping in CSV; semicolon delimiter keeps decimal commas unquoted.
+    setNumberLocale('de-DE');
+    const semiConfig: BcfConfig = { ...applyIncludeMode(csvConfig, 'both'), CsvDelimiter: ';' };
+    const semiLines = buildSummary(semiConfig, [src])[0]!.text!.split('\r\n');
+    assert.deepEqual(semiLines, [
+      'Subject;Measurement;Unit;Comments',
+      "Wall;3213,54;m;'=check note",
+      'Wall total;3213,54;m;',
+    ]);
+
+    // FormatNumbers off: plain point decimal for both measurement rows and totals, even in de-DE.
+    const plainConfig: BcfConfig = { ...applyIncludeMode(csvConfig, 'both'), FormatNumbers: false };
+    const plainLines = buildSummary(plainConfig, [src])[0]!.text!.split('\r\n');
+    assert.deepEqual(plainLines, [
+      'Subject,Measurement,Unit,Comments',
+      "Wall,3213.54,m,'=check note",
+      'Wall total,3213.54,m,',
+    ]);
+
+    // Tab delimiter round-trips through serializeBcf / parseBcf and rememberedChoices.
+    const tabConfig: BcfConfig = { ...csvConfig, CsvDelimiter: '\t' };
+    assert.equal(parseBcf(serializeBcf(tabConfig)).CsvDelimiter, '\t');
+    assert.equal(rememberedChoices(choicesToRemember(tabConfig), 't')?.CsvDelimiter, '\t');
+    const tabLines = buildSummary(tabConfig, [src])[0]!.text!.split('\r\n');
+    assert.equal(tabLines[0], 'Subject\tMeasurement\tUnit\tComments');
+    assert.equal(tabLines[1], "Wall\t3213,54\tm\t'=check note");
+
+    // Default comma delimiter is omitted when serializing .bcf so Revu files stay clean.
+    assert.equal('CsvDelimiter' in JSON.parse(serializeBcf({ ...csvConfig, CsvDelimiter: ',' })), false);
+  } finally {
+    setNumberLocale('en-US');
+  }
+});
+
+test('a Revu CSV .bcf with IncludeTotalsStyle 0 and ShowEmptyColumns false keeps all chosen columns, populates Page Index and writes no total rows', () => {
+  const bcf = parseBcf(
+    JSON.stringify({
+      Version: 3,
+      Columns: [
+        { Key: 'Subject', Name: 'Subject', Type: 0, FilterOnly: false },
+        { Key: 'Comments', Name: 'Comments', Type: 0, FilterOnly: false },
+        { Key: 'Page Index', Name: 'Page Index', Type: 6, FilterOnly: false },
+        { Key: 'Measurement', Name: 'Measurement', Type: 5, FilterOnly: false },
+        { Key: 'Depth', Name: 'Depth', Type: 6, FilterOnly: false },
+        { Key: 'Status', Name: 'Status', Type: 7, FilterOnly: false },
+        { Key: 'Count', Name: 'Count', Type: 6, FilterOnly: false },
+        { Key: 'Legend', Name: 'Legend', Type: 0, FilterOnly: false },
+        { Key: 'Measurement Width', Name: 'Width', Type: 5, FilterOnly: false },
+        { Key: 'Measurement Height', Name: 'Height', Type: 5, FilterOnly: false },
+        { Key: 'Page', Name: 'Page Label', Type: 0, FilterOnly: false },
+      ],
+      Sorts: [{ Item1: 'Subject', Item2: true }],
+      ExportFormat: 0,
+      Title: 'Document1',
+      IncludeContent: true,
+      IncludeTotals: true,
+      IncludeTotalsStyle: 0,
+      IncludeHeaders: true,
+      IncludeIDColumn: true,
+      IncludeUnits: true,
+      ShowEmptyColumns: false,
+    }),
+  );
+  const scale = calibratedScale(10, 2, 'm');
+  const markups = [
+    markup({ id: 'a', seq: 1, subject: 'Wall', type: 'length', pageIndex: 0 }),
+    // 10 x 15 pt at 2 m / 10 pt = 2.00 m wide by 3.00 m high.
+    markup({ id: 'b', seq: 2, subject: 'Pane', type: 'area', pageIndex: 1, points: [[0, 0], [10, 0], [10, 15], [0, 15]] }),
+    markup({ id: 'c', seq: 3, subject: 'Anchor', type: 'count', pageIndex: 0, points: [[1, 1], [2, 2], [3, 3]] }),
+  ];
+  const src = source(markups);
+  src.ctx = { ...src.ctx, scaleOf: () => scale };
+  const lines = (buildSummary(bcf, [src])[0]?.text ?? '').split('\r\n');
+  const header = lines[0]!.split(',');
+  // Header + 3 markups only: no group total rows, no Grand Total row.
+  assert.equal(lines.length, 4);
+  assert.equal(lines.some((l) => l.includes('total') || l.includes('Grand Total')), false);
+  // Every chosen column is present even when empty (Comments, Depth, Status, Legend).
+  for (const name of ['ID', 'Parent', 'Subject', 'Comments', 'Page Index', 'Measurement', 'Unit', 'Depth', 'Status', 'Count', 'Legend', 'Width', 'Height', 'Page Label']) {
+    assert.ok(header.includes(name), `expected column ${name} in ${header.join(', ')}`);
+  }
+  // "Page Index" (with a space) maps to the 1-based page number; Width/Height populate with units on areas; Count populates on counts.
+  const pageIdx = header.indexOf('Page Index');
+  const countIdx = header.indexOf('Count');
+  const widthIdx = header.indexOf('Width');
+  const heightIdx = header.indexOf('Height');
+  const paneRow = lines.find((l) => l.includes(',Pane,'))!.split(',');
+  const wallRow = lines.find((l) => l.includes(',Wall,'))!.split(',');
+  const anchorRow = lines.find((l) => l.includes(',Anchor,'))!.split(',');
+  assert.equal(wallRow[pageIdx], '1');
+  assert.equal(paneRow[pageIdx], '2');
+  assert.equal(paneRow[widthIdx], '2.00');
+  assert.equal(paneRow[widthIdx + 1], 'm');
+  assert.equal(paneRow[heightIdx], '3.00');
+  assert.equal(paneRow[heightIdx + 1], 'm');
+  assert.equal(paneRow[countIdx], '');
+  assert.equal(anchorRow[countIdx], '3');
+  assert.equal(anchorRow[widthIdx], '');
+  assert.equal(anchorRow[heightIdx], '');
 });

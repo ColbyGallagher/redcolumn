@@ -22,6 +22,9 @@ function applyRunStyle(el: HTMLElement, r: TextRun, base: BaseTextStyle) {
   // Relative to the editor's own size, which follows the zoom.
   if (r.size !== undefined) el.style.fontSize = `${r.size / (base.size ?? 12)}em`;
   if (r.font !== undefined) el.style.fontFamily = cssFontFamily(r.font);
+  if (r.rise) el.style.verticalAlign = `${r.rise / (r.size ?? base.size ?? 12)}em`;
+  if (r.charSpacing) el.style.letterSpacing = `${r.charSpacing / (r.size ?? base.size ?? 12)}em`;
+  if (r.wordSpacing) el.style.wordSpacing = `${r.wordSpacing / (r.size ?? base.size ?? 12)}em`;
 }
 
 /** Fills `root` with the text as runs (replacing what it had). */
@@ -36,6 +39,10 @@ export function renderRuns(root: HTMLElement, text: string, spans: readonly Text
     el.dataset.c = r.color;
     if (r.size !== undefined) el.dataset.z = String(r.size);
     if (r.font !== undefined) el.dataset.f = r.font;
+    if (r.rise !== undefined) el.dataset.r = String(r.rise);
+    if (r.charSpacing !== undefined) el.dataset.cs = String(r.charSpacing);
+    if (r.wordSpacing !== undefined) el.dataset.ws = String(r.wordSpacing);
+    if (r.scaleX !== undefined) el.dataset.sx = String(r.scaleX);
     applyRunStyle(el, r, base);
     el.textContent = r.text;
     root.appendChild(el);
@@ -50,8 +57,9 @@ interface Walk {
   spans: TextSpan[];
 }
 
-/** A run's style with every flag and the colour resolved; size and font only where it has its own. */
-type Resolved = Required<Omit<SpanStyle, 'size' | 'font'>> & Pick<SpanStyle, 'size' | 'font'>;
+/** A run's style with every flag and the colour resolved; optional numeric/font fields only where set. */
+type Resolved = Required<Omit<SpanStyle, 'size' | 'font' | 'rise' | 'charSpacing' | 'wordSpacing' | 'scaleX'>> &
+  Pick<SpanStyle, 'size' | 'font' | 'rise' | 'charSpacing' | 'wordSpacing' | 'scaleX'>;
 
 /** The resolved style of an element: its own data attributes over its parent's. */
 function styleOf(el: Element, parent: Resolved): Resolved {
@@ -65,6 +73,10 @@ function styleOf(el: Element, parent: Resolved): Resolved {
     color: d.c ?? parent.color,
     size: d.z !== undefined ? Number(d.z) : parent.size,
     font: d.f ?? parent.font,
+    rise: d.r !== undefined ? Number(d.r) : parent.rise,
+    charSpacing: d.cs !== undefined ? Number(d.cs) : parent.charSpacing,
+    wordSpacing: d.ws !== undefined ? Number(d.ws) : parent.wordSpacing,
+    scaleX: d.sx !== undefined ? Number(d.sx) : parent.scaleX,
   };
 }
 
@@ -82,6 +94,10 @@ function walk(node: Node, base: BaseTextStyle, startStyle?: Resolved): Walk {
     if (st.color.toLowerCase() !== own.color) diff.color = st.color;
     if (st.size !== undefined) diff.size = st.size;
     if (st.font !== undefined) diff.font = st.font;
+    if (st.rise !== undefined) diff.rise = st.rise;
+    if (st.charSpacing !== undefined) diff.charSpacing = st.charSpacing;
+    if (st.wordSpacing !== undefined) diff.wordSpacing = st.wordSpacing;
+    if (st.scaleX !== undefined) diff.scaleX = st.scaleX;
     if (Object.keys(diff).length) out.spans.push({ start: out.text.length, end: out.text.length + s.length, style: diff });
     out.text += s;
   };

@@ -1,6 +1,6 @@
 import type { SheetInfo } from '@nb/sheets';
 import { ServerClientError } from '../connect/client.ts';
-import { defaultFetch, getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
+import { getJson, responseError, revisionPath, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 import type { SheetSuggestion } from './upload.ts';
 
 /**
@@ -178,14 +178,14 @@ export function reconcileChoices(view: SheetMatchView, mine: ReadonlyMap<string,
 
 const matchPath = (target: RevisionTarget) => `${revisionPath(target)}/sheet-match`;
 
-export function getSheetMatch(target: RevisionTarget, fetchImpl?: FetchLike): Promise<SheetMatchView> {
+export function getSheetMatch(target: RevisionTarget, fetchImpl: FetchLike): Promise<SheetMatchView> {
   return getJson<SheetMatchView>(matchPath(target), fetchImpl);
 }
 
 export async function confirmSheetMatch(
   target: RevisionTarget,
   rows: readonly { pageId: string; choice: SheetChoice }[],
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<SheetMatchView> {
   const res = await fetchImpl(matchPath(target), {
     method: 'POST',

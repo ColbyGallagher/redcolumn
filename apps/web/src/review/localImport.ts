@@ -12,7 +12,6 @@ import {
 import { splitMarkup } from '@nb/sync';
 import { ServerClientError } from '../connect/client.ts';
 import {
-  defaultFetch,
   getOpenInfo,
   responseError,
   type FetchLike,
@@ -110,7 +109,7 @@ export interface ImportLocalPdfOptions {
   markups?: readonly Markup[];
   /** Injectable annotation extractor for tests. Defaults to browser PDF annotation extraction. */
   extractMarkups?: (bytes: ArrayBuffer) => Promise<readonly Markup[]>;
-  fetchImpl?: FetchLike;
+  fetchImpl: FetchLike;
   uploadAttempt?: UploadAttempt;
   /** Injectable sheet number reader for tests. */
   readSheetSuggestions?: SheetReader;
@@ -668,7 +667,7 @@ export async function submitStreamOpsBatch(
   projectId: string,
   streamId: string,
   ops: readonly Operation[],
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<{ ok: true; count: number } | { ok: false; code: string; message: string }> {
   const path = `/api/projects/${encodeURIComponent(projectId)}/streams/${encodeURIComponent(streamId)}/ops`;
   const res = await fetchImpl(path, {
@@ -769,9 +768,9 @@ async function defaultExtractMarkups(bytes: ArrayBuffer): Promise<readonly Marku
 export async function importLocalPdfToProject(
   projectId: string,
   file: Blob & { name: string },
-  options: ImportLocalPdfOptions = {},
+  options: ImportLocalPdfOptions,
 ): Promise<LocalImportResult> {
-  const fetchImpl = options.fetchImpl ?? defaultFetch;
+  const fetchImpl = options.fetchImpl;
   const signal = options.signal;
   const wait = options.wait ?? ((ms: number) => waitWithSignal(ms, signal));
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_MS;

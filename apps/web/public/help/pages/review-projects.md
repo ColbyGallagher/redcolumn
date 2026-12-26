@@ -9,6 +9,21 @@ If your organisation runs its own redcolumn server, you can review drawings toge
 1. Open the **Projects** panel on the panel rail.
 2. Click **Sign in** (**Sign in in browser** in the desktop app). Finish signing in in the browser window that opens. redcolumn waits and carries on when you are done. For a workspace hosted on someone's computer, no browser opens: the desktop app asks for your email and password itself, then for a code if your account has two-factor authentication.
 
+## Join a workspace hosted on someone's computer
+
+This is for the desktop app. You need redcolumn installed and to be on the same network as the computer that hosts the workspace.
+
+1. Open the invite link you were sent, or choose {{File > Join a Shared Workspace…}} and paste the link.
+2. Click **Join**. Nothing is sent to the other computer before you do.
+3. Check the project you were invited to, then enter your name, email and password. If you already have an account there, sign in to it instead.
+4. If redcolumn asks you to reload, save any open documents and click **Reload to finish**. The project then opens.
+
+If a link has already been used and you joined with it, sign in when redcolumn asks, on this computer or another.
+
+If redcolumn says it is not the computer the link was made for, it does not connect. Ask the person hosting for a new link.
+
+To invite someone to a workspace hosted on your computer, open the project's **Members** and create an invite link. Send it only to the person it is for.
+
 ## Find your projects
 
 The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one. Open a project to see its sections:
