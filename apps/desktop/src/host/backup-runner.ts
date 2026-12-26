@@ -22,7 +22,7 @@ import {
 import { explainReason, reasonOf, RunnerError, type Reason, type ReasonCode } from './backup-reason';
 import { checkRepo, createRepository, findRepositories, objectFolder, openRepository, openWithRecoveryKey, REPO_FILE, type BackupRepo } from './backup-repo';
 import { verifyShare } from './backup-rotate';
-import { emptyState, isFileUses, reconcile, stateStore, type BackupState, type FileUse, type LostFile, type StateStore } from './backup-state';
+import { emptyState, isFileUses, reconcile, stateStore, type BackupState, type FileUse, type LeftOutFile, type StateStore } from './backup-state';
 import { writeBackup, type WriteOptions } from './backup-write';
 
 /** How near the store's limits a backup may come before the person is warned. */
@@ -171,7 +171,8 @@ export interface BackupStatus {
   /** Of those, the ones with no good copy anywhere: the backup was made without them. */
   lostFiles: number;
   /** What those were, by content. A backup before an update waits until each is accepted. */
-  lost: LostFile[];
+  leftOut: LeftOutFile[];
+  unreadableFiles: number;
   /** Why the folder could not be read just now. */
   folderProblem: Reason | null;
   /** While either has a name in it, nothing is cleaned up until `decide`. */
@@ -198,7 +199,8 @@ export const statusOfState = (state: BackupState, folderProblem: Reason | null =
   damaged: without(state.damaged, state.unneeded).length,
   badFiles: state.badFiles,
   lostFiles: state.lostFiles,
-  lost: state.lost,
+  leftOut: state.leftOut,
+  unreadableFiles: state.unreadableFiles,
   folderProblem,
   unknown: state.unknown,
   missing: state.missing,
@@ -675,7 +677,7 @@ export class BackupRunner {
       onProgress?.({ step: 'encrypting' });
       const { stored, lost } = await this.copiesOfBadFiles(repo, source, signal);
       // What an update is undone with leaves nothing out that a person has not said to.
-      if (request.kind === 'before-update' && this.state.lost.some((file) => !file.accepted)) {
+      if (request.kind === 'before-update' && this.state.leftOut.some((file) => !file.accepted)) {
         throw new RunnerError('files_lost', 'data');
       }
       const options: WriteOptions = {
@@ -715,7 +717,7 @@ export class BackupRunner {
     const lost = new Set<string>();
     const bad = await badFilesIn(source);
     if (bad.length === 0) {
-      await this.save({ badFiles: 0, lostFiles: 0, lost: [] });
+      await this.save({ badFiles: 0, lostFiles: 0, unreadableFiles: 0, leftOut: [] });
       return { stored, lost };
     }
     const manifest = manifestFiles(await readFile(join(source, MANIFEST_FILE), 'utf8'));
@@ -763,13 +765,13 @@ export class BackupRunner {
     // A copy may be in what could not be read.
     if (lost.size > 0 && trouble) throw new RunnerError(trouble);
 
-    const accepted = new Set(this.state.lost.filter((file) => file.accepted).map((file) => file.sha256));
-    const listed = [...lost].map((sha256): LostFile => {
+    const accepted = new Set(this.state.leftOut.filter((file) => file.accepted).map((file) => file.sha256));
+    const listed = [...lost].map((sha256): LeftOutFile => {
       const uses = bad.filter((file) => file.sha256 === sha256).flatMap((file) => file.uses ?? []);
       const once = new Map(uses.map((use) => [JSON.stringify([use.project, use.document]), use]));
-      return { sha256, uses: [...once.values()], accepted: accepted.has(sha256) };
+      return { sha256, reason: 'missing', uses: [...once.values()], accepted: accepted.has(sha256) };
     });
-    await this.save({ badFiles: bad.length, lostFiles: bad.filter((file) => lost.has(file.sha256)).length, lost: listed });
+    await this.save({ badFiles: bad.length, lostFiles: bad.filter((file) => lost.has(file.sha256)).length, leftOut: listed });
     return { stored, lost };
   }
 
@@ -851,7 +853,7 @@ export class BackupRunner {
       retention: { ...DEFAULT_RETENTION, ...retention },
       now: this.now(),
       damaged: new Set(this.state.damaged),
-      protect: new Set(this.state.lost.map((file) => file.sha256)),
+      protect: new Set(this.state.leftOut.map((file) => file.sha256)),
       reportOnly: unknown.length > 0 || missing.length > 0,
       onRemove: (going) => this.save({ removing: going }),
     });
@@ -909,7 +911,7 @@ export class BackupRunner {
    */
   accept(files: string[]): Promise<BackupStatus> {
     return this.exclusive(async () => {
-      await this.save({ lost: this.state.lost.map((file) => (files.includes(file.sha256) ? { ...file, accepted: true } : file)) });
+      await this.save({ leftOut: this.state.leftOut.map((file) => (files.includes(file.sha256) ? { ...file, accepted: true } : file)) });
       return statusOfState(this.state);
     });
   }

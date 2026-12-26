@@ -7,7 +7,7 @@ import type { AdminProgram } from './backup-dump';
 import { KEY_BYTES } from './backup-format';
 import { BACKUP_KINDS } from './backup-manifest';
 import type { Reason, ReasonCode } from './backup-reason';
-import { isLostFiles } from './backup-state';
+import { isLeftOut } from './backup-state';
 import type { ExtractRequest, NewStoreRequest, Progress, RestoreSource, RunnerPaths, RunRequest, SetUpRequest, Step } from './backup-runner';
 import { RECOVERY_KEY_BYTES } from './recovery-key';
 
@@ -181,7 +181,8 @@ const isStatus = shape({
   damaged: isNumber,
   badFiles: isNumber,
   lostFiles: isNumber,
-  lost: isLostFiles,
+  leftOut: isLeftOut,
+  unreadableFiles: isNumber,
   folderProblem: isReasonOrNull,
   unknown: listOf(isString),
   missing: listOf(isString),

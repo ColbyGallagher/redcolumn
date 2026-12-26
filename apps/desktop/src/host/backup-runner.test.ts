@@ -704,9 +704,9 @@ describe('a stored file that is lost for good', () => {
     await lose();
     const { name, status } = await runner.backUp(request());
     assert.deepEqual([status.badFiles, status.lostFiles, status.lastError], [1, 1, null]);
-    assert.deepEqual(status.lost, [{ sha256: sha(PLAN_TEXT), uses: USES, accepted: false }]);
+    assert.deepEqual(status.leftOut, [{ sha256: sha(PLAN_TEXT), uses: USES, accepted: false, reason: 'missing' }]);
     assert.deepEqual(warningsOn(status, 1), ['files_missing']);
-    assert.deepEqual((await state()).lost, status.lost);
+    assert.deepEqual((await state()).leftOut, status.leftOut);
 
     const out = join(root, 'restored');
     await restoreBackup(await open(repoDir), name, out);
@@ -746,17 +746,17 @@ describe('a stored file that is lost for good', () => {
     await assert.rejects(runner.backUp(request({ kind: 'before-update' })), reason('files_lost', 'data'));
     assert.deepEqual(await names(repoDir), []);
     let status = await runner.status();
-    assert.deepEqual(status.lost, [{ sha256: sha(PLAN_TEXT), uses: USES, accepted: false }]);
+    assert.deepEqual(status.leftOut, [{ sha256: sha(PLAN_TEXT), uses: USES, accepted: false, reason: 'missing' }]);
 
     // A name that is not on the list accepts nothing.
     status = await runner.accept([sha('another file')]);
-    assert.equal(status.lost[0]!.accepted, false);
+    assert.equal(status.leftOut[0]!.accepted, false);
     status = await runner.accept([sha(PLAN_TEXT)]);
-    assert.equal(status.lost[0]!.accepted, true);
+    assert.equal(status.leftOut[0]!.accepted, true);
 
     await runner.backUp(request({ kind: 'before-update' }));
     status = await runner.status();
-    assert.deepEqual([status.lostFiles, status.lost[0]!.accepted, status.lastError], [1, true, null]);
+    assert.deepEqual([status.lostFiles, status.leftOut[0]!.accepted, status.lastError], [1, true, null]);
     assert.deepEqual(warningsOn(status, 1), []);
     assert.equal((await names(repoDir)).length, 1);
   });
@@ -768,7 +768,7 @@ describe('a stored file that is lost for good', () => {
     await runner.accept([sha(PLAN_TEXT)]);
     await putBack();
     const back = await runner.backUp(request({ kind: 'manual' }));
-    assert.deepEqual([back.status.lostFiles, back.status.lost, warningsOn(back.status, 1)], [0, [], []]);
+    assert.deepEqual([back.status.lostFiles, back.status.leftOut, warningsOn(back.status, 1)], [0, [], []]);
     assert.equal((await readSnapshot(await open(repoDir), back.name)).snapshot.version, 1);
     // Gone again from disk, but now the store has it: not lost.
     await lose();
@@ -822,7 +822,7 @@ describe('a stored file that is lost for good', () => {
     await lose();
     fault.on = true;
     await assert.rejects(runner.backUp(request()), reason('io_error'));
-    assert.deepEqual([(await state()).lost, (await state()).lostFiles], [[], 0]);
+    assert.deepEqual([(await state()).leftOut, (await state()).lostFiles], [[], 0]);
     assert.equal((await names(repoDir)).length, 1);
   });
 
@@ -841,7 +841,7 @@ describe('a stored file that is lost for good', () => {
       bad.on = true;
       fault.on = true;
       await assert.rejects(runner.backUp(request()), reason(expected, 'data'));
-      assert.deepEqual((await state()).lost, []);
+      assert.deepEqual((await state()).leftOut, []);
       assert.deepEqual(await names(repoDir), []);
     });
   }
@@ -851,7 +851,7 @@ describe('a stored file that is lost for good', () => {
     bad.on = true;
     await rm(paths.blobDir, { recursive: true });
     await assert.rejects(runner.backUp(request()), reason('io_error', 'data'));
-    assert.deepEqual((await state()).lost, []);
+    assert.deepEqual((await state()).leftOut, []);
     assert.deepEqual(await names(repoDir), []);
   });
 

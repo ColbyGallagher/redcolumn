@@ -12,7 +12,7 @@ import { parseRepoFile, unwrapBackupKey } from './backup-format';
 import { reasonOf, RunnerError, type ReasonCode } from './backup-reason';
 import { savedStatus, type BackupStatus, type Progress, type RestorableStore, type RunRequest } from './backup-runner';
 import { backupWarnings, BackupScheduler, type Warning } from './backup-schedule';
-import { stateStore, type LostFile } from './backup-state';
+import { stateStore, type LeftOutFile } from './backup-state';
 import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type SecretCipher } from './config';
 import { HostControlError, HostController, type HostAccess, type HostHooks, type HostParts, type HostState } from './controller';
 import { restoreWorkspace, type RestoreInput, type RestoreResult, type RestoreStep } from './restore';
@@ -72,9 +72,9 @@ export interface HostBackupStatus {
   lastError: ReasonCode | null;
   /**
    * Stored files with no good copy anywhere, with where each is used. Backups are made without them; a
-   * backup before an update waits until each is accepted (`acceptLostFiles`).
+   * backup before an update waits until each is accepted (`acceptLeftOut`).
    */
-  lostFiles: LostFile[];
+  filesLeftOut: LeftOutFile[];
   /** The record of the backups cannot be used (`state_lost`, `folder_mismatch` and so on), or host.json cannot be read. */
   problem: ReasonCode | HostErrorCode | null;
   updateRefused: UpdateRefusal | null;
@@ -290,7 +290,7 @@ export class HostBackups {
   }
 
   /** The person says to go on without these lost files, named as `status` lists them. */
-  async acceptLostFiles(files: string[]): Promise<BackupAction> {
+  async acceptLeftOut(files: string[]): Promise<BackupAction> {
     if (this.changing || this.client.backingUp) return fail('busy');
     try {
       await this.client.accept(files);
@@ -507,7 +507,7 @@ export class HostBackups {
       progress: this.progress,
       lastSuccess: saved?.lastSuccess ?? null,
       lastError: saved?.lastError?.code ?? null,
-      lostFiles: saved?.lost ?? [],
+      filesLeftOut: saved?.leftOut ?? [],
       problem,
       updateRefused: this.refused,
       restoreUnfinished: await this.options.parts.restoreUnfinished(),

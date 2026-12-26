@@ -66,7 +66,7 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
   if (age > 7 * DAY) warnings.push('very_stale');
   else if (age > 2 * DAY || ahead) warnings.push('stale');
   // At once, and until the file is back or a person has accepted its loss.
-  if (status.lost.some((file) => !file.accepted) || status.lastError?.code === 'files_missing' || status.lastError?.code === 'files_lost') {
+  if (status.leftOut.some((file) => !file.accepted) || status.lastError?.code === 'files_missing' || status.lastError?.code === 'files_lost') {
     warnings.push('files_missing');
   } else if (status.badFiles > status.lostFiles) warnings.push('files_repairable');
   if (status.nearLimit) warnings.push('near_limit');

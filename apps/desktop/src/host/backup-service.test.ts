@@ -291,13 +291,13 @@ describe('the backup before an update', () => {
     assert.equal(migrated(h.world), false);
     let status = await h.service.status();
     assert.equal(status.updateRefused, 'files_lost');
-    assert.deepEqual(status.lostFiles, [{ sha256: sha(text), uses, accepted: false }]);
+    assert.deepEqual(status.filesLeftOut, [{ sha256: sha(text), uses, accepted: false, reason: 'missing' }]);
     assert.ok(status.warnings.includes('files_missing'));
 
-    assert.deepEqual(await h.service.acceptLostFiles([sha(text)]), { ok: true });
+    assert.deepEqual(await h.service.acceptLeftOut([sha(text)]), { ok: true });
     assert.equal((await h.service.controller.retry()).phase, 'running');
     status = await h.service.status();
-    assert.deepEqual([status.lostFiles[0]!.accepted, status.updateRefused], [true, null]);
+    assert.deepEqual([status.filesLeftOut[0]!.accepted, status.updateRefused], [true, null]);
     assert.ok(!status.warnings.includes('files_missing'));
   });
 

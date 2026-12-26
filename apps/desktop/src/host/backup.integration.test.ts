@@ -172,9 +172,9 @@ describe('a backup of a real database and its files', { skip, timeout: 900_000 }
     await fs.rm(file);
     await assert.rejects(client.backUp(request({ kind: 'before-update' })), { message: 'files_lost' });
     const { status } = await client.backUp(request());
-    assert.deepEqual([status.lostFiles, status.lost.map((lost) => [lost.sha256, lost.uses.length, lost.accepted])], [1, [[hash, 1, false]]]);
+    assert.deepEqual([status.lostFiles, status.leftOut.map((lost) => [lost.sha256, lost.uses.length, lost.accepted])], [1, [[hash, 1, false]]]);
     await fs.writeFile(file, data);
-    assert.deepEqual((await client.backUp(request())).status.lost, []);
+    assert.deepEqual((await client.backUp(request())).status.leftOut, []);
     assert.deepEqual(await fs.readdir(paths.staging), []);
   });
 

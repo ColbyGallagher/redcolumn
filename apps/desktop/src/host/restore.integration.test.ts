@@ -215,9 +215,9 @@ describe('restoring a real host', { skip: skipReal, timeout: 900_000 }, () => {
     assert.deepEqual(await service.backUpNow(), { ok: true });
     const uses = [{ project: 'Kestrel Road', document: 'A-101 Ground floor plan' }];
     let status = await service.status();
-    assert.deepEqual(status.lostFiles, [{ sha256: lostHash, uses, accepted: false }]);
+    assert.deepEqual(status.filesLeftOut, [{ sha256: lostHash, uses, accepted: false, reason: 'missing' }]);
     assert.ok(status.warnings.includes('files_missing'));
-    assert.deepEqual(await service.acceptLostFiles([lostHash]), { ok: true });
+    assert.deepEqual(await service.acceptLeftOut([lostHash]), { ok: true });
     status = await service.status();
     assert.ok(!status.warnings.includes('files_missing'));
     const listed = await service.restorable(drive, recoveryKey);
