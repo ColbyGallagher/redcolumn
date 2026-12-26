@@ -126,22 +126,29 @@ export interface BackupInfo {
 }
 
 /** Its own function, so that nothing of one snapshot is held while the next is read. */
-async function statusOf(repo: BackupRepo, name: string, seen: Map<string, number>): Promise<Pick<BackupInfo, 'kind' | 'status'>> {
+async function statusOf(
+  repo: BackupRepo,
+  name: string,
+  seen: Map<string, number>,
+  damaged: ReadonlySet<string>,
+): Promise<Pick<BackupInfo, 'kind' | 'status'>> {
   try {
     const { snapshot } = await readSnapshot(repo, name);
-    return { kind: snapshot.kind, status: (await hasAllObjects(repo, snapshot, seen)) ? 'ok' : 'incomplete' };
+    let bad = false;
+    for (const { object } of partsOf(snapshot)) bad ||= damaged.has(object);
+    return { kind: snapshot.kind, status: !bad && (await hasAllObjects(repo, snapshot, seen)) ? 'ok' : 'incomplete' };
   } catch (err) {
     return { kind: null, status: await fileProblem(repo, err) };
   }
 }
 
-/** Newest first. */
-export async function listBackups(repo: BackupRepo): Promise<BackupInfo[]> {
+/** Newest first. One that needs an object in `damaged`, found bad by a check, is `incomplete`. */
+export async function listBackups(repo: BackupRepo, damaged: ReadonlySet<string> = new Set()): Promise<BackupInfo[]> {
   const entries = (await snapshotEntries(repo)).filter((name) => SNAPSHOT_NAME.test(name)).sort().reverse();
   const list: BackupInfo[] = [];
   const seen = new Map<string, number>();
   for (const name of entries.filter(isSnapshotName)) {
-    list.push({ name, createdAt: snapshotTime(name).toISOString(), ...(await statusOf(repo, name, seen)) });
+    list.push({ name, createdAt: snapshotTime(name).toISOString(), ...(await statusOf(repo, name, seen, damaged)) });
   }
   for (const name of entries.filter((n) => !isSnapshotName(n))) {
     list.push({ name, createdAt: null, kind: null, status: 'folder_not_ours' });
@@ -150,7 +157,7 @@ export async function listBackups(repo: BackupRepo): Promise<BackupInfo[]> {
 }
 
 /** Decrypts one file from its objects, checking each object's name and the file's own hash. */
-async function readFileParts(
+export async function readFileParts(
   repo: BackupRepo,
   file: ManifestFile,
   parts: Part[],
@@ -189,8 +196,13 @@ export interface VerifyResult {
   missing: string[];
 }
 
-/** Reads and checks everything that each backup needs, each object once. */
-export async function verifyBackups(repo: BackupRepo, names?: string[], signal?: AbortSignal): Promise<VerifyResult> {
+/** Reads and checks everything that each backup needs, each object once. `onGood` is told those that are good. */
+export async function verifyBackups(
+  repo: BackupRepo,
+  names?: string[],
+  signal?: AbortSignal,
+  onGood?: (object: string) => void,
+): Promise<VerifyResult> {
   const wanted = names ?? (await snapshotEntries(repo)).filter(isSnapshotName).sort().reverse();
   const damaged = new Set<string>();
   const missing = new Set<string>();
@@ -207,7 +219,10 @@ export async function verifyBackups(repo: BackupRepo, names?: string[], signal?:
         if (result === undefined) {
           let failed: string | undefined;
           result = await readFileParts(repo, file, parts, async () => {}, signal, (object) => (failed = object)).then(
-            () => null,
+            () => {
+              for (const part of parts) onGood?.(part.object);
+              return null;
+            },
             async (err) => {
               const code = await fileProblem(repo, err);
               if (failed === undefined) return code;
@@ -239,7 +254,7 @@ const atDestination = (err: unknown) => new BackupError(toBackupError(err).code,
 const destination = <T>(action: Promise<T>) => action.catch((err) => Promise.reject(atDestination(err)));
 
 /** Whether this path is the folder or inside it, however it is written and through any link. */
-async function isWithin(io: BackupRepo['io'], path: string, folder: string): Promise<boolean> {
+export async function isWithin(io: BackupRepo['io'], path: string, folder: string): Promise<boolean> {
   // Some virtual drives cannot say. The numbers compared below still find the folder then.
   const real = await io.realpath(folder).catch(() => resolve(folder));
   const target = await io.stat(real, { bigint: true });
