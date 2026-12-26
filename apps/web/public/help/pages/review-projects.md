@@ -43,6 +43,16 @@ Open a document from the list. Markups you draw are shared at once. Along the to
 
 To bring an existing PDF and its markups into a project, use **Import PDF with markups…**.
 
+## Edit a revision and issue it as a new one
+
+Sometimes a drawing needs a change before it goes out again: a page turned, something redacted or comments flattened into it. Project admins (and server admins) can do this without leaving redcolumn.
+
+1. In the project's **Documents**, choose **Edit as new revision…** beside a revision. redcolumn opens a copy of that revision as a draft. The revision itself is not changed.
+2. Change the draft. It is only on your device until you issue it.
+3. Choose **Issue as a new revision…**, give it a revision label and say what changed, then **Issue revision**.
+
+The new revision shows which revision it was made from and by whom. Markups you added to the draft are not part of the file unless you flatten them first, and a redaction must be applied before you can issue. A digitally signed drawing can only be issued unchanged. To throw the draft away, choose **Discard draft**.
+
 ## When the connection drops
 
 redcolumn keeps the document on your device and carries on. Your changes are kept and sent when the server can be reached; click **Reconnect** to try now. A change that the server could not take, for instance because the markup was deleted meanwhile, goes to **Changes that were not saved**, where you can copy it, make it again or discard it.
