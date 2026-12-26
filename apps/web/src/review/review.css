@@ -1711,3 +1711,51 @@
   display: block;
   overflow-wrap: anywhere;
 }
+
+/* Other people's pointers, over the drawing. Placed by script, in the drawing's own left-to-right. */
+.live-cursors {
+  position: absolute;
+  direction: ltr;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.live-cursor {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  will-change: transform;
+}
+
+.live-cursor svg {
+  display: block;
+  width: 16px;
+  height: 20px;
+  overflow: visible;
+  /* The arrow's tip, one unit in, on the point it shows. */
+  margin-block-start: -1px;
+  margin-inline-start: -1px;
+  fill: var(--cursor-colour);
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.live-cursor-name {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-start: 11px;
+  width: max-content;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border: 1px solid #fff;
+  border-radius: 4px;
+  background: var(--cursor-colour);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+}

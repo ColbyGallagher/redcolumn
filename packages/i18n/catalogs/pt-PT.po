@@ -13132,8 +13132,16 @@ msgid "Let an Embedding Application Set Document IDs and Turn Off Commands"
 msgstr "Permitir que uma aplicação incorporadora defina IDs de documentos e desative comandos"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Let the others who have the same server document open see where you are pointing"
+msgstr "Permitir que as outras pessoas com o mesmo documento do servidor aberto vejam para onde está a apontar"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Lines, ends and intersections in the PDF (hold Alt to bypass)"
 msgstr "Linhas, extremos e interseções no PDF (mantenha Alt para ignorar)"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Live Cursors"
+msgstr "Cursores em direto"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Low"
@@ -13258,6 +13266,10 @@ msgstr "Sem ligação"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Offline storage OCR languages device"
 msgstr "Armazenamento sem ligação idiomas OCR dispositivo"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "On a document from a server, show where the others who have it open are pointing"
+msgstr "Num documento de um servidor, mostrar para onde apontam as outras pessoas que o têm aberto"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "On a document on a server, a pasted markup brings its replies as new replies by you. Undo takes the pasted replies back with the markup. Off pastes the markup alone. Documents on this device always keep their replies."
@@ -13612,8 +13624,16 @@ msgid "Show Menu Bar"
 msgstr "Mostrar barra de menus"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show My Cursor to Others"
+msgstr "Mostrar o meu cursor aos outros"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Orbit Pivot Marker"
 msgstr "Mostrar marcador do pivô de órbita"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Other People’s Cursors"
+msgstr "Mostrar os cursores das outras pessoas"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Pickbox Cursor"

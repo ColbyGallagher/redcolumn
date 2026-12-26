@@ -465,6 +465,11 @@ export class TileViewer {
     this.invalidate();
   }
 
+  /** The canvas the view is drawn on. */
+  get element(): HTMLCanvasElement {
+    return this.canvas;
+  }
+
   get currentPageIndex() {
     return this.pageIndex;
   }

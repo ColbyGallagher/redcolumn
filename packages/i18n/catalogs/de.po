@@ -13132,8 +13132,16 @@ msgid "Let an Embedding Application Set Document IDs and Turn Off Commands"
 msgstr "Einbettender Anwendung erlauben, Dokument-IDs festzulegen und Befehle zu deaktivieren"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Let the others who have the same server document open see where you are pointing"
+msgstr "Andere, die dasselbe Serverdokument geöffnet haben, sehen lassen, wohin Sie zeigen"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Lines, ends and intersections in the PDF (hold Alt to bypass)"
 msgstr "Linien, Enden und Schnittpunkte in der PDF (Alt gedrückt halten zum Umgehen)"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Live Cursors"
+msgstr "Live-Cursor"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Low"
@@ -13258,6 +13266,10 @@ msgstr "Offline"
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Offline storage OCR languages device"
 msgstr "Offline Speicher OCR Sprachen Gerät"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "On a document from a server, show where the others who have it open are pointing"
+msgstr "Bei einem Dokument von einem Server anzeigen, wohin die anderen zeigen, die es geöffnet haben"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "On a document on a server, a pasted markup brings its replies as new replies by you. Undo takes the pasted replies back with the markup. Off pastes the markup alone. Documents on this device always keep their replies."
@@ -13612,8 +13624,16 @@ msgid "Show Menu Bar"
 msgstr ""
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show My Cursor to Others"
+msgstr "Meinen Cursor anderen zeigen"
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Orbit Pivot Marker"
 msgstr "Orbit-Drehpunktmarkierung anzeigen"
+
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Show Other People’s Cursors"
+msgstr "Cursor anderer Personen anzeigen"
 
 #: apps/web/src/components/PreferencesDialog.tsx
 msgid "Show Pickbox Cursor"

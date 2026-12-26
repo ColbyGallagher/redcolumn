@@ -28,6 +28,12 @@ Open a document from the list. Markups you draw are shared at once. Along the to
 
 To bring an existing PDF and its markups into a project, use **Import PDF with markups…**.
 
+## See where others are pointing
+
+While someone else has the same revision open, their pointer moves on your drawing as a coloured arrow with their name, and yours moves on theirs. An arrow that stays still fades after a few seconds. Someone looking at another page has no arrow on yours; the list of who is here says which page they are on. A finger on a touch screen shows no arrow.
+
+To switch this off, open **Preferences** (Interface › Display) and clear **Show Other People’s Cursors**, **Show My Cursor to Others**, or both.
+
 ## When the connection drops
 
 redcolumn keeps the document on your device and carries on. Your changes are kept and sent when the server can be reached; click **Reconnect** to try now. A change that the server could not take, for instance because the markup was deleted meanwhile, goes to **Changes that were not saved**, where you can copy it, make it again or discard it.
