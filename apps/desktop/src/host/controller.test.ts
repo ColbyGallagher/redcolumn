@@ -121,13 +121,13 @@ describe('first setup', () => {
     });
   }
 
-  test('an account made by an earlier try is kept, and said so', async () => {
+  test('a later try with a corrected address takes over the account of the first', async () => {
     const { world, controller } = host();
     world.failing('writeConfig', new HostError('config_write_failed'));
     await controller.setUp(INPUT);
-    const state = await controller.setUp({ ...INPUT, password: 'another password' });
-    assert.equal(state.phase, 'stopped');
-    assert.equal(state.accountKept, true);
+    const state = await controller.setUp({ ...INPUT, email: 'sam.example@example.com' });
+    assert.deepEqual(state, { phase: 'stopped' });
+    assert.equal(world.account, 'sam.example@example.com');
   });
 
   test('is refused for a host that exists, and for bad input', async () => {
@@ -579,6 +579,14 @@ test('a setup another copy of the app finished while the lock was waited for is 
   assert.equal(controller.state().phase, 'stopped');
   assert.equal(world.lockHeld, false);
   assert.ok(!world.log.includes('beginSetup'));
+});
+
+test('a database already in use is reported as an instance that exists, with nothing to try again', async () => {
+  const { world, controller } = host();
+  world.accountInUse = true;
+  assert.deepEqual((await controller.setUp(INPUT)).failure, { code: 'instance_exists', canRetry: false });
+  assert.equal(world.config, null);
+  assert.equal(world.processes, 0);
 });
 
 test('a late initialize() leaves newer state alone', async () => {

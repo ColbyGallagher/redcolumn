@@ -178,6 +178,13 @@ describe('the controller with the real programs', { skip, timeout: 900_000 }, ()
 
   test('recovers from the app being killed during setup and while running, and leaves nothing behind', async () => {
     const paths = hostPaths(root);
+    // A setup with a mistyped address that failed after making the account.
+    const mistyped = 'smaexample@example.com';
+    const failing = openApp({ RC_NO_CONFIG: '1' });
+    assert.equal((await failing.ask('setUp', { ...INPUT, email: mistyped })).phase, 'failed', failing.output());
+    await failing.kill();
+    await noProcessesLeft();
+
     // Killed with the database made and running, and no host.json.
     const first = openApp();
     const atAccount = first.until((s) => s.phase === 'setting-up' && s.step === 'account');
@@ -188,6 +195,7 @@ describe('the controller with the real programs', { skip, timeout: 900_000 }, ()
     await assert.rejects(fs.stat(paths.hostJson), { code: 'ENOENT' });
 
     const second = openApp();
+    // The corrected address takes over the account.
     assert.equal((await second.ask('setUp', INPUT)).phase, 'stopped', second.output());
     await noProcessesLeftBut(second);
     const running = await second.ask('start');
@@ -196,6 +204,7 @@ describe('the controller with the real programs', { skip, timeout: 900_000 }, ()
     // The search does find them, so finding none later means something.
     assert.ok((await processes()).length > 1);
     const cookie = await signIn(port);
+    assert.equal((await request(port, 'POST', '/auth/login', { email: mistyped, password: INPUT.password })).status, 401);
     const made = await request(port, 'POST', '/api/projects', { name: 'Kestrel Road' }, cookie);
     assert.equal(made.status, 201);
 

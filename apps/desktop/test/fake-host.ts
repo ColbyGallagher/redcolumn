@@ -62,6 +62,8 @@ export class FakeHost {
   database: { port: number } | null = null;
   installedBin: string | null = null;
   account: string | null = null;
+  /** The database holds more than a setup's own account. */
+  accountInUse = false;
   /** setup.json, and stored files. */
   record = false;
   files = false;
@@ -216,7 +218,8 @@ export class FakeHost {
     runAdmin: async (_binDir, request: AdminRequest, { signal }): Promise<AdminResult> => {
       await this.step(`admin.${request.task}`, signal);
       if (request.task !== 'createAdmin') return { ok: true };
-      if (this.account) return { ok: false, error: { code: 'user_exists' } };
+      if (this.accountInUse) return { ok: false, error: { code: 'account_in_use' } };
+      if (this.account && !request.setupUnfinished) return { ok: false, error: { code: 'user_exists' } };
       this.account = request.email;
       return { ok: true };
     },

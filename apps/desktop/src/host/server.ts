@@ -172,7 +172,8 @@ export function startServerProcess(options: ProgramOptions & { settings: Record<
 }
 
 export type AdminRequest =
-  | { task: 'createAdmin'; databaseUrl: string; email: string; name: string; password: string }
+  /** `setupUnfinished`: the server has never run, so an earlier try's account is replaced. */
+  | { task: 'createAdmin'; databaseUrl: string; email: string; name: string; password: string; setupUnfinished?: boolean }
   | { task: 'backup'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string }
   | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir: string }
   | { task: 'verify'; databaseUrl: string; blobDir: string }
