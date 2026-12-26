@@ -262,6 +262,266 @@ test('an edited text box is written with each part at its size and font', async 
   assert.deepEqual(again.markups[0]!.spans, opened.markups[0]!.spans);
 });
 
+test('Bluebeam subscript typewriter (/RC vertical-align:-0.0pt + /AP Tf/Ts) fits on one line and round-trips (#872)', async () => {
+  const ds = 'font: Verdana 14pt; text-align:left; margin:3pt; line-height:16.1pt; color:#000000';
+  const rc = `<?xml version="1.0"?><body xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:contentType="text/html" xfa:APIVersion="BluebeamPDFRevu:2018" xfa:spec="2.2.0" style="${ds}" xmlns="http://www.w3.org/1999/xhtml"><p>w<span style="vertical-align:-0.0pt">total</span></p></body>`;
+  const rect: Box = [100, 200, 135.347, 222];
+  const bytes = await pdfWith((ctx) => {
+    const ap = ctx.register(
+      ctx.stream(
+        'q 1 0 0 1 0 0 cm BT 0 0 0 rg /Verdana 14 Tf 1 0 0 1 104 207.135 Tm (w) Tj /Verdana 7 Tf -1.75 Ts 1 0 0 1 115.457 207.135 Tm (total) Tj ET Q',
+        { Type: 'XObject', Subtype: 'Form', BBox: rect, Matrix: [1, 0, 0, 1, -100, -200] },
+      ),
+    );
+    return [{
+      rect,
+      dict: {
+        Subtype: 'FreeText',
+        IT: 'FreeTextTypeWriter',
+        DA: PDFString.of('0 0 0 rg /Verdana 14 Tf'),
+        DS: text(ds),
+        RC: text(rc),
+        Contents: text('wtotal'),
+        BS: { W: 0 },
+        NM: text('WTOTAL'),
+        AP: { N: ap },
+      },
+    }];
+  });
+  const opened = await open(bytes);
+  const [m] = opened.markups;
+  assert.equal(m!.type, 'typewriter');
+  assert.equal(m!.text, 'wtotal');
+  assert.deepEqual(m!.spans, [{ start: 1, end: 6, style: { size: 7, rise: -1.75 } }]);
+  // With Verdana-like widths (w = 0.82em, total = 2.26em), 14pt "wtotal" (~43pt) would wrap/clip
+  // inside the 27.35pt inner width, while 14pt "w" + 7pt "total" (~27.3pt) fits on one line.
+  const measure = (s: string, _b?: boolean, _i?: boolean, sz = 14) =>
+    [...s].reduce((sum, ch) => sum + (ch === 'w' ? 0.82 : ch === 'l' ? 0.27 : ch === 't' ? 0.39 : 0.6) * sz, 0);
+  const lines = textBoxLines(m!, (s) => measure(s), measure);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0]!.text, 'wtotal');
+  assert.equal(lines[0]!.runs?.length, 2);
+  assert.equal(lines[0]!.runs![1]!.size, 7);
+  assert.equal(lines[0]!.runs![1]!.rise, -1.75);
+
+  // Unchanged save preserves the original annotation untouched.
+  const unchangedBytes = await save(bytes, opened.imported, opened.markups);
+  const [unchangedAnnot] = await annotations(unchangedBytes);
+  assert.match(apText(unchangedAnnot!), /-1\.75 Ts/);
+
+  // Edited save writes size and vertical-align and round-trips identically.
+  const editedBytes = await save(bytes, opened.imported, [moved(m!, 5)]);
+  await assertValidPdf(editedBytes);
+  const [editedAnnot] = await annotations(editedBytes);
+  assert.match(apText(editedAnnot!), / 7 Tf/);
+  const savedRc = editedAnnot!.d.lookup(key('RC'), PDFString, PDFHexString).decodeText();
+  assert.match(savedRc, /font-size:7pt/);
+  assert.match(savedRc, /vertical-align:-1\.75pt/);
+  const again = await open(editedBytes);
+  assert.deepEqual(again.markups[0]!.spans, m!.spans);
+});
+
+test('subscript and superscript parse from /RC tags and vertical-align without /AP text runs', async () => {
+  const ds = 'font: Helvetica 14pt; text-align:left; margin:3pt; color:#000000';
+  const rc = `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" style="${ds}"><p>H<sub>2</sub>O + x<sup>2</sup> + w<span style="vertical-align:-0.0pt">tot</span> + a<span style="vertical-align:4pt; font-size:8pt">n</span></p></body>`;
+  const bytes = await pdfWith(() => [{
+    rect: [50, 100, 300, 150],
+    dict: { Subtype: 'FreeText', DA: PDFString.of('0 0 0 rg /Helv 14 Tf'), DS: text(ds), RC: text(rc), Contents: text('H2O + x2 + wtot + an'), BS: { W: 0 }, NM: text('SCRIPTS') },
+  }]);
+  const [m] = (await open(bytes)).markups;
+  assert.deepEqual(m!.spans, [
+    { start: 1, end: 2, style: { size: 7, rise: -1.75 } },
+    { start: 7, end: 8, style: { size: 7, rise: 4.9 } },
+    { start: 12, end: 15, style: { size: 7, rise: -1.75 } },
+    { start: 19, end: 20, style: { size: 8, rise: 4 } },
+  ]);
+});
+
+test('FreeText /AP text runs recover size and rise without /RC, and ignore mismatched glyph bytes', async () => {
+  const rect: Box = [50, 100, 200, 130];
+  const bytes = await pdfWith((ctx) => {
+    const matchingAp = ctx.register(
+      ctx.stream(
+        'q BT /Helv 12 Tf 1 0 0 1 54 112 Tm (m) Tj /Helv 6 Tf 4.2 Ts 1 0 0 1 64 112 Tm (2) Tj ET Q',
+        { Type: 'XObject', Subtype: 'Form', BBox: rect, Matrix: [1, 0, 0, 1, -50, -100] },
+      ),
+    );
+    const cidAp = ctx.register(
+      ctx.stream(
+        'q BT /F1 12 Tf 1 0 0 1 54 112 Tm <001A> Tj /F1 6 Tf -1.5 Ts <001B> Tj ET Q',
+        { Type: 'XObject', Subtype: 'Form', BBox: rect, Matrix: [1, 0, 0, 1, -50, -100] },
+      ),
+    );
+    const rc = '<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml"><p>w<span style="font-size:6pt; vertical-align:-2pt">1</span></p></body>';
+    return [
+      { rect, dict: { Subtype: 'FreeText', DA: PDFString.of('0 0 0 rg /Helv 12 Tf'), Contents: text('m2'), BS: { W: 0 }, NM: text('APONLY'), AP: { N: matchingAp } } },
+      { rect, dict: { Subtype: 'FreeText', DA: PDFString.of('0 0 0 rg /Helv 12 Tf'), RC: text(rc), Contents: text('w1'), BS: { W: 0 }, NM: text('APCID'), AP: { N: cidAp } } },
+    ];
+  });
+  const [apOnly, cidFallback] = (await open(bytes)).markups;
+  assert.deepEqual(apOnly!.spans, [{ start: 1, end: 2, style: { size: 6, rise: 4.2 } }]);
+  assert.deepEqual(cidFallback!.spans, [{ start: 1, end: 2, style: { size: 6, rise: -2 } }]);
+});
+
+test('drawMarkup shifts canvas baseline by -rise for subscript and superscript runs', () => {
+  const calls: { text: string; y: number }[] = [];
+  const ctx = new Proxy({ font: '', fillStyle: '', strokeStyle: '', globalAlpha: 1, globalCompositeOperation: 'source-over', lineWidth: 1, lineJoin: 'miter', lineCap: 'butt', miterLimit: 10, textBaseline: 'alphabetic', textAlign: 'left' }, {
+    get(t, p) {
+      if (p in t) return Reflect.get(t, p);
+      if (p === 'measureText') return (s: string) => ({ width: s.length * 5 });
+      if (p === 'fillText') return (s: string, _x: number, y: number) => calls.push({ text: s, y });
+      return () => {};
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  const m: Markup = {
+    id: 'sub',
+    type: 'typewriter',
+    pageIndex: 0,
+    points: [[0, 0], [100, 30]],
+    text: 'wtotal',
+    spans: [{ start: 1, end: 6, style: { size: 7, rise: -1.75 } }],
+    style: { stroke: '#000000', fill: null, width: 0, opacity: 1, fontSize: 14, textMargin: 4 },
+    status: 'none',
+    author: 'Pat',
+    createdAt: 1,
+    modifiedAt: 1,
+  };
+  drawMarkup(ctx, m, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0]!.text, 'w');
+  assert.equal(calls[1]!.text, 'total');
+  assert.ok(Math.abs(calls[1]!.y - calls[0]!.y - 1.75) < 1e-6, `expected +1.75 y shift, got ${calls[1]!.y - calls[0]!.y}`);
+});
+
+test('per-paragraph alignment, line-height and indents import, lay out and round-trip', async () => {
+  const ds = 'font: Helvetica 12pt; text-align:left; margin:3pt; line-height:14.4pt; color:#000000';
+  const rc =
+    `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" style="${ds}">` +
+    '<p>Left line</p>' +
+    '<p style="text-align:center; line-height:24pt">Centered</p>' +
+    '<p style="text-align:right; margin-left:16pt; text-indent:8pt">Right</p>' +
+    '</body>';
+  const bytes = await pdfWith(() => [{
+    rect: [50, 100, 250, 220],
+    dict: { Subtype: 'FreeText', DA: PDFString.of('0 0 0 rg /Helv 12 Tf'), DS: text(ds), RC: text(rc), Contents: text('Left line\rCentered\rRight'), BS: { W: 0 }, NM: text('PARAS') },
+  }]);
+  const opened = await open(bytes);
+  const [m] = opened.markups;
+  assert.deepEqual(m!.paragraphs, [null, { textAlign: 'center', lineHeight: 2 }, { textAlign: 'right', indent: 16, firstIndent: 8 }]);
+  const lines = textBoxLines(m!, (s) => s.length * 6);
+  assert.equal(lines.length, 3);
+  // Paragraph 0 is left-aligned (x = 50 + 4 = 54); paragraph 1 is centered (~126); paragraph 2 is right-aligned.
+  assert.equal(lines[0]!.x, 54);
+  assert.ok(lines[1]!.x > 100 && lines[1]!.x < 150, `centered x=${lines[1]!.x}`);
+  assert.ok(lines[2]!.x > lines[1]!.x, `right x=${lines[2]!.x} <= center ${lines[1]!.x}`);
+  // Paragraph 1 has 2x line-height (24pt), paragraph 2 returns to base 1.2x (14.4pt).
+  assert.ok(Math.abs(lines[1]!.y - lines[0]!.y - 24) < 1e-6, `drop 0->1: ${lines[1]!.y - lines[0]!.y}`);
+  assert.ok(Math.abs(lines[2]!.y - lines[1]!.y - 14.4) < 1e-6, `drop 1->2: ${lines[2]!.y - lines[1]!.y}`);
+
+  // Edited save writes per-paragraph styles into /RC and round-trips identically.
+  const edited = await save(bytes, opened.imported, [moved(m!, 5)]);
+  await assertValidPdf(edited);
+  const again = await open(edited);
+  assert.deepEqual(again.markups[0]!.paragraphs, m!.paragraphs);
+});
+
+test('FreeText /AP Tc, Tw and Tz (condensed text) import, fit without clipping, draw and round-trip', async () => {
+  const rect: Box = [50, 100, 110, 124]; // 60pt wide, 52pt inner width
+  const bytes = await pdfWith((ctx) => {
+    const ap = ctx.register(
+      ctx.stream(
+        'q BT /Helv 12 Tf 75 Tz 1 0 0 1 54 108 Tm (CONDENSED) Tj ET Q',
+        { Type: 'XObject', Subtype: 'Form', BBox: rect, Matrix: [1, 0, 0, 1, -50, -100] },
+      ),
+    );
+    const spacedAp = ctx.register(
+      ctx.stream(
+        'q BT /Helv 12 Tf 1.5 Tc 2 Tw 1 0 0 1 54 108 Tm (A B) Tj ET Q',
+        { Type: 'XObject', Subtype: 'Form', BBox: [50, 140, 200, 164], Matrix: [1, 0, 0, 1, -50, -140] },
+      ),
+    );
+    return [
+      { rect, dict: { Subtype: 'FreeText', IT: 'FreeTextTypeWriter', DA: PDFString.of('0 0 0 rg /Helv 12 Tf'), Contents: text('CONDENSED'), BS: { W: 0 }, NM: text('TZ75'), AP: { N: ap } } },
+      { rect: [50, 140, 200, 164], dict: { Subtype: 'FreeText', DA: PDFString.of('0 0 0 rg /Helv 12 Tf'), Contents: text('A B'), BS: { W: 0 }, NM: text('TCTW'), AP: { N: spacedAp } } },
+    ];
+  });
+  const opened = await open(bytes);
+  const [condensed, spaced] = opened.markups;
+  assert.deepEqual(condensed!.spans, [{ start: 0, end: 9, style: { scaleX: 75 } }]);
+  assert.deepEqual(spaced!.spans, [{ start: 0, end: 3, style: { charSpacing: 1.5, wordSpacing: 2 } }]);
+  // At 6.5pt/char unscaled, 9 chars = 58.5pt (> 52pt inner width), but at 75% Tz = 43.875pt (fits on 1 line).
+  const lines = textBoxLines(condensed!, (s) => s.length * 6.5, (s) => s.length * 6.5);
+  assert.equal(lines.length, 1);
+  assert.ok(Math.abs(lines[0]!.width - 9 * 6.5 * 0.75) < 1e-6);
+
+  // drawMarkup applies ctx.scale(0.75, 1) for Tz.
+  const scales: [number, number][] = [];
+  const ctx = new Proxy({ font: '', fillStyle: '', strokeStyle: '', globalAlpha: 1, globalCompositeOperation: 'source-over', lineWidth: 1, lineJoin: 'miter', lineCap: 'butt', miterLimit: 10, textBaseline: 'alphabetic', textAlign: 'left' }, {
+    get(t, p) {
+      if (p in t) return Reflect.get(t, p);
+      if (p === 'measureText') return (s: string) => ({ width: s.length * 6.5 });
+      if (p === 'scale') return (sx: number, sy: number) => scales.push([sx, sy]);
+      return () => {};
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  drawMarkup(ctx, condensed!, 1);
+  assert.deepEqual(scales, [[0.75, 1]]);
+
+  // Edited save emits Tz/Tc/Tw in /AP and round-trips.
+  const edited = await save(bytes, opened.imported, [moved(condensed!, 5), moved(spaced!, 5)]);
+  await assertValidPdf(edited);
+  const [a0, a1] = await annotations(edited);
+  assert.match(apText(a0!), /75 Tz/);
+  assert.match(apText(a1!), /1\.5 Tc/);
+  assert.match(apText(a1!), /2 Tw/);
+  const again = await open(edited);
+  assert.deepEqual(again.markups[0]!.spans, condensed!.spans);
+  assert.deepEqual(again.markups[1]!.spans, spaced!.spans);
+});
+
+test('CID / subsetted font /AP text decodes via /ToUnicode CMap for non-ASCII symbols (σ, ±, Δ, φ)', async () => {
+  const rect: Box = [50, 100, 200, 130];
+  const cmap = [
+    '/CIDInit /ProcSet findresource begin',
+    '12 dict begin begincmap',
+    '1 begincodespacerange <0000> <FFFF> endcodespacerange',
+    '4 beginbfchar',
+    '<0001> <03C3>', // σ
+    '<0005> <00B1>', // ±
+    '<0006> <0394>', // Δ
+    '<0007> <03C6>', // φ
+    'endbfchar',
+    '1 beginbfrange',
+    '<0002> <0004> [<006D> <0061> <0078>]', // m a x
+    'endbfrange',
+    'endcmap end end',
+  ].join('\n');
+  const bytes = await pdfWith((ctx) => {
+    const tu = ctx.register(ctx.stream(cmap));
+    const font = ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type0', BaseFont: 'ABCDEF+Verdana', ToUnicode: tu }));
+    const ap = ctx.register(
+      ctx.stream(
+        'q BT /F1 14 Tf 1 0 0 1 54 112 Tm <0001> Tj /F1 7 Tf -1.75 Ts <000200030004> Tj /F1 14 Tf 0 Ts <0005> Tj <00060007> Tj ET Q',
+        { Type: 'XObject', Subtype: 'Form', BBox: rect, Matrix: [1, 0, 0, 1, -50, -100], Resources: { Font: { F1: font } } },
+      ),
+    );
+    return [{
+      rect,
+      dict: {
+        Subtype: 'FreeText',
+        DA: PDFString.of('0 0 0 rg /F1 14 Tf'),
+        Contents: text('σmax ± Δφ'),
+        BS: { W: 0 },
+        NM: text('CIDSYM'),
+        AP: { N: ap },
+      },
+    }];
+  });
+  const [m] = (await open(bytes)).markups;
+  assert.equal(m!.text, 'σmax ± Δφ');
+  assert.deepEqual(m!.spans, [{ start: 1, end: 4, style: { size: 7, rise: -1.75 } }]);
+});
+
 // --- Elliptical arc polar angles, arrowhead fill, curved polyline, triangle count, stamp blend ---
 
 test('Bluebeam elliptical arc /Angle1 is a polar angle on non-circular ellipses', async () => {
