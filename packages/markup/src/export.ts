@@ -196,6 +196,20 @@ function richParagraph(line: string): string {
   return line ? `<p>${escapeXml(line.replace(/^ +/, (spaces) => ' '.repeat(spaces.length)))}</p>` : '<p />';
 }
 
+function paragraphOpenTag(m: Markup, pi: number): string {
+  const p = m.paragraphs?.[pi];
+  const pAlign = p?.textAlign ?? (m.style.textAlign && m.style.textAlign !== 'left' ? m.style.textAlign : undefined);
+  if (!p && !pAlign) return '<p>';
+  const size = m.style.fontSize ?? 12;
+  const css = [
+    ...(pAlign ? [`text-align:${pAlign}`] : []),
+    ...(p?.lineHeight ? [`line-height:${fmt(size * p.lineHeight)}pt`] : []),
+    ...(p?.indent ? [`margin-left:${fmt(p.indent)}pt`] : []),
+    ...(p?.firstIndent ? [`text-indent:${fmt(p.firstIndent)}pt`] : []),
+  ];
+  return css.length ? `<p style="${css.join('; ')}">` : '<p>';
+}
+
 /**
  * The text's paragraphs as rich text. Where parts of it are styled, each run that differs from
  * the markup's own style is a `<span style>`, as other PDF tools write mixed formatting.
@@ -203,11 +217,13 @@ function richParagraph(line: string): string {
 function richParagraphs(m: Markup): string[] {
   const text = m.text ?? '';
   const spans = spansOf(m);
-  if (!spans.length) return text.split('\n').map(richParagraph);
+  if (!spans.length) {
+    return text.split('\n').map((line, pi) => (line ? `${paragraphOpenTag(m, pi)}${escapeXml(line.replace(/^ +/, (spaces) => ' '.repeat(spaces.length)))}</p>` : '<p />'));
+  }
   const base = baseTextStyle(m);
   const runs = styleRuns(text, spans, base);
   let offset = 0;
-  return text.split('\n').map((line) => {
+  return text.split('\n').map((line, pi) => {
     const start = offset;
     offset += line.length + 1;
     if (!line) return '<p />';
@@ -226,10 +242,13 @@ function richParagraphs(m: Markup): string[] {
           ...(r.color.toLowerCase() !== base.color.toLowerCase() ? [`color:${r.color.toUpperCase()}`] : []),
           ...(r.size !== undefined ? [`font-size:${fmt(r.size)}pt`] : []),
           ...(r.font !== undefined ? [`font-family:'${escapeXml(cssFamilyName(r.font))}'`] : []),
+          ...(r.rise ? [`vertical-align:${fmt(r.rise)}pt`] : []),
+          ...(r.charSpacing ? [`letter-spacing:${fmt(r.charSpacing)}pt`] : []),
+          ...(r.wordSpacing ? [`word-spacing:${fmt(r.wordSpacing)}pt`] : []),
         ];
         return css.length ? `<span style="${css.join('; ')}">${t}</span>` : t;
       });
-    return `<p>${parts.join('')}</p>`;
+    return `${paragraphOpenTag(m, pi)}${parts.join('')}</p>`;
   });
 }
 
@@ -253,7 +272,7 @@ function richText(m: Markup): { DS: PDFHexString; RC: PDFHexString; NBTextMargin
   ].join('; ');
   // Revu reads a paragraph's alignment from its own style (it writes `<p style="text-align:center">`), not the body's.
   const align = s.textAlign && s.textAlign !== 'left' ? s.textAlign : null;
-  const paragraphs = richParagraphs(m).map((p) => (align ? p.replace(/^<p( \/)?>/, (_t, empty: string | undefined) => `<p style="text-align:${align}"${empty ?? ''}>`) : p));
+  const paragraphs = richParagraphs(m).map((p) => (align ? p.replace(/^<p \/>$/, `<p style="text-align:${align}" />`) : p));
   const rc = `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:APIVersion="Acrobat:11.0.0" xfa:spec="2.0.2" style="${escapeXml(ds)}">${paragraphs.join('')}</body>`;
   // The exact padding rides in a private key: the /DS margin cannot say less than 0, and other readers add a point to it.
   return { DS: pdfText(ds), RC: pdfText(rc), ...(s.textMargin !== undefined ? { NBTextMargin: s.textMargin } : {}) };
@@ -890,15 +909,28 @@ function appearance(ctx: Ctx, m: Markup, rect: [number, number, number, number])
         if (!run.text) continue;
         const { font, name } = fontOf(run.bold, run.italic, run.font);
         const runSize = run.size ?? size;
-        const top = baseline - textBaselineOffset({ ...style, fontSize: runSize });
+        const y = baseline - (run.rise ?? 0);
+        const top = y - textBaselineOffset({ ...style, fontSize: runSize });
+        const sx = (run.scaleX ?? 100) / 100;
+        const tw = (sx !== 1 ? line.gap / sx : line.gap) + (run.wordSpacing ?? 0);
         const [r, g, bl] = rgb(run.color);
-        ops.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} rg`, 'BT', `/${name} ${fmt(runSize)} Tf`, `1 0 0 -1 ${fmt(run.x)} ${fmt(baseline)} Tm`, `${fmt(line.gap)} Tw`, `${font.encodeText(clean(font, run.text)).toString()} Tj`, 'ET');
+        ops.push(
+          `${fmt(r)} ${fmt(g)} ${fmt(bl)} rg`,
+          'BT',
+          `/${name} ${fmt(runSize)} Tf`,
+          `1 0 0 -1 ${fmt(run.x)} ${fmt(y)} Tm`,
+          `${fmt(run.charSpacing ?? 0)} Tc`,
+          `${fmt(tw)} Tw`,
+          `${fmt(run.scaleX ?? 100)} Tz`,
+          `${font.encodeText(clean(font, run.text)).toString()} Tj`,
+          'ET',
+        );
         if (/^\s*$/.test(run.text)) continue;
         if (run.underline) decorations.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} RG`, underlineOps(run.x, top + runSize * 0.98, run.width, runSize));
         if (run.strikethrough) decorations.push(`${fmt(r)} ${fmt(g)} ${fmt(bl)} RG`, underlineOps(run.x, top + runSize * 0.55, run.width, runSize));
       }
     }
-    ops.push('0 Tw', ...decorations);
+    ops.push('0 Tc 0 Tw 100 Tz', ...decorations);
     resources.Font = refs;
   } else if (isTextType(m.type) && m.text) {
     const font = ctx.fonts.get(standardFont(style, false))!;
