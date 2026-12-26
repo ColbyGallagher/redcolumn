@@ -29,6 +29,7 @@ export function mainProcessStrings(): Record<string, string> {
     'Choose where the Excel workbook goes': msg('Choose where the Excel workbook goes'),
     'Choose the client’s register file': msg('Choose the client’s register file'),
     'Save the filled-in register': msg('Save the filled-in register'),
+    'Choose the workbook to link': msg('Choose the workbook to link'),
     'Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.': msg('Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed.'),
     'redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.': msg(
       'redcolumn uses LibreOffice (free) on this computer to turn them into PDFs. Nothing is uploaded. Install it, then open the file again.',
@@ -54,8 +55,13 @@ export function mainProcessStrings(): Record<string, string> {
     'Their changes are kept on their computers and sync when you host again.': msg('Their changes are kept on their computers and sync when you host again.'),
     'Stop hosting and quit': msg('Stop hosting and quit'),
     'Cancel': msg('Cancel'),
+    // translators: an item in the Mac print dialog's PDF menu; it is a file name, so no / \ or :
+    'Print to redcolumn': msg('Print to redcolumn'),
     'Sign-in did not finish.': msg('Sign-in did not finish.'),
     'Sign-in complete.': msg('Sign-in complete.'),
     'You can close this window and return to redcolumn.': msg('You can close this window and return to redcolumn.'),
+    'Combine Files in redcolumn': msg('Combine Files in redcolumn'),
+    'Convert Files in redcolumn': msg('Convert Files in redcolumn'),
+    'Open in redcolumn': msg('Open in redcolumn'),
   };
 }

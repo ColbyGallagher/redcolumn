@@ -115,6 +115,11 @@ export interface BuildServerOptions {
   emailTransport?: EmailTransport;
   /** Stands in for the HTTP AI placement provider (used in tests). Unused unless `config.aiPlacement` is set. */
   placementProvider?: PlacementProvider;
+  /**
+   * Set only by the entry the desktop app starts (hostIdentity.ts). Read on each request, so it can
+   * change while the server runs.
+   */
+  hostIdentity?: () => HostIdentity | null;
   /** PEM key and certificate. With them the server speaks HTTPS and wss, TLS 1.2 or later. */
   tls?: { key: string; cert: string };
   /** The time a client has to send a whole request, body and all. Without it there is no limit. */
@@ -123,11 +128,6 @@ export interface BuildServerOptions {
   maxConnections?: number;
   /** Answers `GET /` with a page that sends people to the desktop app, for a server with no web app. */
   frontPage?: boolean;
-  /**
-   * Set only by the entry the desktop app starts (hostIdentity.ts). Read on each request, so it can
-   * change while the server runs.
-   */
-  hostIdentity?: () => HostIdentity | null;
 }
 
 // It has no script and loads nothing, so the policy allows nothing.
