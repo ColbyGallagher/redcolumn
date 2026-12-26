@@ -1,7 +1,8 @@
 import { isMeasureKind, isTextType, markupLabel, MARKUP_LABELS, measureProps, spacePath, threadReplies, type Assembly, type CustomColumn, type Markup, type MarkupStatusDef, type Reply } from '@nb/markup';
 import { areaUnitOf, DEFAULT_SCALE, effectiveSlopeFactor, formatArea, formatLength, formatMeasure, formatSlope, formatVolume, measureDetails, measureValue, METERS_PER_UNIT, planValue, quantityOf, slopeApplies, slopeIsFlat, toDisplayQuantity, volumeUnitOf, type Scale } from '@nb/measure';
-import { formatFixed, formatTrimmed, parseNumber as parseTypedNumber } from '@nb/i18n';
+import { formatFixed, formatTrimmed, parseNumber as parseTypedNumber, stripNumberGrouping } from '@nb/i18n';
 import type { SheetInfo } from '@nb/sheets';
+import { csvCell, csvRow, type CsvDelimiter } from '../csv/csv';
 import { evalFormula, FormulaError, type Value } from './formula';
 
 /** One cell: what is shown, and what it sorts, filters and calculates by. */
@@ -35,7 +36,10 @@ export const BUILT_IN_COLUMNS: ListColumn[] = [
   { key: 'area', label: 'Area', align: 'right', defaultWidth: 100 },
   { key: 'volume', label: 'Volume', align: 'right', defaultWidth: 100 },
   { key: 'wallArea', label: 'Wall Area', align: 'right', defaultWidth: 100 },
+  { key: 'width', label: 'Width', align: 'right', defaultWidth: 90 },
+  { key: 'height', label: 'Height', align: 'right', defaultWidth: 90 },
   { key: 'depth', label: 'Depth', align: 'right', defaultWidth: 90 },
+  { key: 'count', label: 'Count', align: 'right', defaultWidth: 70 },
   { key: 'slope', label: 'Slope', align: 'right', defaultWidth: 70 },
   { key: 'planLength', label: 'Plan Length', align: 'right', defaultWidth: 100 },
   { key: 'planArea', label: 'Plan Area', align: 'right', defaultWidth: 100 },
@@ -67,7 +71,7 @@ const SLOPE_COLUMNS = ['planLength', 'planArea', 'slopeFactor', 'pitch', 'slopeA
 const DEFAULT_VISIBLE = new Set(['seq', 'subject', 'label', 'page', 'measurement', 'author', 'date', 'status', 'comment']);
 
 /** Built-in columns that existed before layouts could lack them: one missing from a saved layout is shown. */
-const LONG_STANDING = new Set(BUILT_IN_COLUMNS.map((c) => c.key).filter((k) => !['created', 'locked', 'layer', 'portal', 'assembly', 'raisedRev', 'photos', ...SLOPE_COLUMNS].includes(k)));
+const LONG_STANDING = new Set(BUILT_IN_COLUMNS.map((c) => c.key).filter((k) => !['created', 'locked', 'layer', 'portal', 'assembly', 'raisedRev', 'photos', 'width', 'height', 'count', ...SLOPE_COLUMNS].includes(k)));
 
 export const customKey = (id: string) => `custom:${id}`;
 
@@ -230,7 +234,10 @@ export function cellsFor(m: Markup, ctx: CellContext): Record<string, Cell> {
     area: q(details.area, formatArea, perArea * perArea),
     volume: q(details.volume, formatVolume, perVolume * perVolume * perVolume),
     wallArea: q(details.wallArea, formatArea, perArea * perArea),
+    width: q(details.width, formatLength, per),
+    height: q(details.height, formatLength, per),
     depth: q(m.depth, formatLength, per),
+    count: value !== null && isMeasureKind(m.type) && quantityOf(m.type, props) === 'count' ? cell(String(value), value) : cell(''),
     slope: cell(isMeasureKind(m.type) && m.slope && slopeApplies(m.type, m.slope) && !slopeIsFlat(m.slope) ? formatSlope(m.slope) : ''),
     ...slopeCells(m, scale, props),
     assembly: cell(m.assemblyId ? (ctx.assemblies?.find((a) => a.id === m.assemblyId)?.name ?? '(deleted assembly)') : ''),
@@ -552,17 +559,19 @@ export function groupRows(rows: readonly ListRowData[], key: string): { label: s
   return [...groups].map(([label, rows]) => ({ label, rows }));
 }
 
-export function csvCell(v: string) {
-  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-}
+export { csvCell };
+
+const MEASURE_CSV_KEYS = new Set(['measurement', 'length', 'area', 'volume', 'wallArea', 'depth', 'planLength', 'planArea']);
 
 /** One exported cell. A reply's subject is indented with `>` so the thread reads without the Parent column. */
 function exportedCell(r: ListRowData, key: string): string {
   if (key === '__id') return r.reply?.id ?? r.markup.id;
   if (key === '__parent') return r.reply?.parentId ?? '';
   if (key === 'date') return new Date(r.reply?.at ?? r.markup.modifiedAt).toISOString();
+  if (key === 'created') return r.reply ? '' : new Date(r.markup.createdAt).toISOString();
   const v = r.cells[key];
   let text = v?.error ? `#${v.error}` : (v?.text ?? '');
+  if (MEASURE_CSV_KEYS.has(key) && text && !v?.error) text = stripNumberGrouping(text);
   if (key === 'subject' && r.reply) text = `${'> '.repeat(r.reply.depth)}${text}`;
   return text;
 }
@@ -571,9 +580,9 @@ function exportedCell(r: ListRowData, key: string): string {
  * Rows as CSV with the given columns (BOM is added by the caller for Excel).
  * `relationship` adds Bluebeam's ID and Parent columns, so a reply row names the comment it answers.
  */
-export function rowsToCsv(rows: readonly ListRowData[], columns: readonly ListColumn[], relationship = false): string {
+export function rowsToCsv(rows: readonly ListRowData[], columns: readonly ListColumn[], relationship = false, delimiter: CsvDelimiter = ','): string {
   const keys = [...(relationship ? ['__id', '__parent'] : []), ...columns.map((c) => c.key)];
-  const header = [...(relationship ? ['ID', 'Parent'] : []), ...columns.map((c) => csvCell(c.label))].join(',');
-  const lines = rows.map((r) => keys.map((k) => csvCell(exportedCell(r, k))).join(','));
+  const header = csvRow([...(relationship ? ['ID', 'Parent'] : []), ...columns.map((c) => c.label)], delimiter);
+  const lines = rows.map((r) => csvRow(keys.map((k) => exportedCell(r, k)), delimiter));
   return [header, ...lines].join('\r\n');
 }

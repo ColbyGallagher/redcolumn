@@ -461,7 +461,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   }
 
   /** The scale a markup is measured at: its viewport's, else its page's. */
-  scaleOf(m: Pick<Markup, 'points' | 'pageIndex'>): Scale {
+  scaleOf(m: Pick<Markup, 'points' | 'pageIndex' | 'measureScale'>): Scale {
     return scaleOfMarkup(m, this.scaleFor(m.pageIndex), this.allViewports());
   }
 
