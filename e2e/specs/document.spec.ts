@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 import { boxInSetup, openSetup, setupStep, startStandard } from '../support/setup.ts';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib';
@@ -885,6 +885,7 @@ test.describe('page labels and scales from regions', () => {
     test('tools.bulkRedact on the Bulk tab covers the boxes', async ({ app }) => {
       const ribbon = app.page.locator('.ribbon, .rb-tabs');
       await ribbon.getByRole('tab', { name: 'Bulk' }).click();
+      await openRibbonGroup(app, 'Redact');
       await ribbon.locator('[data-ribbon-command="tools.bulkRedact"]').click();
       const panel = app.page.locator('.label-regions');
       await expect(panel.locator('.lr-count')).toHaveCount(3);

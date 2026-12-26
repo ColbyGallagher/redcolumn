@@ -48,4 +48,6 @@ Locked markups are found but left alone.
 
 ## Save scripts
 
+Click **Run on Files…** to run the script on many files at once, with {{Bulk > Run Script…}}; a script can also be a step of a [Bulk Sequence](#sequences).
+
 Click **Save to Profile** to keep a script for later. Saved scripts are part of your [profile](#profiles), on this device. The **Examples** in the list are a starting point: click one to copy it into the editor.

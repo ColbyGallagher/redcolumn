@@ -59,6 +59,7 @@ import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi
 import { isCloudPlusSelection } from '../markup/selectionFormat';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { MarkupPhotos, type PhotoActions } from './MarkupPhotos';
+import { PropsSection, PropsSectionsProvider } from './PropsSection';
 
 interface Props {
   markups: Markup[];
@@ -79,7 +80,15 @@ interface Props {
  * appearance option that applies to their type. With nothing selected and a drawing tool active,
  * it edits that tool's defaults instead.
  */
-export function PropertiesPanel({ markups, selected, store, scales, tools, toolsState, readOnly, cellContext, photoActions }: Props) {
+export function PropertiesPanel(props: Props) {
+  return (
+    <PropsSectionsProvider>
+      <PropertiesPanelContent {...props} />
+    </PropsSectionsProvider>
+  );
+}
+
+function PropertiesPanelContent({ markups, selected, store, scales, tools, toolsState, readOnly, cellContext, photoActions }: Props) {
   const chosen = markups.filter((m) => selected.has(m.id));
   const toolType = isMarkupTool(toolsState.tool) ? toolsState.tool : null;
 
@@ -191,7 +200,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
             : msg('{count} selected · changes apply to all.', { count: chosen.length })}
         </p>
       )}
-      <Section title={msg('General')}>
+      <PropsSection id="general" title={msg('General')}>
         <dl>
           <dt>{msg('Type')}</dt>
           <dd>{markupName(m.type)}</dd>
@@ -281,10 +290,10 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
             }}
           />
         </Row>
-      </Section>
+      </PropsSection>
       {tools && !readOnly && !chosen.some((c) => c.locked) && <ArrangeSection chosen={chosen} tools={tools} />}
       {chosen.length === 1 && m.stamp?.form && (
-        <Section title={msg('Stamp Fields')}>
+        <PropsSection id="stampFields" title={msg('Stamp Fields')}>
           <StampFieldsForm
             fields={m.stamp.form.fields}
             values={m.stamp.form.values}
@@ -296,10 +305,10 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
               store.update(m.id, { stamp: next.stamp, style: { ...m.style, stroke: next.color } });
             }}
           />
-        </Section>
+        </PropsSection>
       )}
       {chosen.length === 1 && m.type === 'ellipticalArc' && (
-        <Section title={msg('Arc')}>
+        <PropsSection id="arc" title={msg('Arc')}>
           {(['Start', 'End'] as const).map((label, k) => {
             const angles = m.arcAngles ?? [0, 180];
             return (
@@ -321,21 +330,21 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
               </Row>
             );
           })}
-        </Section>
+        </PropsSection>
       )}
       {snapshotsOf(chosen).length === chosen.length && (
-        <Section title={msg('Snapshot')}>
+        <PropsSection id="snapshot" title={msg('Snapshot')}>
           <Row label={msg('Scale')} title={msg('Size as a percentage of the size it was taken at')}>
             <SnapshotScaleInput markups={chosen} store={store} disabled={readOnly} className="num" />
           </Row>
-        </Section>
+        </PropsSection>
       )}
       {chosen.length === 1 && m.type === 'manual' && <ManualSection m={m} scale={scale} store={store} readOnly={readOnly} />}
       {chosen.length === 1 && isMeasureKind(m.type) && m.type !== 'manual' && QUANTITY[m.type] !== 'count' && QUANTITY[m.type] !== 'angle' && (
         <MeasurementSection m={m} scale={scale} store={store} tools={tools} readOnly={readOnly} />
       )}
       {m.signature && (
-        <Section title={msg('Signature')}>
+        <PropsSection id="signature" title={msg('Signature')}>
           <dl>
             <dt>{msg('Signed by')}</dt>
             <dd>{m.signature.signer}</dd>
@@ -348,12 +357,12 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
               </>
             )}
           </dl>
-        </Section>
+        </PropsSection>
       )}
       {chosen.length === 1 && photoActions && <MarkupPhotos markup={m} readOnly={readOnly || !!m.locked} actions={photoActions} />}
       {cellContext.columns.length > 0 && <CustomFields markup={m} ids={ids} store={store} readOnly={readOnly} cellContext={cellContext} />}
       {cellSel && tools && (
-        <Section title={msg('Cells')}>
+        <PropsSection id="cells" title={msg('Cells')}>
           <p className="empty">
             {cellSel.range.rowSpan * cellSel.range.colSpan === 1
               ? msg('Row {row}, column {column}: font settings below apply to just these cells.', { row: cellSel.range.row + 1, column: cellSel.range.col + 1 })
@@ -373,7 +382,7 @@ export function PropertiesPanel({ markups, selected, store, scales, tools, tools
               </button>
             </div>
           </fieldset>
-        </Section>
+        </PropsSection>
       )}
       <StyleEditor
         style={shownStyle}
@@ -436,7 +445,7 @@ function ArrangeSection({ chosen, tools }: { chosen: Markup[]; tools: MarkupTool
     { how: 'bottom', label: msg('Align bottom edges'), icon: '⤓' },
   ];
   return (
-    <Section title={msg('Arrange')}>
+    <PropsSection id="arrange" title={msg('Arrange')}>
       {rotatable && (
         <Row label={msg('Rotation')} title={msg('Degrees clockwise about the centre of the markup. You can also type a road grade: 2% or 1:50 (a positive grade rises to the right, a negative grade such as -2% or -1:50 falls to the right).')}>
           <RotationField value={sameAngle ? angle : undefined} onApply={(v) => tools.setRotation(v)} />
@@ -479,7 +488,7 @@ function ArrangeSection({ chosen, tools }: { chosen: Markup[]; tools: MarkupTool
           )}
         </>
       )}
-    </Section>
+    </PropsSection>
   );
 }
 
@@ -499,7 +508,7 @@ function CustomFields({ markup: m, ids, store, readOnly, cellContext }: { markup
     store?.update(m.id, { fieldLinks: Object.keys(next).length ? next : undefined });
   };
   return (
-    <Section title={msg('Custom Columns')}>
+    <PropsSection id="customColumns" title={msg('Custom Columns')}>
       {cellContext.columns.map((c) => {
         const raw = m.fields?.[c.id] ?? '';
         const commit = (v: string) => {
@@ -598,7 +607,7 @@ function CustomFields({ markup: m, ids, store, readOnly, cellContext }: { markup
           </Row>
         );
       })}
-    </Section>
+    </PropsSection>
   );
 }
 
@@ -669,8 +678,9 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
   const fontPreviewColor = <K extends keyof MarkupStyle>(key: K, clearUndefined = false) =>
     fontPreview ? (c: string | null | undefined) => fontPreview(c === undefined ? null : ({ [key]: clearUndefined ? (c ?? undefined) : c } as Partial<MarkupStyle>)) : undefined;
   return (
-    <fieldset className="props-style" disabled={disabled}>
-      <Section title={msg('Appearance')}>
+    <>
+      <PropsSection id="appearance" title={msg('Appearance')}>
+        <fieldset className="props-style" disabled={disabled}>
         <Row label={msg('Line color')} title={msg('The outline of the shape, or the line itself')}>
           <ColorMenu
             wide
@@ -907,10 +917,12 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
             />
           </Row>
         )}
-      </Section>
+        </fieldset>
+      </PropsSection>
 
       {(caps.lineEnds || caps.leader) && (
-        <Section title={type === 'length' ? msg('Dimension') : msg('Line endings')}>
+        <PropsSection id="lineEndings" title={type === 'length' ? msg('Dimension') : msg('Line endings')}>
+          <fieldset className="props-style" disabled={disabled}>
           {caps.lineEnds && (
             <>
               <Row label={msg('Start')}>
@@ -947,11 +959,13 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
               <NumberField value={style.labelRotation ?? 0} min={-180} max={180} step={1} unit="°" onChange={(v) => set('labelRotation', v || undefined)} />
             </Row>
           )}
-        </Section>
+          </fieldset>
+        </PropsSection>
       )}
 
       {(caps.font || cloudPlus) && (
-        <Section title={measure || fontCaps.label ? msg('Label text') : msg('Font')}>
+        <PropsSection id="font" title={measure || fontCaps.label ? msg('Label text') : msg('Font')}>
+          <fieldset className="props-style" disabled={disabled}>
           <Row label={msg('Font')}>
             <FontPicker
               value={fontStyle.fontFamily}
@@ -1040,9 +1054,10 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
               </Row>
             </>
           )}
-        </Section>
+          </fieldset>
+        </PropsSection>
       )}
-    </fieldset>
+    </>
   );
 }
 
@@ -1178,7 +1193,7 @@ function ManualSection({ m, scale, store, readOnly }: { m: Markup; scale: Scale;
   };
   const note = q.note ?? '';
   return (
-    <Section title={msg('Manual Quantity')}>
+    <PropsSection id="manual" title={msg('Manual Quantity')}>
       <Row label={msg('Kind')}>
         <select
           value={q.kind}
@@ -1243,7 +1258,7 @@ function ManualSection({ m, scale, store, readOnly }: { m: Markup; scale: Scale;
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       </Row>
-    </Section>
+    </PropsSection>
   );
 }
 
@@ -1262,7 +1277,7 @@ function MeasurementSection({ m, scale, store, tools, readOnly }: { m: Markup; s
   };
   const holes = m.holes?.length ?? 0;
   return (
-    <Section title={msg('Measurement')}>
+    <PropsSection id="measurement" title={msg('Measurement')}>
       <dl>
         {d.length !== undefined && (
           <>
@@ -1321,16 +1336,7 @@ function MeasurementSection({ m, scale, store, tools, readOnly }: { m: Markup; s
           )}
         </div>
       )}
-    </Section>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="props-section">
-      <h4>{title}</h4>
-      {children}
-    </section>
+    </PropsSection>
   );
 }
 
