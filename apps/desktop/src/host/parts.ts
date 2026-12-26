@@ -46,6 +46,8 @@ export interface HostPartsOptions {
   listenOnNetwork?: () => Promise<boolean>;
   /** Development only (offer.ts): the one address to give out, whether or not the server listens on the network. */
   testAddress?: string | null;
+  /** Development only (offer.ts): the first port the server tries. */
+  serverPort?: number;
   /** Who this app is signed in to the server as, left out of the people it counts. */
   ownUserId?: () => string | null;
   component?: PostgresComponent;
@@ -159,6 +161,7 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     writeDatabasePort: (port) => writeDatabasePort(paths, port),
     chooseDatabasePort: choosePort,
     serverPortFree,
+    firstServerPort: options.serverPort,
     postmasterPid: async () => (await postmaster())?.pid ?? null,
     async checkPostmaster(pid) {
       const server = await postmaster();
