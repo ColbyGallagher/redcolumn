@@ -166,7 +166,7 @@ describe('backup manifest and checksum verification', () => {
 
   it('rejects malformed manifests', () => {
     assert.throws(() => validateBackupManifest(null), /JSON object/);
-    assert.throws(() => validateBackupManifest({ version: 2 }), /Unsupported backup manifest version/);
+    assert.throws(() => validateBackupManifest({ version: 3 }), /Unsupported backup manifest version/);
     assert.throws(
       () =>
         validateBackupManifest({

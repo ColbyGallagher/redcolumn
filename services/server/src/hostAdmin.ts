@@ -21,6 +21,8 @@ import {
   runBackup,
   runRestore,
   runVerify,
+  usesOfFiles,
+  type FileUse,
   type PgDumpExecutor,
   type PgRestoreExecutor,
   type VerifyReport,
@@ -70,8 +72,11 @@ export type MigrationState = 'current' | 'pending' | 'newer' | 'mismatched';
 export type HostAdminSuccess =
   | { ok: true; task: 'createAdmin'; userId: string; email: string }
   | { ok: true; task: 'backup' | 'backupInPlace'; schemaVersion: string | null; blobCount: number }
-  /** `admins`: who can administer the restored host, as the backup had them. */
-  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[] }
+  /**
+   * `admins`: who can administer the restored host, as the backup had them. `missing`: where the files the
+   * backup already lacked are used.
+   */
+  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[]; missing?: FileUse[] }
   | { ok: true; task: 'verify' }
   | {
       ok: true;
@@ -413,6 +418,7 @@ async function runTask(
         pgBinDir,
         // The written-out backup is thrown away after this: moving needs room for the files only once.
         moveBlobs: true,
+        allowLost: true,
         execPgRestore: async (...args) => {
           // One transaction: it replaces the database only if it succeeds.
           await restore(...args);
@@ -424,6 +430,12 @@ async function runTask(
       const { rows: admins } = await pool.query<{ name: string; email: string }>(
         'SELECT name, email FROM users WHERE is_admin AND disabled_at IS NULL ORDER BY email_lower',
       );
+      let missing: FileUse[] | undefined;
+      if (manifest.lost) {
+        const uses = await usesOfFiles(pool, new Set(manifest.lost.map((file) => file.path)));
+        // Two files of one document are said once.
+        missing = [...new Map([...uses.values()].flat().map((use) => [JSON.stringify([use.project, use.document]), use])).values()];
+      }
       return {
         ok: true,
         task: request.task,
@@ -431,6 +443,7 @@ async function runTask(
         blobCount: manifest.blobs.length,
         pendingMigrations: verification.migrations.pending,
         admins,
+        ...(missing && { missing }),
       };
     }
     case 'verify': {
