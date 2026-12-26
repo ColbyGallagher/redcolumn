@@ -4743,7 +4743,7 @@ msgstr "Artigo de catálogo para {value}"
 msgid "Checkmark column (1 or 0)"
 msgstr "Coluna de verificação (1 ou 0)"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/ToolChest.tsx
 msgid "Columns"
 msgstr "Colunas"
 
@@ -10153,7 +10153,7 @@ msgstr "Eliminar camada"
 msgid "Dial"
 msgstr "Botão rotativo"
 
-#: apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolChest.tsx
 msgid "Drag to resize; double-click to reset"
 msgstr "Arraste para redimensionar; faça duplo clique para repor"
 
@@ -10217,7 +10217,7 @@ msgstr "Imprimir {name}"
 msgid "Reset Layers"
 msgstr "Repor camadas"
 
-#: apps/web/src/components/LayersPanel.tsx
+#: apps/web/src/components/LayersPanel.tsx apps/web/src/components/ToolChest.tsx
 msgid "Resize the {label} column"
 msgstr "Redimensionar a coluna {label}"
 
@@ -10421,7 +10421,7 @@ msgstr "Biblioteca da comunidade"
 msgid "Getting the list from GitHub…"
 msgstr "A obter a lista do GitHub…"
 
-#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Imperial"
 msgstr ""
 
@@ -10429,7 +10429,7 @@ msgstr ""
 msgid "Listed from {code} when this opens. Nothing about you or your documents is sent."
 msgstr "Listado a partir de {code} quando isto abre. Nada sobre si ou os seus documentos é enviado."
 
-#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Metric"
 msgstr "Métrico"
 
@@ -11189,7 +11189,7 @@ msgstr ""
 msgid "Reply by {author}"
 msgstr "Resposta de {author}"
 
-#: apps/web/src/components/MarkupList.tsx
+#: apps/web/src/components/MarkupList.tsx apps/web/src/components/ToolChest.tsx
 msgid "Reset Column Layout"
 msgstr "Repor disposição das colunas"
 
@@ -11410,12 +11410,32 @@ msgid "Add scale to more pages"
 msgstr "Adicionar escala a mais páginas"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Area:"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Assembly quantities"
 msgstr "Quantidades da composição"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Assembly:"
 msgstr "Composição:"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default area unit for measurements on this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default length unit for measurements on this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default measurement unit system for this page"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Default volume unit for measurements on this page"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Delete every viewport in this document?"
@@ -11453,6 +11473,10 @@ msgstr "Entradas:"
 msgid "Label:"
 msgstr "Etiqueta:"
 
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Length:"
+msgstr ""
+
 #: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/RibbonAssembly.tsx apps/web/src/components/ToolBar.tsx
 msgid "Manage assemblies…"
 msgstr "Gerir composições…"
@@ -11468,6 +11492,22 @@ msgstr "No desenho"
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Page Scale"
 msgstr "Escala da página"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default area unit"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default length unit"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default units"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Page default volume unit"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Page:"
@@ -11530,6 +11570,10 @@ msgid "Total {kind} ({count}): {measure}"
 msgstr "Total de {kind} ({count}): {measure}"
 
 #: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Units:"
+msgstr ""
+
+#: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Use this page’s scale on other pages"
 msgstr "Usar a escala desta página noutras páginas"
 
@@ -11552,6 +11596,10 @@ msgstr "Escala da janela de vista"
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Viewports"
 msgstr "Janelas de vista"
+
+#: apps/web/src/components/MeasurementsPanel.tsx
+msgid "Volume:"
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx
 msgid "Y scale preset"
@@ -17141,6 +17189,10 @@ msgid "PDF/A"
 msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
+msgid "Page default ({unit})"
+msgstr ""
+
+#: apps/web/src/components/Ribbon.tsx
 msgid "Pin the ribbon open"
 msgstr "Manter o friso aberto"
 
@@ -17311,10 +17363,6 @@ msgstr "Em cima, sudoeste"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Top View"
 msgstr "Vista superior"
-
-#: apps/web/src/components/Ribbon.tsx
-msgid "Units & Scale"
-msgstr "Unidades e escala"
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Views ▾"
