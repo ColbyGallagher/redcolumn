@@ -18,6 +18,12 @@ export type ReasonCode =
   | 'dump_failed'
   /** A file the database lists is missing from the blob folder, or is damaged. */
   | 'files_missing'
+  /** A backup before an update: some stored files are lost for good, and no person has accepted that. */
+  | 'files_lost'
+  /** The same for files that cannot be read now. */
+  | 'files_unreadable'
+  /** A yes to going on without files no longer says all there is: show them again. */
+  | 'files_changed'
   /** The programs that make the dump could not be run. */
   | 'tools_unavailable'
   /** The state file is damaged or from a newer version: nothing is changed until that is put right. */
@@ -42,20 +48,22 @@ export interface Reason {
   at: ReasonPlace;
   /** `disk_full` before a restore: the bytes it needs free. */
   needed?: number;
+  /** `source_invalid`: the two files that are one to Windows. For the log and the main process, never the page. */
+  entries?: string[];
 }
 
 export class RunnerError extends Error {
   readonly reason: Reason;
-  constructor(code: ReasonCode, at: ReasonPlace = 'backup', needed?: number) {
+  constructor(code: ReasonCode, at: ReasonPlace = 'backup', needed?: number, entries?: string[]) {
     super(code);
     this.name = 'RunnerError';
-    this.reason = needed === undefined ? { code, at } : { code, at, needed };
+    this.reason = { code, at, ...(needed !== undefined && { needed }), ...(entries && { entries }) };
   }
 }
 
 export const reasonOf = (err: unknown): Reason => {
   if (err instanceof RunnerError) return err.reason;
-  if (err instanceof BackupError) return { code: err.code, at: 'backup' };
+  if (err instanceof BackupError) return { code: err.code, at: 'backup', ...(err.entries && { entries: err.entries }) };
   return { code: 'io_error', at: 'backup' };
 };
 

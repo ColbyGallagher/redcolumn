@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import { BLOBS, makeSource } from '../../test/backup-helpers';
+import { BLOBS, makeSource, sha } from '../../test/backup-helpers';
 import { inProcessBackups } from '../../test/backup-in-process';
 import { FakeHost, SECRETS } from '../../test/fake-host';
 import { testCipher } from '../../test/test-cipher';
@@ -11,6 +11,7 @@ import { makeTempDir, removeTempDir } from '../safe';
 import type { Dump } from './backup-dump';
 import { listBackups } from './backup-read';
 import { openWithRecoveryKey } from './backup-repo';
+import { BackupClient } from './backup-client';
 import { RunnerError } from './backup-reason';
 import { folderLabel, HostBackups } from './backup-service';
 import { HostError, hostPaths } from './config';
@@ -20,7 +21,35 @@ import { parseRecoveryKey, recoveryKeyGroups } from './recovery-key';
 const INPUT = { displayName: 'Studio PC', name: 'Sam Example', email: 'sam@example.com', password: 'a long password' };
 
 /** A set up host, its real files in a temporary folder, with a folder to back up to. */
-async function host(t: TestContext, { empty = false } = {}) {
+/** Holds what the backup process opens of one folder of the store, until it is told to stop or let go. */
+function heldStore() {
+  let on = '';
+  let wait = Promise.resolve();
+  let release = () => {};
+  return {
+    hold(folder: 'objects' | 'snapshots', atMostMs = 5_000) {
+      let reached!: () => void;
+      const begun = new Promise<void>((resolve) => (reached = resolve));
+      on = folder;
+      let done!: () => void;
+      wait = new Promise<void>((resolve) => (done = resolve));
+      const timer = setTimeout(done, atMostMs);
+      release = () => setImmediate(() => (clearTimeout(timer), done()));
+      this.reached = reached;
+      return begun;
+    },
+    release: () => release(),
+    reached: () => {},
+    async open(path: string) {
+      if (!on || !path.split(/[\\/]/).includes(on)) return;
+      this.reached();
+      await wait;
+    },
+  };
+}
+
+async function host(t: TestContext, { empty = false, isEmpty = async () => empty }: { empty?: boolean; isEmpty?: () => Promise<boolean> } = {}) {
+  const store = heldStore();
   const root = makeTempDir('redcolumn-service-test-');
   const paths = hostPaths(root);
   const drive = path.join(root, 'usb');
@@ -38,15 +67,30 @@ async function host(t: TestContext, { empty = false } = {}) {
   const processes = inProcessBackups(async (request, signal) => {
     if (dumping.instead) return dumping.instead(request, signal);
     await makeSource(request.outDir, `dump ${++dumps}`, BLOBS);
-  }, () => new Date(world.clock.now()));
+  }, () => new Date(world.clock.now()), {
+    open: (async (...args: Parameters<typeof fs.open>) => {
+      await store.open(String(args[0]));
+      return fs.open(...args);
+    }) as typeof fs.open,
+  });
   const logged: string[] = [];
   const open = () => new HostBackups({
     parts: world.parts,
-    startProcess: processes.start,
+    // Lets go of what is held once the process is told to stop it.
+    startProcess: () => {
+      const child = processes.start();
+      return {
+        ...child,
+        post: (message) => {
+          child.post(message);
+          if ((message as { op?: string }).op === 'cancel') store.release();
+        },
+      };
+    },
     admin: { node: process.execPath, args: [path.join(root, 'host-admin.mjs')] },
     cipher: testCipher,
     now: () => new Date(world.clock.now()),
-    isEmpty: async () => empty,
+    isEmpty,
     log: (event, code) => logged.push(`${event} ${code ?? ''}`),
   });
   const service = open();
@@ -70,7 +114,7 @@ async function host(t: TestContext, { empty = false } = {}) {
     const repo = await openWithRecoveryKey(world.config!.backup.folder!, parsed.key);
     return listBackups(repo);
   };
-  return { open, root, paths, drive, world, service, processes, dumping, logged, shown, chooseAndConfirm, backups };
+  return { store, open, root, paths, drive, world, service, processes, dumping, logged, shown, chooseAndConfirm, backups };
 }
 
 /** A dump that runs until it is told to stop, and says when it has begun. */
@@ -219,6 +263,128 @@ describe('backing up', () => {
   });
 });
 
+describe('what the screens ask of the backups', () => {
+  test('are listed, checked and removed', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    await h.service.controller.start();
+    assert.deepEqual(await h.service.backUpNow(), { ok: true });
+    const listed = await h.service.list();
+    assert.ok(listed.ok, JSON.stringify(listed));
+    const [backup] = listed.backups;
+    assert.deepEqual([backup!.kind, backup!.status], ['manual', 'ok']);
+    const checked = await h.service.verify();
+    assert.ok(checked.ok, JSON.stringify(checked));
+    assert.deepEqual(checked.result, { backups: [{ name: backup!.name, problem: null }], damaged: [], missing: [] });
+    assert.deepEqual(await h.service.decide([]), { ok: true });
+    assert.deepEqual(await h.service.remove(backup!.name), { ok: true });
+    assert.deepEqual(await h.service.list(), { ok: true, backups: [] });
+    assert.equal(h.processes.alive, 0);
+  });
+
+  // It would hang, not fail, if a call waited for the backup.
+  test('are not touched while one is being made', { timeout: 60_000 }, async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    await h.service.controller.start();
+    const endless = endlessDump();
+    h.dumping.instead = endless.dump;
+    const backup = h.service.backUpNow();
+    await endless.started;
+    const busy = { ok: false, code: 'busy' };
+    assert.deepEqual(await h.service.list(), busy);
+    assert.deepEqual(await h.service.verify(), busy);
+    assert.deepEqual(await h.service.decide([]), busy);
+    assert.deepEqual(await h.service.remove('20000101T000000Z-0011223344556677'), busy);
+    await h.service.shutdown();
+    await backup;
+  });
+});
+
+describe('a check or a list that is under way', () => {
+  const cancelled = { ok: false, code: 'cancelled' };
+  async function backedUp(t: TestContext) {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    await h.service.controller.start();
+    assert.deepEqual(await h.service.backUpNow(), { ok: true });
+    return h;
+  }
+
+  test('is stopped when the person cancels it', async (t) => {
+    const h = await backedUp(t);
+    const begun = h.store.hold('objects');
+    const checking = h.service.verify();
+    await begun;
+    h.service.cancelVerify();
+    assert.deepEqual(await checking, cancelled);
+  });
+
+  test('is stopped for an update, which does not wait for it', async (t) => {
+    const h = await backedUp(t);
+    await h.service.controller.stop();
+    const begun = h.store.hold('objects');
+    const checking = h.service.verify();
+    await begun;
+    h.world.behaviours = [{ kind: 'migrations-pending', count: 2 }];
+    assert.equal((await h.service.controller.start()).phase, 'running');
+    assert.deepEqual(await checking, cancelled);
+  });
+
+  test('is stopped for a restore', async (t) => {
+    const h = await backedUp(t);
+    const begun = h.store.hold('objects');
+    const checking = h.service.verify();
+    await begun;
+    const restoring = h.service.restore({ folder: h.drive, store: 'none', name: 'none', recoveryKey: 'mistyped', confirmOldHostOff: true });
+    assert.deepEqual(await checking, cancelled);
+    await restoring;
+  });
+
+  const ASIDE = 'instance.before-restore-20260102T030405Z-0011aabb';
+  const MARK = '2001-02-03T04:05:06.000Z';
+  /** A second workspace, whose record of backups can be told from the live one's. */
+  async function withAnother(t: TestContext, name = ASIDE) {
+    const h = await backedUp(t);
+    await h.service.controller.stop();
+    // The stand-in host writes no files: a workspace is one with these.
+    await fs.writeFile(path.join(h.paths.instance, 'host.json'), JSON.stringify(h.world.config));
+    await fs.mkdir(path.join(h.paths.instance, 'pgdata'), { recursive: true });
+    await fs.writeFile(path.join(h.paths.instance, 'pgdata', 'PG_VERSION'), '17');
+    const aside = path.join(h.paths.root, name);
+    await fs.cp(h.paths.instance, aside, { recursive: true });
+    const record = path.join(aside, 'backup-state.json');
+    await fs.writeFile(record, JSON.stringify({ ...JSON.parse(await fs.readFile(record, 'utf8')), lastSuccess: MARK }));
+    const mark = async () => (JSON.parse(await fs.readFile(path.join(h.paths.instance, 'backup-state.json'), 'utf8')) as { lastSuccess: string }).lastSuccess;
+    return { ...h, mark };
+  }
+
+  type Another = Awaited<ReturnType<typeof withAnother>>;
+  const RESTORED = 'instance.restoring-0011aabbccddeeff';
+  const moves: [string, string, (h: Another) => Promise<unknown>][] = [
+    ['put back', ASIDE, (h) => h.service.putBack(ASIDE)],
+    ['chosen after a restore that cannot be read', RESTORED, async (h) => {
+      await fs.writeFile(path.join(h.paths.root, 'restore.json'), 'not a record');
+      return h.service.chooseRestore(RESTORED);
+    }],
+  ];
+  for (const [how, name, move] of moves) {
+    for (const [what, folder] of [['check', 'objects'], ['list', 'snapshots']] as const) {
+      test(`a ${what} never writes over the record of a workspace ${how}`, async (t) => {
+        const h = await withAnother(t, name);
+        // Only the test lets it go, or the process being told to.
+        const begun = h.store.hold(folder, 30_000);
+        const asked = what === 'check' ? h.service.verify() : h.service.list();
+        await begun;
+        assert.deepEqual(await move(h), { ok: true });
+        h.store.release();
+        await asked;
+        assert.equal(await h.mark(), MARK);
+      });
+    }
+  }
+});
+
 describe('the backup before an update', () => {
   const pending = { kind: 'migrations-pending' as const, count: 2 };
   const migrated = (world: FakeHost) => world.servers.some((server) => server.settings.AUTO_MIGRATE === 'true');
@@ -274,6 +440,35 @@ describe('the backup before an update', () => {
     await h.chooseAndConfirm();
     assert.equal((await h.service.controller.retry()).phase, 'running');
     assert.equal((await h.service.status()).updateRefused, null);
+  });
+
+  test('waits, when a stored file is lost for good, until that is accepted', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    const [lost, text] = Object.entries(BLOBS)[0]!;
+    const uses = [{ project: 'Fictional Tower', document: 'A-101 Ground floor plan' }];
+    h.dumping.instead = async (request) => {
+      await makeSource(request.outDir, 'a dump', BLOBS);
+      await fs.writeFile(path.join(request.outDir, 'bad-files.json'), JSON.stringify([{ path: lost, sha256: sha(text), uses }]));
+    };
+    await fs.rm(path.join(h.paths.blobs, lost));
+    h.world.behaviours = [pending, pending];
+    assert.equal((await h.service.controller.start()).failure?.code, 'update_backup_failed');
+    assert.equal(migrated(h.world), false);
+    let status = await h.service.status();
+    assert.equal(status.updateRefused, 'files_lost');
+    assert.deepEqual(status.filesLeftOut, [{ sha256: sha(text), uses, accepted: false, reason: 'missing' }]);
+    assert.ok(status.warnings.includes('files_missing'));
+
+    // Nothing is accepted by saying yes to nothing.
+    assert.deepEqual(await h.service.acceptLeftOut([]), { ok: true });
+    assert.equal((await h.service.status()).updateRefused, 'files_lost');
+    assert.deepEqual(await h.service.acceptLeftOut(status.filesLeftOut), { ok: true });
+    assert.equal((await h.service.status()).updateRefused, null);
+    assert.equal((await h.service.controller.retry()).phase, 'running');
+    status = await h.service.status();
+    assert.deepEqual([status.filesLeftOut[0]!.accepted, status.updateRefused], [true, null]);
+    assert.ok(!status.warnings.includes('files_missing'));
   });
 
   test('is not needed by a host proved to be empty', async (t) => {
@@ -397,6 +592,138 @@ describe('workspaces set aside', () => {
     world.stranger = 'yes';
     assert.deepEqual(await service.putBack(ASIDE), { ok: false, code: 'host_running' });
     assert.equal(await labelOf('instance'), 'Studio PC');
+  });
+});
+
+describe('moving workspaces and everything else that goes on', () => {
+  const ASIDE = 'instance.before-restore-20260102T030405Z-0011aabb';
+  const RESTORED = 'instance.restoring-0011aabbccddeeff';
+  async function withWorkspace(t: TestContext, name = ASIDE, options: Parameters<typeof host>[1] = {}) {
+    const h = await host(t, options);
+    for (const [folder, label] of [['instance', 'Studio PC'], [name, 'Old PC']] as const) {
+      const at = path.join(h.paths.root, folder);
+      await fs.mkdir(path.join(at, 'pgdata'), { recursive: true });
+      await fs.writeFile(path.join(at, 'host.json'), JSON.stringify({ displayName: label }));
+      await fs.writeFile(path.join(at, 'pgdata', 'PG_VERSION'), '17');
+    }
+    return h;
+  }
+
+  /** Asks for a start the moment the stop before a move or a restore has ended, and says how it went. */
+  function startRightAfterStop(t: TestContext, service: HostBackups) {
+    const { controller } = service;
+    const stop = controller.stop.bind(controller);
+    const answers: string[] = [];
+    t.mock.method(controller, 'stop', async () => {
+      const state = await stop();
+      await controller.start().then(() => answers.push('started'), (err: { code: string }) => answers.push(err.code));
+      return state;
+    });
+    return answers;
+  }
+
+  const moves: [string, string, (h: { paths: { root: string }; service: HostBackups }) => Promise<unknown>][] = [
+    ['a put back', ASIDE, (h) => h.service.putBack(ASIDE)],
+    ['a chosen restore', RESTORED, async (h) => {
+      await fs.writeFile(path.join(h.paths.root, 'restore.json'), 'not a record');
+      return h.service.chooseRestore(RESTORED);
+    }],
+  ];
+  for (const [what, name, move] of moves) {
+    test(`${what} holds hosting from before it stops it`, async (t) => {
+      const h = await withWorkspace(t, name);
+      await h.service.controller.start();
+      const answers = startRightAfterStop(t, h.service);
+      assert.deepEqual(await move(h), { ok: true });
+      assert.deepEqual(answers, ['busy']);
+      assert.equal(h.world.processes, 0);
+      // And lets it go.
+      assert.equal((await h.service.controller.start()).phase, 'running');
+    });
+  }
+
+  test('a restore holds hosting from before it stops it', async (t) => {
+    const h = await host(t);
+    await h.service.controller.start();
+    const answers = startRightAfterStop(t, h.service);
+    const result = await h.service.restore({ folder: h.drive, store: 'none', name: 'none', recoveryKey: 'mistyped', confirmOldHostOff: true });
+    assert.deepEqual(result, { ok: false, code: 'recovery_key_typo' });
+    assert.deepEqual(answers, ['busy']);
+    assert.equal((await h.service.controller.start()).phase, 'running');
+  });
+
+  test('a stop or a close that fails leaves hosting free to start', async (t) => {
+    const h = await withWorkspace(t);
+    const stop = t.mock.method(h.service.controller, 'stop', async () => { throw new Error('no'); });
+    assert.equal((await h.service.putBack(ASIDE)).ok, false);
+    assert.equal((await h.service.restore({ folder: h.drive, store: 'none', name: 'none', recoveryKey: 'mistyped', confirmOldHostOff: true })).ok, false);
+    stop.mock.restore();
+    let failed = false;
+    const close = BackupClient.prototype.close;
+    t.mock.method(BackupClient.prototype, 'close', async function (this: BackupClient) {
+      await close.call(this);
+      if (!failed) {
+        failed = true;
+        throw new Error('no');
+      }
+    });
+    assert.equal((await h.service.putBack(ASIDE)).ok, false);
+    assert.ok(failed);
+    assert.equal((await h.service.controller.start()).phase, 'running');
+  });
+
+  test('a move forgets why the workspace that left was refused an update', async (t) => {
+    const h = await withWorkspace(t);
+    h.world.behaviours = [{ kind: 'migrations-pending', count: 2 }];
+    await h.service.controller.start();
+    assert.equal((await h.service.status()).updateRefused, 'no_folder');
+    // Deleting another one changes nothing about this one.
+    await fs.cp(path.join(h.paths.root, ASIDE), path.join(h.paths.root, ASIDE.replace('0011aabb', '0022aabb')), { recursive: true });
+    assert.deepEqual(await h.service.deleteSetAside(ASIDE.replace('0011aabb', '0022aabb')), { ok: true });
+    assert.equal((await h.service.status()).updateRefused, 'no_folder');
+    assert.deepEqual(await h.service.putBack(ASIDE), { ok: true });
+    assert.equal((await h.service.status()).updateRefused, null);
+  });
+
+  test('files are not accepted while an update is under way, or once the app is quitting', async (t) => {
+    let reach!: () => void;
+    let go!: () => void;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const let_ = new Promise<void>((resolve) => (go = resolve));
+    const h = await host(t, { isEmpty: async () => (reach(), await let_, false) });
+    h.world.behaviours = [{ kind: 'migrations-pending', count: 2 }];
+    const starting = h.service.controller.start();
+    await reached;
+    assert.deepEqual(await h.service.acceptLeftOut([]), { ok: false, code: 'busy' });
+    go();
+    await starting;
+    await h.service.shutdown();
+    assert.deepEqual(await h.service.acceptLeftOut([]), { ok: false, code: 'cancelled' });
+  });
+
+  test('a list asked for just before a move began does not run beside it', async (t) => {
+    const h = await withWorkspace(t);
+    const read = h.world.parts.readSecrets.bind(h.world.parts);
+    let reach!: () => void;
+    let go!: () => void;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const let_ = new Promise<void>((resolve) => (go = resolve));
+    let first = true;
+    t.mock.method(h.world.parts, 'readSecrets', async () => {
+      if (first) {
+        first = false;
+        reach();
+        await let_;
+      }
+      return read();
+    });
+    const listing = h.service.list();
+    await reached;
+    // The move has said it is changing before this returns.
+    const moving = h.service.putBack(ASIDE);
+    go();
+    assert.deepEqual(await listing, { ok: false, code: 'busy' });
+    assert.deepEqual(await moving, { ok: true });
   });
 });
 

@@ -10,8 +10,8 @@
 // backup or restore runs for as long as the data takes, and nothing here gives up on it. If a restore
 // ends with no result, or with `task: null`, the caller cannot know whether the database was replaced.
 import { realpathSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { stat, writeFile } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { sql, type Kysely } from 'kysely';
 import type { Logger } from 'pino';
@@ -21,6 +21,8 @@ import {
   runBackup,
   runRestore,
   runVerify,
+  usesOfFiles,
+  type FileUse,
   type PgDumpExecutor,
   type PgRestoreExecutor,
   type VerifyReport,
@@ -67,11 +69,28 @@ export type HostAdminTask = HostAdminRequest['task'];
 
 export type MigrationState = 'current' | 'pending' | 'newer' | 'mismatched';
 
+const LEFT_OUT_FILENAME = 'left-out.json';
+
+/** Two files of one document are said once. */
+const once = (uses: FileUse[]) => [...new Map(uses.map((use) => [JSON.stringify([use.project, use.document]), use])).values()];
+
+/** As much of a list as a result takes: the app keeps only the end of a very long line, which is then no result. */
+function upTo<T>(list: T[]): T[] {
+  let size = 0;
+  let count = 0;
+  while (count < list.length && count < 500 && (size += JSON.stringify(list[count]).length) < 400_000) count++;
+  return list.slice(0, count);
+}
+
 export type HostAdminSuccess =
   | { ok: true; task: 'createAdmin'; userId: string; email: string }
   | { ok: true; task: 'backup' | 'backupInPlace'; schemaVersion: string | null; blobCount: number }
-  /** `admins`: who can administer the restored host, as the backup had them. */
-  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[] }
+  /**
+   * `admins`: who can administer the restored host, as the backup had them. `missing`: where the files the
+   * backup already lacked are used, and `unreadable` the same for those it could not read. Each list may be cut short (`upTo`): `adminCount`, there only then, and
+   * `missingCount` say how long it is. The whole of `missing`, by file, is written to `left-out.json` in `fromDir`.
+   */
+  | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[]; adminCount?: number; missing?: FileUse[]; missingCount?: number; unreadable?: FileUse[]; unreadableCount?: number }
   | { ok: true; task: 'verify' }
   | {
       ok: true;
@@ -413,6 +432,7 @@ async function runTask(
         pgBinDir,
         // The written-out backup is thrown away after this: moving needs room for the files only once.
         moveBlobs: true,
+        allowLost: true,
         execPgRestore: async (...args) => {
           // One transaction: it replaces the database only if it succeeds.
           await restore(...args);
@@ -424,13 +444,36 @@ async function runTask(
       const { rows: admins } = await pool.query<{ name: string; email: string }>(
         'SELECT name, email FROM users WHERE is_admin AND disabled_at IS NULL ORDER BY email_lower',
       );
+      let missing: FileUse[] | undefined;
+      let unreadable: FileUse[] | undefined;
+      const { lost = [], unreadable: unread = [] } = manifest;
+      if (lost.length + unread.length > 0) {
+        const uses = await usesOfFiles(pool, new Set([...lost, ...unread].map((file) => file.path)));
+        const usedBy = (files: typeof lost) => once(files.flatMap((file) => uses.get(file.path) ?? []));
+        const byContent = new Map<string, { reason: 'missing' | 'unreadable'; uses: FileUse[] }>();
+        for (const [files, reason] of [[lost, 'missing'], [unread, 'unreadable']] as const) {
+          for (const file of files) {
+            const known = byContent.get(file.sha256)?.uses ?? [];
+            byContent.set(file.sha256, { reason, uses: once([...known, ...(uses.get(file.path) ?? [])]) });
+          }
+        }
+        // For the record of backups of the restored host. It does not fit the result's one line.
+        const whole = [...byContent].map(([sha256, file]) => ({ sha256, ...file }));
+        await writeFile(join(fromDir, LEFT_OUT_FILENAME), JSON.stringify(whole), { flag: 'wx', mode: 0o600 });
+        if (lost.length > 0) missing = usedBy(lost);
+        if (unread.length > 0) unreadable = usedBy(unread);
+      }
+      const shownAdmins = upTo(admins);
       return {
         ok: true,
         task: request.task,
         schemaVersion: manifest.schemaVersion,
         blobCount: manifest.blobs.length,
         pendingMigrations: verification.migrations.pending,
-        admins,
+        admins: shownAdmins,
+        ...(shownAdmins.length < admins.length && { adminCount: admins.length }),
+        ...(missing && { missing: upTo(missing), missingCount: missing.length }),
+        ...(unreadable && { unreadable: upTo(unreadable), unreadableCount: unreadable.length }),
       };
     }
     case 'verify': {

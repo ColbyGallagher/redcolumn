@@ -23,6 +23,8 @@ test('paths that could leave the folder or mean another file are refused', () =>
   }
   assert.deepEqual(manifestFiles(manifest([{ path: 'a', ...entry }])).map((f) => f.path), ['database.dump', 'blobs/a']);
   assert.throws(() => manifestFiles(manifest([{ path: 'a', ...entry }, { path: 'A', ...entry }])), code('source_invalid'));
+  // Both are named, as they are one path to Windows.
+  assert.throws(() => manifestFiles(manifest([{ path: 'a/plan', ...entry }, { path: 'a/PLAN', ...entry }])), (err) => String((err as BackupError).entries) === 'a/plan,a/PLAN');
   // One content cannot have two sizes.
   assert.throws(() => manifestFiles(manifest([{ path: 'a', ...entry, sizeBytes: 2 }])), code('source_invalid'));
   assert.throws(() => manifestFiles('null'), code('source_invalid'));
@@ -66,4 +68,14 @@ test('a snapshot name has the form and a time that exists', () => {
   for (const other of ['repo.json', 'desktop.ini', `${name('20300101T000000Z')} (copy)`, '.rcbk-tmp-' + '0'.repeat(32)]) {
     assert.equal(isSnapshotName(other), false, other);
   }
+});
+
+test('a version 2 manifest names lost files, which are checked and not among those it holds', () => {
+  const v2 = (blobs: unknown[], lost?: unknown) => JSON.stringify({ version: 2, database: { file: 'database.dump', ...entry }, blobs, lost });
+  const gone = { path: 'b', sha256: sha('gone'), sizeBytes: 4 };
+  assert.deepEqual(manifestFiles(v2([{ path: 'a', ...entry }], [gone])).map((f) => f.path), ['database.dump', 'blobs/a']);
+  for (const lost of [undefined, [], [{ ...gone, path: '../b' }], [{ ...gone, path: 'A' }], [{ path: 'b', ...entry }]]) {
+    assert.throws(() => manifestFiles(v2([{ path: 'a', ...entry }], lost)), code('source_invalid'), JSON.stringify(lost));
+  }
+  assert.throws(() => manifestFiles(JSON.stringify({ version: 3 })), code('newer_version'));
 });

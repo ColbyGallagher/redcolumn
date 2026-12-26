@@ -4,15 +4,47 @@
 //
 // What it returns for the page holds codes and labels only: never a key, a password, a path or an
 // error's own words. The recovery key is the one exception, and only until it has been confirmed.
+//
+// For the screens: which call gives what.
+// - status: the folder's label, the recovery key's state, a running backup's progress, when the last one
+//   was made and why the last failed, `filesLeftOut` with where each is used, and `warnings`. Ask again to
+//   update; it never fails.
+// - list: the backups in the folder in use, newest first, each with its status and how many files it lacks.
+//   restorable: the same for any folder, with a typed recovery key, for a restore.
+// - verify: reads every backup in full and says which have a problem.
+// - backUpNow, remove, decide, acceptLeftOut, chooseFolder, confirmRecoveryKey, restore, putBack,
+//   chooseRestore, deleteSetAside: what a person can do. `busy`: a backup is being made, or the workspace
+//   or its folder is being changed; ask again later. A call made while a list or a check runs waits for it.
+// - cancelVerify: stops a check, which answers `cancelled`, as it also does when an update, a restore or a
+//   change of workspace stops it. It can be asked for again.
+// - acceptLeftOut takes `filesLeftOut` entries as they were shown. `files_changed`: one is worse or used
+//   somewhere more since; ask status again and show it.
+//
+// For the wiring: quitting, an update and a Windows shutdown must go through HostBackups.shutdown(), so
+// that a running restore is stopped and waited for. controller.mayStillRun() alone does not see it.
+//
+// The ways out of each state:
+// - warning no_folder, or updateRefused no_folder: chooseFolder.
+// - warning recovery_key_unconfirmed: recoveryKey to show it, confirmRecoveryKey.
+// - warning files_missing or files_unreadable, or updateRefused files_lost or files_unreadable: put the file
+//   back, or close what holds it, and back up again; or acceptLeftOut, after which controller.retry updates.
+// - warning files_missing_accepted: a reminder only. It goes when a backup finds the file again, or the
+//   workspace no longer lists it.
+// - warning files_repairable: nothing to do; the backups hold good copies, and a restore brings them back.
+// - updateRefused folder_unreachable or disk_full: plug the drive in or make room, then controller.retry.
+// - an unknown or missing backup reported by status problem or a warning: decide with those names.
+// - problem state_lost or state_damaged: chooseFolder with replaceDamagedState.
+// - restoreUnfinished: finishRestore, or restoreChoices and chooseRestore.
 import path from 'node:path';
 import type { Child } from '../token-ipc';
 import { BackupClient } from './backup-client';
 import type { AdminProgram } from './backup-dump';
 import { parseRepoFile, unwrapBackupKey } from './backup-format';
+import type { BackupInfo, VerifyResult } from './backup-read';
 import { reasonOf, RunnerError, type ReasonCode } from './backup-reason';
 import { savedStatus, type BackupStatus, type Progress, type RestorableStore, type RunRequest } from './backup-runner';
 import { backupWarnings, BackupScheduler, type Warning } from './backup-schedule';
-import { stateStore } from './backup-state';
+import { stateStore, type LeftOutFile, type ShownFile } from './backup-state';
 import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type SecretCipher } from './config';
 import { HostControlError, HostController, type HostAccess, type HostHooks, type HostParts, type HostState } from './controller';
 import { restoreWorkspace, type RestoreInput, type RestoreResult, type RestoreStep } from './restore';
@@ -70,6 +102,11 @@ export interface HostBackupStatus {
   progress: Progress | null;
   lastSuccess: string | null;
   lastError: ReasonCode | null;
+  /**
+   * Stored files with no good copy anywhere, with where each is used. Backups are made without them; a
+   * backup before an update waits until each is accepted (`acceptLeftOut`).
+   */
+  filesLeftOut: LeftOutFile[];
   /** The record of the backups cannot be used (`state_lost`, `folder_mismatch` and so on), or host.json cannot be read. */
   problem: ReasonCode | HostErrorCode | null;
   updateRefused: UpdateRefusal | null;
@@ -104,6 +141,9 @@ export function folderLabel(repoDir: string): FolderLabel {
   return { name, drive, network };
 }
 
+export type BackupList = { ok: true; backups: BackupInfo[] } | { ok: false; code: BackupActionCode };
+export type BackupCheck = { ok: true; result: VerifyResult } | { ok: false; code: BackupActionCode };
+
 export type Restorable = { ok: true; stores: RestorableStore[] } | { ok: false; code: BackupActionCode };
 
 export class HostBackups {
@@ -119,6 +159,10 @@ export class HostBackups {
   private refused: UpdateRefusal | null = null;
   private closed = false;
   private restoring: { abort: AbortController; done: Promise<unknown> } | null = null;
+  /** A backup before an update is under way. */
+  private updating = false;
+  /** The checks asked for that have not ended. A check can be asked again, so what matters more stops it. */
+  private readonly checks = new Set<AbortController>();
 
   constructor(options: HostBackupsOptions) {
     this.options = options;
@@ -203,10 +247,15 @@ export class HostBackups {
     this.changing = true;
     const { parts, log } = this.options;
     let release: (() => void) | undefined;
+    if (stop) this.cancelVerify();
     try {
+      // Before the stop: a start that came after it would take the lock, and the move would run beside it.
+      if (stop) release = this.controller.hold();
       // Also lets go of the lock that a set up or running host holds.
       if (stop) await this.controller.stop();
-      if (stop) release = this.controller.hold();
+      // What the backup process still does would save the record of the workspace that leaves over the
+      // record of the one that comes.
+      if (stop) await this.client.close();
       const done = await this.controller.locked(async () => {
         if (stop && (await liveDatabaseRunning(parts))) return false;
         // Nothing here starts a database in a workspace it moves or deletes.
@@ -214,10 +263,13 @@ export class HostBackups {
         return true;
       });
       release?.();
+      // Why the workspace that left was refused an update says nothing about the one that came.
+      if (stop && done) this.refused = null;
       if (stop) await this.controller.initialize();
       return done ? { ok: true } : fail('host_running');
     } catch (err) {
       log?.('restore_failed', codeOf(err));
+      release?.();
       if (stop) await this.controller.initialize().catch(() => undefined);
       return fail(codeOf(err) === 'instance_locked' ? 'host_running' : codeOf(err));
     } finally {
@@ -284,12 +336,76 @@ export class HostBackups {
     }
   }
 
+  /** The backups in the folder in use. */
+  list(): Promise<BackupList> {
+    return this.ask(async (key) => ({ ok: true, backups: await this.client.list(key) }));
+  }
+
+  /** Reads everything that every backup needs, which takes as long as that is large. */
+  verify(): Promise<BackupCheck> {
+    const abort = new AbortController();
+    this.checks.add(abort);
+    return this.ask<BackupCheck>(async (key) => ({ ok: true, result: await this.client.verify(key, { signal: abort.signal }) }))
+      .finally(() => this.checks.delete(abort));
+  }
+
+  /** Stops the checks: they answer `cancelled`. */
+  cancelVerify(): void {
+    for (const check of this.checks) check.abort();
+  }
+
+  /** Only on an explicit request that names it. */
+  remove(name: string): Promise<BackupAction> {
+    return this.ask(async (key) => (await this.client.remove(key, name), { ok: true }));
+  }
+
+  /** The person accepts the folder as it is with these backups in it that are unknown, or gone. */
+  decide(names: string[]): Promise<BackupAction> {
+    return this.ask(async (key) => (await this.client.decide(key, names), { ok: true }));
+  }
+
+  private async ask<T>(work: (backupKey: Buffer) => Promise<T>): Promise<T | { ok: false; code: BackupActionCode }> {
+    if (this.closed) return fail('cancelled');
+    const busy = () => this.changing || this.updating || this.client.backingUp;
+    if (busy()) return fail('busy');
+    try {
+      const key = await this.backupKey();
+      // A workspace may have begun to move while the key was read.
+      if (busy()) return fail('busy');
+      return await work(key);
+    } catch (err) {
+      return fail(codeOf(err));
+    } finally {
+      this.client.release();
+    }
+  }
+
+  /** The person says to go on without these files, named as `status` lists them. */
+  async acceptLeftOut(shown: ShownFile[]): Promise<BackupAction> {
+    if (this.closed) return fail('cancelled');
+    if (this.changing || this.updating || this.client.backingUp) return fail('busy');
+    try {
+      const { leftOut } = await this.client.accept(shown.map(({ sha256, reason, uses }) => ({ sha256, reason, uses })));
+      // An update that was refused for them may be tried again.
+      const all = leftOut.every((file) => file.accepted);
+      if (all && (this.refused === 'files_lost' || this.refused === 'files_unreadable')) this.refused = null;
+      return { ok: true };
+    } catch (err) {
+      return fail(codeOf(err));
+    } finally {
+      this.client.release();
+    }
+  }
+
   /**
    * The controller's hook (plan 8, H4.4). The backup process reads a backup made before an update in
    * full, so one that resolves is one that can be restored.
    */
   private async beforeMigrate(access: HostAccess & { pending: number }): Promise<void> {
     this.refused = null;
+    // An update does not wait for a check, and none is begun in front of its backup.
+    this.updating = true;
+    this.cancelVerify();
     try {
       const config = await this.controller.config();
       if (!config?.backup.folder) throw new RunnerError('not_set_up');
@@ -303,6 +419,7 @@ export class HostBackups {
       this.options.log?.('update_refused', this.refused);
       throw err;
     } finally {
+      this.updating = false;
       this.client.release();
     }
   }
@@ -406,6 +523,7 @@ export class HostBackups {
     if (this.closed) return Promise.resolve({ ok: false, code: 'cancelled' });
     if (this.changing) return Promise.resolve({ ok: false, code: 'busy' });
     this.changing = true;
+    this.cancelVerify();
     const abort = new AbortController();
     const done = this.restoreStopped(input, abort.signal, onProgress).finally(() => {
       this.changing = false;
@@ -418,14 +536,20 @@ export class HostBackups {
 
   private async restoreStopped(input: RestoreInput, signal: AbortSignal, onProgress?: (step: RestoreStep) => void): Promise<RestoreResult> {
     const { parts, cipher, log } = this.options;
-    try {
-      // Cancels a running backup and waits for it. A failed host, such as a damaged one, can be restored over.
-      await this.controller.stop();
-    } catch {
-      return { ok: false, code: 'busy' };
-    }
+    // Before the stop, so that no start comes between it and the restore.
     const release = this.controller.hold();
-    const result = await restoreWorkspace({ parts, client: this.client, cipher, log }, input, { signal, onProgress }).finally(release);
+    let result: RestoreResult;
+    try {
+      try {
+        // Cancels a running backup and waits for it. A failed host, such as a damaged one, can be restored over.
+        await this.controller.stop();
+      } catch {
+        return { ok: false, code: 'busy' };
+      }
+      result = await restoreWorkspace({ parts, client: this.client, cipher, log }, input, { signal, onProgress });
+    } finally {
+      release();
+    }
     if (result.ok) this.refused = null;
     // What is on disk now, either way.
     await this.controller.initialize().catch((err) => log?.('restore_failed', codeOf(err)));
@@ -487,6 +611,7 @@ export class HostBackups {
       progress: this.progress,
       lastSuccess: saved?.lastSuccess ?? null,
       lastError: saved?.lastError?.code ?? null,
+      filesLeftOut: saved?.leftOut ?? [],
       problem,
       updateRefused: this.refused,
       restoreUnfinished: await this.options.parts.restoreUnfinished(),

@@ -8,8 +8,31 @@ import { randomBytes } from 'node:crypto';
 import { readFile, rename } from 'node:fs/promises';
 import { writeAtomic } from '../atomic';
 import { retrying } from './backup-io';
-import { stamp } from './backup-manifest';
+import { stamp, type LeftOutReason } from './backup-manifest';
 import { RunnerError, type Reason } from './backup-reason';
+
+/** Where a stored file is used, in the words a person knows. */
+export interface FileUse {
+  project: string;
+  /** Absent for a file that is not a document's, such as a picture on a markup. */
+  document?: string;
+}
+
+/** A stored file that backups are made without. */
+export interface LeftOutFile {
+  /** Of its content, which also names it. */
+  sha256: string;
+  /**
+   * `missing`: there is no good copy of it anywhere. `unreadable`: it, or a copy of it, is there and cannot be
+   * read now.
+   */
+  reason: LeftOutReason;
+  uses: FileUse[];
+  /** A person has said to go on without it, and nothing has changed since that asks again. */
+  accepted: boolean;
+  /** What they said yes to: a new use, or an unreadable file that is now missing, is asked about again. */
+  acceptedAs?: { reason: LeftOutReason; uses: FileUse[] };
+}
 
 export interface BackupState {
   version: 1;
@@ -49,6 +72,10 @@ export interface BackupState {
   /** Stored files the last backup found missing or damaged, and how many of them it had no copy of. */
   badFiles: number;
   lostFiles: number;
+  /** What backups are made without, by content. */
+  leftOut: LeftOutFile[];
+  /** How many paths of those are `unreadable`; `lostFiles` counts the missing. */
+  unreadableFiles: number;
 }
 
 export const emptyState = (): BackupState => ({
@@ -75,6 +102,8 @@ export const emptyState = (): BackupState => ({
   checkFailures: 0,
   badFiles: 0,
   lostFiles: 0,
+  leftOut: [],
+  unreadableFiles: 0,
 });
 
 const isText = (v: unknown) => typeof v === 'string';
@@ -83,6 +112,19 @@ const isTextOrNull = (v: unknown) => v === null || isText(v);
 const isCount = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isReason = (v: unknown) => v === null || (isRecord(v) && isText(v.code) && (v.at === 'backup' || v.at === 'data'));
+
+export const isFileUses = (v: unknown): v is FileUse[] =>
+  Array.isArray(v) && v.every((use) => isRecord(use) && isText(use.project) && (use.document === undefined || isText(use.document)));
+const isLeftOutReason = (v: unknown) => v === 'missing' || v === 'unreadable';
+/** What of a left-out file a person is shown, and says yes to. */
+export type ShownFile = Pick<LeftOutFile, 'sha256' | 'reason' | 'uses'>;
+
+export const isShownFiles = (v: unknown): v is ShownFile[] =>
+  Array.isArray(v) && v.every((file) => isRecord(file) && isText(file.sha256) && isLeftOutReason(file.reason) && isFileUses(file.uses));
+
+export const isLeftOut = (v: unknown): v is LeftOutFile[] =>
+  Array.isArray(v) && v.every((file) => isRecord(file) && isText(file.sha256) && isLeftOutReason(file.reason) && isFileUses(file.uses) && typeof file.accepted === 'boolean' &&
+    (file.acceptedAs === undefined || (isRecord(file.acceptedAs) && isLeftOutReason(file.acceptedAs.reason) && isFileUses(file.acceptedAs.uses))));
 
 const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => boolean> = {
   repo: (v) => v === null || (isRecord(v) && isText(v.dir) && isText(v.repoFile) && isText(v.createdAt)),
@@ -109,6 +151,9 @@ const CHECKS: Record<Exclude<keyof BackupState, 'version'>, (v: unknown) => bool
   checkFailures: isCount,
   badFiles: isCount,
   lostFiles: isCount,
+  // Absent in a file from before it.
+  leftOut: (v) => v === undefined || isLeftOut(v),
+  unreadableFiles: (v) => v === undefined || isCount(v),
 };
 
 export function parseState(text: string): BackupState {
@@ -121,7 +166,7 @@ export function parseState(text: string): BackupState {
   if (!isRecord(raw) || raw.version !== 1) throw new RunnerError('state_unreadable', 'data');
   const state = raw as Record<string, unknown>;
   if (!Object.entries(CHECKS).every(([name, check]) => check(state[name]))) throw new RunnerError('state_unreadable', 'data');
-  return { running: false, unneeded: [], ...state } as unknown as BackupState;
+  return { running: false, unneeded: [], leftOut: [], unreadableFiles: 0, ...state } as unknown as BackupState;
 }
 
 export interface StateStore {

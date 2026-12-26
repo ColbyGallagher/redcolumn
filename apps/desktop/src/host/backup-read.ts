@@ -12,6 +12,8 @@ import { BackupError, type BackupErrorCode } from './backup-error';
 import { sealedSize } from './backup-format';
 import { lstatOrNull, readSealed, toBackupError } from './backup-io';
 import {
+  leftOutCounts,
+  LOST_VERSION,
   BACKUP_KINDS, isSnapshotName, MANIFEST_FILE, manifestFiles, PART_BYTES, partsOf, SNAPSHOT_MAX_BYTES, SNAPSHOT_NAME, snapshotTime,
   type ManifestFile, type Part, type Snapshot,
 } from './backup-manifest';
@@ -35,7 +37,7 @@ function parseSnapshot(name: string, text: string): { snapshot: Snapshot; files:
   let files: ManifestFile[];
   try {
     raw = JSON.parse(text) ?? {};
-    if (typeof raw.version === 'number' && raw.version > 1) throw new BackupError('newer_version');
+    if (typeof raw.version === 'number' && raw.version > LOST_VERSION) throw new BackupError('newer_version');
     files = manifestFiles(raw.manifest!);
   } catch (err) {
     throw new BackupError(err instanceof BackupError && err.code === 'newer_version' ? 'newer_version' : 'damaged');
@@ -43,7 +45,8 @@ function parseSnapshot(name: string, text: string): { snapshot: Snapshot; files:
   const { version, createdAt, kind, parts, settings } = raw;
   const isRecord = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
   if (
-    version !== 1 ||
+    // The snapshot and its manifest say the same, so that neither lists lost files alone.
+    version !== (JSON.parse(raw.manifest!) as { version: number }).version ||
     createdAt !== snapshotTime(name).toISOString() ||
     !BACKUP_KINDS.includes(kind!) ||
     !isRecord(parts) ||
@@ -73,22 +76,22 @@ function parseSnapshot(name: string, text: string): { snapshot: Snapshot; files:
  * A snapshot's text, decrypted into one buffer of about its size: collecting the chunks and joining them
  * would hold it twice. The buffer is let go of on return.
  */
-async function snapshotText(repo: BackupRepo, name: string): Promise<string> {
+async function snapshotText(repo: BackupRepo, name: string, signal?: AbortSignal): Promise<string> {
   const path = join(repo.dir, SNAPSHOTS, name);
   // The file is a little longer than its content. readSealed refuses one that is too long, or not there.
   const stored = (await lstatOrNull(repo.io, path))?.size ?? 0;
   const buffer = Buffer.allocUnsafe(Math.min(stored, SNAPSHOT_MAX_BYTES));
   let length = 0;
-  for await (const chunk of readSealed(repo.io, repo.keys, 'snapshot', name, path, SNAPSHOT_MAX_BYTES)) {
+  for await (const chunk of readSealed(repo.io, repo.keys, 'snapshot', name, path, SNAPSHOT_MAX_BYTES, signal)) {
     if (length + chunk.length > buffer.length) throw new BackupError('damaged');
     length += chunk.copy(buffer, length);
   }
   return buffer.toString('utf8', 0, length);
 }
 
-export async function readSnapshot(repo: BackupRepo, name: string) {
+export async function readSnapshot(repo: BackupRepo, name: string, signal?: AbortSignal) {
   if (!isSnapshotName(name)) throw new BackupError('missing');
-  return parseSnapshot(name, await snapshotText(repo, name));
+  return parseSnapshot(name, await snapshotText(repo, name, signal));
 }
 
 /**
@@ -123,6 +126,9 @@ export interface BackupInfo {
   kind: Snapshot['kind'] | null;
   /** 'ok', or why it cannot be restored. 'ok' does not mean the content has been read: verify does that. */
   status: 'ok' | 'incomplete' | BackupErrorCode;
+  /** Files it was made without, which a restore cannot bring back. Absent when it has them all. */
+  missingFiles?: number;
+  unreadableFiles?: number;
 }
 
 /** Its own function, so that nothing of one snapshot is held while the next is read. */
@@ -131,12 +137,13 @@ async function statusOf(
   name: string,
   seen: Map<string, number>,
   damaged: ReadonlySet<string>,
-): Promise<Pick<BackupInfo, 'kind' | 'status'>> {
+): Promise<Omit<BackupInfo, 'name' | 'createdAt'>> {
   try {
     const { snapshot } = await readSnapshot(repo, name);
     let bad = false;
     for (const { object } of partsOf(snapshot)) bad ||= damaged.has(object);
-    return { kind: snapshot.kind, status: !bad && (await hasAllObjects(repo, snapshot, seen)) ? 'ok' : 'incomplete' };
+    const status = !bad && (await hasAllObjects(repo, snapshot, seen)) ? 'ok' : 'incomplete';
+    return { kind: snapshot.kind, status, ...leftOutCounts(snapshot.manifest) };
   } catch (err) {
     return { kind: null, status: await fileProblem(repo, err) };
   }
@@ -208,10 +215,15 @@ export async function verifyBackups(
   const missing = new Set<string>();
   const checked = new Map<string, BackupErrorCode | null>();
   const backups: VerifyResult['backups'] = [];
+  // Files that an earlier backup had are not read again, so reading alone would not notice a cancel.
+  const goOn = () => {
+    if (signal?.aborted) throw new BackupError('cancelled');
+  };
   for (const name of wanted) {
+    goOn();
     let problem: BackupErrorCode | null = null;
     try {
-      const { snapshot, files } = await readSnapshot(repo, name);
+      const { snapshot, files } = await readSnapshot(repo, name, signal);
       for (const file of files) {
         const parts = snapshot.parts[file.sha256]!;
         const key = `${file.sha256} ${parts.map((p) => p.object).join()}`;
@@ -246,6 +258,7 @@ export async function verifyBackups(
     }
     backups.push({ name, problem });
   }
+  goOn();
   return { backups, damaged: [...damaged], missing: [...missing] };
 }
 

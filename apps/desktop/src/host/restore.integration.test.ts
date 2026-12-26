@@ -193,6 +193,57 @@ describe('restoring a real host', { skip: skipReal, timeout: 900_000 }, () => {
     await service.shutdown();
   });
 
+  test('with a file lost for good, a backup is made and restores everything else', async () => {
+    const lossy = world.workspace('lossy');
+    const service = lossy.open();
+    await service.initialize();
+    assert.equal((await service.controller.setUp(INPUT)).phase, 'stopped');
+    const drive = path.join(world.root, 'usb-lossy');
+    await fs.mkdir(drive);
+    assert.deepEqual(await service.chooseFolder(drive), { ok: true });
+    const recoveryKey = (await service.recoveryKey())!;
+    assert.deepEqual(await service.confirmRecoveryKey(recoveryKey.split('-').at(-1)!), { ok: true });
+    assert.equal((await service.controller.start()).phase, 'running');
+    const work = await lossy.addWork('Kestrel Road', 3);
+    const [lost, lostHash] = Object.entries(work.hashes)[1]!;
+    await lossy.sql(`INSERT INTO documents (id, project_id, number, title) VALUES ('doc-lost', '${work.id}', 'A-101', 'Ground floor plan')`);
+    await lossy.sql(
+      `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count) VALUES ('rev-lost', 'doc-lost', '1', '${lostHash}', 4001, 1)`,
+    );
+    await fs.rm(path.join(lossy.paths.blobs, ...lost.split('/')));
+
+    assert.deepEqual(await service.backUpNow(), { ok: true });
+    const uses = [{ project: 'Kestrel Road', document: 'A-101 Ground floor plan' }];
+    let status = await service.status();
+    assert.deepEqual(status.filesLeftOut, [{ sha256: lostHash, uses, accepted: false, reason: 'missing' }]);
+    assert.ok(status.warnings.includes('files_missing'));
+    assert.deepEqual(await service.acceptLeftOut((await service.status()).filesLeftOut), { ok: true });
+    status = await service.status();
+    assert.ok(!status.warnings.includes('files_missing'));
+    const listed = await service.restorable(drive, recoveryKey);
+    assert.ok(listed.ok);
+    const [store] = listed.stores;
+    await service.shutdown();
+
+    const replacement = world.workspace('replacement');
+    const restored = replacement.open();
+    await restored.initialize();
+    const result = await restored.restore({ folder: drive, store: store!.id, name: store!.backups[0]!.name, recoveryKey, confirmOldHostOff: true });
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.ok(result.notices.includes('files_missing'));
+    assert.deepEqual(result.missing, uses);
+    assert.equal((await restored.controller.start()).phase, 'running');
+    assert.deepEqual(await projects(replacement), ['Kestrel Road']);
+    const rest = Object.fromEntries(Object.entries(work.hashes).filter(([key]) => key !== lost));
+    assert.deepEqual(await stored(replacement), rest);
+    // Opening the document says which thing is wrong, and the server goes on.
+    const cookie = await replacement.signIn();
+    const file = await replacement.request('GET', `/api/projects/${work.id}/documents/doc-lost/revisions/rev-lost/file`, undefined, cookie);
+    assert.deepEqual([file.status, file.body.error], [404, 'file_not_found']);
+    assert.deepEqual(await restored.backUpNow(), { ok: true });
+    await restored.shutdown();
+  });
+
   test('a backup from a newer version is refused, with nothing changed', async () => {
     // The newer app: one more migration, and a backup of what it made.
     const migration = path.join(world.bundle, 'migrations', '9001_newer.sql');

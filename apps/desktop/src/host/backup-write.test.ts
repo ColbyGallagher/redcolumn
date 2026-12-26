@@ -124,7 +124,7 @@ test('a source that does not match its manifest makes no backup', async (t) => {
     }],
     ['no manifest', () => rm(join(source, 'manifest.json'))],
     ['not JSON', () => writeFile(join(source, 'manifest.json'), 'nope')],
-    ['a newer manifest', () => changed('"version": 1', '"version": 2'), 'newer_version'],
+    ['a newer manifest', () => changed('"version": 1', '"version": 3'), 'newer_version'],
     ['a path that leaves the folder', () => changed('projects/alpha/plan', '../../plan')],
     ['an absolute path', () => changed('projects/alpha/plan', '/etc/plan')],
     ['a drive letter', () => changed('projects/alpha/plan', 'C:/plan')],

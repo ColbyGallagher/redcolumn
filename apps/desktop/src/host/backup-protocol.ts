@@ -7,6 +7,7 @@ import type { AdminProgram } from './backup-dump';
 import { KEY_BYTES } from './backup-format';
 import { BACKUP_KINDS } from './backup-manifest';
 import type { Reason, ReasonCode } from './backup-reason';
+import { isLeftOut, isShownFiles, type ShownFile } from './backup-state';
 import type { ExtractRequest, NewStoreRequest, Progress, RestoreSource, RunnerPaths, RunRequest, SetUpRequest, Step } from './backup-runner';
 import { RECOVERY_KEY_BYTES } from './recovery-key';
 
@@ -28,6 +29,7 @@ export type Call =
   | { op: 'list'; backupKey: Uint8Array }
   | { op: 'verify'; backupKey: Uint8Array }
   | { op: 'decide'; backupKey: Uint8Array; names: string[] }
+  | { op: 'accept'; files: ShownFile[] }
   | { op: 'remove'; backupKey: Uint8Array; name: string }
   | ({ op: 'restorable' } & Sent<RestoreSource>)
   | ({ op: 'extract' } & Sent<ExtractRequest>)
@@ -87,10 +89,11 @@ const CALLS: Record<Op, Record<string, Check>> = {
   list: { backupKey: key },
   verify: { backupKey: key },
   decide: { backupKey: key, names: (v) => Array.isArray(v) && v.every(isText) },
+  accept: { files: isShownFiles },
   remove: { backupKey: key, name: isText },
   restorable: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES) },
   extract: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES), store: isText, name: isText, outDir: isPath },
-  newStore: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES), store: isText, backupKey: key, stateFile: isPath },
+  newStore: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES), store: isText, backupKey: key, stateFile: isPath, leftOut: optional(isLeftOut) },
   discardStore: { folder: isPath, recoveryKey: isBytes(RECOVERY_KEY_BYTES), store: isText },
 };
 
@@ -146,6 +149,9 @@ const REASONS: Record<ReasonCode, true> = {
   database_unavailable: true,
   dump_failed: true,
   files_missing: true,
+  files_lost: true,
+  files_unreadable: true,
+  files_changed: true,
   tools_unavailable: true,
   state_unreadable: true,
   state_write_failed: true,
@@ -159,7 +165,7 @@ const REASONS: Record<ReasonCode, true> = {
 const isString: Check = (v) => typeof v === 'string';
 const isTextOrNull: Check = (v) => v === null || isString(v);
 const isNumber: Check = (v) => typeof v === 'number' && Number.isFinite(v);
-const isReason: Check = (v) => isRecord(v) && typeof v.code === 'string' && Object.hasOwn(REASONS, v.code) && (v.at === 'backup' || v.at === 'data') && (v.needed === undefined || Number.isSafeInteger(v.needed));
+const isReason: Check = (v) => isRecord(v) && typeof v.code === 'string' && Object.hasOwn(REASONS, v.code) && (v.at === 'backup' || v.at === 'data') && (v.needed === undefined || Number.isSafeInteger(v.needed)) && (v.entries === undefined || (Array.isArray(v.entries) && v.entries.every((e) => typeof e === 'string')));
 const isReasonOrNull: Check = (v) => v === null || isReason(v);
 const listOf = (check: Check): Check => (v) => Array.isArray(v) && v.every(check);
 const shape = (fields: Record<string, Check>): Check => (v) => isRecord(v) && Object.entries(fields).every(([name, check]) => check(v[name]));
@@ -177,6 +183,8 @@ const isStatus = shape({
   damaged: isNumber,
   badFiles: isNumber,
   lostFiles: isNumber,
+  leftOut: isLeftOut,
+  unreadableFiles: isNumber,
   folderProblem: isReasonOrNull,
   unknown: listOf(isString),
   missing: listOf(isString),
@@ -195,6 +203,7 @@ const RESULTS: Record<Op, Check> = {
   list: listOf(isInfo),
   verify: shape({ backups: listOf(shape({ name: isString, problem: isTextOrNull })), damaged: listOf(isString), missing: listOf(isString) }),
   decide: isStatus,
+  accept: isStatus,
   remove: isStatus,
   restorable: shape({ stores: listOf(shape({ id: isString, backups: listOf(isInfo) })) }),
   extract: shape({ createdAt: isString, settings: (v) => typeof v === 'object' && v !== null && Object.values(v).every(isString) }),
