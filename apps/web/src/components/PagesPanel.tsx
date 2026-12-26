@@ -454,9 +454,18 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
   const [renderW, setRenderW] = useState(thumbW);
   /** Optimistic page order shown immediately on drop while PDFium finishes saving the reordered PDF. */
   const [pendingMove, setPendingMove] = useState<{ fromDoc: PdfDocument; order: number[]; oldToNew: number[] } | null>(null);
-  /** Floating pill shown while a thumbnail is dragged with the pointer. */
-  const [dragGhost, setDragGhost] = useState<{ label: string; pages: number[] } | null>(null);
+  /** Floating translucent thumbnail clone shown while a thumbnail is dragged with the pointer. */
+  const [dragGhost, setDragGhost] = useState<{
+    label: string;
+    pages: number[];
+    width: number;
+    height: number;
+    offsetX: number;
+    offsetY: number;
+    srcCanvas: HTMLCanvasElement | null;
+  } | null>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
+  const ghostCanvasRef = useRef<HTMLCanvasElement>(null);
   /** Active pointer drag (internal thumbnail reorder, which keeps wheel scrolling working). */
   const pointerDrag = useRef<{
     pages: number[];
@@ -464,6 +473,11 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     startY: number;
     x: number;
     y: number;
+    offsetX: number;
+    offsetY: number;
+    width: number;
+    height: number;
+    srcCanvas: HTMLCanvasElement | null;
     active: boolean;
     label: string;
     cleanup: () => void;
@@ -563,6 +577,16 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     const activeEl = thumbsRef.current?.children[currentPage];
     if (activeEl instanceof HTMLElement) activeEl.scrollIntoView({ block: 'nearest' });
   }, [doc, currentPage]);
+
+  // Paint the grabbed thumbnail's bitmap into the floating drag preview once it mounts.
+  useLayoutEffect(() => {
+    const dst = ghostCanvasRef.current;
+    const src = dragGhost?.srcCanvas;
+    if (!dst || !src || !src.width || !src.height) return;
+    dst.width = src.width;
+    dst.height = src.height;
+    dst.getContext('2d')?.drawImage(src, 0, 0);
+  }, [dragGhost]);
 
   // If a reorder's page op failed or was rejected without replacing the document, revert optimistic state.
   useEffect(() => {
@@ -737,6 +761,14 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     if (e.button !== 0 || !canInsertFiles || !pagesEditable) return;
     pointerDrag.current?.cleanup();
     const pages = selected.includes(page) ? chosen : [page];
+    const thumbEl = e.currentTarget as HTMLElement;
+    const rect = thumbEl.getBoundingClientRect();
+    const srcCanvas = thumbEl.querySelector('canvas');
+    const canvasRect = srcCanvas?.getBoundingClientRect();
+    const width = Math.round(canvasRect?.width ?? thumbW);
+    const height = Math.round(canvasRect?.height ?? thumbW);
+    const offsetX = e.clientX - rect.left;
+    const offsetY = e.clientY - rect.top;
     const onMove = (ev: PointerEvent) => {
       const d = pointerDrag.current;
       if (!d) return;
@@ -748,9 +780,9 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
         suppressClick.current = true;
         if (!selected.includes(page)) setSelected([page]);
         document.body.style.userSelect = 'none';
-        setDragGhost({ label: d.label, pages: d.pages });
+        setDragGhost({ label: d.label, pages: d.pages, width: d.width, height: d.height, offsetX: d.offsetX, offsetY: d.offsetY, srcCanvas: d.srcCanvas });
       }
-      if (ghostRef.current) ghostRef.current.style.transform = `translate3d(${ev.clientX + 12}px, ${ev.clientY + 12}px, 0)`;
+      if (ghostRef.current) ghostRef.current.style.transform = `translate3d(${ev.clientX - d.offsetX}px, ${ev.clientY - d.offsetY}px, 0)`;
       const panelBox = panelRef.current?.getBoundingClientRect();
       const insidePanel = !!panelBox && ev.clientX >= panelBox.left && ev.clientX <= panelBox.right && ev.clientY >= panelBox.top && ev.clientY <= panelBox.bottom;
       if (insidePanel) {
@@ -792,7 +824,7 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
       setDragGhost(null);
       pointerDrag.current = null;
     };
-    pointerDrag.current = { pages, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, active: false, label, cleanup };
+    pointerDrag.current = { pages, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, offsetX, offsetY, width, height, srcCanvas, active: false, label, cleanup };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
@@ -944,11 +976,14 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
       {dragGhost && (
         <div
           ref={ghostRef}
-          className="thumb-drag-ghost"
-          style={{ transform: `translate3d(${(pointerDrag.current?.x ?? 0) + 12}px, ${(pointerDrag.current?.y ?? 0) + 12}px, 0)` }}
+          className="thumb thumb-drag-ghost"
+          style={{ transform: `translate3d(${(pointerDrag.current?.x ?? 0) - dragGhost.offsetX}px, ${(pointerDrag.current?.y ?? 0) - dragGhost.offsetY}px, 0)` }}
         >
-          {dragGhost.label}
-          {dragGhost.pages.length > 1 ? ` (+${dragGhost.pages.length - 1})` : ''}
+          <canvas ref={ghostCanvasRef} style={{ width: dragGhost.width, height: dragGhost.height }} />
+          <span>
+            {dragGhost.label}
+            {dragGhost.pages.length > 1 ? ` (+${dragGhost.pages.length - 1})` : ''}
+          </span>
         </div>
       )}
       <label className="thumb-zoom" ref={zoomRef}>
