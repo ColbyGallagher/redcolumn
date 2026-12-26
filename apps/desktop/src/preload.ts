@@ -140,6 +140,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
     signInCode: (server: string, challengeToken: string, code: string) => call('servers:sign-in-code', server, challengeToken, code),
     signOut: (server: string) => call('servers:sign-out', server),
     locate: (server: string) => call('servers:locate', server),
+    identify: (server: string) => call('servers:identify', server),
     accessToken: (server: string, forceRefresh?: boolean) => call('servers:access-token', server, forceRefresh === true),
     reload: () => call('servers:reload'),
   },

@@ -4,6 +4,7 @@ import { describeSignInNotSaved } from './authErrors.ts';
 import type { ServerUser } from './client.ts';
 import type { AppConfig, ServerModeConfig } from './config.ts';
 import { LOCAL_MODE_CONFIG } from './config.ts';
+import { parseHostBlock } from './hostBlock.ts';
 import { serverToken, type ServerAddress } from './serverAddress.ts';
 
 export type DesktopFetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -217,10 +218,12 @@ export async function loadDesktopServerConfig(
         typeof data.auth === 'object' &&
         typeof (data.auth as Record<string, unknown>).local === 'boolean'
       ) {
+        const host = parseHostBlock(data.host, address.storageKey);
         return {
           mode: 'server',
           origin: base(),
           version: data.version,
+          ...(host ? { host, ...(host.name ? { name: host.name } : {}) } : {}),
           auth: {
             local: (data.auth as { local: boolean }).local,
             // Heeded from a hosted server only: any other signs in through the browser, whatever it says.
