@@ -4,7 +4,8 @@
 // The order of setting an instance up. Holding the instance lock, the controller does this, and can
 // do all of it again after a crash at any step, as long as there is no host.json:
 //   1. readHostConfig: a host.json means setup is finished, and nothing below is done again.
-//   2. loadOrCreateSecrets: keeps a secrets.bin that is there.
+//   2. writeSetupRecord, unless there is data that no earlier record accounts for (config.ts), then
+//      loadOrCreateSecrets: keeps a secrets.bin that is there.
 //   3. The port: readDatabasePort, or choosePort when there is no database yet.
 //   4. init(), unless inspect() says `ready`. It builds in staging, and renaming the result into
 //      pgdata is the one step that makes a database exist.
@@ -31,6 +32,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
+import { writeAtomic } from '../atomic';
 import { windowsRoot } from '../osStore';
 import { HostError, instanceExists, type HostPaths } from './config';
 import { DATABASE_USER, openSession } from './pgClient';
@@ -138,6 +140,17 @@ export async function readDatabasePort(paths: HostPaths): Promise<number | null>
   const port = /^port = (\d+)$/m.exec(settings)?.[1];
   if (!port) throw new HostError('pgdata_unknown');
   return Number(port);
+}
+
+/**
+ * Moves an existing database to another port (plan 4.5): only the `port` line of redcolumn.conf,
+ * flushed. That file is the truth; host.json follows it. Call it while PostgreSQL is stopped.
+ */
+export async function writeDatabasePort(paths: HostPaths, port: number): Promise<void> {
+  if ((await readDatabasePort(paths)) === null) throw new HostError('not_initialized');
+  const file = path.join(paths.pgdata, 'redcolumn.conf');
+  const settings = await files(fs.readFile(file, 'utf8'));
+  await files(writeAtomic(file, settings.replace(/^port = \d+$/m, `port = ${port}`), { mode: 0o600, flush: true }));
 }
 
 export interface PostgresOptions {

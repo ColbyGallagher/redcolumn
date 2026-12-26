@@ -1,12 +1,14 @@
 import { expect, IMPERIAL, test, type App } from '../support/app.ts';
 
-// Docking panels at the bottom: as tabs beside the Markups list. Where each panel is docked is kept
-// in the profile.
+// Docking panels: at the bottom, as tabs beside the Markups list, and in stacks below a side's
+// panel. Where each panel is docked is kept in the profile.
+
+type DockStack = { tabs: string[]; active?: string; collapsed?: boolean; size?: number };
 
 /** The dock tree saved in the active profile. */
 const savedDock = (app: App) =>
   app.page.evaluate(() => {
-    const saved = JSON.parse(localStorage.getItem('nb.profiles') ?? 'null') as { activeId: string; profiles: { id: string; state: { dock?: { bottom: { tabs: string[] }[] } } }[] } | null;
+    const saved = JSON.parse(localStorage.getItem('nb.profiles') ?? 'null') as { activeId: string; profiles: { id: string; state: { dock?: { left: DockStack[]; right: DockStack[]; bottom: DockStack[] } } }[] } | null;
     return saved?.profiles.find((p) => p.id === saved.activeId)?.state.dock ?? null;
   });
 
@@ -188,5 +190,185 @@ test.describe('thumbnails on open', () => {
     await app.open('sheets.pdf');
     await expect(leftPanel(app)).toContainText('Thumbnails');
     expect(app.errors).toEqual([]);
+  });
+});
+
+const leftStack = (app: App) => app.page.locator('aside.panel.side.left > section.dock-stack');
+const stackTabs = (app: App) => leftStack(app).getByRole('tab');
+
+/** Right-click a panel's rail button and stack it below a side's panel. */
+async function stackBelow(app: App, id: string, title: string, side: 'Left' | 'Right' = 'Left') {
+  await railButton(app, id).click({ button: 'right' });
+  await app.page.getByRole('menuitem', { name: `Stack ${title} Below the ${side} Panel` }).click();
+}
+
+test.describe('stacked panels', () => {
+  test.beforeEach(async ({ app }) => {
+    await app.open('plan.pdf');
+    await app.cmd('window.pages');
+  });
+
+  test.afterEach(async ({ app }) => {
+    expect(app.errors).toEqual([]);
+  });
+
+  test('panels stacked below the left panel show as tabs, switch, collapse and are kept after a reload', async ({ app }) => {
+    const { page } = app;
+    await stackBelow(app, 'bookmarks', 'Bookmarks');
+    await stackBelow(app, 'properties', 'Properties');
+    await expect(leftStack(app)).toHaveCount(1);
+    await expect(stackTabs(app)).toHaveText(['Bookmarks', 'Properties']);
+    await expect(railButton(app, 'bookmarks')).toHaveCount(0);
+    // The main panel stays above the stack.
+    await expect(leftPanel(app)).toContainText('Thumbnails');
+    await expect(stackTabs(app).nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(async () => (await app.command('window.properties')).checked).toBe(true);
+    await stackTabs(app).nth(0).click();
+    await expect(stackTabs(app).nth(0)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(async () => (await app.command('window.properties')).checked).toBe(false);
+    // Window > Properties brings its tab forward in the stack.
+    await app.cmd('window.properties');
+    await expect(stackTabs(app).nth(1)).toHaveAttribute('aria-selected', 'true');
+    await leftStack(app).getByRole('button', { name: 'Collapse the stacked panels' }).click();
+    await expect(leftStack(app).locator('.dock-stack-body')).toHaveCount(0);
+    await expect.poll(async () => (await savedDock(app))?.left[1]).toEqual({ tabs: ['bookmarks', 'properties'], active: 'properties', size: 0.4, collapsed: true });
+    await page.reload();
+    await app.open('plan.pdf');
+    await app.cmd('window.pages');
+    await expect(stackTabs(app)).toHaveText(['Bookmarks', 'Properties']);
+    await expect(leftStack(app).locator('.dock-stack-body')).toHaveCount(0);
+    // Opening a panel from the Window menu unfolds its stack.
+    await app.cmd('window.bookmarks');
+    await expect(leftStack(app).locator('.dock-stack-body')).toHaveCount(1);
+    await expect(stackTabs(app).nth(0)).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('a stack is resized from the keyboard and by dragging its divider', async ({ app }) => {
+    const { page } = app;
+    await stackBelow(app, 'bookmarks', 'Bookmarks');
+    const split = leftStack(app).getByRole('separator', { name: 'Resize the stacked panels' });
+    await expect(split).toHaveAttribute('aria-valuenow', '40');
+    await split.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(split).toHaveAttribute('aria-valuenow', '45');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(split).toHaveAttribute('aria-valuenow', '35');
+    // Dragged far above the side's top, it stops at the largest share.
+    const box = (await split.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, 0, { steps: 4 });
+    await page.mouse.up();
+    await expect(split).toHaveAttribute('aria-valuenow', '85');
+    await expect.poll(async () => (await savedDock(app))?.left[1]?.size).toBe(0.85);
+  });
+
+  test('the Move button works from the keyboard and moves a panel out of its stack', async ({ app }) => {
+    const { page } = app;
+    await app.cmd('window.bookmarks');
+    const moveBtn = leftPanel(app).getByRole('button', { name: 'Move Bookmarks' });
+    await moveBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Dock Bookmarks on the Right' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(moveBtn).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Dock Bookmarks on the Right' })).toBeFocused();
+    await page.getByRole('menuitem', { name: 'Stack Bookmarks Below the Left Panel' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(stackTabs(app)).toHaveText(['Bookmarks']);
+    // The side turns to the next panel on its rail.
+    await expect(leftPanel(app)).toBeVisible();
+    await expect(leftPanel(app)).not.toContainText('Bookmarks');
+    await leftStack(app).getByRole('button', { name: 'Move Bookmarks' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Stack Bookmarks Below the Left Panel' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Dock Bookmarks on the Left' }).click();
+    await expect(leftStack(app)).toHaveCount(0);
+    await expect(leftPanel(app)).toContainText('Bookmarks');
+    // And from the bottom dock's tabs.
+    await leftPanel(app).getByRole('button', { name: 'Move Bookmarks' }).click();
+    await page.getByRole('menuitem', { name: 'Dock Bookmarks at the Bottom' }).click();
+    await page.locator('.bottom-dock').getByRole('button', { name: 'Move Bookmarks' }).click();
+    await page.getByRole('menuitem', { name: 'Stack Bookmarks Below the Right Panel' }).click();
+    await expect(page.locator('aside.panel.side.right > section.dock-stack').getByRole('tab')).toHaveText(['Bookmarks']);
+    await expect(bottomTab(app, 'bookmarks')).toHaveCount(0);
+  });
+
+  test('a stack on the right shows without a panel on its rail, and Window > Right Panel hides and shows it', async ({ app }) => {
+    const { page } = app;
+    await stackBelow(app, 'bookmarks', 'Bookmarks', 'Right');
+    const right = page.locator('aside.panel.side.right > section.dock-stack');
+    await expect(right).toHaveCount(1);
+    // Without a main panel above the stack, there is no resize divider to save an unused height.
+    await expect(right.getByRole('separator', { name: 'Resize the stacked panels' })).toHaveCount(0);
+    await app.cmd('window.rightPanel');
+    await expect(right).toHaveCount(0);
+    await page.getByRole('button', { name: 'Open the right side panel' }).click();
+    await expect(right).toHaveCount(1);
+  });
+
+  test('stacked panels on a side with no rail panel do not count as its main panel', async ({ app }) => {
+    const { page } = app;
+    await stackBelow(app, 'properties', 'Properties', 'Right');
+    await stackBelow(app, 'bookmarks', 'Bookmarks', 'Right');
+    const right = page.locator('aside.panel.side.right > section.dock-stack');
+    const tabs = right.getByRole('tab');
+    await expect(tabs).toHaveText(['Properties', 'Bookmarks']);
+    // Bookmarks is active, so Window > Properties must not be checked.
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(async () => (await app.command('window.properties')).checked).toBe(false);
+    // Collapsing the stack leaves both unchecked.
+    await right.getByRole('button', { name: 'Collapse the stacked panels' }).click();
+    await expect.poll(async () => (await app.command('window.properties')).checked).toBe(false);
+    await expect.poll(async () => (await app.command('window.bookmarks')).checked).toBe(false);
+    await right.getByRole('button', { name: 'Expand the stacked panels' }).click();
+    // Hiding Properties from the rail menu leaves the right stack open on Bookmarks.
+    await railButton(app, 'pages').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Properties' }).click();
+    await expect(right).toHaveCount(1);
+    await expect(tabs).toHaveText(['Bookmarks']);
+  });
+
+  test('rail buttons and stack tabs are dragged into and out of a stack', async ({ app }) => {
+    const { page } = app;
+    const aside = page.locator('aside.panel.side.left');
+    const height = (await aside.boundingBox())!.height;
+    await railButton(app, 'bookmarks').dragTo(aside, { targetPosition: { x: 80, y: height - 40 } });
+    await expect(stackTabs(app)).toHaveText(['Bookmarks']);
+    await railButton(app, 'properties').dragTo(leftStack(app).locator('.dock-stack-head'));
+    await expect(stackTabs(app)).toHaveText(['Bookmarks', 'Properties']);
+    await stackTabs(app).nth(1).dragTo(stackTabs(app).nth(0));
+    await expect(stackTabs(app)).toHaveText(['Properties', 'Bookmarks']);
+    await stackTabs(app).nth(0).dragTo(page.locator('.bottom-dock .dock-body'));
+    await expect(bottomTab(app, 'properties')).toHaveCount(1);
+    await expect(stackTabs(app)).toHaveText(['Bookmarks']);
+  });
+
+  test('dropping a panel onto a stack body above the 70% mark keeps it in the stack', async ({ app }) => {
+    const { page } = app;
+    await stackBelow(app, 'bookmarks', 'Bookmarks');
+    // The default 40% stack starts at 60% of the side's height, so the top of its body is above 70%.
+    const body = leftStack(app).locator('.dock-stack-body');
+    await railButton(app, 'properties').dragTo(body, { targetPosition: { x: 80, y: 10 } });
+    await expect(stackTabs(app)).toHaveText(['Bookmarks', 'Properties']);
+    await expect(railButton(app, 'properties')).toHaveCount(0);
+    // Dropping a stack's own tab onto its body leaves it in the stack without reordering it.
+    await stackTabs(app).nth(0).dragTo(body, { targetPosition: { x: 80, y: 10 } });
+    await expect(stackTabs(app)).toHaveText(['Bookmarks', 'Properties']);
+    await expect(railButton(app, 'bookmarks')).toHaveCount(0);
+  });
+
+  test('Reset Layout ends stacks, and Dock All Panels on the Left does too', async ({ app }) => {
+    const { page } = app;
+    await stackBelow(app, 'bookmarks', 'Bookmarks');
+    await app.cmd('window.resetLayout');
+    await expect(leftStack(app)).toHaveCount(0);
+    await expect(railButton(app, 'bookmarks')).toHaveCount(1);
+    await stackBelow(app, 'bookmarks', 'Bookmarks');
+    await railButton(app, 'properties').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Dock All Panels on the Left' }).click();
+    await expect(leftStack(app)).toHaveCount(0);
+    await expect(railButton(app, 'bookmarks')).toHaveCount(1);
   });
 });
