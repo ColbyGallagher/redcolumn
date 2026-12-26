@@ -38,6 +38,12 @@ function GridIcon() {
 export function ServerProjects({ config, workspace = serverWorkspace, unsentChanges }: ServerProjectsProps) {
   const { phase, user, list, listing, listError, views, offline } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
+  /** The form was open when the list came to say no: whom to ask is said in its place. */
+  const [refused, setRefused] = useState(false);
+  if (creating && list && !mayCreateProjects(list)) {
+    setCreating(false);
+    setRefused(true);
+  }
   const [signingOut, setSigningOut] = useState(false);
   /** Signed out with the button here, which goes with the session. */
   const [signedOutHere, setSignedOutHere] = useState(false);
@@ -59,6 +65,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
   // What was open belongs to whoever was signed in then.
   useEffect(() => {
     setCreating(false);
+    setRefused(false);
     if (userId !== null) setSignedOutHere(false);
   }, [userId]);
 
@@ -135,6 +142,12 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
               <div className="connect-error server-projects-error" role="alert">
                 {describeListError(listError)}
               </div>
+            )}
+            {/* With no projects, the empty list below already says it. */}
+            {refused && list && !mayCreateProjects(list) && list.projects.length > 0 && (
+              <p role="status" className="rc-note">
+                {askForProject(list)}
+              </p>
             )}
             {creating && (
               <div className="server-projects-create">
