@@ -6,7 +6,7 @@ import '../connect/connect.css';
 import { CreateProjectForm } from './CreateProjectForm';
 import { OfflineNotice } from './OfflineNotice';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { describeListError, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
+import { askForProject, describeListError, mayCreateProjects, NO_UNSENT_WORK, signOutAllowed, type UnsentWork } from './serverText';
 import { isIssuingFor } from './issuingDrafts';
 import { settleDraftsBeforeSignOut } from './signOutDrafts';
 import { OVERVIEW, projectView, viewKey } from './serverViews';
@@ -38,6 +38,12 @@ function GridIcon() {
 export function ServerProjects({ config, workspace = serverWorkspace, unsentChanges }: ServerProjectsProps) {
   const { phase, user, list, listing, listError, views, offline } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
+  /** The form was open when the list came to say no: whom to ask is said in its place. */
+  const [refused, setRefused] = useState(false);
+  if (creating && list && !mayCreateProjects(list)) {
+    setCreating(false);
+    setRefused(true);
+  }
   const [signingOut, setSigningOut] = useState(false);
   /** Signed out with the button here, which goes with the session. */
   const [signedOutHere, setSignedOutHere] = useState(false);
@@ -59,6 +65,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
   // What was open belongs to whoever was signed in then.
   useEffect(() => {
     setCreating(false);
+    setRefused(false);
     if (userId !== null) setSignedOutHere(false);
   }, [userId]);
 
@@ -85,7 +92,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
         title={msg('Server projects')}
         onRefresh={() => void workspace.refreshAll()}
         plus={
-          signedIn ? (
+          signedIn && mayCreateProjects(list) ? (
             <button
               type="button"
               className={creating ? 'rc-icon-btn on' : 'rc-icon-btn'}
@@ -136,6 +143,12 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
                 {describeListError(listError)}
               </div>
             )}
+            {/* With no projects, the empty list below already says it. */}
+            {refused && list && !mayCreateProjects(list) && list.projects.length > 0 && (
+              <p role="status" className="rc-note">
+                {askForProject(list)}
+              </p>
+            )}
             {creating && (
               <div className="server-projects-create">
                 <CreateProjectForm
@@ -146,6 +159,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
                     workspace.showNewProject(user.id, created.project.id);
                   }}
                   onCancel={() => setCreating(false)}
+                  onRefused={() => void workspace.refresh()}
                 />
               </div>
             )}
@@ -190,7 +204,9 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
               list.projects.length === 0 && (
                 <>
                   <p className="rc-empty">{msg('No projects or review sessions yet.')}</p>
-                  <p className="rc-empty">{msg('Projects and sessions assigned to your account will appear here.')}</p>
+                  <p className="rc-empty">
+                    {mayCreateProjects(list) ? msg('Projects and sessions assigned to your account will appear here.') : askForProject(list)}
+                  </p>
                 </>
               )
             )}

@@ -29,7 +29,7 @@ export interface SheetMatchRoutesOptions {
 }
 
 /** The project roles that may confirm which sheets a new revision's pages continue. */
-const DOCUMENT_CONTROL_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
+export const DOCUMENT_CONTROL_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
 
 /**
  * The largest confirmation taken: a new sheet for each of 5,000 pages, with the longest number and

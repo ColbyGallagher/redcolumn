@@ -27145,6 +27145,14 @@ msgstr ""
 msgid "Wording when removed"
 msgstr ""
 
+#: apps/web/src/review/ClampedText.tsx
+msgid "Show less"
+msgstr ""
+
+#: apps/web/src/review/ClampedText.tsx
+msgid "Show more"
+msgstr ""
+
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "Brief scope or notes for reviewers"
 msgstr ""
@@ -27163,6 +27171,10 @@ msgstr ""
 
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "Description (optional)"
+msgstr ""
+
+#: apps/web/src/review/CreateProjectForm.tsx
+msgid "Only server admins can create projects on this server. Ask a server admin to create it and invite you."
 msgstr ""
 
 #: apps/web/src/review/CreateProjectForm.tsx
@@ -27198,15 +27210,19 @@ msgid "Delete this copy? The changes that were not issued are deleted with it."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
-msgid "Derived revision draft"
-msgstr ""
-
-#: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Discard draft"
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Discard this draft? Your changes to it are deleted from this device. The revision on the server is not affected."
+msgstr ""
+
+#: apps/web/src/review/DerivedDraftBar.tsx
+msgid "Draft of a new revision"
+msgstr ""
+
+#: apps/web/src/review/DerivedDraftBar.tsx
+msgid "Draft of a new revision of {number}, made from revision {label}. Not issued yet."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
@@ -27226,15 +27242,15 @@ msgid "Issue revision"
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
-msgid "Issued as revision {label} of {number}. Changes made while it was being sent are not part of it, so the working copy was kept."
+msgid "Issued as revision {label} of {number}. Changes made while it was being sent are not part of it, so the draft was kept."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
-msgid "Issued as revision {label} of {number}. The working copy could not be deleted from this device."
+msgid "Issued as revision {label} of {number}. The draft could not be deleted from this device."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
-msgid "Issued as revision {label} of {number}. The working copy was deleted from this device."
+msgid "Issued as revision {label} of {number}. The draft was deleted from this device."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
@@ -27251,10 +27267,6 @@ msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Issuing…"
-msgstr ""
-
-#: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Only a project admin can issue a derived revision."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -27279,10 +27291,6 @@ msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/openRevision.ts
 msgid "This document is not available. You may no longer have access to it."
-msgstr ""
-
-#: apps/web/src/review/DerivedDraftBar.tsx
-msgid "Unissued draft of revision {label} of {number}"
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
@@ -27702,19 +27710,15 @@ msgid "Could not read the open PDF: {value}"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Derived from revision {label}"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Derived from revision {label} by {name}"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Derive…"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Documents in {name}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Edit as new revision…"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Edit as new revision… ({number}, revision {label})"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
@@ -27754,7 +27758,11 @@ msgid "Importing markups…"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Make a derived revision… ({number}, revision {label})"
+msgid "Made from revision {label}"
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Made from revision {label} by {name}"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -27910,6 +27918,10 @@ msgid "You are not a member of this project."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Admin"
 msgstr ""
 
@@ -27935,6 +27947,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Invite member"
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
@@ -27970,6 +27986,10 @@ msgid "Project members"
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Reviewer"
 msgstr ""
 
@@ -27999,6 +28019,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "The hosting computer did not say where it can be reached, so there is no link to share. Ask the person hosting to update redcolumn."
+msgstr ""
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
@@ -28159,6 +28183,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Register for {name}"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Register table"
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx
@@ -28781,6 +28809,18 @@ msgstr ""
 msgid "This drawing is digitally signed, and issuing your changes would break the signature. It can only be issued unchanged: remove the changes, then issue it."
 msgstr ""
 
+#: apps/web/src/review/derivedText.ts
+msgid "Only a project admin or server admin can issue an edited revision."
+msgstr ""
+
+#: apps/web/src/review/derivedText.ts
+msgid "The server cannot take this description of the changes. Shorten it and try again."
+msgstr ""
+
+#: apps/web/src/review/derivedText.ts
+msgid "The server could not tell which revision this draft was made from. Start again from that revision."
+msgstr ""
+
 #: apps/web/src/review/derivedWorkingCopy.ts
 msgid "Draft from revision {label} of {number}.pdf"
 msgstr ""
@@ -29338,6 +29378,14 @@ msgid "A PDF is still being sent. It stops, and can be resumed if {name} signs i
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
+msgid "Ask a project's Admin to invite you, or ask a server admin to create a project."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "Ask a project's Admin to invite you, or ask {name} or a server admin to create a project."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
 msgid "Sign out now?"
 msgstr ""
 
@@ -29350,11 +29398,11 @@ msgid "Some changes have not been sent to the server yet. They are kept on this 
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
-msgid "Keep on this device"
+msgid "Drafts not yet issued"
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
-msgid "Unissued drafts"
+msgid "Keep on this device"
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
@@ -29362,7 +29410,7 @@ msgid "You are still signed in: your drafts could not all be dealt with, and som
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
-msgid "{count, plural, one {# draft of a derived revision is on this device and has not been issued. Keep it for when {name} signs in here again, or discard it?} other {# drafts of derived revisions are on this device and have not been issued. Keep them for when {name} signs in here again, or discard them?}}"
+msgid "{count, plural, one {# draft of a new revision is on this device and has not been issued. Keep it for when {name} signs in here again, or discard it?} other {# drafts of new revisions are on this device and have not been issued. Keep them for when {name} signs in here again, or discard them?}}"
 msgstr ""
 
 #: apps/web/src/review/syncText.ts

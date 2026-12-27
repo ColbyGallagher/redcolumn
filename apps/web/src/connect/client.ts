@@ -40,6 +40,10 @@ export interface ServerSessionSummary {
 export interface ServerSessionsResponse {
   projects: ServerProjectSummary[];
   sessions: ServerSessionSummary[];
+  /** Whether this person may create projects. A server too old to say lets everyone. */
+  canCreateProjects?: boolean;
+  /** A server admin to ask, sent only to somebody who may not. */
+  serverAdminName?: string;
 }
 
 export interface CreateProjectInput {
