@@ -44,6 +44,7 @@ import {
 import type pg from 'pg';
 import { openCursor, sealCursor } from './cursor.ts';
 import { createNotification, type NotificationSink } from './notifications.ts';
+import { CLEAR_PROJECT_LINKS_SQL } from './projectLinks.ts';
 
 const VALID_ROLE_RE = /^[a-z_][a-z0-9_]{0,62}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
@@ -472,6 +473,14 @@ export class ReviewStore {
       }
 
       for (const member of project.members) {
+        // As for an invitation: somebody coming back gets only what the fixture says.
+        const before = await client.query<{ state: string }>(
+          `SELECT state FROM project_members WHERE project_id = $1 AND user_id = $2`,
+          [project.id, member.userId],
+        );
+        if (before.rows[0] && before.rows[0].state !== 'active') {
+          for (const statement of CLEAR_PROJECT_LINKS_SQL) await client.query(statement, [project.id, member.userId]);
+        }
         await client.query(
           `INSERT INTO project_members (project_id, user_id, party_id, state)
            VALUES ($1, $2, $3, $4)
