@@ -12901,9 +12901,10 @@ export function App() {
                     {notice}
                   </div>
                 )}
-                {(error || unreadLaunches.length > 0) && !paneB && (
-                  <div className="error" onClick={() => { setError(null); setUnreadLaunches([]); }}>
-                    {[error, ...unreadLaunches].filter(Boolean).join(' ')}
+                {/* `error` waits for the first pane; launched files are named whichever pane is in use. */}
+                {((error && !paneB) || unreadLaunches.length > 0) && (
+                  <div className="error" onClick={() => { if (!paneB) setError(null); setUnreadLaunches([]); }}>
+                    {[!paneB && error, ...unreadLaunches].filter(Boolean).join(' ')}
                   </div>
                 )}
                 {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}

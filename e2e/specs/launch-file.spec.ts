@@ -3,6 +3,7 @@ import { copyFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
 import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
+import { driver } from '../support/driver.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const PLAN = join(ROOT, 'e2e/fixtures/plan.pdf');
@@ -15,6 +16,25 @@ test('the installed web app names a launched file that cannot be read', async ({
     Object.defineProperty(window, 'launchQueue', { configurable: true, value: { setConsumer: (fn: (p: unknown) => void) => fn({ files: [handle] }) } });
   });
   await page.goto('/');
+  await expect(page.locator('.error')).toHaveText(gone('A-101.pdf'));
+  await page.locator('.error').click();
+  await expect(page.locator('.error')).toHaveCount(0);
+});
+
+test('a launched file that cannot be read is named with the second of two panes in use', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'web', 'the desktop test below splits the view too');
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'launchQueue', { configurable: true, value: { setConsumer: (fn: unknown) => Object.assign(window, { __launch: fn }) } });
+  });
+  await page.goto('/');
+  const app = driver(page);
+  await app.open('plan.pdf', 'sheets.pdf');
+  await app.cmd('view.split');
+  await page.locator('.pane').nth(1).click();
+  await page.evaluate(() => {
+    const handle = { kind: 'file', name: 'A-101.pdf', getFile: () => Promise.reject(new DOMException('', 'NotFoundError')) };
+    (window as unknown as { __launch: (p: unknown) => void }).__launch({ files: [handle] });
+  });
   await expect(page.locator('.error')).toHaveText(gone('A-101.pdf'));
   await page.locator('.error').click();
   await expect(page.locator('.error')).toHaveCount(0);
@@ -48,6 +68,13 @@ test('the desktop app opens what it can and names the files it cannot, at start 
     await expect(page.getByRole('tab', { name: /^later/ })).toBeVisible();
     // Opening the readable one does not take the message away.
     await expect(banner).toHaveText(gone('S-201.pdf'));
+
+    // Side by side, working in the second document.
+    await banner.click();
+    await driver(page).cmd('view.split');
+    await page.locator('.pane').nth(1).click();
+    await second(join(profile, 'S-202.pdf'));
+    await expect(banner).toHaveText(gone('S-202.pdf'));
   } finally {
     await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
     try {
