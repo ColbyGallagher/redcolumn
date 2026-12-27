@@ -88,10 +88,10 @@ function getPgErrorInfo(err: unknown): { code?: string; constraint?: string } {
 }
 
 /** The project roles that may add documents and revisions. A viewer changes nothing. */
-const UPLOADER_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin', 'reviewer']);
+export const UPLOADER_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin', 'reviewer']);
 
 /** The project roles that control documents, who alone may issue a derived revision. */
-const DOCUMENT_CONTROL_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
+export const DOCUMENT_CONTROL_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
 
 /** The user may no longer upload, found while committing an upload. */
 class UploadForbiddenError extends Error {}

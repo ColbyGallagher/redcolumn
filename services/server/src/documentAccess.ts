@@ -218,7 +218,7 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
  * anyone's; viewers change nothing. Linking a markup to an issue, or taking it off one, counts as
  * changing the markup. Moving an issue into a closed status is for the closing list.
  */
-function policyConfig(access: ProjectAccess, statuses: readonly StatusDef[]): { project: ProjectConfig; process: ProcessConfig } {
+export function policyConfig(access: ProjectAccess, statuses: readonly StatusDef[]): { project: ProjectConfig; process: ProcessConfig } {
   const subject = { kind: 'user', id: access.userId } as const;
   const assign = (role: RoleAssignment['role']): RoleAssignment => ({
     subject,
