@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { MAX_BATCH_BYTES } from '@nb/ops';
+import { PROJECT_CREATION, type ProjectCreation } from './projectCreation.ts';
 import type { SmtpConfig } from './smtpMailer.ts';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -70,6 +71,8 @@ export interface ServerConfig {
    * certificate the system browser would refuse. Off by default.
    */
   desktopDirectAuth: boolean;
+  /** Who may create projects (`PROJECT_CREATION`). `everyone` unless the operator says otherwise. */
+  projectCreation: ProjectCreation;
   /** Root directory for local disk blob storage. */
   blobDir: string;
   /** Optional directory containing the built web app static bundle. */
@@ -269,6 +272,13 @@ function parseAiPlacementConfig(env: NodeJS.ProcessEnv): AiPlacementConfig | nul
   };
 }
 
+function parseProjectCreation(raw: string | undefined): ProjectCreation {
+  const value = raw?.trim().toLowerCase() || 'everyone';
+  const found = PROJECT_CREATION.find((known) => known === value);
+  if (!found) throw new ConfigError(`PROJECT_CREATION must be one of ${PROJECT_CREATION.join(', ')}, got "${raw}"`);
+  return found;
+}
+
 function parseAllowedOrigins(raw: string | undefined): string[] {
   if (raw === undefined || raw.trim() === '') return [];
   const entries = raw
@@ -346,6 +356,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const aiPlacement = parseAiPlacementConfig(env);
   const autoMigrate = parseBoolean('AUTO_MIGRATE', env.AUTO_MIGRATE, true);
   const desktopDirectAuth = parseBoolean('DESKTOP_DIRECT_AUTH', env.DESKTOP_DIRECT_AUTH, false);
+  const projectCreation = parseProjectCreation(env.PROJECT_CREATION);
   const blobDir = resolve(env.BLOB_DIR?.trim() || './data/blobs');
   const webDistDir = env.WEB_DIST_DIR?.trim() || null;
   const rawPublicOrigin = env.PUBLIC_ORIGIN?.trim();
@@ -382,6 +393,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     aiPlacement,
     autoMigrate,
     desktopDirectAuth,
+    projectCreation,
     blobDir,
     webDistDir,
     publicOrigin,
