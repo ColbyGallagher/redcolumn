@@ -1,4 +1,6 @@
 import { msg } from '@nb/i18n';
+import { isCadFile } from '../cad/files.ts';
+import { isImageFile } from '../documents/imagePdf.ts';
 import { bindHandle } from '../storage/diskHandles.ts';
 import type { LaunchAction } from './manifest.ts';
 import { isModelFile } from '../model3d/files.ts';
@@ -41,28 +43,32 @@ interface LaunchQueue {
 export const canHandleFiles = () => typeof window !== 'undefined' && 'launchQueue' in window;
 
 /**
- * Calls `onFiles` with the PDFs the app was launched with, now and each time another is opened
+ * Calls `onFiles` with the files the app was launched with, now and each time another is opened
  * from the file manager while it runs (the manifest asks for the open window to be reused).
- * `onUnreadable` gets one sentence for each launched file that could not be read.
+ * `onUnopened` gets one sentence for each launched file that cannot be read or opened.
  */
-export function consumeLaunchFiles(onFiles: (files: File[]) => void, onUnreadable: (sentences: string[]) => void) {
+export function consumeLaunchFiles(onFiles: (files: File[]) => void, onUnopened: (sentences: string[]) => void) {
   const queue = (window as unknown as { launchQueue?: LaunchQueue }).launchQueue;
   queue?.setConsumer(async (params) => {
     const files: File[] = [];
-    const unreadable: string[] = [];
+    const unopened: string[] = [];
     for (const handle of params.files ?? []) {
       try {
         const file = await handle.getFile();
         bindHandle(file, handle);
         files.push(file);
       } catch (err) {
-        unreadable.push(unreadableText(handle.name, err));
+        unopened.push(unreadableText(handle.name, err));
       }
     }
-    // PDFs, and IFC models for the 3D viewer.
-    const pdfs = files.filter((f) => isPdf(f) || isModelFile(f));
-    if (pdfs.length) onFiles(pdfs);
-    if (unreadable.length) onUnreadable(unreadable);
+    // What File > Open takes: PDFs, pictures and scans, DWG/DXF drawings, and IFC models.
+    const openable = files.filter((f) => {
+      const opens = isPdf(f) || isImageFile(f) || isCadFile(f) || isModelFile(f);
+      if (!opens) unopened.push(msg('{name} is not a kind of file redcolumn opens.', { name: f.name }));
+      return opens;
+    });
+    if (openable.length) onFiles(openable);
+    if (unopened.length) onUnopened(unopened);
   });
 }
 
