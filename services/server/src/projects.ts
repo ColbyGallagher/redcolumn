@@ -655,7 +655,7 @@ export async function removeProjectMember(
       .where('user_id', '=', targetUserId)
       .execute();
 
-    await clearProjectLinks(trx, projectId, targetUserId);
+    const { checkerGateIds } = await clearProjectLinks(trx, projectId, targetUserId);
 
     await appendProjectAuditEvent(trx, {
       projectId,
@@ -669,6 +669,7 @@ export async function removeProjectMember(
         displayName: targetName,
         previousRole: target.role,
         removedLaneIds: removedLanes.map((l) => l.laneId),
+        removedCheckerGateIds: checkerGateIds,
       },
       now,
     });

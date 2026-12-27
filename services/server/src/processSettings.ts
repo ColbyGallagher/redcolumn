@@ -1020,7 +1020,7 @@ function releasersOf(project: ProjectConfig, process: ProcessConfig, gate: GateC
   });
 }
 
-function checkersOf(project: ProjectConfig, process: ProcessConfig, gate: GateConfig): ProjectMember[] {
+export function checkersOf(project: ProjectConfig, process: ProcessConfig, gate: GateConfig): ProjectMember[] {
   return activeProject(project).filter((m) => {
     const lanes = memberLaneIds(m, process);
     if (!lanes.includes(gate.fromLaneId)) return false;

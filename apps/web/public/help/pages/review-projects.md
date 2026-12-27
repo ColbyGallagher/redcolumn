@@ -30,7 +30,7 @@ The Projects panel lists the projects and review sessions assigned to your accou
 
 - **Documents**: the drawings in the project. **Add PDF…** puts a new one in.
 - **Register** (comment register): every comment and markup in the project, which you can filter by document, discipline, status or tick, and export to Excel or PDF.
-- **Members**: who is on the project. Project admins invite people and set their role (**Admin**, **Reviewer** or **Viewer**). **Invite member** can send an email invitation or **Create invite link**, a single-use link to share.
+- **Members**: who is on the project. Project admins invite people and set their role (**Admin**, **Reviewer** or **Viewer**). **Invite member** can send an email invitation or **Create invite link**, a single-use link to share. Removing someone also takes them off any check they were named on; the confirmation says which checks that leaves with nobody, so name another checker in the project's process settings.
 - **Review sessions**: the sessions in the project.
 
 ## Review a document
