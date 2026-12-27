@@ -1,12 +1,13 @@
 import { msg } from '@nb/i18n';
 import type { Markup } from '@nb/markup';
 import { IndexedDbSyncPersistence, SyncDocument, WsSyncTransport, type SyncDocumentOptions, type SyncPersistence } from '@nb/sync';
-import { ServerClientError } from '../connect/client';
+import { EXPECTED_USER_HEADER, ServerClientError } from '../connect/client';
 import { desktopServerConnection, desktopSocketUrl } from '../connect/desktopServer';
+import type { ServerAddress } from '../connect/serverAddress';
 import { desktop } from '../desktop/host';
 import { holdInMemory, type StoredFile } from '../storage/fileStore';
 import { openLocal, sealLocal } from '../storage/localCrypto';
-import { getOpenInfo, getRevisionFile, serverFileId, type RevisionOpenInfo, type RevisionTarget } from './documentsApi';
+import { getOpenInfo, getRevisionFile, serverFileId, type FetchLike, type RevisionOpenInfo, type RevisionTarget } from './documentsApi';
 import type { KeptRevision } from './offlineCache';
 import { heldDocuments } from './heldDocuments';
 import { ReviewDocument } from './ReviewDocument';
@@ -74,8 +75,26 @@ function socketUrl(location: Pick<Location, 'protocol' | 'host'>): string {
   return `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`;
 }
 
+/**
+ * `fetch` on the server that `userId`'s document came from: the desktop app may have been moved to
+ * another since, which must not be asked about it. `server` is null in a browser, which has one.
+ */
+function fetchFrom(server: ServerAddress | null, userId: string): FetchLike {
+  const bridge = server ? desktop()?.servers : undefined;
+  if (!server || !bridge) return serverWorkspace.fetch;
+  const own = desktopServerConnection(server, bridge).fetchImpl;
+  return (input, init) => {
+    // While the window is still on it, asked as everything else is, which notices a session ending.
+    if (serverWorkspace.storageKey === server.storageKey) return serverWorkspace.fetch(input, init);
+    const headers = new Headers(init?.headers);
+    if (input.startsWith('/api/')) headers.set(EXPECTED_USER_HEADER, userId);
+    return own(input, { ...init, headers });
+  };
+}
+
 function createTransport(userId: string): WsSyncTransport {
   const server = serverWorkspace.remoteServer;
+  const ownFetch = fetchFrom(server, userId);
   const desktopServers = server ? desktop()?.servers : undefined;
   if (server && desktopServers) {
     return new WsSyncTransport({
@@ -83,7 +102,7 @@ function createTransport(userId: string): WsSyncTransport {
       userId,
       // Made each time, at the address a hosted server has then.
       createSocket: () => desktopServerConnection(server, desktopServers).socket(),
-      checkSessionEnded: async () => (await serverWorkspace.fetch('/auth/me', { cache: 'no-store' })).status === 401,
+      checkSessionEnded: async () => (await ownFetch('/auth/me', { cache: 'no-store' })).status === 401,
     });
   }
   return new WsSyncTransport({
@@ -113,6 +132,8 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks, c
   const names = new Map(info.members.map((m) => [m.userId, m.name]));
   names.set(info.user.id, info.user.name);
   const transport = createTransport(owner);
+  // Read with the transport's, so that both are for one server.
+  const serverFetch = fetchFrom(serverWorkspace.remoteServer, owner);
   let review: ReviewDocument | null = null;
   const key = documentKey(info);
   const options: SyncDocumentOptions = {
@@ -185,6 +206,7 @@ async function startDocument(info: RevisionOpenInfo, hooks: OpenRevisionHooks, c
     names,
   );
   review.openedFromCopySavedAt = copySavedAt;
+  review.serverFetch = serverFetch;
   if (notKept) review.report(notKept);
   const online = () => transport.retryNow();
   window.addEventListener('online', online);
