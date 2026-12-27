@@ -26809,6 +26809,10 @@ msgstr ""
 msgid "{name} could not be read. Another program may have it locked. Close it there, then open the file again."
 msgstr ""
 
+#: apps/web/src/offline/launch.ts
+msgid "{name} is not a kind of file redcolumn opens."
+msgstr ""
+
 #: apps/web/src/review/AccessChangeConfirmDialog.tsx
 msgid "Applying…"
 msgstr ""

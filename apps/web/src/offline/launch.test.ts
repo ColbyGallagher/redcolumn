@@ -55,3 +55,15 @@ test('unreadable files are named, with the reason, and the rest open', async () 
     ],
   ]);
 });
+
+test('everything File > Open takes is let through', async () => {
+  const names = ['plan.dwg', 'plan.DXF', 'scan.tif', 'scan.tiff', 'photo.png', 'model.ifc', 'A-101.pdf'];
+  // As the desktop bridge and a browser type them: a drawing has its own type or none.
+  const typed = (name: string) => ({ name, getFile: async () => new File(['x'], name, { type: /\.dwg$/i.test(name) ? 'image/vnd.dwg' : '' }) });
+  assert.deepEqual(await launch(names.map(typed)), { opened: [names], said: [] });
+});
+
+test('a file that nothing here opens is named, not dropped', async () => {
+  const notes = { name: 'notes.txt', getFile: async () => new File(['x'], 'notes.txt', { type: 'text/plain' }) };
+  assert.deepEqual(await launch([notes]), { opened: [], said: [['notes.txt is not a kind of file redcolumn opens.']] });
+});
