@@ -16,7 +16,8 @@ export type UserNotificationKind =
   | 'item_released'
   | 'checker_edited'
   | 'checker_deleted'
-  | 'lane_join';
+  | 'lane_join'
+  | 'project_admin_assigned';
 export type ProjectRole = 'project_admin' | 'reviewer' | 'viewer';
 export type ReviewItemKind = 'markup' | 'placement' | 'issue' | 'response' | 'statusEvent';
 export type TakeoffItemKind = 'scale' | 'viewport' | 'assembly' | 'catalogItem' | 'productList' | 'takeoffTemplate';

@@ -1793,3 +1793,59 @@
   display: block;
   overflow-wrap: anywhere;
 }
+
+/* Project with no active admin (server admin rescue & member notice) */
+.server-project-rescue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 4px 6px;
+  padding-inline: 28px 8px;
+}
+
+.server-project-rescue .rc-note,
+.server-project-notice {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.server-project-notice {
+  padding-block: 2px 6px;
+  padding-inline: 28px 8px;
+}
+
+.project-card-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: none;
+}
+
+.project-card-rescue {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: 4px;
+}
+
+.project-home-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 8px;
+  padding-inline: 12px;
+  margin-block-end: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 13px;
+}

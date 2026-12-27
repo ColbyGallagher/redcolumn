@@ -2,11 +2,19 @@ import { formattingLocale, msg } from '@nb/i18n';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ServerProjectSummary } from '../connect/client';
 import '../connect/connect.css';
+import { AssignProjectAdminDialog } from './AssignProjectAdminDialog';
 import { CreateProjectForm } from './CreateProjectForm';
 import { NotificationsPopover } from './NotificationsPopover';
 import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { askForProject, describeListError, mayCreateProjects } from './serverText';
+import {
+  askForProject,
+  askForProjectAdmin,
+  canAssignProjectAdmin,
+  describeListError,
+  mayCreateProjects,
+  projectHasNoAdmin,
+} from './serverText';
 import { projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
@@ -66,6 +74,7 @@ function ProjectFacts({ summary }: { summary: ProjectSummary | null | undefined 
 export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverviewProps) {
   const { list, listing, listError, offline, refreshes } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
+  const [assigningProject, setAssigningProject] = useState<ServerProjectSummary | null>(null);
   /** The form was open when the list came to say no: whom to ask is said in its place. */
   const [refused, setRefused] = useState(false);
   if (creating && list && !mayCreateProjects(list)) {
@@ -88,6 +97,8 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
 
   const card = (project: ServerProjectSummary) => {
     const about = [project.number, project.description].filter(Boolean).join(' · ');
+    const canAssign = canAssignProjectAdmin(project);
+    const noAdmin = projectHasNoAdmin(project);
     return (
       <li key={project.id} className={project.role ? 'project-card' : 'project-card disabled'}>
         <div className="project-card-title">
@@ -101,7 +112,10 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
               {project.name}
             </button>
           </h2>
-          {project.role && <span className="connect-pill">{projectRoleLabel(project.role)}</span>}
+          <div className="project-card-pills">
+            {project.role && <span className="connect-pill">{projectRoleLabel(project.role)}</span>}
+            {noAdmin && <span className="connect-pill">{msg('No admin')}</span>}
+          </div>
         </div>
         {about && <p className="project-card-about">{about}</p>}
         {project.role ? (
@@ -109,6 +123,22 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
         ) : (
           <p className="project-card-facts">{msg('You are not a member of this project.')}</p>
         )}
+        {canAssign ? (
+          <div className="project-card-rescue">
+            <p className="project-card-facts">{msg('This project has no admin.')}</p>
+            <button
+              type="button"
+              className="btn small"
+              aria-haspopup="dialog"
+              disabled={!!offline}
+              onClick={() => setAssigningProject(project)}
+            >
+              {msg('Assign admin')}
+            </button>
+          </div>
+        ) : noAdmin && list ? (
+          <p className="project-card-facts">{askForProjectAdmin(list)}</p>
+        ) : null}
       </li>
     );
   };
@@ -163,6 +193,19 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
         <ul ref={cards} className="project-cards" aria-label={msg('All projects')} onKeyDown={onCardKey}>
           {projects.map(card)}
         </ul>
+      )}
+      {assigningProject && (
+        <AssignProjectAdminDialog
+          key={assigningProject.id}
+          client={workspace.client}
+          project={assigningProject}
+          onAssigned={() => {
+            setAssigningProject(null);
+            void workspace.refreshAll();
+          }}
+          onClose={() => setAssigningProject(null)}
+          onRefused={() => void workspace.refresh()}
+        />
       )}
     </>
   );

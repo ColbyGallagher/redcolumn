@@ -8,7 +8,8 @@ export type NotificationKind =
   | 'item_returned'
   | 'item_released'
   | 'checker_edited'
-  | 'checker_deleted';
+  | 'checker_deleted'
+  | 'project_admin_assigned';
 
 export interface NotificationMessage {
   id: string;
