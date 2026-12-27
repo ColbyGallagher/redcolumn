@@ -18,6 +18,7 @@ import {
 import type { Logger } from 'pino';
 import type { NotificationSink } from './notifications.ts';
 import type { EmailTransport } from './smtpMailer.ts';
+import { clearProjectLinks } from './projectLinks.ts';
 import { lockProject } from './projectLock.ts';
 
 export interface CreateInviteInput {
@@ -393,6 +394,7 @@ export async function acceptInvite(
     }
 
     let targetLanes: { id: string; name: string; scopeId: string }[] = [];
+    let comingBack = false;
     if (invite.project_id) {
       if (!(await creatorMayStillInvite(trx, invite.project_id, invite.created_by))) {
         return { ok: false, status: 410, code: 'invite_revoked' };
@@ -411,6 +413,7 @@ export async function acceptInvite(
         if (membership?.state === 'active') {
           return { ok: false, status: 409, code: 'already_member' };
         }
+        comingBack = membership !== undefined;
       }
       targetLanes = await targetScopeLanes(trx, invite.project_id, invite.scope_id);
       if (targetLanes.length > 1) {
@@ -477,6 +480,8 @@ export async function acceptInvite(
 
     if (invite.project_id) {
       const projectRole: ProjectRole = invite.project_role ?? 'reviewer';
+      // Somebody removed before removal cleared these still has them.
+      if (comingBack) await clearProjectLinks(trx, invite.project_id, user.id);
       await trx
         .insertInto('project_members')
         .values({
