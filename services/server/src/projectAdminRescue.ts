@@ -13,6 +13,7 @@ import {
   type NotificationRecipient,
   type RecordNotificationInput,
 } from './notificationStore.ts';
+import { clearProjectLinks } from './projectLinks.ts';
 
 export interface AssignAdminCandidate {
   id: string;
@@ -176,44 +177,9 @@ export async function assignProjectAdmin(
     const previousMember = members.find((m) => m.user_id === targetUser.id);
     const wasActiveMember = previousMember?.state === 'active';
 
-    // When a previously removed or invited account is made admin, clear any stale party,
-    // project-scoped group, and direct lane rows so they never silently regain access to an
-    // old side's private comments or notifications. An already-active member keeps theirs.
-    if (!wasActiveMember) {
-      const projectGroups = await trx
-        .selectFrom('groups')
-        .select('id')
-        .where('project_id', '=', projectId)
-        .execute();
-      if (projectGroups.length > 0) {
-        await trx
-          .deleteFrom('group_members')
-          .where('user_id', '=', targetUser.id)
-          .where(
-            'group_id',
-            'in',
-            projectGroups.map((g) => g.id),
-          )
-          .execute();
-      }
-      const projectLanes = await trx
-        .selectFrom('lanes')
-        .select('id')
-        .where('project_id', '=', projectId)
-        .execute();
-      if (projectLanes.length > 0) {
-        await trx
-          .deleteFrom('lane_members')
-          .where('subject_kind', '=', 'user')
-          .where('subject_id', '=', targetUser.id)
-          .where(
-            'lane_id',
-            'in',
-            projectLanes.map((l) => l.id),
-          )
-          .execute();
-      }
-    }
+    // An account that was not an active member (removed, invited or never on the project) starts
+    // with no firm, group or side from before. An active member keeps theirs.
+    if (!wasActiveMember) await clearProjectLinks(trx, projectId, targetUser.id);
 
     await trx
       .insertInto('project_members')
@@ -230,7 +196,6 @@ export async function assignProjectAdmin(
           role: 'project_admin',
           state: 'active',
           updated_at: now,
-          ...(wasActiveMember ? {} : { party_id: null }),
         }),
       )
       .execute();
