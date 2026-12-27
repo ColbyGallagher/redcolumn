@@ -26793,6 +26793,22 @@ msgstr ""
 msgid "The 3D view is not ready yet."
 msgstr "La vue 3D n’est pas encore prête."
 
+#: apps/web/src/offline/launch.ts
+msgid "\"{name}\" is no longer in its folder. It may have been moved, renamed or deleted, so it was not opened. Open it from where it is now with File › Open."
+msgstr ""
+
+#: apps/web/src/offline/launch.ts
+msgid "redcolumn was not allowed to read {name}. Open it with File › Open and allow access."
+msgstr ""
+
+#: apps/web/src/offline/launch.ts
+msgid "{name} could not be opened. Check that the file can still be read, then open it with File › Open."
+msgstr ""
+
+#: apps/web/src/offline/launch.ts
+msgid "{name} could not be read. Another program may have it locked. Close it there, then open the file again."
+msgstr ""
+
 #: apps/web/src/review/AccessChangeConfirmDialog.tsx
 msgid "Applying…"
 msgstr ""

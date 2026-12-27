@@ -1,3 +1,4 @@
+import { msg } from '@nb/i18n';
 import { bindHandle } from '../storage/diskHandles.ts';
 import type { LaunchAction } from './manifest.ts';
 import { isModelFile } from '../model3d/files.ts';
@@ -42,24 +43,46 @@ export const canHandleFiles = () => typeof window !== 'undefined' && 'launchQueu
 /**
  * Calls `onFiles` with the PDFs the app was launched with, now and each time another is opened
  * from the file manager while it runs (the manifest asks for the open window to be reused).
+ * `onUnreadable` gets one sentence for each launched file that could not be read.
  */
-export function consumeLaunchFiles(onFiles: (files: File[]) => void) {
+export function consumeLaunchFiles(onFiles: (files: File[]) => void, onUnreadable: (sentences: string[]) => void) {
   const queue = (window as unknown as { launchQueue?: LaunchQueue }).launchQueue;
   queue?.setConsumer(async (params) => {
     const files: File[] = [];
+    const unreadable: string[] = [];
     for (const handle of params.files ?? []) {
       try {
         const file = await handle.getFile();
         bindHandle(file, handle);
         files.push(file);
-      } catch {
-        // A file that went away before we read it.
+      } catch (err) {
+        unreadable.push(unreadableText(handle.name, err));
       }
     }
     // PDFs, and IFC models for the 3D viewer.
     const pdfs = files.filter((f) => isPdf(f) || isModelFile(f));
     if (pdfs.length) onFiles(pdfs);
+    if (unreadable.length) onUnreadable(unreadable);
   });
+}
+
+/**
+ * Why a launched file could not be read. The browser says so in the error's name; the desktop app in
+ * the words of its `paths:read` handler (apps/desktop/src/paths.ts). Never shows the error itself,
+ * which may hold the full path.
+ */
+function unreadableText(name: string, err: unknown): string {
+  const { name: kind, message } = err instanceof Error ? err : { name: '', message: '' };
+  if (kind === 'NotFoundError' || message.includes('is no longer in its folder')) {
+    return msg('"{name}" is no longer in its folder. It may have been moved, renamed or deleted, so it was not opened. Open it from where it is now with File › Open.', { name });
+  }
+  if (kind === 'NotReadableError' || message.includes('may have it locked')) {
+    return msg('{name} could not be read. Another program may have it locked. Close it there, then open the file again.', { name });
+  }
+  if (kind === 'NotAllowedError' || kind === 'SecurityError') {
+    return msg('redcolumn was not allowed to read {name}. Open it with File › Open and allow access.', { name });
+  }
+  return msg('{name} could not be opened. Check that the file can still be read, then open it with File › Open.', { name });
 }
 
 export const isPdf = (f: { name: string; type: string }) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);

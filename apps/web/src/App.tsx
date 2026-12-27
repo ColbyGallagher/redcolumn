@@ -1214,6 +1214,8 @@ export function App() {
   const [stats, setStats] = useState<ViewerStats | null>(null);
   const [statsB, setStatsB] = useState<ViewerStats | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Launched files that could not be read. Apart from `error`, which opening the next file clears.
+  const [unreadLaunches, setUnreadLaunches] = useState<string[]>([]);
   /** A passing confirmation (e.g. how many pages were labelled); clears itself. */
   const [notice, setNotice] = useState<string | null>(null);
   /** Convert Again for the PDF converted from a drawing with this id; and whether it is running. */
@@ -6501,7 +6503,11 @@ export function App() {
     if (!ctl) return;
     const launch = parseLaunch(window.location.search);
     if (launch.action) stripLaunchQuery();
-    consumeLaunchFiles((files) => void openNewFileRef.current(files, 'a'));
+    consumeLaunchFiles(
+      (files) => void openNewFileRef.current(files, 'a'),
+      // Added to what is already shown: files picked together can arrive one at a time.
+      (sentences) => setUnreadLaunches((shown) => [...shown, ...sentences.filter((s) => !shown.includes(s))]),
+    );
     if (launch.action === 'new') setBlankPdf('new');
     else if (launch.action === 'open') setLaunchOpen(true);
     else if (launch.action === 'shared') {
@@ -12895,9 +12901,10 @@ export function App() {
                     {notice}
                   </div>
                 )}
-                {error && !paneB && (
-                  <div className="error" onClick={() => setError(null)}>
-                    {error}
+                {/* `error` waits for the first pane; launched files are named whichever pane is in use. */}
+                {((error && !paneB) || unreadLaunches.length > 0) && (
+                  <div className="error" onClick={() => { if (!paneB) setError(null); setUnreadLaunches([]); }}>
+                    {[!paneB && error, ...unreadLaunches].filter(Boolean).join(' ')}
                   </div>
                 )}
                 {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}

@@ -144,6 +144,8 @@ body,
 
 .error {
   position: absolute;
+  /* Above the start screen, which fills an empty workspace. */
+  z-index: 2;
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
