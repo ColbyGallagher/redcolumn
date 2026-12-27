@@ -287,6 +287,54 @@ describe('named checkers who leave a project (Postgres 17)', { skip: !DATABASE_U
 
     // Looking changes nothing.
     assert.deepEqual(await namedOn(c.gate), [c.cy.user.id]);
+
+    // An admin on the side may check without being named, so the step would not be left with nobody.
+    await dbHandle.db.insertInto('lane_members').values({ lane_id: c.design, subject_kind: 'user', subject_id: c.ada.user.id }).execute();
+    warned = await preview(c.cy);
+    assert.deepEqual([warned.checkerSteps, warned.stepsLeftUnchecked], [[step], []]);
+  });
+
+  it('takes them off the copy of the process and its items that a project keeps in its settings', async () => {
+    const c = await checked();
+    const { db } = dbHandle;
+    const closed = await oneSidedSession(c.fixture);
+    await db.updateTable('scopes').set({ session_state: 'closed' }).where('id', '=', closed).execute();
+    const [cy, dee, eve] = [c.cy, c.dee, c.eve].map((p) => ({ kind: 'user', id: p.user.id }));
+    const item = (owner: { id: string }) => ({ owner: { userId: owner.id }, assignedCheckers: [cy, eve], history: [{ by: cy!.id }] });
+    const entry = { processConfig: { gates: [{ id: c.gate, checkers: [cy, eve] }] }, state: { meta: { 'issue:waiting': item(dee!), 'issue:own': item(cy!) } } };
+    await db
+      .updateTable('projects')
+      .set({ settings_json: JSON.stringify({ scopes: { [c.fixture.scopeId]: entry, [closed]: entry } }) })
+      .where('id', '=', c.fixture.projectId)
+      .execute();
+
+    await removeMember(c);
+
+    const row = await db.selectFrom('projects').select('settings_json').where('id', '=', c.fixture.projectId).executeTakeFirstOrThrow();
+    const scopes = (row.settings_json as { scopes: Record<string, typeof entry> }).scopes;
+    const open = scopes[c.fixture.scopeId]!;
+    assert.deepEqual(open.processConfig.gates[0]!.checkers, [eve]);
+    assert.deepEqual(open.state.meta['issue:waiting'], { ...item(dee!), assignedCheckers: [eve] });
+    assert.deepEqual(open.state.meta['issue:own'], item(cy!));
+    assert.deepEqual(scopes[closed], entry);
+  });
+
+  it('does not name them again when they are made admin of a project that has none', async () => {
+    const c = await checked();
+    const { db } = dbHandle;
+    const waiting = await raise(c.dee, c.fixture);
+    await submit(c.dee, c.fixture, waiting);
+    // Removed as removal used to leave it, and the project since left with no admin.
+    await db.updateTable('project_members').set({ state: 'removed' }).where('user_id', '=', c.cy.user.id).execute();
+    await db.updateTable('project_members').set({ role: 'reviewer' }).where('user_id', '=', c.ada.user.id).execute();
+    await db.deleteFrom('lane_members').where('subject_id', '=', c.cy.user.id).execute();
+    await db.updateTable('users').set({ role: 'admin', is_admin: true }).where('id', '=', c.ada.user.id).execute();
+
+    await ok(c.ada, 'POST', `/api/projects/${c.fixture.projectId}/assign-admin`, { userId: c.cy.user.id });
+    assert.deepEqual(await namedOn(c.gate), [c.eve.user.id]);
+    assert.equal(await draftsOpenTo(c.cy.user.id, waiting), false);
+    await saveSettings(c.cy, c.fixture, (s) => s.lanes.find((l: any) => l.id === c.design).members.push({ kind: 'user', id: c.cy.user.id }));
+    assert.deepEqual(await namedOn(c.gate), [c.eve.user.id]);
   });
 
   it('records the steps in the audit entry, and leaves closed sessions and other projects as they are', async () => {

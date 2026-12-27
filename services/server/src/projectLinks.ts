@@ -1,3 +1,4 @@
+import type { DraftAccessRef, ItemMeta, PolicyState, ProcessConfig } from '@nb/policy';
 import { CompiledQuery, type Transaction } from 'kysely';
 import type { Database } from './db.ts';
 
@@ -31,6 +32,55 @@ export const CLEAR_PROJECT_LINKS_SQL: readonly string[] = [
         AND v.version_rev = 1 AND v.author_user_id <> $2)`,
 ];
 
+type StoredScope = { processConfig?: ProcessConfig; state?: PolicyState };
+
+/**
+ * A project seeded through the review store keeps a copy of each session's process and items in its
+ * settings, which that store reads (see syncStoredProcessConfig). The person comes off the steps
+ * there too, and off other people's items that name them as a checker. History is not touched.
+ */
+async function clearStoredCheckers(trx: Transaction<Database>, projectId: string, userId: string): Promise<void> {
+  const row = await trx.selectFrom('projects').select('settings_json').where('id', '=', projectId).executeTakeFirst();
+  const stored = row?.settings_json as { scopes?: Record<string, StoredScope> } | null | undefined;
+  if (!stored?.scopes) return;
+  const closed = await trx.selectFrom('scopes').select('id').where('project_id', '=', projectId).where('session_state', '=', 'closed').execute();
+  const closedIds = new Set(closed.map((scope) => scope.id));
+
+  let changed = false;
+  const without = (refs: readonly DraftAccessRef[]) => {
+    const kept = refs.filter((ref) => ref.kind !== 'user' || ref.id !== userId);
+    if (kept.length === refs.length) return refs;
+    changed = true;
+    return kept;
+  };
+  const clearItem = (meta: ItemMeta): ItemMeta =>
+    meta.owner.userId === userId || meta.authorUserId === userId || !meta.assignedCheckers
+      ? meta
+      : { ...meta, assignedCheckers: without(meta.assignedCheckers) };
+  const scopes = Object.entries(stored.scopes).map(([scopeId, entry]): [string, StoredScope] => {
+    if (closedIds.has(scopeId)) return [scopeId, entry];
+    const { processConfig, state } = entry;
+    return [scopeId, {
+      ...entry,
+      ...(processConfig?.gates && {
+        processConfig: {
+          ...processConfig,
+          gates: processConfig.gates.map((gate) => (gate.checkers ? { ...gate, checkers: without(gate.checkers) } : gate)),
+        },
+      }),
+      ...(state?.meta && {
+        state: { ...state, meta: Object.fromEntries(Object.entries(state.meta).map(([key, meta]) => [key, clearItem(meta)])) },
+      }),
+    }];
+  });
+  if (!changed) return;
+  await trx
+    .updateTable('projects')
+    .set({ settings_json: JSON.stringify({ ...stored, scopes: Object.fromEntries(scopes) }) })
+    .where('id', '=', projectId)
+    .execute();
+}
+
 /**
  * Run when a person leaves a project, and again when they come back, so that coming back starts with
  * what the invitation gives. Their work and its history are not touched, nor are other projects.
@@ -46,5 +96,6 @@ export async function clearProjectLinks(
     const result = await trx.executeQuery(CompiledQuery.raw(statement, [projectId, userId]));
     if (statement === CHECKER_SQL) checkerGateIds = result.rows.map((row) => (row as { gate_id: string }).gate_id).sort();
   }
+  await clearStoredCheckers(trx, projectId, userId);
   return { checkerGateIds };
 }
