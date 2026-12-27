@@ -6505,8 +6505,8 @@ export function App() {
     if (launch.action) stripLaunchQuery();
     let launched: Promise<unknown> = Promise.resolve();
     consumeLaunchFiles(
-      // One launch after another: a drawing's or a PDF's question would cancel the one still open.
-      (files) => void (launched = launched.then(() => openNewFileRef.current(files, 'a'))),
+      // One launch after another: a drawing's or a PDF's question would cancel the one still open. One that failed holds up none.
+      (files) => void (launched = launched.catch(() => undefined).then(() => openNewFileRef.current(files, 'a'))),
       // Added to what is already shown: files picked together can arrive one at a time.
       (sentences) => setUnreadLaunches((shown) => [...shown, ...sentences.filter((s) => !shown.includes(s))]),
     );
