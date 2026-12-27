@@ -26806,7 +26806,19 @@ msgid "Confirm changes"
 msgstr ""
 
 #: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "Nothing gets past these checks until a checker is named in the process settings."
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
 msgid "Review who gains and loses access before applying this change."
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "Steps left with no checker"
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "They are a named checker on"
 msgstr ""
 
 #: apps/web/src/review/AccessChangeConfirmDialog.tsx
@@ -26815,6 +26827,10 @@ msgstr ""
 
 #: apps/web/src/review/AccessChangeConfirmDialog.tsx
 msgid "Who loses access"
+msgstr ""
+
+#: apps/web/src/review/AccessChangeConfirmDialog.tsx
+msgid "{step} ({session})"
 msgstr ""
 
 #: apps/web/src/review/AssignProjectAdminDialog.tsx
