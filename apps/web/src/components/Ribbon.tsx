@@ -1342,7 +1342,8 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   })();
 
   // The contextual tabs: Markup Format while there is anything to format; Markup Modify while markups are selected.
-  const contextual = !!(toolbar.styleType || toolbar.textType || toolbar.cloudBubble || toolbar.geometry || toolbar.selection);
+  // Smart Fill has no style of its own, but its options (what to fill as, the gap size) live on this tab.
+  const contextual = !!(toolbar.styleType || toolbar.textType || toolbar.cloudBubble || toolbar.geometry || toolbar.selection) || toolbar.state.tool === 'dynamicFill';
   const hasMarkupModify = markupModifyGroups.length > 0;
   const modelInFront = !!model3d;
   // Whether the 3D tab is the one showing: it comes forward with a model and gives way when the model goes.
