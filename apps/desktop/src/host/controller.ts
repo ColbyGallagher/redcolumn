@@ -10,6 +10,7 @@ import type { Clock } from './clock';
 import { issueCertificate, needsReissue, spkiPin } from './certificate';
 import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type HostSecrets, type InstanceLock } from './config';
 import type { ComponentErrorCode, InstallProgress } from './component';
+import { computerNameOk } from './limits';
 import { DATABASE_USER } from './pgClient';
 import { DATABASE_NAME, type StartOptions } from './postgres';
 import type { AdminRequest, AdminResult, HostTls, ServerFailureCode, ServerHandle } from './server';
@@ -168,8 +169,18 @@ const NO_RESTART = new Set<HostFailureCode>([
   'config_damaged', 'config_unknown_version', 'secrets_missing', 'secrets_damaged', 'secrets_unknown_version', 'secrets_undecryptable',
   'encryption_unavailable', 'unsupported_path', 'instance_locked', 'version_mismatch', 'pgdata_unknown', 'not_initialized',
 ]);
-/** Not even by hand, without something changing outside this app. */
-const NO_RETRY = new Set<HostFailureCode>(['instance_exists', 'config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path']);
+/**
+ * Not even by hand, without something changing outside this app. `pgdata_unknown` and
+ * `pgdata_exists` are left out: a file that could not be looked at once, or two copies of a start,
+ * can give them, and trying again then helps.
+ */
+const NO_RETRY = new Set<HostFailureCode>([
+  'instance_exists', 'config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path', 'path_too_long',
+  'config_damaged', 'secrets_missing', 'secrets_damaged', 'secrets_undecryptable', 'version_mismatch', 'not_our_database',
+  'not_initialized', 'identity_mismatch',
+  // Until there are backups, every try is refused the same way (ipc.ts, beforeMigrate).
+  'update_backup_failed',
+]);
 
 const codeOf = (err: unknown): HostFailureCode =>
   err instanceof Failure || err instanceof HostError ? err.code : (err as Error | null)?.name === 'ComponentError' ? (err as { code: ComponentErrorCode }).code : 'unexpected';
@@ -323,7 +334,7 @@ export class HostController {
     this.refuseIfClosed();
     if (this.operation) throw new HostControlError('busy');
     const text = (v: string) => v.trim().length > 0 && v.length <= 1000 && !/[\u0000-\u001f]/.test(v);
-    if (!text(input.displayName) || !text(input.name) || !input.email.includes('@') || input.password.length < 8) {
+    if (!computerNameOk(input.displayName) || !text(input.name) || !input.email.includes('@') || input.password.length < 8) {
       throw new HostControlError('invalid_input');
     }
     if (this.running || this.current.phase === 'stopped') throw new HostControlError('already_set_up');

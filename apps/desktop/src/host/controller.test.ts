@@ -271,7 +271,8 @@ describe('starting and stopping', () => {
       await controller.setUp(INPUT);
       world.failing(step, error);
       const state = await controller.start();
-      assert.deepEqual(state, { phase: 'failed', failure: { code, canRetry: true } });
+      // Trying again cannot bring back a key that will not open.
+      assert.deepEqual(state, { phase: 'failed', failure: { code, canRetry: code !== 'secrets_undecryptable' } });
       assert.equal(world.processes, 0);
       assert.equal(world.lockHeld, false);
       assert.ok(!logged.join().includes('secret text'));
@@ -280,6 +281,33 @@ describe('starting and stopping', () => {
       assert.ok(world.log.includes('install.full'));
     });
   }
+
+  for (const code of ['config_damaged', 'secrets_missing', 'secrets_damaged', 'secrets_undecryptable', 'version_mismatch', 'not_our_database', 'not_initialized', 'identity_mismatch', 'path_too_long'] as const) {
+    test(`${code} offers no Try again, which could not help`, async () => {
+      const { world, controller } = host();
+      await controller.setUp(INPUT);
+      world.failing('readSecrets', code === 'path_too_long' ? new ComponentError(code) : new HostError(code as never));
+      assert.deepEqual((await controller.start()).failure, { code, canRetry: false });
+    });
+  }
+
+  test('a database that cannot be backed up before an update offers no Try again', async () => {
+    const { world, controller } = host({
+      beforeMigrate: async () => {
+        throw new Error('no backup');
+      },
+    });
+    await controller.setUp(INPUT);
+    world.behaviours = [{ kind: 'migrations-pending', count: 1 }];
+    assert.deepEqual((await controller.start()).failure, { code: 'update_backup_failed', canRetry: false });
+  });
+
+  test('a computer name longer than 64 characters, or with something unseen in it, is refused', async () => {
+    const { controller } = host();
+    for (const displayName of ['x'.repeat(65), 'Studio\u200bPC', 'Studio\tPC']) {
+      await assert.rejects(controller.setUp({ ...INPUT, displayName }), { code: 'invalid_input' });
+    }
+  });
 
   const ends = [
     [{ kind: 'failed', code: 'port_in_use' }, 'server_port_in_use', true],
