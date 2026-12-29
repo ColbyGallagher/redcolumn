@@ -14,7 +14,7 @@ export interface SyncStatusBarProps {
   /** The one markup selected, whose history can be shown alone. */
   selectedMarkupId?: string | null;
   /** Authenticated server fetch for History requests in desktop mode. */
-  fetchImpl?: FetchLike;
+  fetchImpl: FetchLike;
   /** Exports the open server document as an annotated PDF with projected markups. */
   onExportAnnotatedPdf?: () => Promise<void> | void;
 }

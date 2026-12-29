@@ -60,7 +60,7 @@ test.describe('ribbon', () => {
     const jobs = (await app.page.evaluate(() => [...window.__nb.commands().keys()])).filter((id) => id.startsWith('batch.'));
     expect(jobs.length).toBeGreaterThan(10);
     const bulkGroupFor = (id: string) =>
-      id === 'batch.summary' || id === 'batch.print' ? 'Output' : id === 'batch.sign' ? 'Sign' : id.startsWith('batch.crop') || id.startsWith('batch.page') || id === 'batch.split' ? 'Pages' : null;
+      id === 'batch.summary' || id === 'batch.print' ? 'Output' : id === 'batch.sign' ? 'Sign' : ['batch.sequences', 'batch.script', 'batch.download'].includes(id) ? 'Automate' : id.startsWith('batch.crop') || id.startsWith('batch.page') || id === 'batch.split' ? 'Pages' : null;
     for (const id of jobs) {
       const g = bulkGroupFor(id);
       if (g) await ensureGroupOpen(app, g);

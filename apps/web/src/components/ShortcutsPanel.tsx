@@ -1,15 +1,19 @@
 import { msg } from '@nb/i18n';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { categoryName } from '../i18n/names';
 import type { Command, CommandCategory } from '../commands/appCommands';
 import { assignKey, comboOf, DEFAULT_KEYS, formatCombo, keysFor, removeKey, resetKeys } from '../commands/keys';
 import { importRevuShortcuts, revu21Preset, revuNote } from '../commands/revuKeys';
 import { updateWorkspace, useWorkspace } from '../workspace/profiles';
+import { ContextMenu, type ContextMenuState } from './ContextMenu';
 
 interface Props {
   commands: readonly Command[];
   onDownload: (name: string, text: string) => void;
-  onClose: () => void;
+  initialQuery?: string;
+  /** A key waiting for a command: clicking a command gives it that key. */
+  assignKey?: string;
+  onAssigned: (key: string) => void;
 }
 
 const CATEGORIES: CommandCategory[] = ['File', 'Edit', 'View', 'Document', 'Bulk', 'Tools', 'Window', 'Help'];
@@ -18,16 +22,24 @@ const CATEGORIES: CommandCategory[] = ['File', 'Edit', 'View', 'Document', 'Bulk
 const RESERVED = new Set(['Escape', 'Enter', 'Tab', 'Shift+Tab']);
 
 /**
- * Keyboard Shortcuts: every command with its shortcuts, which can be changed, removed or
+ * The Customize dialog's Keyboard Shortcuts page: every command with its shortcuts, which can be changed, removed or
  * reset. Changes belong to the active profile; they export and import as a file.
  */
-export function ShortcutsDialog({ commands, onDownload, onClose }: Props) {
+export function ShortcutsPanel({ commands, onDownload, initialQuery = '', assignKey: target, onAssigned }: Props) {
   const overrides = useWorkspace().shortcuts;
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   /** The command waiting for a new key press. */
   const [recording, setRecording] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  // The new key is pressed into the box that waits for it, also when a right-click menu started it.
+  useEffect(() => {
+    if (!recording) return;
+    const frame = requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.add-key.recording')?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [recording]);
   const ids = useMemo(() => commands.map((c) => c.id), [commands]);
   const labels = useMemo(() => new Map(commands.map((c) => [c.id, `${categoryName(c.category)} › ${c.label}`])), [commands]);
 
@@ -43,6 +55,26 @@ export function ShortcutsDialog({ commands, onDownload, onClose }: Props) {
     setRecording(null);
   };
 
+  const rowMenu = (e: MouseEvent, id: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        ...(target ? [{ label: msg('Put on {key}', { key: target }), onClick: () => give(id) }] : []),
+        { label: msg('Set a Shortcut…'), onClick: () => setRecording(id) },
+        ...keysFor(id, overrides).map((k) => ({ label: msg('Remove {combo}', { combo: formatCombo(k) }), onClick: () => save(removeKey(overrides, id, k)) })),
+        ...(id in overrides ? [{ label: msg('Reset'), onClick: () => save(resetKeys(overrides, id)) }] : []),
+      ],
+    });
+  };
+  const give = (id: string) => {
+    if (!target) return;
+    record(id, target);
+    onAssigned(target);
+  };
+
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = commands.filter((c) => {
     const hay = `${c.category} ${categoryName(c.category)} ${c.label} ${keysFor(c.id, overrides).join(' ')}`.toLowerCase();
@@ -51,27 +83,29 @@ export function ShortcutsDialog({ commands, onDownload, onClose }: Props) {
   const changed = Object.keys(overrides).length;
 
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <div
-        className="modal shortcuts-editor"
-        role="dialog"
-        aria-label={msg('Keyboard shortcuts')}
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
+    <div
+      ref={root}
+      className="shortcuts-editor"
+      onKeyDown={(e) => {
+        if (menu && e.key === 'Escape') {
           e.stopPropagation();
-          if (recording) {
-            e.preventDefault();
-            if (e.key === 'Escape') {
-              setRecording(null);
-              return;
-            }
-            const combo = comboOf(e);
-            if (combo) record(recording, combo);
-          } else if (e.key === 'Escape') onClose();
-        }}
-      >
-        <h3>{msg('Keyboard Shortcuts')}</h3>
-        <p className="pref-hint">{msg('Click a command\'s key box, then press the new shortcut. Changes are saved to the active profile. The defaults follow Revu 21; Import… also reads Revu\'s KeyboardShortcuts.xml.')}</p>
+          setMenu(null);
+          return;
+        }
+        if (!recording) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          setRecording(null);
+          return;
+        }
+        const combo = comboOf(e);
+        if (combo) record(recording, combo);
+      }}
+    >
+      <p className="pref-hint">
+        {target ? msg('Click a command to put it on {key}.', { key: target }) : msg('Click a command\'s key box, then press the new shortcut. Changes are saved to the active profile. The defaults follow Revu 21; Import… also reads Revu\'s KeyboardShortcuts.xml.')}
+      </p>
         <input autoFocus value={query} placeholder={msg('Search commands or keys…')} aria-label={msg('Search shortcuts')} onChange={(e) => setQuery(e.target.value)} />
         {note && <p className="pref-hint note">{note}</p>}
         <div className="shortcut-list">
@@ -85,8 +119,14 @@ export function ShortcutsDialog({ commands, onDownload, onClose }: Props) {
                   const keys = keysFor(c.id, overrides);
                   const custom = c.id in overrides;
                   return (
-                    <div key={c.id} className={`shortcut-row${custom ? ' custom' : ''}`}>
-                      <span className="name">{c.label}</span>
+                    <div key={c.id} className={`shortcut-row${custom ? ' custom' : ''}`} onContextMenu={(e) => rowMenu(e, c.id)}>
+                      {target ? (
+                        <button type="button" className="name assign" onClick={() => give(c.id)}>
+                          {c.label}
+                        </button>
+                      ) : (
+                        <span className="name">{c.label}</span>
+                      )}
                       <span className="keys">
                         {keys.map((k) => (
                           <span key={k} className="key-chip">
@@ -169,12 +209,8 @@ export function ShortcutsDialog({ commands, onDownload, onClose }: Props) {
           <button className="btn" disabled={!changed} onClick={() => confirm(msg('Put every shortcut back to its default?')) && save({})}>
             {msg('Reset All')}
           </button>
-          <span className="spacer" />
-          <button className="btn primary" onClick={onClose}>
-            {msg('Done')}
-          </button>
         </div>
-      </div>
+      {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );
 }

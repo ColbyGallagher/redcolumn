@@ -2,11 +2,19 @@ import { app, BrowserWindow, type WebContents } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PathAllowlist } from './allowlist';
+import { JoinLinkInbox } from './joinLink';
 import { linkArguments, type MarkupLink } from './links';
 import { isOfficeFile } from './office';
 import { OpenFileRouter } from './open-file';
-import { pdfArguments, staplerArguments } from './pdf-args';
+import { namesFile, pdfArguments, staplerArguments } from './pdf-args';
 import { StaplerBatcher, statStaplerFiles, type StaplerLaunchBatch } from './stapler';
+
+/**
+ * Invite links to a hosted workspace (joinLink.ts), from a cold start and while the app runs. Not a
+ * window's: they wait here, also while no window is open, until the join question takes them with
+ * `joinLinks.listen`.
+ */
+export const joinLinks = new JoinLinkInbox();
 
 export interface LaunchItem {
   /** The file's token; empty for a document moved from another window that has no file on disk. */
@@ -81,7 +89,7 @@ export class LaunchQueue {
       if (stapler.files.length) this.staplerBatcher.note(stapler.mode, stapler.files);
       return;
     }
-    for (const filePath of pdfArguments(argv)) this.note(filePath);
+    for (const filePath of pdfArguments(argv, namesFile)) this.note(filePath);
     for (const link of linkArguments(argv)) this.noteLink(link);
   }
 
@@ -136,7 +144,7 @@ export class LaunchQueue {
 /** Registers the open-file handler right away (it must exist before ready) and returns its router. */
 export function captureOpenFiles(): OpenFileRouter {
   // Word, Excel and PowerPoint files too: they are converted to PDF (office.ts) before they open.
-  const router = new OpenFileRouter((p) => pdfArguments([p]).length > 0 || (isOfficeFile(p) && fs.existsSync(p)));
+  const router = new OpenFileRouter((p) => pdfArguments([p], namesFile).length > 0 || (isOfficeFile(p) && fs.existsSync(p)));
   app.on('open-file', (event, filePath) => {
     event.preventDefault();
     router.handle(filePath);

@@ -9,7 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { defaultExecPgDump, pgToolPath } from './admin.ts';
-import { authenticateLocalUser } from './auth.ts';
+import { authenticateLocalUser, createLocalUser, createSession } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import {
   MAX_REQUEST_BYTES,
@@ -121,6 +121,8 @@ describe('host admin request validation', () => {
       [{ ...createAdmin, email: 'ada' }, 'email'],
       [{ ...createAdmin, name: '  ' }, 'name'],
       [{ ...createAdmin, password: '1234567' }, 'password'],
+      [{ ...createAdmin, setupUnfinished: 'yes' }, 'setupUnfinished'],
+      [{ ...status, setupUnfinished: true }, undefined],
       [{ ...backup, outDir: 'relative/out' }, 'outDir'],
       [{ ...backup, blobDir: `${folder('blobs')}\0` }, 'blobDir'],
       [{ ...backup, pgBinDir: '' }, 'pgBinDir'],
@@ -249,6 +251,117 @@ function containerTools(): HostAdminTools | undefined {
   };
 }
 
+describe('the account of an unfinished setup (Postgres)', { skip: !DATABASE_URL }, () => {
+  const name = `rc_host_setup_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const databaseUrl = () => {
+    const url = new URL(DATABASE_URL!);
+    url.pathname = `/${name}`;
+    url.port ||= '5432';
+    return url.toString();
+  };
+  let admin: DbHandle;
+  let handle: DbHandle;
+
+  before(async () => {
+    admin = createDb(DATABASE_URL!);
+    await admin.pool.query(`CREATE DATABASE ${name}`);
+    handle = createDb(databaseUrl());
+  });
+
+  after(async () => {
+    await handle?.close();
+    await admin.pool.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.close();
+  });
+
+  const CORRECTED = 'fictional-admin-Secret-99';
+  const setUp = (email: string, person = 'Ada Lovelace', password = ADMIN_PASSWORD) =>
+    run({ task: 'createAdmin', databaseUrl: databaseUrl(), email, name: person, password, setupUnfinished: true }, undefined, [
+      new URL(DATABASE_URL!).password,
+      CORRECTED,
+    ]);
+  const accounts = async () =>
+    (await handle.pool.query('SELECT id, email, name, password_hash, is_admin FROM users ORDER BY email')).rows;
+
+  it('makes the account, and a later try replaces its address, name and password', async () => {
+    const first = (await setUp('adda@northbridge.example')).result;
+    assert.ok(first.ok && first.task === 'createAdmin', JSON.stringify(first));
+    const second = (await setUp(' Ada@Northbridge.example ', 'Ada King', CORRECTED)).result;
+    assert.ok(second.ok && second.task === 'createAdmin', JSON.stringify(second));
+    assert.equal(second.userId, first.userId);
+    assert.equal(second.email, 'Ada@Northbridge.example');
+    assert.deepEqual((await accounts()).map((u) => [u.email, u.name, u.is_admin]), [['Ada@Northbridge.example', 'Ada King', true]]);
+    assert.equal(await authenticateLocalUser(handle.db, 'adda@northbridge.example', ADMIN_PASSWORD), null);
+    assert.equal(await authenticateLocalUser(handle.db, 'ada@northbridge.example', ADMIN_PASSWORD), null);
+    assert.equal((await authenticateLocalUser(handle.db, 'ada@northbridge.example', CORRECTED))?.id, first.userId);
+  });
+
+  const refused = async () => {
+    const before = await accounts();
+    expectFailure((await setUp('cy@northbridge.example', 'Cy')).result, 'account_in_use');
+    assert.deepEqual(await accounts(), before);
+  };
+
+  it('refuses once the account has signed in', async () => {
+    const [account] = await accounts();
+    await createSession(handle.db, account.id, 60_000);
+    await refused();
+    await handle.pool.query('UPDATE sessions SET revoked_at = NOW()');
+    await refused();
+    await handle.pool.query('DELETE FROM sessions');
+    await handle.pool.query(
+      `INSERT INTO desktop_refresh_tokens (id, family_id, user_id, token_hash, expires_at) VALUES ('t', 'f', $1, 'h', NOW())`,
+      [account.id],
+    );
+    await refused();
+    await handle.pool.query('DELETE FROM desktop_refresh_tokens');
+  });
+
+  it('refuses beside a project', async () => {
+    await handle.pool.query(`INSERT INTO workspaces (id, name) VALUES ('w', 'Northbridge')`);
+    await handle.pool.query(`INSERT INTO projects (id, workspace_id, name) VALUES ('p', 'w', 'Harbour Street Depot')`);
+    await refused();
+    await handle.pool.query('DELETE FROM workspaces');
+  });
+
+  it('refuses once the account has a failed sign-in, a lock or a second factor', async () => {
+    const [account] = await accounts();
+    for (const [change, undo] of [
+      ['UPDATE users SET failed_login_attempts = 1', 'UPDATE users SET failed_login_attempts = 0'],
+      [`UPDATE users SET locked_until = NOW() - INTERVAL '1 day'`, 'UPDATE users SET locked_until = NULL'],
+      [`INSERT INTO user_totp (user_id, secret_ciphertext) VALUES ('${account.id}', 'x')`, 'DELETE FROM user_totp'],
+    ] as const) {
+      await handle.pool.query(change);
+      await refused();
+      await handle.pool.query(undo);
+    }
+  });
+
+  it('notes when the account was changed', async () => {
+    await handle.pool.query(`UPDATE users SET updated_at = '2020-01-01'`);
+    assert.ok((await setUp('ada@northbridge.example', 'Ada', CORRECTED)).result.ok);
+    const { rows } = await handle.pool.query(`SELECT updated_at > '2021-01-01' AS changed FROM users`);
+    assert.equal(rows[0].changed, true);
+  });
+
+  it('looks before it migrates, and changes nothing in a database that is in use', async () => {
+    const { rows: [last] } = await handle.pool.query('SELECT * FROM schema_migrations ORDER BY version DESC LIMIT 1');
+    await handle.pool.query(`INSERT INTO workspaces (id, name) VALUES ('w', 'Northbridge')`);
+    await handle.pool.query(`INSERT INTO projects (id, workspace_id, name) VALUES ('p', 'w', 'Harbour Street Depot')`);
+    await handle.pool.query('DELETE FROM schema_migrations WHERE version = $1', [last.version]);
+    await refused();
+    const applied = await handle.pool.query('SELECT 1 FROM schema_migrations WHERE version = $1', [last.version]);
+    assert.equal(applied.rowCount, 0);
+    await handle.pool.query('DELETE FROM workspaces');
+    await handle.pool.query('INSERT INTO schema_migrations (version, name, checksum) VALUES ($1, $2, $3)', [last.version, last.name, last.checksum]);
+  });
+
+  it('refuses beside a second account', async () => {
+    await createLocalUser(handle.db, { email: 'ben@northbridge.example', name: 'Ben', password: ADMIN_PASSWORD });
+    await refused();
+  });
+});
+
 describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   const names = { main: `rc_host_${suffix}`, restored: `rc_host_dst_${suffix}` };
@@ -279,7 +392,7 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     run(
       {
         databaseUrl: urlFor(names.main),
-        ...(request.task === 'backup' || request.task === 'restore' ? { pgBinDir } : {}),
+        ...(['backup', 'backupInPlace', 'restore'].includes(request.task as string) ? { pgBinDir } : {}),
         ...request,
       },
       stand,
@@ -411,6 +524,46 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       } finally {
         await restored.close();
       }
+    }
+  });
+
+  it('backs up with the files listed where they are', async () => {
+    const part = join(blobDir, 'uploads', 'p1', 'unfinished.part');
+    await mkdir(dirname(part), { recursive: true });
+    await writeFile(part, 'half a sheet');
+    const outDir = join(root, 'backup in place');
+    const backup = (await call({ task: 'backupInPlace', blobDir, outDir })).result;
+    assert.ok(backup.ok && backup.task === 'backupInPlace', JSON.stringify(backup));
+    assert.equal(backup.blobCount, 1);
+    assert.deepEqual((await readdir(outDir)).sort(), ['database.dump', 'manifest.json']);
+    const manifest = JSON.parse(await readFile(join(outDir, 'manifest.json'), 'utf8'));
+    assert.deepEqual(manifest.blobs.map((blob: { path: string }) => blob.path), [storageKey]);
+    await rm(part);
+
+    for (const changed of [null, Buffer.from('not what the database lists')]) {
+      await (changed ? writeFile(join(blobDir, storageKey), changed) : rm(join(blobDir, storageKey)));
+      expectFailure((await call({ task: 'backupInPlace', blobDir, outDir: join(root, `short ${changed === null}`) })).result, 'files_missing');
+      await writeFile(join(blobDir, storageKey), sheet);
+    }
+  });
+
+  it('lists the files that are bad, in place of failing, when asked to', async () => {
+    for (const [name, changed] of [['gone', null], ['changed', Buffer.from('not what the database lists')]] as const) {
+      await (changed ? writeFile(join(blobDir, storageKey), changed) : rm(join(blobDir, storageKey)));
+      const outDir = join(root, `bad ${name}`);
+      const { result } = await call({ task: 'backupInPlace', blobDir, outDir, badFiles: 'list' });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.deepEqual(JSON.parse(await readFile(join(outDir, 'bad-files.json'), 'utf8')), [{ path: storageKey, sha256: sheetSha }]);
+      const manifest = JSON.parse(await readFile(join(outDir, 'manifest.json'), 'utf8'));
+      assert.deepEqual(manifest.blobs, [{ path: storageKey, sha256: sheetSha, sizeBytes: sheet.length }]);
+      await writeFile(join(blobDir, storageKey), sheet);
+    }
+    const outDir = join(root, 'nothing bad');
+    assert.equal((await call({ task: 'backupInPlace', blobDir, outDir, badFiles: 'list' })).result.ok, true);
+    assert.deepEqual((await readdir(outDir)).sort(), ['database.dump', 'manifest.json']);
+    // Only that one task, and only in so many words.
+    for (const request of [{ task: 'backup', badFiles: 'list' }, { task: 'backupInPlace', badFiles: 'yes' }]) {
+      expectFailure((await call({ ...request, blobDir, outDir: join(root, 'refused') })).result, 'invalid_request');
     }
   });
 

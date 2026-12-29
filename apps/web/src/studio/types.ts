@@ -1,4 +1,5 @@
 import type { MarkupStore } from '@nb/markup';
+import { csvCell } from '../csv/csv';
 import { accessFor, type Access, type AccessPolicy, type Permissions, type RecordEntry, type SessionDocument, type SessionMeta } from './protocol';
 
 /**
@@ -114,10 +115,7 @@ export function attendeeColor(name: string): string {
 
 /** The Record as CSV, for the session report. */
 export function recordToCsv(meta: SessionMeta, record: readonly RecordEntry[]): string {
-  const cell = (v: string | number) => {
-    const s = String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  const cell = (v: string | number) => csvCell(String(v));
   const docName = (id?: string) => meta.documents.find((d) => d.id === id)?.name ?? '';
   const header = ['Time', 'Author', 'Type', 'Detail', 'Document', 'Page'];
   const rows = record.map((e) => [new Date(e.at).toISOString(), e.author, e.kind, e.text, docName(e.docId), e.page != null ? e.page + 1 : ''].map(cell).join(','));

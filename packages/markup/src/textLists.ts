@@ -374,17 +374,28 @@ export function autoFormatList(text: string, caret: number): TextEdit | null {
  * text rather than under its marker. Each line's `indent` is how far in it starts; the first line
  * of an item carries its marker, and `indent` 0. `measure` gives a string's width.
  */
-export function layoutParagraphs(text: string, maxWidth: number, measure: (s: string) => number): { text: string; indent: number; last: boolean }[] {
-  const out: { text: string; indent: number; last: boolean }[] = [];
-  for (const para of text.split('\n')) {
+export function layoutParagraphs(
+  text: string,
+  maxWidth: number,
+  measure: (s: string) => number,
+  paraIndents?: readonly ({ indent?: number; firstIndent?: number } | null | undefined)[],
+): { text: string; indent: number; last: boolean; paraIndex?: number }[] {
+  const out: { text: string; indent: number; last: boolean; paraIndex?: number }[] = [];
+  const paras = text.split('\n');
+  for (let pi = 0; pi < paras.length; pi++) {
+    const para = paras[pi]!;
     const item = parseListItem(para);
     const prefix = item ? para.slice(0, item.prefixLen) : '';
+    const pIndent = paraIndents?.[pi]?.indent ?? 0;
+    const firstExtra = paraIndents?.[pi]?.firstIndent ?? 0;
+    const avail = Math.max(1, maxWidth - pIndent);
     // Measured with a trailing glyph, since widths of trailing spaces may not count.
-    const hang = item ? Math.min(measure(`${prefix}|`) - measure('|'), maxWidth / 2) : 0;
-    const wrapped = wrapParagraph(item ? item.content : para, maxWidth - hang, measure);
+    const hang = item ? Math.min(measure(`${prefix}|`) - measure('|'), avail / 2) : 0;
+    const wrapped = wrapParagraph(item ? item.content : para, Math.max(1, avail - hang - Math.max(0, firstExtra)), measure);
+    const tag = paraIndents ? { paraIndex: pi } : {};
     wrapped.forEach((line, i) => {
       const last = i === wrapped.length - 1;
-      out.push(i === 0 ? { text: prefix + line, indent: 0, last } : { text: line, indent: hang, last });
+      out.push(i === 0 ? { text: prefix + line, indent: pIndent + firstExtra, last, ...tag } : { text: line, indent: pIndent + hang, last, ...tag });
     });
   }
   return out;

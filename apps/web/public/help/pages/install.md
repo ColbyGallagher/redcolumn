@@ -25,6 +25,8 @@ The app is not signed, so macOS blocks it the first time. Open it once, then go 
 
 The button is not shown once you are using the desktop app. Other systems are not supported yet.
 
+Once it has been moved off the disk image, the Mac app also adds **Combine Files in redcolumn**, **Convert Files in redcolumn** and **Open in redcolumn** to Finder's **Quick Actions** (see [Stapler](#stapler)).
+
 ## Working offline
 
 - Every PDF you open is kept on your device and works offline.

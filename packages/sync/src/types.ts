@@ -58,6 +58,8 @@ export interface SyncStatus {
   readonly cursor: string | null;
   /** Last transport or protocol error message, if any. */
   readonly lastError: string | null;
+  /** The last save of local state on this device failed; false again once one works. */
+  readonly saveFailed: boolean;
   /** Calls `listener` whenever sync status changes. Returns the unsubscribe function. */
   subscribe(listener: () => void): () => void;
   /** Removes an entry from the rejected inbox. */

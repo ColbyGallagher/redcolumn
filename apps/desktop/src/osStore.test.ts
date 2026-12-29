@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { createHash, X509Certificate } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash, createPublicKey, verify, X509Certificate } from 'node:crypto';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import * as osStore from './osStore.ts';
@@ -429,4 +429,76 @@ test('ecdsaToDer builds minimal INTEGERs and refuses anything that is not two ha
 
 test('issuersOf ignores pool entries that are not certificates', { skip: noCerts }, () => {
   assert.deepEqual(issuersOf(der('person'), [new Uint8Array([1, 2, 3]), new Uint8Array(0)]), []);
+});
+
+/**
+ * The real Keychain path on a Mac: a temporary keychain (created here and deleted after; the login
+ * keychain is never touched or searched) holding an RSA and an EC identity, listed with `security`
+ * and signed with keychain-sign compiled from native/keychain-sign.swift.
+ */
+const helperSource = path.join(import.meta.dirname, '..', 'native', 'keychain-sign.swift');
+const keychainReady = (() => {
+  if (process.platform !== 'darwin' || !made) return false;
+  try {
+    execFileSync('xcrun', ['--find', 'swiftc'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+test('signs with RSA and EC identities in a temporary keychain', { skip: keychainReady ? false : 'needs macOS with swiftc and OpenSSL' }, async () => {
+  const helper = path.join(dir, 'keychain-sign');
+  execFileSync('xcrun', ['swiftc', '-O', '-o', helper, helperSource], { stdio: 'pipe' });
+  // The helper checks its own arguments and input: all of these stop before any keychain is searched.
+  const id = 'ab'.repeat(20);
+  const refused: [string[], number][] = [
+    [[], 32],
+    [[id.toUpperCase(), 'SHA-256'], 32],
+    [['ａ'.repeat(40), 'SHA-256'], 32],
+    [[id.slice(1), 'SHA-256'], 32],
+    [[id, 'SHA-1'], 32],
+    [[id, 'SHA-256', 'relative.keychain'], 32],
+    [[id, 'SHA-256'], 31],
+    [[id, 'SHA-256'], 33],
+    [[id, 'SHA-512'], 1_000_000],
+  ];
+  for (const [args, bytes] of refused) {
+    assert.equal(spawnSync(helper, args, { input: Buffer.alloc(bytes), timeout: 30_000 }).status, 64, `${args.join(' ')} with ${bytes} bytes`);
+  }
+
+  const keychain = path.join(dir, 'test.keychain');
+  const password = 'test-keychain';
+  execFileSync('/usr/bin/security', ['create-keychain', '-p', password, keychain]);
+  try {
+    execFileSync('/usr/bin/security', ['unlock-keychain', '-p', password, keychain]);
+    for (const name of ['person', 'ec']) {
+      // LibreSSL's PKCS#12 (3DES) is what `security import` reads on every macOS.
+      execFileSync('/usr/bin/openssl', ['pkcs12', '-export', '-inkey', `${name}.key`, '-in', `${name}.pem`, '-out', `${name}.p12`, '-passout', 'pass:pw'], { cwd: dir, stdio: 'pipe' });
+      // -A: any program may use the key without asking, so nothing waits for a person.
+      execFileSync('/usr/bin/security', ['import', path.join(dir, `${name}.p12`), '-k', keychain, '-P', 'pw', '-A'], { stdio: 'pipe' });
+    }
+    execFileSync('/usr/bin/security', ['import', path.join(dir, 'ca.pem'), '-k', keychain], { stdio: 'pipe' });
+    const store = new OsStore({ platform: 'darwin', helper, keychain });
+    const list = await store.certificates();
+    assert.deepEqual(list.map((c) => c.sha1).sort(), [sha1('person'), sha1('ec')].sort());
+    assert.deepEqual(list.find((c) => c.sha1 === sha1('person'))!.others, [der('ca')]);
+
+    const data = new TextEncoder().encode('the signed attributes of a CMS');
+    for (const [name, hash] of [
+      ['person', 'SHA-256'],
+      ['ec', 'SHA-256'],
+      ['person', 'SHA-384'],
+      ['person', 'SHA-512'],
+    ] as const) {
+      const digest = createHash(hash.replace('-', '').toLowerCase()).update(data).digest();
+      const signature = await store.sign(sha1(name), hash, digest);
+      // RSA PKCS #1 v1.5 or a DER ECDSA-Sig-Value: what a CMS SignerInfo carries, checked over the data.
+      assert.ok(verify(hash.replace('-', '').toLowerCase(), data, createPublicKey(pem(name)), signature), `${name} ${hash}`);
+    }
+    await assert.rejects(store.sign('0'.repeat(40), 'SHA-256', new Uint8Array(32)), /no longer in the Keychain/);
+  } finally {
+    execFileSync('/usr/bin/security', ['delete-keychain', keychain]);
+  }
+  assert.equal(existsSync(keychain), false);
 });

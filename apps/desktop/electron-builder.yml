@@ -39,6 +39,8 @@ files:
   # The bundled server is an extra resource on Windows (scripts/build-host.mjs). Not dist/host, which is
   # where tsc puts src/host.
   - "!dist/host-server/**"
+  # keychain-sign is an extra resource on macOS (below): a program, kept out of the asar.
+  - "!dist/keychain-sign"
 extraResources:
   - from: ../web/dist
     to: web
@@ -132,6 +134,10 @@ nsis:
 mac:
   target: dmg
   identity: '-'
+  # Signs with Digital IDs in the Keychain (src/osStore.ts, scripts/build-keychain-sign.mjs).
+  extraResources:
+    - from: dist/keychain-sign
+      to: keychain-sign
   # Hardened runtime is for notarization. With an ad-hoc signature it makes library validation
   # refuse Electron's frameworks (no Team ID), and the app fails to launch.
   hardenedRuntime: false
@@ -140,6 +146,21 @@ mac:
   # macOS shows this when asking whether redcolumn may control Excel (Sync to Excel, Quantity Link).
   extendInfo:
     NSAppleEventsUsageDescription: redcolumn writes your markups and linked values into the workbook you have open in Microsoft Excel.
+    # DWG and DXF have no system type, so the Finder Quick Actions (src/finder-actions.ts) could not
+    # name them; declaring the types here lets them show on drawings as well as PDFs and pictures.
+    UTImportedTypeDeclarations:
+      - UTTypeIdentifier: com.autodesk.dwg
+        UTTypeDescription: DWG drawing
+        UTTypeConformsTo: [public.data]
+        UTTypeTagSpecification:
+          public.filename-extension: [dwg]
+          public.mime-type: [image/vnd.dwg]
+      - UTTypeIdentifier: com.autodesk.dxf
+        UTTypeDescription: DXF drawing
+        UTTypeConformsTo: [public.data]
+        UTTypeTagSpecification:
+          public.filename-extension: [dxf]
+          public.mime-type: [image/vnd.dxf]
 dmg:
   artifactName: redcolumn-${arch}.${ext}
 # The executable name is set because the package name (@nb/desktop) would otherwise become

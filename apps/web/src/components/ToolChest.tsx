@@ -1,12 +1,25 @@
 import { msg, msgParts } from '@nb/i18n';
 import { markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { boundsOf, drawMarkup, isTextType, onImageLoad, writeBhx, writeBlx, type Dropped, type Markup, type MarkupType, type Point } from '@nb/markup';
 import { toolLabel, type Tool } from '../markup/MarkupTools';
 import { importRevuFiles, isRevuLibraryFile, REVU_LIBRARY_ACCEPT } from '../toolchest/revuLibraries';
 import { revuToolSetFile, toolSetFile } from '../toolchest/toolSets';
-import { toolComment, toolMarkupLabel } from '../toolchest/toolColumns';
+import {
+  clampToolColumnWidth,
+  isDefaultToolColumns,
+  isToolColumnVisible,
+  resetToolColumnWidth,
+  setToolColumnWidth,
+  toggleToolColumn,
+  toolComment,
+  toolDetailGridStyle,
+  toolMarkupLabel,
+  visibleToolColumns,
+  type ToolDetailColumn,
+  type ToolDetailColumns,
+} from '../toolchest/toolColumns';
 import { QUICK_TOOLS_ID, RECENT_TOOLS_ID, renameToolItem, updateWorkspace, useWorkspace, type ToolChestItem, type ToolSet } from '../workspace/profiles';
 import { QUICK_KEYS, quickEntries, quickPlace } from '../workspace/quickSlots';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
@@ -207,9 +220,79 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
   const [dragItem, setDragItem] = useState<{ setId: string; itemId: string } | null>(null);
   const [fileDrag, setFileDrag] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const chestRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const importFiles = (files: File[]) => void importRevuFiles(files).then(setMessage);
   const closeMenu = useCallback(() => setMenu(null), []);
+
+  const detailCols = ws.toolDetailColumns;
+  const visibleCols = visibleToolColumns(detailCols);
+  const gridStyle = toolDetailGridStyle(detailCols);
+  const setDetailCols = (next: ToolDetailColumns | undefined) => updateWorkspace((w) => ({ ...w, toolDetailColumns: next }));
+
+  const applyGridVars = (style: { columns: string; minWidth: number | null }) => {
+    const el = chestRef.current;
+    if (!el) return;
+    el.style.setProperty('--tool-cols', style.columns);
+    if (style.minWidth) el.style.setProperty('--tool-min-width', `${style.minWidth}px`);
+    else el.style.removeProperty('--tool-min-width');
+  };
+
+  /** Dragging a detail header's end edge resizes that column; saved to the active profile on release. */
+  const startResize = (e: ReactPointerEvent<HTMLElement>, col: ToolDetailColumn) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const target = e.currentTarget;
+    const startX = e.clientX;
+    const startW = Math.round(target.parentElement?.getBoundingClientRect().width || 80);
+    const dir = getComputedStyle(target).direction === 'rtl' ? -1 : 1;
+    target.setPointerCapture(e.pointerId);
+    let width = startW;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      const next = clampToolColumnWidth(col, startW + (ev.clientX - startX) * dir);
+      if (next === width) return;
+      width = next;
+      moved = true;
+      applyGridVars(toolDetailGridStyle(setToolColumnWidth(detailCols, col, width)));
+    };
+    const end = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', end);
+      target.removeEventListener('pointercancel', end);
+      if (width !== startW) setDetailCols(setToolColumnWidth(detailCols, col, width));
+      else if (moved) applyGridVars(gridStyle);
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', end);
+    target.addEventListener('pointercancel', end);
+  };
+
+  const columnsMenuEntries = (): MenuEntry[] => [
+    {
+      label: msg('Comment'),
+      checked: isToolColumnVisible(detailCols, 'comment'),
+      onClick: () => setDetailCols(toggleToolColumn(detailCols, 'comment')),
+    },
+    {
+      label: msg('Label'),
+      checked: isToolColumnVisible(detailCols, 'label'),
+      onClick: () => setDetailCols(toggleToolColumn(detailCols, 'label')),
+    },
+    { sep: true },
+    {
+      label: msg('Reset Column Layout'),
+      disabled: isDefaultToolColumns(detailCols),
+      onClick: () => setDetailCols(undefined),
+    },
+  ];
+
+  const headMenu = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, items: columnsMenuEntries() });
+  };
 
   const editSet = (id: string, fn: (s: ToolSet) => ToolSet | null) =>
     updateWorkspace((w) => ({ ...w, toolChests: w.toolChests.map((t) => (t.id === id ? fn(t) : t)).filter((t): t is ToolSet => !!t) }));
@@ -264,6 +347,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
       items: [
         { label: msg('Icon View'), checked: set.view !== 'detail', onClick: () => editSet(set.id, (s) => ({ ...s, view: 'icon' })) },
         { label: msg('Detail View'), checked: set.view === 'detail', onClick: () => editSet(set.id, (s) => ({ ...s, view: 'detail' })) },
+        ...(set.view === 'detail' ? [{ label: msg('Columns'), items: columnsMenuEntries() }] : []),
         { sep: true },
         { label: msg('Add Selected Markup'), disabled: !onAddSelected || isRecent, onClick: () => onAddSelected?.(set.id) },
         { label: msg('Rename…'), disabled: isRecent || isQuick, onClick: () => setNaming({ setId: set.id }) },
@@ -356,7 +440,14 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
 
   return (
     <div
+      ref={chestRef}
       className={`toolchest${fileDrag ? ' drag' : ''}`}
+      style={
+        {
+          '--tool-cols': gridStyle.columns,
+          ...(gridStyle.minWidth ? { '--tool-min-width': `${gridStyle.minWidth}px` } : {}),
+        } as CSSProperties
+      }
       onDragOver={(e) => {
         if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) {
           e.preventDefault();
@@ -468,10 +559,28 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
             {!set.collapsed && (
               <div className={`toolset-items ${set.view === 'detail' ? 'detail' : 'icons'}`}>
                 {set.view === 'detail' && set.items.length > 0 && (
-                  <div className="tool-head" aria-hidden="true">
-                    <span>{msg('Subject')}</span>
-                    <span>{msg('Comment')}</span>
-                    <span>{msg('Label')}</span>
+                  <div className="tool-head" onContextMenu={headMenu}>
+                    {visibleCols.map((col) => {
+                      const label = col === 'subject' ? msg('Subject') : col === 'comment' ? msg('Comment') : msg('Label');
+                      return (
+                        <span key={col} className="tool-col" data-col={col}>
+                          <span className="tool-col-label">{label}</span>
+                          <span
+                            className="col-resize"
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={msg('Resize the {label} column', { label })}
+                            title={msg('Drag to resize; double-click to reset')}
+                            onPointerDown={(e) => startResize(e, col)}
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              setDetailCols(resetToolColumnWidth(detailCols, col));
+                            }}
+                          />
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
                 {(set.id === QUICK_TOOLS_ID ? quickEntries(set.items) : set.items.map((item, slot) => ({ item, slot }))).map(({ item, slot }) => {
@@ -515,9 +624,11 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
                       <ToolPreview item={item} size={set.view === 'detail' ? 28 : 40} />
                       {set.view === 'detail' ? (
                         <span className="tool-text">
-                          <span className="tool-label">{item.subject || item.label}</span>
-                          <span className="tool-label">{toolComment(item)}</span>
-                          <span className="tool-label">{toolMarkupLabel(item)}</span>
+                          {visibleCols.map((col) => (
+                            <span key={col} className="tool-label">
+                              {col === 'subject' ? item.subject || item.label : col === 'comment' ? toolComment(item) : toolMarkupLabel(item)}
+                            </span>
+                          ))}
                         </span>
                       ) : (
                         <span className="tool-caption">{item.label}</span>

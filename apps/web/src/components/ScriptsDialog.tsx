@@ -11,11 +11,13 @@ interface Props {
   readOnly: boolean;
   /** Applies the changes as one undo step. */
   onApply: (changes: readonly ScriptChange[]) => void;
+  /** Runs the script on many files (Bulk › Run Script). */
+  onRunOnFiles?: (script: SavedScript) => void;
   onClose: () => void;
 }
 
 /** Scripts to start from; copied into the editor, not saved until the user saves them. */
-const EXAMPLES: { name: string; source: string }[] = [
+export const EXAMPLES: { name: string; source: string }[] = [
   {
     name: 'Set a status on matching comments',
     source: `# Every markup whose comment mentions "lintel" is accepted.
@@ -49,7 +51,7 @@ set layer "Clouds"
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `s${Date.now()}`);
 
 /** Tools › Scripts: short rules that find markups and change them. Nothing changes until a preview is applied. */
-export function ScriptsDialog({ markups, ctx, readOnly, onApply, onClose }: Props) {
+export function ScriptsDialog({ markups, ctx, readOnly, onApply, onRunOnFiles, onClose }: Props) {
   const saved = useWorkspace().scripts ?? [];
   const [editing, setEditing] = useState<SavedScript>(() => saved[0] ?? { id: newId(), name: msg('New script'), source: EXAMPLES[0]!.source });
   const [result, setResult] = useState<{ run: ScriptRun | null; errors: ScriptError[]; source: string } | null>(null);
@@ -216,6 +218,11 @@ export function ScriptsDialog({ markups, ctx, readOnly, onApply, onClose }: Prop
             </button>
           )}
           <span className="grow" />
+          {onRunOnFiles && (
+            <button type="button" className="btn small" disabled={!editing.source.trim()} onClick={() => onRunOnFiles(editing)}>
+              {msg('Run on Files…')}
+            </button>
+          )}
           <button type="button" className="btn small" onClick={preview} title={msg('Ctrl+Enter')}>
             {msg('Preview')}
           </button>

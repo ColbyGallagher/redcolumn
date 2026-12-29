@@ -44,17 +44,6 @@ function opFingerprint(op: Operation): string {
   });
 }
 
-function formatCursor(seq: number): string {
-  return `seq:${seq}`;
-}
-
-function parseCursor(cursor: string | null): number | null {
-  if (!cursor) return null;
-  const match = /^seq:(\d+)$/.exec(cursor);
-  if (!match) return null;
-  return Number(match[1]);
-}
-
 /**
  * Permission check run on each operation of a unit, with the rules in force when the server applies
  * it. `state` is the committed state before the unit; `unit` is the whole single op or batch, so a
@@ -72,6 +61,14 @@ interface StoredOpResult {
   userId: string;
   fingerprint: string;
   message: Extract<ServerMessage, { type: 'ack' | 'reject' }>;
+}
+
+/** What a {@link FakeSyncServer} held at one moment (see {@link FakeSyncServer.backup}). */
+export interface FakeServerBackup {
+  state: OpsState;
+  seq: number;
+  log: readonly ServerEvent[];
+  opResults: ReadonlyMap<string, StoredOpResult>;
 }
 
 export interface FakeSyncServerOptions {
@@ -110,6 +107,8 @@ export class FakeSyncServer {
   private readonly echoToSender: boolean;
   private readonly onCommit?: (event: ServerEvent) => void;
   private tick = 1_000_000;
+  /** How many times the server has been put back: each gives it a new cursor key. */
+  private restores = 0;
 
   constructor(options: FakeSyncServerOptions = {}) {
     this._state = options.initialState ? structuredClone(options.initialState) : emptyState();
@@ -131,12 +130,43 @@ export class FakeSyncServer {
   }
 
   get cursor(): string {
-    return formatCursor(this._seq);
+    return this.formatCursor(this._seq);
   }
 
   /** Committed events still in the retained log, oldest first. */
   get history(): readonly ServerEvent[] {
     return this.log;
+  }
+
+  /** What the server holds now, to {@link restore} later. */
+  backup(): FakeServerBackup {
+    return structuredClone({ state: this._state, seq: this._seq, log: this.log, opResults: this.opResults });
+  }
+
+  /**
+   * Puts the server back to a backup and starts it again, as restoring a real one does: every
+   * connection drops, what was accepted since is forgotten, sequence numbers and record versions
+   * are given out again, and no cursor sealed before is read.
+   */
+  restore(backup: FakeServerBackup): void {
+    for (const client of [...this.clients]) client._forceDisconnect();
+    const copy = structuredClone(backup);
+    this._state = copy.state;
+    this._seq = copy.seq;
+    this.log.splice(0, this.log.length, ...copy.log);
+    this.opResults.clear();
+    for (const [id, result] of copy.opResults) this.opResults.set(id, result);
+    this.restores += 1;
+  }
+
+  private formatCursor(seq: number): string {
+    return this.restores ? `seq:${seq}@${this.restores}` : `seq:${seq}`;
+  }
+
+  /** The position a cursor holds, or null when it was not sealed since the last restore. */
+  private parseCursor(cursor: string | null): number | null {
+    const match = cursor ? /^seq:(\d+)(?:@(\d+))?$/.exec(cursor) : null;
+    return match && Number(match[2] ?? 0) === this.restores ? Number(match[1]) : null;
   }
 
   /** Updates the authorization callback (useful for testing permission changes over time). */
@@ -185,18 +215,17 @@ export class FakeSyncServer {
       return;
     }
     this.clients.add(client);
-    const afterSeq = parseCursor(handshake.cursor);
+    const afterSeq = this.parseCursor(handshake.cursor);
     const earliestLogSeq = this.log[0]?.seq ?? this._seq + 1;
     if (afterSeq === null || (afterSeq < this._seq && afterSeq + 1 < earliestLogSeq)) {
-      const appliedOpIds = [...this.opResults.entries()]
-        .filter(([, v]) => v.message.type === 'ack')
-        .map(([id]) => id);
+      // As a real server does, it says which of the operations the client still holds were accepted.
+      const appliedOpIds = (handshake.pendingOpIds ?? []).filter((id) => this.opResults.get(id)?.message.type === 'ack');
       client._deliver({
         type: 'welcome',
         protocol: neg,
         snapshot: {
           state: structuredClone(this._state),
-          cursor: formatCursor(this._seq),
+          cursor: this.formatCursor(this._seq),
           appliedOpIds,
         },
       });
@@ -327,7 +356,7 @@ export class FakeSyncServer {
     // 5. Commit, assign seq, record idempotency result, ack sender, broadcast peers.
     this._state = nextState;
     this._seq += 1;
-    const cursor = formatCursor(this._seq);
+    const cursor = this.formatCursor(this._seq);
     const event: ServerEvent = {
       ops: structuredClone(validated),
       seq: this._seq,

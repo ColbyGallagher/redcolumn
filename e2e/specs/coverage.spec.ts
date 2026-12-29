@@ -5,7 +5,7 @@ import { expect, test } from '../support/app.ts';
 
 // Commands that exist in one app only (desktop() in apps/web/src/desktop/host.ts decides).
 const WEB_ONLY = new Set(['help.install']);
-const DESKTOP_ONLY = new Set<string>([]);
+const DESKTOP_ONLY = new Set<string>(['server.join']);
 
 test('every command is in coverage.ts', async ({ app }, info) => {
   await app.open('plan.pdf');

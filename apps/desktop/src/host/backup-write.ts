@@ -27,6 +27,11 @@ export interface WriteOptions {
   /** Objects a check found damaged. Each is read first, and written again only if it still is. */
   rewrite?: ReadonlySet<string>;
   /**
+   * Files, by SHA-256, whose content is not read from the source: these parts, already in the repository,
+   * hold it. The caller has just read them in full.
+   */
+  stored?: ReadonlyMap<string, readonly Part[]>;
+  /**
    * Awaited with the backup's name before its snapshot is written. The host saves it as pending, and at its
    * next start adds it to `known` if the file is there: a crash cannot then leave a backup it does not know.
    * A rejection fails the backup.
@@ -34,6 +39,8 @@ export interface WriteOptions {
   beforeSnapshot?: (name: string) => Promise<void>;
   partBytes?: number;
   snapshotMaxBytes?: number;
+  /** Told how many of the new objects are written. */
+  onProgress?: (done: number, total: number) => void;
 }
 
 export interface WriteResult {
@@ -48,8 +55,20 @@ export interface WriteResult {
 }
 
 interface PlannedPart extends Part {
-  path: string;
+  /** Every file the manifest lists with this content: the part is read from one that still has it. */
+  paths: string[];
   offset: number;
+}
+
+/** Does this with the first of the files that turns out to be what the manifest says. */
+async function fromAny<T>(paths: string[], action: (path: string) => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await action(paths[i]!);
+    } catch (err) {
+      if (i === paths.length - 1 || !(err instanceof BackupError && err.code === 'source_invalid')) throw err;
+    }
+  }
 }
 
 /** Reads what is being backed up. Anything wrong with it is one error, not a fault of the backup folder. */
@@ -73,11 +92,11 @@ async function readSource(handle: FileHandle, buffer: Buffer, position: number, 
   for (const hash of hashes) hash.update(buffer);
 }
 
-/** The objects a file is stored as. A file of one part is named from the manifest without reading it. */
+/** The objects a file is stored as, read from `path`. A file of one part is named from the manifest without reading it. */
 async function planParts(repo: BackupRepo, path: string, file: ManifestFile, partBytes: number): Promise<PlannedPart[]> {
   return withSource(repo.io, path, file.sizeBytes, async (handle) => {
     if (file.sizeBytes <= partBytes) {
-      return [{ path, offset: 0, size: file.sizeBytes, object: repo.keys.objectName(Buffer.from(file.sha256, 'hex')) }];
+      return [{ paths: [path], offset: 0, size: file.sizeBytes, object: repo.keys.objectName(Buffer.from(file.sha256, 'hex')) }];
     }
     const whole = createHash('sha256');
     const parts: PlannedPart[] = [];
@@ -88,7 +107,7 @@ async function planParts(repo: BackupRepo, path: string, file: ManifestFile, par
       for (let at = 0; at < size; at += buffer.length) {
         await readSource(handle, buffer.subarray(0, Math.min(buffer.length, size - at)), offset + at, hash, whole);
       }
-      parts.push({ path, offset, size, object: repo.keys.objectName(hash.digest()) });
+      parts.push({ paths: [path], offset, size, object: repo.keys.objectName(hash.digest()) });
     }
     if (whole.digest('hex') !== file.sha256) throw new BackupError('source_invalid');
     return parts;
@@ -124,32 +143,45 @@ async function writeObject(repo: BackupRepo, part: PlannedPart, fileSize: number
   await ensureFolder(repo.io, join(repo.dir, OBJECTS));
   const folder = objectFolder(repo, part.object);
   await ensureFolder(repo.io, folder);
-  await writeNewFile(
-    repo.io,
-    folder,
-    part.object,
-    (handle) =>
-      withSource(repo.io, part.path, fileSize, async (source) => {
-        const hash = createHash('sha256');
-        // A failure to write keeps its own code: withSource would blame the source for it.
-        await writeSealed(handle, repo.keys, 'object', part.object, part.size, (buffer, at) => readSource(source, buffer, part.offset + at, hash), signal)
-          .catch((err) => Promise.reject(toBackupError(err)));
-        if (repo.keys.objectName(hash.digest()) !== part.object) throw new BackupError('source_invalid');
-      }),
-    (path) => checkObject(repo, path, part, signal),
+  await fromAny(part.paths, (from) =>
+    writeNewFile(
+      repo.io,
+      folder,
+      part.object,
+      (handle) =>
+        withSource(repo.io, from, fileSize, async (source) => {
+          const hash = createHash('sha256');
+          // A failure to write keeps its own code: withSource would blame the source for it.
+          await writeSealed(handle, repo.keys, 'object', part.object, part.size, (buffer, at) => readSource(source, buffer, part.offset + at, hash), signal)
+            .catch((err) => Promise.reject(toBackupError(err)));
+          if (repo.keys.objectName(hash.digest()) !== part.object) throw new BackupError('source_invalid');
+        }),
+      (path) => checkObject(repo, path, part, signal),
+      repo.writer,
+    ),
   );
 }
 
 /** Each object is flushed, which one at a time is slow for many small files. */
 const WRITES_AT_ONCE = 4;
 
-async function writeObjects(repo: BackupRepo, parts: (PlannedPart & { fileSize: number })[], signal?: AbortSignal) {
+async function writeObjects(
+  repo: BackupRepo,
+  parts: (PlannedPart & { fileSize: number })[],
+  signal?: AbortSignal,
+  onProgress?: WriteOptions['onProgress'],
+) {
   let next = 0;
+  let done = 0;
+  onProgress?.(0, parts.length);
   let failure: unknown;
   const worker = async () => {
     while (next < parts.length && failure === undefined) {
       const part = parts[next++]!;
-      await writeObject(repo, part, part.fileSize, signal).catch((err) => (failure ??= err));
+      await writeObject(repo, part, part.fileSize, signal).then(
+        () => onProgress?.(++done, parts.length),
+        (err) => (failure ??= err),
+      );
     }
   };
   // All have ended before this returns or throws: none goes on writing after the lock is given up.
@@ -185,13 +217,27 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     const parts: Record<string, Part[]> = {};
     const wanted = new Map<string, PlannedPart & { fileSize: number }>();
     const files = manifestFiles(manifest);
+    const held: Part[] = [];
+    // The same content can be listed more than once, and one of those files may have gone bad.
+    const listed = new Map<string, { file: ManifestFile; paths: string[] }>();
     for (const file of files) {
       const path = file.path.startsWith(`${BLOBS}/`)
         ? join(blobsDir, ...file.path.split('/').slice(1))
         : join(source, file.path);
-      const planned = await planParts(repo, path, file, partBytes);
+      const same = listed.get(file.sha256);
+      if (same) same.paths.push(path);
+      else listed.set(file.sha256, { file, paths: [path] });
+    }
+    for (const { file, paths } of listed.values()) {
+      const kept = options.stored?.get(file.sha256);
+      if (kept) {
+        parts[file.sha256] = [...kept];
+        held.push(...kept);
+        continue;
+      }
+      const planned = await fromAny(paths, (path) => planParts(repo, path, file, partBytes));
       parts[file.sha256] = planned.map(({ object, size }) => ({ object, size }));
-      for (const part of planned) wanted.set(part.object, { ...part, fileSize: file.sizeBytes });
+      for (const part of planned) wanted.set(part.object, { ...part, paths, fileSize: file.sizeBytes });
       if (signal?.aborted) throw new BackupError('cancelled');
     }
 
@@ -209,7 +255,8 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     for (const object of rewrite ?? []) {
       if (wanted.has(object)) continue;
       const there = await lstatOrNull(repo.io, join(objectFolder(repo, object), object));
-      if (!there || (await isGood(repo, { object, size: PART_BYTES }, signal))) cleared.push(object);
+      // One that has gone may still be needed by an earlier backup, which the host finds out.
+      if (there && (await isGood(repo, { object, size: PART_BYTES }, signal))) cleared.push(object);
     }
 
     const now = options.now?.() ?? new Date();
@@ -220,7 +267,7 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
     const bytesWritten = missing.reduce((sum, part) => sum + sealedSize(part.size), sealedSize(content.length));
     await checkSpace(repo, bytesWritten);
 
-    await writeObjects(repo, missing, signal);
+    await writeObjects(repo, missing, signal, options.onProgress);
 
     const name = `${stamp(now)}-${randomBytes(8).toString('hex')}`;
     const folder = join(repo.dir, SNAPSHOTS);
@@ -238,10 +285,11 @@ export function writeBackup(repo: BackupRepo, options: WriteOptions): Promise<Wr
         // Every chunk must authenticate, which only what was sealed here does.
         for await (const _ of readSealed(repo.io, repo.keys, 'snapshot', name, path, content.length));
       },
+      repo.writer,
     );
     // Another writer, or someone tidying the drive, may have taken an object away meanwhile.
     try {
-      for (const part of wanted.values()) {
+      for (const part of [...wanted.values(), ...held]) {
         if (!(await alreadyStored(repo, part))) throw new BackupError('missing');
       }
     } catch (err) {

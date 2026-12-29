@@ -6,7 +6,7 @@ import { describe, mock, test } from 'node:test';
 import { fakeServer, PASSWORD, type Behaviour } from '../../test/fakeDatabase';
 import { makeTempDir, removeTempDir } from '../safe';
 import { acquireInstanceLock, hostPaths, loadOrCreateSecrets, readHostConfig, writeHostConfig, type HostPaths, type SecretCipher } from './config';
-import { childEnv, choosePort, Postgres, readDatabasePort, rotateLog, type PostgresOptions } from './postgres';
+import { childEnv, choosePort, Postgres, readDatabasePort, rotateLog, writeDatabasePort, type PostgresOptions } from './postgres';
 import type { RunResult } from './run';
 
 const exists = (file: string) => fs.stat(file).then(() => true, () => false);
@@ -1134,4 +1134,23 @@ test('logs keep five old files', async () => {
   } finally {
     removeTempDir(dir);
   }
+});
+
+describe('writeDatabasePort', () => {
+  test('changes the port line and nothing else', async () => {
+    const root = makeTempDir('redcolumn-port-');
+    try {
+      const paths = hostPaths(root);
+      await assert.rejects(writeDatabasePort(paths, 2000), { code: 'not_initialized' });
+      await fs.mkdir(path.join(paths.pgdata, 'global'), { recursive: true });
+      for (const name of ['PG_VERSION', path.join('global', 'pg_control')]) await fs.writeFile(path.join(paths.pgdata, name), '17');
+      const conf = path.join(paths.pgdata, 'redcolumn.conf');
+      await fs.writeFile(conf, "listen_addresses = '127.0.0.1'\nport = 1500\nmax_connections = 30\n");
+      await writeDatabasePort(paths, 2000);
+      assert.equal(await fs.readFile(conf, 'utf8'), "listen_addresses = '127.0.0.1'\nport = 2000\nmax_connections = 30\n");
+      assert.equal(await readDatabasePort(paths), 2000);
+    } finally {
+      removeTempDir(root);
+    }
+  });
 });
