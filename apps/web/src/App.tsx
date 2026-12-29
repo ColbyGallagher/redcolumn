@@ -8,7 +8,7 @@ import { serverAddress } from './connect/serverAddress';
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, canResizeAngle, canResizeLength, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STATUSES, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type PagePlan, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type LengthUnit, type MeasureKind, type Scale } from '@nb/measure';
@@ -108,6 +108,7 @@ import { belowStack, dockAllOn, findPanel, movePanel, resetDock, resetOrder, res
 import { quickLayout, quickPlace } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
+import { MeasureLengthEditor } from './components/MeasureLengthEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
 import { recentFiles } from './storage/recents';
 import { attachmentBlob, fileToAttachment, imageToDataUrl, pickAttachment, pickImage } from './markup/pickImage';
@@ -1778,6 +1779,7 @@ export function App() {
   // A table just drawn, waiting for its rows and columns; and the table cell being typed in.
   const [tableDraft, setTableDraft] = useState<{ pane: Pane; draft: TableDraft } | null>(null);
   const [editingCell, setEditingCell] = useState<{ id: string; row: number; col: number; text?: string } | null>(null);
+  const [editingMeasure, setEditingMeasure] = useState<{ pane: Pane; id: string; segment?: number } | null>(null);
   /** Symbol Search: the symbol box the user drew, and in which pane. */
   const [visualSearchBox, setVisualSearchBox] = useState<{ pane: Pane; pageIndex: number; rect: { x: number; y: number; w: number; h: number } } | null>(null);
   const followHyperlinkRef = useRef<(m: Markup) => void>(() => {});
@@ -1785,6 +1787,7 @@ export function App() {
   const editTextRef = useRef<(pageIndex: number, at: [number, number]) => void>(() => {});
   const formFieldRef = useRef<(pane: Pane, w: FormWidgetHit) => void>(() => {});
   const editLabelRef = useRef<(pane: Pane, id: string) => void>(() => {});
+  const editMeasureRef = useRef<(pane: Pane, id: string, segment?: number) => void>(() => {});
   /** The last Snapshot taken: its picture's pixel size and the image markup it pastes as. */
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
   const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
@@ -2060,6 +2063,7 @@ export function App() {
       requestAttachment: pickAttachment,
       onOpenAttachment: openAttachment,
       onEditLabel: (id) => editLabelRef.current(pane, id),
+      onEditMeasure: (id, segment) => editMeasureRef.current(pane, id, segment),
       onSnapshot: (pageIndex, rect) => snapshotRef.current(pane, pageIndex, rect),
       onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
@@ -2224,6 +2228,7 @@ export function App() {
         // Per-document state of the front document.
         indexAbort.current?.abort();
         setEditingText(null);
+        setEditingMeasure(null);
         setCalibration(null);
         history.current = [];
         setCanGoBack(false);
@@ -6894,6 +6899,13 @@ export function App() {
         store.update(id, { text });
       }
     });
+  };
+  // Double-clicking a length or angle measurement (or a polylength/perimeter segment label) edits it inline over the drawing.
+  editMeasureRef.current = (pane, id, segment) => {
+    const store = paneParts(pane).o?.store;
+    const m = store?.get(id);
+    if (!store || !m || !isMeasureKind(m.type) || !(canResizeLength(m) || canResizeAngle(m))) return;
+    setEditingMeasure({ pane, id, ...(segment !== undefined ? { segment } : {}) });
   };
   /**
    * Part of a page as a picture, with its markups unless `withMarkups` is false. `pixels(w, h)`
@@ -12480,6 +12492,26 @@ export function App() {
     </>
   );
 
+  /** The measurement length being edited in place, over its pane's page. */
+  const measureEditor = () =>
+    editingMeasure &&
+    (() => {
+      const o = editingMeasure.pane === 'b' ? openB : open;
+      const c = editingMeasure.pane === 'b' ? ctlB : ctl;
+      const m = o?.store.get(editingMeasure.id);
+      if (!o || !c || !m || !isMeasureKind(m.type) || !(canResizeLength(m) || canResizeAngle(m))) return null;
+      return (
+        <MeasureLengthEditor
+          key={`${o.file.id}:${m.id}:${editingMeasure.segment ?? 'total'}`}
+          markup={m}
+          segment={editingMeasure.segment}
+          store={o.store}
+          viewer={c.viewer}
+          onDone={() => setEditingMeasure(null)}
+        />
+      );
+    })();
+
   /** The form field being filled in, over its pane's page. */
   const fieldEditor = () =>
     formFieldEdit &&
@@ -12521,6 +12553,7 @@ export function App() {
         {ctxMenu?.host === 'document' && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
         {paneB && inlineEditors()}
         {formFieldEdit?.pane === 'b' && fieldEditor()}
+        {editingMeasure?.pane === 'b' && measureEditor()}
       </div>
     </PopOutWindow>
   );
@@ -13896,6 +13929,7 @@ export function App() {
           );
         })()}
       {!(formFieldEdit?.pane === 'b' && splitWindow) && fieldEditor()}
+      {!(editingMeasure?.pane === 'b' && splitWindow) && measureEditor()}
       {compareResults && (
         <CompareResultsPanel
           results={compareResults}

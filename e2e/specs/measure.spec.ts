@@ -116,6 +116,143 @@ test.describe('measure tools', () => {
     await expect.poll(async () => (await app.markups())[0]!.measurement).toBe(`22'-4 5/16"`);
   });
 
+  test('editing Length in Properties resizes the measurement on blur and undo restores it', async ({ app }) => {
+    await app.tool('length');
+    await app.clicks([
+      [300, 450],
+      [500, 450],
+    ]);
+    const [m] = await app.markups();
+    expect(m!.measurement).toBe(`20'-0"`);
+    await app.tool('select');
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), m!.id);
+    await app.page.getByRole('button', { name: 'Properties', exact: true }).click();
+    const lengthInput = app.page.locator('.props-panel').getByLabel('Length', { exact: true });
+    await expect(lengthInput).toHaveValue(`20'-0"`);
+    await lengthInput.fill(`35'`);
+    // Click outside the properties pane to commit on blur.
+    await app.clicks([[100, 100]]);
+    await expect.poll(async () => (await app.markups())[0]!.measurement).toBe(`35'-0"`);
+    const resized = (await app.markups())[0]!.points;
+    expect(Math.round(resized[0]![0])).toBe(300);
+    expect(Math.round(resized[1]![0])).toBe(650);
+    await app.cmd('edit.undo');
+    await expect.poll(async () => (await app.markups())[0]!.measurement).toBe(`20'-0"`);
+  });
+
+  test('double-clicking a length measurement edits its length in place', async ({ app }) => {
+    await app.tool('length');
+    await app.clicks([
+      [300, 450],
+      [500, 450],
+    ]);
+    const [m] = await app.markups();
+    expect(m!.measurement).toBe(`20'-0"`);
+    await app.tool('select');
+    const at = await app.at([400, 450]);
+    await app.page.mouse.dblclick(at.x, at.y);
+    const input = app.page.locator('input.measure-length-editor');
+    await expect(input).toBeVisible();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(`20'-0"`);
+    // Invalid input on Enter keeps the editor open and marks it invalid.
+    await input.fill('not a length');
+    await input.press('Enter');
+    await expect(input).toBeVisible();
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    // Valid length commits in place and resizes from the start point.
+    await input.fill(`12'-6"`);
+    await input.press('Enter');
+    await expect(input).toBeHidden();
+    await expect.poll(async () => (await app.markups())[0]!.measurement).toBe(`12'-6"`);
+    const resized = (await app.markups())[0]!.points;
+    expect(Math.round(resized[0]![0])).toBe(300);
+    expect(Math.round(resized[1]![0])).toBe(425);
+    // Escape cancels without changing the measurement.
+    const at2 = await app.at([360, 450]);
+    await app.page.mouse.dblclick(at2.x, at2.y);
+    await expect(input).toBeVisible();
+    await input.fill(`99'`);
+    await input.press('Escape');
+    await expect(input).toBeHidden();
+    expect((await app.markups())[0]!.measurement).toBe(`12'-6"`);
+  });
+
+  test('double-clicking a polylength segment label edits that segment length in place', async ({ app }) => {
+    await app.tool('polylength');
+    await app.clicks([[300, 450], [500, 450], [500, 550]], 'enter');
+    expect((await app.markups())[0]!.measurement).toBe(`30'-0"`);
+    await app.tool('select');
+    // Double-click the first segment's label at (400, 450): 20'-0" -> 25'-0".
+    const seg1 = await app.at([400, 450]);
+    await app.page.mouse.dblclick(seg1.x, seg1.y);
+    const input = app.page.locator('input.measure-length-editor');
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue(`20'-0"`);
+    await input.fill(`25'`);
+    await input.press('Enter');
+    await expect(input).toBeHidden();
+    await expect.poll(async () => (await app.markups())[0]!.measurement).toBe(`35'-0"`);
+    const pts = (await app.markups())[0]!.points;
+    expect(Math.round(pts[1]![0])).toBe(550);
+    expect(Math.round(pts[2]![0])).toBe(550);
+    expect(Math.round(pts[2]![1])).toBe(550);
+  });
+
+  test('perimeter toggles Segment lengths and Total length, and edge labels edit in place', async ({ app }) => {
+    await app.tool('perimeter');
+    await app.clicks(closed, 'enter');
+    const [m] = await app.markups();
+    expect(m!.measurement).toBe(`60'-0"`);
+    await app.tool('select');
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), m!.id);
+    await app.page.getByRole('button', { name: 'Properties', exact: true }).click();
+    const props = app.page.locator('.props-panel');
+    const segToggle = props.getByText('Segment lengths', { exact: true }).locator('..').locator('input[type="checkbox"]');
+    const totalToggle = props.getByText('Total length', { exact: true }).locator('..').locator('input[type="checkbox"]');
+    await expect(segToggle).not.toBeChecked();
+    await expect(totalToggle).toBeChecked();
+    await segToggle.check();
+    await totalToggle.uncheck();
+    await expect.poll(async () => (await app.raw())[0]!.style).toMatchObject({ showSegmentLabels: true, showTotalLabel: false });
+
+    // Double-click the top edge label (room.x + room.w / 2, room.y): 20'-0" -> 25'-0" (total becomes 65'-0").
+    const topEdge = await app.at([r.x + r.w / 2, r.y]);
+    await app.page.mouse.dblclick(topEdge.x, topEdge.y);
+    const input = app.page.locator('input.measure-length-editor');
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue(`20'-0"`);
+    await input.fill(`25'`);
+    await input.press('Enter');
+    await expect(input).toBeHidden();
+    await expect.poll(async () => (await app.markups())[0]!.points[1]![0]).toBeCloseTo(r.x + r.w + 50, 0);
+  });
+
+  test('angle measurements edit both in place and from Properties', async ({ app }) => {
+    await app.tool('angle');
+    await app.clicks([[300, 450], [400, 450], [300, 350]]);
+    const [m] = await app.markups();
+    expect(m!.measurement).toBe('45.0°');
+    await app.tool('select');
+    const vertex = await app.at([400, 450]);
+    await app.page.mouse.dblclick(vertex.x, vertex.y);
+    const inlineInput = app.page.locator('input.measure-length-editor');
+    await expect(inlineInput).toBeVisible();
+    await expect(inlineInput).toHaveValue('45.0°');
+    await inlineInput.fill('90°');
+    await inlineInput.press('Enter');
+    await expect(inlineInput).toBeHidden();
+    await expect.poll(async () => (await app.markups())[0]!.measurement).toBe('90.0°');
+
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), m!.id);
+    await app.page.getByRole('button', { name: 'Properties', exact: true }).click();
+    const angleInput = app.page.locator('.props-panel').getByLabel('Angle', { exact: true });
+    await expect(angleInput).toHaveValue('90.0°');
+    await angleInput.fill('60');
+    await angleInput.press('Enter');
+    await expect.poll(async () => (await app.markups())[0]!.measurement).toBe('60.0°');
+  });
+
   test('Smart Fill measures the room around a click', async ({ app }) => {
     await app.tool('dynamicFill');
     expect((await app.command('tool.dynamicFill')).checked).toBe(true);

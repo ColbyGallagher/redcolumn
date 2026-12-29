@@ -113,7 +113,7 @@ msgstr "Une copie protégée"
 msgid "Actual Size"
 msgstr "Taille réelle"
 
-#: apps/web/src/App.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ShortcutsPanel.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "Add"
 msgstr "Ajouter"
 
@@ -1001,7 +1001,7 @@ msgstr "En-têtes et pieds de page supprimés"
 msgid "Hide"
 msgstr "Masquer"
 
-#: apps/web/src/App.tsx apps/web/src/components/CustomizeToolbarsDialog.tsx
+#: apps/web/src/App.tsx
 msgid "Hide Group"
 msgstr "Masquer le groupe"
 
@@ -1073,7 +1073,7 @@ msgstr "Il n’est plus extrait à votre nom. Extrayez-le à nouveau, puis rées
 msgid "It is no longer in the Project."
 msgstr "Il n’est plus dans le projet."
 
-#: apps/web/src/App.tsx apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "Keyboard Shortcuts"
 msgstr "Raccourcis clavier"
 
@@ -1698,6 +1698,10 @@ msgstr "Retirer des récents"
 msgid "Remove header and footer"
 msgstr "Supprimer l’en-tête et le pied de page"
 
+#: apps/web/src/App.tsx
+msgid "Remove the Command from {key}"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/components/Ribbon.tsx
 msgid "Remove {command} from the Quick Access Toolbar"
 msgstr ""
@@ -2045,6 +2049,10 @@ msgstr "Sessions"
 #: apps/web/src/App.tsx
 msgid "Set Status"
 msgstr "Définir le statut"
+
+#: apps/web/src/App.tsx
+msgid "Set a Command to {key}…"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Set as Default"
@@ -3896,7 +3904,7 @@ msgstr "Examiner les échelles des feuilles…"
 msgid "Revisions…"
 msgstr "Révisions…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/Ribbon.tsx
 msgid "Ribbon"
 msgstr "Ruban"
 
@@ -4447,7 +4455,7 @@ msgstr "Rendre le blanc transparent"
 msgid "Preview"
 msgstr "Aperçu"
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StitchPanel.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ShortcutsPanel.tsx apps/web/src/components/StitchPanel.tsx
 msgid "Reset"
 msgstr "Réinitialiser"
 
@@ -4819,7 +4827,7 @@ msgstr "Comment écrire une formule"
 msgid "Imported {count, plural, one {# assembly} other {# assemblies}}{also} from {name} (ones with the same name were replaced). Save to apply the assemblies."
 msgstr "{count, plural, one {# ouvrage importé} other {# ouvrages importés}}{also} depuis {name} (ceux du même nom ont été remplacés). Enregistrez pour appliquer les ouvrages."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/ShortcutsPanel.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolChest.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Import…"
 msgstr "Importer…"
 
@@ -4887,7 +4895,7 @@ msgstr "Formule de quantité"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Lisez {code} ainsi : longueur × hauteur (la profondeur de la mesure si elle en a une, sinon la variable Hauteur de mur) × 2 faces ÷ la surface d’une plaque."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Retirer"
 
@@ -5783,7 +5791,7 @@ msgstr "Aligner sur le tracé"
 msgid "Also grow or shrink so the second source point lands on its target"
 msgstr "Agrandir ou réduire aussi pour que le second point source atterrisse sur sa cible"
 
-#: apps/web/src/components/CadBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
+#: apps/web/src/components/CadBar.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ShapeGeometry.tsx apps/web/src/components/SketchBar.tsx
 msgid "Angle"
 msgstr "Angle"
 
@@ -7634,7 +7642,15 @@ msgid "{total} checked {total2, plural, one {result} other {results}} become a c
 msgstr "{total} {total2, plural, one {résultat coché devient} other {résultats cochés deviennent}} un comptage avec le symbole au centre de chaque correspondance."
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "<< Remove"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "A column of tools beside the page: press ` or 1 to 0 to use them"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Add >>"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
@@ -7646,18 +7662,38 @@ msgid "Add to Quick Access"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Beside the page"
+msgid "All Commands"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Choose commands from"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "Commands"
 msgstr ""
 
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Customize"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Customize Ribbon"
+msgstr ""
+
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "Customize Toolbars"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Customize the Quick Access Toolbar"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Customize the ribbon"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -7666,43 +7702,23 @@ msgid "Find a command"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Groups on this tab"
+msgid "Kept with the profile: switching profile brings its own toolbars."
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Kept with the profile: switching profile brings its own toolbars."
-msgstr ""
+msgid "Keyboard shortcuts"
+msgstr "Raccourcis clavier"
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/ToolChest.tsx
 msgid "Move Down"
 msgstr "Descendre"
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Move Left"
-msgstr ""
-
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Move Right"
-msgstr ""
-
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/ToolChest.tsx
 msgid "Move Up"
 msgstr "Monter"
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Move the group left"
-msgstr ""
-
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Move the group right"
-msgstr ""
-
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/Ribbon.tsx
 msgid "My Commands"
-msgstr ""
-
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "My Commands on this tab"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
@@ -7722,27 +7738,19 @@ msgid "Reset Ribbon"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Show Group"
+msgid "Ribbon tabs and groups"
+msgstr ""
+
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx
+msgid "Set a Keyboard Shortcut…"
 msgstr ""
 
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "Show the Quick Access Toolbar"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/ExportDialog.tsx
-msgid "Tab"
-msgstr ""
-
 #: apps/web/src/components/CustomizeToolbarsDialog.tsx
 msgid "The ribbon’s groups are arranged here while the ribbon is shown (Window › Toolbar Display)."
-msgstr ""
-
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "Type part of its name"
-msgstr ""
-
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx
-msgid "{group} (hidden)"
 msgstr ""
 
 #: apps/web/src/components/DeletePagesDialog.tsx
@@ -8548,6 +8556,10 @@ msgstr ""
 #: apps/web/src/components/ExportDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/studio/chrome.tsx
 msgid "Sort By"
 msgstr "Trier par"
+
+#: apps/web/src/components/ExportDialog.tsx
+msgid "Tab"
+msgstr ""
 
 #: apps/web/src/components/ExportDialog.tsx
 msgid "Then by"
@@ -10565,7 +10577,7 @@ msgstr "Modifier…"
 msgid "Exported {title}.blx.{value}"
 msgstr "{title}.blx exporté.{value}"
 
-#: apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/ShortcutsDialog.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/ShortcutsPanel.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Export…"
 msgstr "Exporter…"
 
@@ -11408,6 +11420,38 @@ msgstr "Le serveur MCP est désactivé sur cet ordinateur ; les clients IA ne p
 #: apps/web/src/components/McpPrefs.tsx
 msgid "While this is on, an AI client on this computer can read the open drawing, run commands, and edit markups. Deletes and document changes wait for Allow. Drawings stay on this computer, and redcolumn does not receive them."
 msgstr "Tant que cette option est activée, un client IA sur cet ordinateur peut lire le dessin ouvert, exécuter des commandes et modifier des marquages. Les suppressions et les modifications du document attendent votre autorisation. Les dessins restent sur cet ordinateur et redcolumn ne les reçoit pas."
+
+#: apps/web/src/components/MeasureLengthEditor.tsx
+msgid "Enter a positive length (e.g. 12.5, 450mm, or 25'-6\")."
+msgstr ""
+
+#: apps/web/src/components/MeasureLengthEditor.tsx
+msgid "Enter an angle between 0° and 180°."
+msgstr ""
+
+#: apps/web/src/components/MeasureLengthEditor.tsx
+msgid "Set Angle"
+msgstr ""
+
+#: apps/web/src/components/MeasureLengthEditor.tsx
+msgid "Set Length"
+msgstr ""
+
+#: apps/web/src/components/MeasureLengthEditor.tsx
+msgid "That angle cannot be set for this measurement."
+msgstr ""
+
+#: apps/web/src/components/MeasureLengthEditor.tsx
+msgid "That length cannot be set for this measurement (check its slope or elevation rise)."
+msgstr ""
+
+#: apps/web/src/components/MeasureLengthEditor.tsx
+msgid "Type a length (e.g. 12.5, 450mm, or 25'-6\"). Enter applies, Esc cancels."
+msgstr ""
+
+#: apps/web/src/components/MeasureLengthEditor.tsx
+msgid "Type an angle between 0° and 180°. Enter applies, Esc cancels."
+msgstr ""
 
 #: apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/RibbonAssembly.tsx apps/web/src/components/ToolBar.tsx
 msgid "(deleted assembly)"
@@ -15640,6 +15684,18 @@ msgstr "Tracer un contour autour de la zone de texte (son remplissage est tracé
 msgid "Edit Link…"
 msgstr ""
 
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Edit to extend or shorten this measurement; the start point stays put"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Edit to scale this measurement to the exact length from its start point"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Edit to set the exact angle (0–180°); the first ray and vertex stay put"
+msgstr ""
+
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/sheets/standardsWizard.ts apps/web/src/sheets/teachLinks.ts
 msgid "Elevations"
 msgstr "Élévations"
@@ -15840,7 +15896,7 @@ msgstr "Opacité de la ligne extérieure seule"
 msgid "Padding"
 msgstr "Marge intérieure"
 
-#: apps/web/src/components/PropertiesPanel.tsx
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Perimeter"
 msgstr "Périmètre"
 
@@ -16298,6 +16354,10 @@ msgstr ""
 
 #: apps/web/src/components/QuickToolsColumn.tsx
 msgid "Remove {name} from Quick Tools"
+msgstr ""
+
+#: apps/web/src/components/QuickToolsColumn.tsx
+msgid "{name}: press {key}"
 msgstr ""
 
 #: apps/web/src/components/QuickToolsColumn.tsx
@@ -19128,79 +19188,87 @@ msgstr "{input} Inclure une feuille Quantités"
 msgid "{label} comes from Excel: its values replace this document’s at each sync, so change them there."
 msgstr ""
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "A shortcuts file exported here, or Revu's KeyboardShortcuts.xml"
 msgstr "Un fichier de raccourcis exporté d’ici, ou le KeyboardShortcuts.xml de Revu"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Back to {value}"
 msgstr "Retour à {value}"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
+msgid "Click a command to put it on {key}."
+msgstr ""
+
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Click a command's key box, then press the new shortcut. Changes are saved to the active profile. The defaults follow Revu 21; Import… also reads Revu's KeyboardShortcuts.xml."
 msgstr "Cliquez dans la case de touche d’une commande, puis appuyez sur le nouveau raccourci. Les modifications sont enregistrées dans le profil actif. Les valeurs par défaut suivent Revu 21 ; Importer… lit aussi le KeyboardShortcuts.xml de Revu."
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Imported shortcuts from {name}."
 msgstr "Raccourcis importés depuis {name}."
 
-#: apps/web/src/components/ShortcutsDialog.tsx
-msgid "Keyboard shortcuts"
-msgstr "Raccourcis clavier"
-
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Only Revu 21's own shortcuts: keys redcolumn adds (O for Offset, Ctrl+Shift+K for Find Commands…) are removed"
 msgstr "Uniquement les raccourcis propres à Revu 21 : les touches ajoutées par redcolumn (O pour Décalage, Ctrl+Maj+K pour Rechercher des commandes…) sont supprimées"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Press keys…"
 msgstr "Appuyez sur des touches…"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Put every shortcut back to its default?"
 msgstr "Rétablir tous les raccourcis à leurs valeurs par défaut ?"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
+msgid "Put on {key}"
+msgstr ""
+
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Remove {combo}"
 msgstr "Supprimer {combo}"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Replace your shortcuts with the Revu 21 preset?"
 msgstr "Remplacer vos raccourcis par le préréglage Revu 21 ?"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Reset All"
 msgstr "Tout réinitialiser"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Revu 21 Preset"
 msgstr "Préréglage Revu 21"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Revu 21 preset: every shortcut is Revu 21's, and keys Revu does not have are off. Reset All goes back to redcolumn's defaults (Revu's keys plus a few of its own)."
 msgstr "Préréglage Revu 21 : chaque raccourci est celui de Revu 21, et les touches que Revu n’a pas sont désactivées. Tout réinitialiser revient aux valeurs par défaut de redcolumn (les touches de Revu plus quelques-unes qui lui sont propres)."
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Search commands or keys…"
 msgstr "Rechercher des commandes ou des touches…"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "Search shortcuts"
 msgstr "Rechercher des raccourcis"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
+msgid "Set a Shortcut…"
+msgstr ""
+
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "no shortcut"
 msgstr "aucun raccourci"
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "{combo} is kept for finishing and cancelling, so it cannot be a shortcut."
 msgstr "{combo} est réservé pour terminer et annuler ; il ne peut donc pas être un raccourci."
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "{combo} moved from {get}."
 msgstr "{combo} déplacé depuis {get}."
 
-#: apps/web/src/components/ShortcutsDialog.tsx
+#: apps/web/src/components/ShortcutsPanel.tsx
 msgid "{name} is not a shortcuts file."
 msgstr "{name} n’est pas un fichier de raccourcis."
 
@@ -21143,6 +21211,10 @@ msgstr "Enregistrer cet objet, ce libellé, ce calque et ce style dans l’outil
 #: apps/web/src/components/ToolBar.tsx
 msgid "Save to Tool Chest"
 msgstr "Enregistrer dans le coffre à outils"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Show each edge's length on the edge"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Show each segment's length as well as the total (turn off where short segments crowd their labels)"

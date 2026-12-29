@@ -1385,6 +1385,22 @@ select[size] {
   cursor: text;
 }
 
+.measure-length-editor {
+  padding: 2px 5px;
+  text-align: center;
+  border-style: solid;
+  border-radius: 2px;
+  transform: translate(-50%, -50%);
+  transform-origin: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.measure-length-editor.invalid {
+  border-color: #c0392b;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
 /* List buttons over the text editor. Their mousedown is cancelled so the editor keeps focus (it commits on blur). */
 .text-editor-bar {
   position: fixed;

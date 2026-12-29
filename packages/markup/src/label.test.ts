@@ -7,7 +7,7 @@ import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { DEFAULT_STYLES, type Markup, type Point } from './model.ts';
 import { readPdfExtras } from './pdfExtras.ts';
-import { drawnLabels, labelHit, labelMoveKnob, measurementLabel, segmentLabels, totalShown } from './render.ts';
+import { drawnLabels, labelHit, labelMoveKnob, measurementLabel, segmentLabelHit, segmentLabels, totalShown } from './render.ts';
 import { flip, scaledAbout } from './arrange.ts';
 import { reversedMarkup, rotationAbout, transformMarkup } from './cad.ts';
 
@@ -275,4 +275,26 @@ test('an area with its total turned off draws only its side lengths, and is save
   assert.equal(dictOf('a2').lookupMaybe(PDFName.of('MeasurementTypes'), PDFNumber)?.asNumber(), 129);
   assert.equal(dictOf('a1').lookupMaybe(PDFName.of('MeasurementTypes'), PDFNumber)?.asNumber(), 128);
   assert.equal(dictOf('a1').lookupMaybe(PDFName.of('Segments'), PDFBool)?.asBoolean(), true);
+});
+
+test('perimeter edge lengths are off by default, show all closed edges when enabled, and support total off + segmentLabelHit', () => {
+  const metres = { metersPerPoint: 1, unit: 'm', label: '1:1' } as never;
+  const perim = base({ id: 'p-edge', type: 'perimeter', points: [[0, 0], [200, 0], [200, 100], [0, 100]] });
+  assert.deepEqual(segmentLabels(perim, metres), []);
+  assert.equal(totalShown(perim), true);
+
+  const withEdges = { ...perim, style: { ...perim.style, showSegmentLabels: true } };
+  assert.deepEqual(segmentLabels(withEdges, metres).map((l) => l.text), ['200 m', '100 m', '200 m', '100 m']);
+  assert.equal(drawnLabels(withEdges, metres).length, 5, 'total + 4 closed edges');
+
+  const noTotal = { ...withEdges, style: { ...withEdges.style, showTotalLabel: false } };
+  assert.equal(totalShown(noTotal), false);
+  assert.deepEqual(drawnLabels(noTotal, metres).map((l) => l.text), ['200 m', '100 m', '200 m', '100 m']);
+
+  const widthOf = (s: string) => s.length * 6;
+  assert.equal(segmentLabelHit(withEdges, [100, 0], metres, 2, widthOf), 0);
+  assert.equal(segmentLabelHit(withEdges, [200, 50], metres, 2, widthOf), 1);
+  assert.equal(segmentLabelHit(withEdges, [100, 100], metres, 2, widthOf), 2);
+  assert.equal(segmentLabelHit(withEdges, [0, 50], metres, 2, widthOf), 3);
+  assert.equal(segmentLabelHit(withEdges, [100, 50], metres, 2, widthOf), -1, 'centroid is not a segment label');
 });
