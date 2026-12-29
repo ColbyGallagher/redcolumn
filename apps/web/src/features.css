@@ -3284,20 +3284,39 @@ html.list-dragging * {
 }
 
 /* Keyboard Shortcuts editor. */
-.modal.shortcuts-editor {
+.shortcuts-editor {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  width: min(640px, calc(100vw - 32px));
-  max-height: calc(100vh - 64px);
+  min-height: 0;
 }
 
-/* The search box keeps its full height with room under the intro: the dialog is a column, where the
-   dialogs' usual flex: 1 for inputs (meant for a row) squashed it to a sliver. Matches that rule's
-   specificity to win over it. */
-.modal.shortcuts-editor > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
+/* The search box keeps its full height: this is a column, where the dialogs' usual flex: 1 for
+   inputs (meant for a row) squashes it. Matches that rule's specificity to win over it. */
+.modal .shortcuts-editor > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
   flex: none;
   width: 100%;
-  margin-block-start: 10px;
+}
+
+.shortcuts-editor .actions {
+  margin-top: 0;
+}
+
+.shortcut-row button.assign {
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.quick-command > span {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 9px;
+  line-height: 1.1;
+  text-align: center;
 }
 
 .shortcut-list {

@@ -232,6 +232,8 @@
   position: absolute;
   inset: 0;
   overflow: auto;
+  /* What is in it can be sized by its height (the register's table). */
+  container-type: size;
   background: var(--bg);
   color: var(--text);
 }
@@ -248,6 +250,11 @@
   max-width: 960px;
   margin: 0 auto;
   padding: 24px;
+}
+
+/* The register is a wide table: it has the whole width. */
+.server-view-body:has(.server-register) {
+  max-width: none;
 }
 
 .server-view-header {
@@ -769,8 +776,12 @@
   cursor: pointer;
 }
 
+/* The table scrolls inside its box, both ways, so its headings can stay in view. */
 .server-register-table-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  max-height: max(240px, 100cqh - 96px);
+  /* The height of the heading row, so that nothing is scrolled to a place under it, as by Shift+Tab. */
+  scroll-padding-block-start: 32px;
   border: 1px solid var(--border);
   border-radius: 6px;
 }
@@ -794,6 +805,11 @@
   font-weight: 600;
   white-space: nowrap;
   background: var(--surface-hover);
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  /* A collapsed border does not travel with a sticky cell. */
+  box-shadow: inset 0 -1px var(--border);
 }
 
 .server-register-row {
@@ -810,8 +826,19 @@
 
 .server-register-num,
 .server-register-tick,
-.server-register-date {
+.server-register-date,
+.server-register-short,
+.server-register-status-cell .connect-pill {
   white-space: nowrap;
+}
+
+.server-register-subject {
+  min-width: 96px;
+}
+
+/* A row's actions stand side by side, so that they do not make the row tall. */
+.server-register-table .release-row-actions {
+  flex-wrap: nowrap;
 }
 
 .server-register-open {
@@ -835,12 +862,40 @@
   white-space: nowrap;
 }
 
-.server-register-comment,
+/* The comment is the widest column, and takes what is left over. */
+.server-register-comment {
+  width: 100%;
+  min-width: 320px;
+}
+
 .server-register-replies {
-  max-width: 260px;
+  min-width: 200px;
+}
+
+.server-register-text {
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.server-register-text.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.server-register-more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.server-register-more:hover {
+  text-decoration: underline;
 }
 
 .review-import-open-picker {
@@ -1737,4 +1792,60 @@
 .review-revision-summary {
   display: block;
   overflow-wrap: anywhere;
+}
+
+/* Project with no active admin (server admin rescue & member notice) */
+.server-project-rescue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 4px 6px;
+  padding-inline: 28px 8px;
+}
+
+.server-project-rescue .rc-note,
+.server-project-notice {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.server-project-notice {
+  padding-block: 2px 6px;
+  padding-inline: 28px 8px;
+}
+
+.project-card-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: none;
+}
+
+.project-card-rescue {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: 4px;
+}
+
+.project-home-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 8px;
+  padding-inline: 12px;
+  margin-block-end: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 13px;
 }

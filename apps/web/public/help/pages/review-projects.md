@@ -37,7 +37,7 @@ The Projects panel lists the projects and review sessions assigned to your accou
 
 - **Documents**: the drawings in the project. **Add PDF…** puts a new one in.
 - **Register** (comment register): every comment and markup in the project, which you can filter by document, discipline, status or tick, and export to Excel or PDF.
-- **Members**: who is on the project. Project admins invite people and set their role (**Admin**, **Reviewer** or **Viewer**; see the table below). **Invite member** can send an email invitation or **Create invite link**, a single-use link to share.
+- **Members**: who is on the project. Project admins invite people and set their role (**Admin**, **Reviewer** or **Viewer**; see the table below). **Invite member** can send an email invitation or **Create invite link**, a single-use link to share. Removing someone also takes them off any check they were named on; the confirmation says which checks that leaves with nobody, so name another checker in the project's process settings.
 - **Review sessions**: the sessions in the project.
 
 ## What each role may do
@@ -74,6 +74,8 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 
 A **server admin** looks after the server itself, and is not a project role. Server admins are made with the server's `create-admin` command or by the hosting setup. A server admin is listed every project that is not archived. On a project they are not on, a server admin cannot add documents or revisions, issue edited revisions or confirm sheet matches, and must be added to it to open its documents, register or members.
 
+If a project has no active Admin — for example, because its only Admin left or their account was deactivated — a server admin sees this in the **Projects** panel and can click **Assign admin** to choose an active account on the server (including themselves, an existing member, or someone not yet on the project) to become its Admin. Everyone active on the project is notified, and the change is recorded in the project's history. On a single-team project, someone not yet on the project is added to its team; on a project with more than one side, they are not put on any side automatically and still have to be added to a side in **Process** to see documents and comments. Assigning an admin gives a server admin no other access to the project, and as soon as the project has an active Admin, **Assign admin** is no longer available. Members of a project with no Admin are told whom to ask.
+
 Whoever runs the server chooses who may create projects: everyone with an account (the usual choice), or only server admins (`PROJECT_CREATION=admins`). Where only server admins may, others are not offered **New project**, and ask a project's admin to invite them, or a server admin to create the project. A project's admins manage its members either way.
 
 ## Review a document
@@ -85,6 +87,16 @@ Open a document from the list. Markups you draw are shared at once. Along the to
 - A message tells you when someone else is **also viewing this document**.
 
 To bring an existing PDF and its markups into a project, use **Import PDF with markups…**.
+
+## Edit a revision and issue it as a new one
+
+Sometimes a drawing needs a change before it goes out again: a page turned, something redacted or comments flattened into it. Project admins (and server admins) can do this without leaving redcolumn.
+
+1. In the project's **Documents**, choose **Edit as new revision…** beside a revision. redcolumn opens a copy of that revision as a draft. The revision itself is not changed.
+2. Change the draft. It is only on your device until you issue it.
+3. Choose **Issue as a new revision…**, give it a revision label and say what changed, then **Issue revision**.
+
+The new revision shows which revision it was made from and by whom. Markups you added to the draft are not part of the file unless you flatten them first, and a redaction must be applied before you can issue. A digitally signed drawing can only be issued unchanged. To throw the draft away, choose **Discard draft**.
 
 ## When the connection drops
 

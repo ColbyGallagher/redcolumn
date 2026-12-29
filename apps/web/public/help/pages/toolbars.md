@@ -12,16 +12,27 @@ A row of small buttons beside the menus — **Save**, **Undo**, **Redo** and **P
 
 ## Customize Toolbars
 
-{{Window > Customize Toolbars…}} (also the sliders button at the right of the ribbon's tabs, or right-click the ribbon) has everything in one place. It is all lists and buttons, so it works from the keyboard.
+{{Window > Customize Toolbars…}} (also the sliders button at the right of the ribbon's tabs, or right-click the ribbon) opens **Customize**, with a page each for the ribbon, the Quick Access Toolbar and [keyboard shortcuts](#shortcuts). The ribbon and Quick Access pages work alike: pick from **Choose commands from** on the left, then **Add >>** or **<< Remove**. Changes apply at once.
 
-1. **Find a command** narrows the **Commands** list; pick one in it.
-2. **Quick Access Toolbar:** **Add to Quick Access** puts the picked command at its end. Pick a command in its list to **Move Up**, **Move Down** or **Remove** it. **Reset Quick Access** goes back to Save, Undo, Redo and Print.
-3. **Ribbon:** choose a **Tab**, then pick one of its groups:
-   - **Hide Group** (or **Show Group**) takes it off the tab or puts it back;
-   - **Move Left** and **Move Right** change the order of the tab's groups.
-4. **My Commands on this tab:** **Add to My Commands** adds the picked command to a **My Commands** group at the end of the tab. Reorder or remove them with the buttons beside the list. Right-click a button in My Commands to remove it there and then.
-5. **Reset Ribbon** shows every group again, in the usual order, with no added commands.
+Right-click a command in the list to add it to the Quick Access Toolbar or My Commands, or to set its keyboard shortcut.
 
-The ribbon part is there while the ribbon is shown ({{Window > Toolbar Display}}); with the simplified toolbar, choose its tools from its right-click menu instead (**Reset Toolbar to Defaults** puts them back).
+### Customize Ribbon
+
+The tree on the right has the ribbon's tabs; open one to see its groups.
+
+- Untick a tab or a group to take it off the ribbon, and tick it to put it back. The **Home** tab always stays.
+- Pick a group, then **▲** or **▼** to change its order on the tab.
+- **Add >>** puts the picked command in a **My Commands** group on the selected tab. Pick a command there to reorder or remove it, or right-click its ribbon button.
+- **Reset Ribbon** shows everything again, in the usual order, with no added commands.
+
+The tree is there while the ribbon is shown ({{Window > Toolbar Display}}); with the simplified toolbar, choose its tools from its right-click menu instead (**Reset Toolbar to Defaults** puts them back).
+
+### Quick Access Toolbar
+
+**Add >>** puts the picked command at the end of the toolbar. Pick a command on the right to move it with **▲** and **▼**, or **<< Remove** it. **Reset Quick Access** goes back to Save, Undo, Redo and Print.
+
+## Commands on the Quick Tools keys
+
+The column beside the page runs on [[`]] and [[1]] to [[0]]. Right-click a slot and choose **Set a Command to …**, then click a command: the key now runs it. A tool that was in that slot moves to a free one. Right-click again to remove the command.
 
 > **Tip:** Profiles saved before toolbars were kept with them take the ribbon groups hidden in older versions' **Customize Ribbon**.

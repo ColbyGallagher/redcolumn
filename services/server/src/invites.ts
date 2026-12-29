@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Kysely, Transaction } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import {
   createSession,
   generateSessionToken,
@@ -18,6 +18,7 @@ import {
 import type { Logger } from 'pino';
 import type { NotificationSink } from './notifications.ts';
 import type { EmailTransport } from './smtpMailer.ts';
+import { clearProjectLinks } from './projectLinks.ts';
 import { lockProject } from './projectLock.ts';
 
 export interface CreateInviteInput {
@@ -85,6 +86,9 @@ export interface AccessibleProject {
   number: string | null;
   description: string | null;
   role: ProjectRole | null;
+  hasActiveAdmin: boolean;
+  canAssignAdmin?: boolean;
+  needsSide?: boolean;
   createdAt: string;
   /** Who to ask when the server cannot be reached. Absent for a project the person is not on. */
   admins?: Contact[];
@@ -397,6 +401,7 @@ export async function acceptInvite(
     }
 
     let targetLanes: { id: string; name: string; scopeId: string }[] = [];
+    let comingBack = false;
     if (invite.project_id) {
       if (!(await creatorMayStillInvite(trx, invite.project_id, invite.created_by))) {
         return { ok: false, status: 410, code: 'invite_revoked' };
@@ -415,6 +420,7 @@ export async function acceptInvite(
         if (membership?.state === 'active') {
           return { ok: false, status: 409, code: 'already_member' };
         }
+        comingBack = membership !== undefined;
       }
       targetLanes = await targetScopeLanes(trx, invite.project_id, invite.scope_id);
       if (targetLanes.length > 1) {
@@ -481,6 +487,8 @@ export async function acceptInvite(
 
     if (invite.project_id) {
       const projectRole: ProjectRole = invite.project_role ?? 'reviewer';
+      // Somebody removed before removal cleared these still has them.
+      if (comingBack) await clearProjectLinks(trx, invite.project_id, user.id);
       await trx
         .insertInto('project_members')
         .values({
@@ -621,25 +629,82 @@ export async function listAccessibleSessions(
         .orderBy('projects.created_at', 'desc')
         .execute();
 
-  const projects: AccessibleProject[] = projectRows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    number: row.number,
-    description: row.description,
-    role: row.role ?? null,
-    createdAt: row.created_at.toISOString(),
-  }));
-
-  if (projects.length === 0) {
+  if (projectRows.length === 0) {
     return { projects: [], sessions: [] };
   }
+
+  const projectIds = projectRows.map((p) => p.id);
+  const activeAdminRows = await db
+    .selectFrom('project_members')
+    .innerJoin('users', 'users.id', 'project_members.user_id')
+    .select('project_members.project_id as project_id')
+    .distinct()
+    .where('project_members.project_id', 'in', projectIds)
+    .where('project_members.role', '=', 'project_admin')
+    .where('project_members.state', '=', 'active')
+    .where('users.disabled_at', 'is', null)
+    .execute();
+  const projectsWithActiveAdmin = new Set(activeAdminRows.map((r) => r.project_id));
+
+  const memberProjectIds = projectRows.filter((row) => row.role !== null).map((row) => row.id);
+  const memberProjectsWithLane = new Set<string>();
+  if (memberProjectIds.length > 0) {
+    const laneProjectRows = await db
+      .selectFrom('lanes')
+      .innerJoin('lane_members', 'lane_members.lane_id', 'lanes.id')
+      .innerJoin('project_members', (join) =>
+        join
+          .onRef('project_members.project_id', '=', 'lanes.project_id')
+          .on('project_members.user_id', '=', user.id)
+          .on('project_members.state', '=', 'active'),
+      )
+      .select('lanes.project_id as project_id')
+      .distinct()
+      .where('lanes.project_id', 'in', memberProjectIds)
+      .where(sql<boolean>`(
+        (lane_members.subject_kind = 'user' AND lane_members.subject_id = ${user.id})
+        OR (
+          lane_members.subject_kind = 'party'
+          AND project_members.party_id IS NOT NULL
+          AND lane_members.subject_id = project_members.party_id
+        )
+        OR (
+          lane_members.subject_kind = 'group'
+          AND EXISTS (
+            SELECT 1
+            FROM group_members gm
+            JOIN groups g ON g.id = gm.group_id
+            WHERE gm.group_id = lane_members.subject_id
+              AND gm.user_id = ${user.id}
+              AND g.project_id = lanes.project_id
+          )
+        )
+      )`)
+      .execute();
+    for (const r of laneProjectRows) memberProjectsWithLane.add(r.project_id);
+  }
+
+  const projects: AccessibleProject[] = projectRows.map((row) => {
+    const hasActiveAdmin = projectsWithActiveAdmin.has(row.id);
+    const needsSide = row.role !== null && !memberProjectsWithLane.has(row.id);
+    return {
+      id: row.id,
+      name: row.name,
+      number: row.number,
+      description: row.description,
+      role: row.role ?? null,
+      hasActiveAdmin,
+      ...(user.isAdmin && !hasActiveAdmin ? { canAssignAdmin: true } : {}),
+      ...(needsSide ? { needsSide: true } : {}),
+      createdAt: row.created_at.toISOString(),
+    };
+  });
 
   // Only people the person is shown already, among the members of their own projects.
   const own = projects.filter((p) => p.role !== null);
   const hostedBy = await addContacts(db, own, hosted);
 
   const projectNames = new Map(projects.map((p) => [p.id, p.name]));
-  const projectIds = projects.map((p) => p.id);
 
   const scopeRows = await db
     .selectFrom('scopes')

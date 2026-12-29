@@ -11,9 +11,9 @@ function askAboutDrafts(count: number, name: string): Promise<DraftChoice> {
   const dialog = document.createElement('dialog');
   dialog.className = 'modal sign-out-drafts';
   const title = document.createElement('h3');
-  title.textContent = msg('Unissued drafts');
+  title.textContent = msg('Drafts not yet issued');
   const text = document.createElement('p');
-  text.textContent = msg('{count, plural, one {# draft of a derived revision is on this device and has not been issued. Keep it for when {name} signs in here again, or discard it?} other {# drafts of derived revisions are on this device and have not been issued. Keep them for when {name} signs in here again, or discard them?}}', { count, name });
+  text.textContent = msg('{count, plural, one {# draft of a new revision is on this device and has not been issued. Keep it for when {name} signs in here again, or discard it?} other {# drafts of new revisions are on this device and have not been issued. Keep them for when {name} signs in here again, or discard them?}}', { count, name });
   const actions = document.createElement('div');
   actions.className = 'connect-actions';
   return new Promise((resolve) => {

@@ -577,10 +577,12 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       }
       const data = await listAccessibleSessions(db, session.user, { hosted: !!options.hostIdentity });
       const canCreateProjects = mayCreateProjects(projectCreation, session.user);
+      const needsAdminName =
+        !canCreateProjects || (!session.user.isAdmin && data.projects.some((p) => !p.hasActiveAdmin));
       return reply.code(200).send({
         ...data,
         canCreateProjects,
-        ...(canCreateProjects ? {} : { serverAdminName: await serverAdminName(db) }),
+        ...(needsAdminName ? { serverAdminName: await serverAdminName(db) } : {}),
       });
     });
 
@@ -620,6 +622,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     // A removed member stops receiving a project's documents at once.
     registerProjectRoutes(auth, db, config, {
       projectCreation: () => projectCreation,
+      notifications: notificationDeps,
       onMembershipChanged: () => {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
