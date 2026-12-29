@@ -76,6 +76,7 @@ const REASONS = {
   server_unreachable: () => msg('The server started but did not answer. Security software may be blocking it.'),
   database_stopped: () => msg('The database stopped unexpectedly. Try again.'),
   identity_mismatch: () => msg('The keys do not match this hosted data, so redcolumn did not start. People you invited would not have been able to trust it. Do not delete anything; ask for help.'),
+  restore_unfinished: () => msg('A backup was being restored and it could not be finished, so hosting is off. Do not delete anything. Restart the computer, then try again.'),
   update_backup_failed: () => msg('This version of redcolumn has to change the database, and it cannot back it up first yet, so nothing has been changed. Do not delete anything. Use the earlier version of redcolumn for now.'),
   admin_failed: () => msg('Your account could not be created. Try again, and look in the logs if it happens again.'),
   unexpected: () => msg('Something went wrong. Try again, and look in the logs if it happens again.'),
