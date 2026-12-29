@@ -5,6 +5,8 @@ import { expect, test, type App } from '../support/app.ts';
 
 /** The menu a right-click at a page point opens: the markup's (it has Flatten) or the page's (Page Labels). */
 async function menuAt(app: App, p: [number, number]): Promise<'markup' | 'page'> {
+  // Zoomed out past the top of the sheet, the view moves back to it a frame later.
+  await app.settle();
   const at = await app.at(p);
   await app.page.mouse.click(at.x, at.y, { button: 'right' });
   const markup = app.page.getByRole('menuitem', { name: 'Flatten', exact: true });

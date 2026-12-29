@@ -1,6 +1,6 @@
 import type { Operation } from '@nb/ops';
 import type { ServerMessage, SyncHandshake, SyncTransport, TransportState } from './types.ts';
-import { MAX_OPEN_PENDING_IDS, WS_SESSION_ENDED, type ClientFrame, type PresenceUser, type ServerFrame, type StatusRules } from './wsProtocol.ts';
+import { MAX_OPEN_PENDING_IDS, WS_FEATURE_POINTERS, WS_SESSION_ENDED, type ClientFrame, type PointerMove, type PointerPlace, type PresenceUser, type ServerFrame, type StatusRules } from './wsProtocol.ts';
 
 /** The parts of the browser's `WebSocket` the transport uses. */
 export interface WebSocketLike {
@@ -49,6 +49,8 @@ export interface WsSyncTransportOptions {
 const DEFAULT_BACKOFF = { minMs: 500, maxMs: 15_000 };
 const DEFAULT_PING_MS = 25_000;
 const DEFAULT_STABLE_MS = 10_000;
+/** A pointer move is skipped while more than this is still waiting to be sent: a newer one follows. */
+const MAX_POINTER_BACKLOG_BYTES = 16 * 1024;
 
 const encoder = new TextEncoder();
 const jsonBytes = (value: unknown): number => encoder.encode(JSON.stringify(value)).byteLength;
@@ -83,10 +85,12 @@ export class WsSyncTransport implements SyncTransport {
   private pageIndex: number | null = null;
   private reconnect: (() => void) | null = null;
   private _connectionId: string | null = null;
+  private relaysPointers = false;
 
   private readonly messageListeners = new Set<(message: ServerMessage) => void>();
   private readonly stateListeners = new Set<(state: TransportState) => void>();
   private readonly presenceListeners = new Set<(users: PresenceUser[]) => void>();
+  private readonly pointerListeners = new Set<(moves: PointerMove[]) => void>();
   private readonly accessListeners = new Set<(role: string, rules?: StatusRules) => void>();
   private readonly sessionEndedListeners = new Set<() => void>();
 
@@ -122,6 +126,27 @@ export class WsSyncTransport implements SyncTransport {
   onPresence(listener: (users: PresenceUser[]) => void): () => void {
     this.presenceListeners.add(listener);
     return () => this.presenceListeners.delete(listener);
+  }
+
+  /** Where other people's pointers moved to, or that they went. */
+  onPointers(listener: (moves: PointerMove[]) => void): () => void {
+    this.pointerListeners.add(listener);
+    return () => this.pointerListeners.delete(listener);
+  }
+
+  /** Whether the server on the current connection relays pointers. */
+  get pointersSupported(): boolean {
+    return this.relaysPointers;
+  }
+
+  /**
+   * Says where this user's pointer is, or with `null` that there is none to show. Nothing is queued
+   * or sent again: it goes now or not at all, and not to a server that did not offer pointers.
+   */
+  setPointer(at: PointerPlace | null): void {
+    if (!this.relaysPointers || !this.handshake) return;
+    if (at && (this.socket?.bufferedAmount ?? 0) > MAX_POINTER_BACKLOG_BYTES) return;
+    this.sendFrame({ type: 'pointer', streamId: this.handshake.streamId, at });
   }
 
   /** The user's project role and what it lets them do, sent when the document opens and when it changes. */
@@ -204,7 +229,7 @@ export class WsSyncTransport implements SyncTransport {
     this.greeted = false;
     socket.onopen = () => {
       if (this.socket !== socket || !this.handshake) return;
-      this.sendFrame({ type: 'hello', protocol: this.handshake.protocol });
+      this.sendFrame({ type: 'hello', protocol: this.handshake.protocol, features: [WS_FEATURE_POINTERS] });
     };
     socket.onmessage = (event) => {
       if (this.socket === socket) this.handleFrame(event.data);
@@ -235,6 +260,7 @@ export class WsSyncTransport implements SyncTransport {
         this._connectionId = frame.connectionId;
         this.maxOpBytes = frame.maxOpBytes;
         this.maxBatchBytes = frame.maxBatchBytes ?? frame.maxOpBytes;
+        this.relaysPointers = frame.features?.includes(WS_FEATURE_POINTERS) ?? false;
         this.setState('connected');
         this.sendOpen();
         return;
@@ -260,6 +286,10 @@ export class WsSyncTransport implements SyncTransport {
       case 'presence':
         if (frame.streamId !== this.handshake?.streamId) return;
         for (const listener of [...this.presenceListeners]) listener(frame.users);
+        return;
+      case 'pointers':
+        if (frame.streamId !== this.handshake?.streamId) return;
+        for (const listener of [...this.pointerListeners]) listener(frame.moves);
         return;
       case 'access':
         if (frame.streamId !== this.handshake?.streamId) return;
@@ -372,6 +402,7 @@ export class WsSyncTransport implements SyncTransport {
     this.socket = null;
     this.greeted = false;
     this._connectionId = null;
+    this.relaysPointers = false;
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     this.pingTimer = null;
     this.clearStableTimer();
