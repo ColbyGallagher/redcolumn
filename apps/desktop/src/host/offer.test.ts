@@ -50,3 +50,13 @@ test('only a development run can be told to listen on the network or to give out
   // Nothing an invite link could not hold.
   assert.equal(hostOffer({ ...base, packaged: false, env: { ...env, RECOLUMN_HOST_ADDRESS: 'redcolumn.example' } })?.testAddress, undefined);
 });
+
+test('only a development run can be told which port the server takes', () => {
+  const env = { ...everything, RECOLUMN_HOST_PORT: '50123' };
+  assert.equal(hostOffer({ ...base, packaged: false, env })?.serverPort, 50123);
+  assert.equal(hostOffer({ ...base, inBuild: true, env })?.serverPort, undefined);
+  // Not a port, or one that needs an administrator.
+  for (const bad of ['', 'x', '80', '50123.5', '70000']) {
+    assert.equal(hostOffer({ ...base, packaged: false, env: { ...env, RECOLUMN_HOST_PORT: bad } })?.serverPort, undefined, bad);
+  }
+});

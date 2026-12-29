@@ -143,6 +143,11 @@ export type DesktopHostRefusal =
   | 'not_enough_space'
   | 'unexpected';
 
+export interface DesktopHostSettings {
+  /** Keep this computer from sleeping while it hosts. */
+  keepAwake: boolean;
+}
+
 export interface DesktopHostCheck {
   freeBytes: number | null;
   requiredBytes: number;
@@ -173,6 +178,8 @@ export interface DesktopHostBridge {
   openLogs(): Promise<void>;
   /** Signing this app in to its own server, asked for again. */
   connect(): Promise<DesktopHostState>;
+  settings(): Promise<DesktopHostSettings>;
+  setKeepAwake(on: boolean): Promise<DesktopHostSettings>;
   /** Saved, and taken by a running server at once. */
   setProjectCreation(value: 'everyone' | 'admins'): Promise<DesktopHostState>;
 }

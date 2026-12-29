@@ -1,6 +1,6 @@
 // What hosting is doing, with Start and Stop (plan 6.3). A failure has its own screen (Failed.tsx).
 import { msg } from '@nb/i18n';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { DesktopHostState } from '../desktop/host';
 import { canStop, statusKind } from './model';
 
@@ -46,9 +46,10 @@ interface StatusProps {
   onConnect: () => void;
   onProjectCreation: (value: 'everyone' | 'admins') => void;
   onClose: () => void;
+  children?: ReactNode;
 }
 
-export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreation, onClose }: StatusProps) {
+export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreation, onClose, children }: StatusProps) {
   const signedOut = state.phase === 'running' && !!state.ownHost && state.ownHost !== 'connected' && state.ownHost !== 'connecting';
   return (
     <>
@@ -93,6 +94,7 @@ export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreat
           )}
         </div>
       )}
+      {children}
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>
           {msg('Close')}

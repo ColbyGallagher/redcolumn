@@ -132,15 +132,20 @@ test('hosting switched on: the page is answered, others are not, and opening the
     // As Explorer does for a double-clicked PDF. It finds the lock held, hands over and ends.
     // Its output is not read: the processes Electron leaves behind would hold the pipes open.
     await new Promise<void>((done, fail) => {
-      const second = spawn(exe, [...args, `--remote-debugging-port=${port}`, file], { cwd: APP, env, stdio: 'ignore' });
+      // With a link too: it would open a window at once, in an app that is going. Last, as Electron
+      // ends a start that has more after a URL.
+      const second = spawn(exe, [...args, `--remote-debugging-port=${port}`, file, 'redcolumn://join/?v=9'], { cwd: APP, env, stdio: 'ignore' });
       second.on('error', fail);
       second.on('exit', () => done());
     });
+    await new Promise((done) => setTimeout(done, 2000));
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 'nothing is opened while quitting').toBe(0);
     await closed;
 
     // The app comes back with what that launch was asked to open. It is not Playwright's child, and
     // connectOverCDP cannot take over an Electron app, so it is asked over its debugging port.
     await expect.poll(() => shown(port).catch(() => ''), { timeout: 45_000 }).toMatch(/opened while\s+quitting/);
+    await expect.poll(() => shown(port).catch(() => ''), { message: 'the link came along' }).toMatch(/made by a newer redcolumn/);
     // Nothing else holds a handle on it, so it is ended by its own process id.
     const { webSocketDebuggerUrl } = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl: string };
     const { processInfo } = await ask<{ processInfo: { type: string; id: number }[] }>(webSocketDebuggerUrl, 'SystemInfo.getProcessInfo');

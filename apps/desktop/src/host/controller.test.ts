@@ -1030,6 +1030,14 @@ test('two changes to host.json do not lose one another', async () => {
   assert.equal(world.config!.startWithWindows, true);
 });
 
+test('a development run looks for the server port from where it is told', async () => {
+  const { world, controller } = host();
+  world.parts.firstServerPort = 50123;
+  world.busyPorts.add(50123);
+  await controller.setUp(INPUT);
+  assert.equal(world.config!.port, 50124);
+});
+
 describe('who may create projects', () => {
   test('a new host lets only the host, and tells the server so', async () => {
     const { world, controller } = await running();
