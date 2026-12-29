@@ -28,6 +28,16 @@ describe('messages from the app', () => {
     }
   });
 
+  it('takes an identity, in the start message or alone, and leaves a bad one out of a start', () => {
+    const identity = { id: 'h'.repeat(43), name: 'Studio PC', addresses: ['studio-pc:47321'] };
+    assert.deepEqual(parseToServer({ type: 'identity', ...identity, extra: 1 }), { message: { type: 'identity', ...identity } });
+    assert.deepEqual(parseToServer({ type: 'start', env, tls, identity }), { message: { type: 'start', env, tls, identity } });
+    for (const bad of [null, 'x', { ...identity, addresses: 'studio-pc:47321' }, { ...identity, name: 4 }, { ...identity, addresses: [4] }]) {
+      assert.deepEqual(parseToServer({ type: 'start', env, tls, identity: bad }), { message: { type: 'start', env, tls } });
+    }
+    assert.equal(parseToServer({ type: 'identity', id: 'x' }), null);
+  });
+
   it('refuses a start or tls message of the wrong shape, without repeating what it held', () => {
     const secret = 'fictional-secret-value';
     const bad: unknown[] = [

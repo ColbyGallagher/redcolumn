@@ -48,6 +48,8 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
     nodePath: folders.nodePath,
     hostDir: folders.hostDir,
     cipher: safeStorage,
+    listenOnNetwork: async () => folders.listen === true,
+    testAddress: folders.testAddress,
     fetch: electronDownloadFetch((request) => net.request(request) as unknown as NetRequestLike),
   });
   if (pgBinDir) {

@@ -28666,11 +28666,11 @@ msgid "Shareable single-use invite link"
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "The hosting computer did not say where it can be reached, so there is no link to share. Ask the person hosting to update redcolumn."
+msgid "The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close."
+msgid "There is no invite link yet: the hosting computer gives no address that another computer could use. It may accept connections only from itself, or not be on a network."
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx

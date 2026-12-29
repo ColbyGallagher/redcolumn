@@ -13,7 +13,7 @@ import type { ComponentErrorCode, InstallProgress } from './component';
 import { computerNameOk } from './limits';
 import { DATABASE_USER } from './pgClient';
 import { DATABASE_NAME, type StartOptions } from './postgres';
-import type { AdminRequest, AdminResult, HostTls, ServerFailureCode, ServerHandle } from './server';
+import type { AdminRequest, AdminResult, HostIdentity, HostTls, ServerFailureCode, ServerHandle } from './server';
 import type { ServerCheck } from './serverProcess';
 
 export interface Database {
@@ -60,12 +60,15 @@ export interface HostParts {
   processAlive(pid: number): boolean;
   /** Whether that process is the server that wrote the file (serverProcess.ts). */
   checkPostmaster(pid: number): Promise<ServerCheck>;
-  startServer(binDir: string, settings: Record<string, string>, tls: HostTls): Promise<ServerHandle>;
+  startServer(binDir: string, settings: Record<string, string>, tls: HostTls, identity?: HostIdentity): Promise<ServerHandle>;
   runAdmin(binDir: string, request: AdminRequest, options: { signal: AbortSignal; timeoutMs: number }): Promise<AdminResult>;
   /** Signs nothing in: asks `/readyz` of the server that has this certificate. Rejects unless it says ready. */
   probe(port: number, certificate: string, signal: AbortSignal): Promise<void>;
-  /** `candidates` as addresses.ts gives them; `listen` once the firewall allows it (plan 4.8). */
-  network(): Promise<{ candidates: string[]; listen: boolean }>;
+  /**
+   * `candidates` as addresses.ts gives them; `listen` once the firewall allows it (plan 4.8).
+   * `reachable`: give the addresses out without listening (development only).
+   */
+  network(): Promise<{ candidates: string[]; listen: boolean; reachable?: boolean }>;
 }
 
 export type HostFailureCode =
@@ -197,6 +200,8 @@ interface Running {
   secrets: HostSecrets;
   config: HostConfig;
   tls: HostTls;
+  /** Whether other computers are told where this one is: as at the start, like what it listens on. */
+  reachable: boolean;
   /** Ends the watches. */
   watch: AbortController;
 }
@@ -513,10 +518,10 @@ export class HostController {
     return port;
   }
 
-  private async certificate(secrets: HostSecrets): Promise<{ certificate: string; candidates: string[]; listen: boolean }> {
-    const { candidates, listen } = await this.parts.network();
+  private async certificate(secrets: HostSecrets): Promise<{ certificate: string; candidates: string[]; listen: boolean; reachable: boolean }> {
+    const { candidates, listen, reachable = listen } = await this.parts.network();
     const { names, addresses } = certificateHosts(candidates);
-    return { certificate: issueCertificate({ privateKey: secrets.tlsPrivateKey, names, addresses, now: new Date(this.parts.clock.now()) }), candidates, listen };
+    return { certificate: issueCertificate({ privateKey: secrets.tlsPrivateKey, names, addresses, now: new Date(this.parts.clock.now()) }), candidates, listen, reachable };
   }
 
   /** Everything from the lock to `running` (plan 3.3, "Starting"). */
@@ -551,7 +556,7 @@ export class HostController {
     // A crash can have left it after host.json was written. The server never runs beside it.
     await parts.endSetup();
     check();
-    const { certificate, candidates, listen } = await this.certificate(secrets);
+    const { certificate, candidates, listen, reachable } = await this.certificate(secrets);
     check();
     if (spkiPin(certificate) !== config.hostId) throw new Failure('identity_mismatch');
     const tls: HostTls = { key: secrets.tlsPrivateKey, cert: certificate };
@@ -567,7 +572,8 @@ export class HostController {
       AUTO_MIGRATE: 'false',
       DESKTOP_DIRECT_AUTH: 'true',
     };
-    let server = await this.listen(binDir, settings, tls, START_LIMIT_MS, signal);
+    const identity = reachable ? identityOf(config, candidates) : undefined;
+    let server = await this.listen(binDir, settings, tls, START_LIMIT_MS, signal, identity);
     if (typeof server === 'number') {
       this.set({ phase: 'updating' });
       const access = this.access(binDir, secrets, config, port, signal);
@@ -578,7 +584,7 @@ export class HostController {
         throw new Failure('update_backup_failed');
       }
       check();
-      server = await this.listen(binDir, { ...settings, AUTO_MIGRATE: 'true' }, tls, MIGRATE_LIMIT_MS, signal);
+      server = await this.listen(binDir, { ...settings, AUTO_MIGRATE: 'true' }, tls, MIGRATE_LIMIT_MS, signal, identity);
       if (typeof server === 'number') throw new Failure('unknown');
     }
     try {
@@ -588,14 +594,14 @@ export class HostController {
       throw new Failure('server_unreachable');
     }
     check();
-    this.running = { server, binDir, secrets, config, tls, watch: new AbortController() };
+    this.running = { server, binDir, secrets, config, tls, reachable, watch: new AbortController() };
     this.set({ phase: 'running', port: config.port, people: 0, connections: 0 });
   }
 
   /** The listening server, or the number of migrations it waits for. */
-  private async listen(binDir: string, settings: Record<string, string>, tls: HostTls, limit: number, signal: AbortSignal): Promise<ServerHandle | number> {
+  private async listen(binDir: string, settings: Record<string, string>, tls: HostTls, limit: number, signal: AbortSignal, identity?: HostIdentity): Promise<ServerHandle | number> {
     signal.throwIfAborted();
-    const server = await this.parts.startServer(binDir, settings, tls);
+    const server = await this.parts.startServer(binDir, settings, tls, identity);
     // Kept at once, so that whatever happens next it is stopped.
     this.server = server;
     signal.throwIfAborted();
@@ -655,6 +661,8 @@ export class HostController {
     if (!running) return;
     const { candidates } = await this.parts.network();
     const { names, addresses } = certificateHosts(candidates);
+    // Before the return below, which is about the certificate only.
+    if (this.running === running && running.reachable) running.server.setIdentity(identityOf(running.config, candidates));
     if (this.running !== running || !needsReissue(running.tls.cert, running.config.hostId, names, addresses, new Date(this.parts.clock.now()))) return;
     const { certificate } = await this.certificate(running.secrets);
     if (this.running !== running) return;
@@ -846,6 +854,11 @@ export class HostController {
     const others = state.failure?.code === 'instance_locked';
     return { ...state, mayStillRun: !others && (this.server !== null || (await this.maybeRunning())) };
   }
+}
+
+/** What other computers are told: the key, the name and where to find it, each address with the port. */
+function identityOf(config: HostConfig, candidates: readonly string[]): HostIdentity {
+  return { id: config.hostId, name: config.displayName, addresses: candidates.map((host) => `${host}:${config.port}`) };
 }
 
 /** Certificate names and addresses for the candidates, with the loopback the host's probe uses. */

@@ -37,3 +37,16 @@ test('a development run is switched on by the environment and must name its data
   }
   assert.equal(hostOffer({ ...dev, env: { ...everything, RECOLUMN_HOST_NODE: '' } })?.nodePath, path.join('dist', 'assistant', 'node.exe'));
 });
+
+test('only a development run can be told to listen on the network or to give out another address', () => {
+  const env = { ...everything, RECOLUMN_HOST_LISTEN: '1', RECOLUMN_HOST_ADDRESS: 'studio-pc' };
+  const dev = hostOffer({ ...base, packaged: false, env });
+  assert.equal(dev?.listen, true);
+  assert.equal(dev?.testAddress, 'studio-pc');
+  const installed = hostOffer({ ...base, inBuild: true, env });
+  assert.equal(installed?.listen, undefined);
+  assert.equal(installed?.testAddress, undefined);
+  assert.equal(hostOffer({ ...base, env }), null);
+  // Nothing an invite link could not hold.
+  assert.equal(hostOffer({ ...base, packaged: false, env: { ...env, RECOLUMN_HOST_ADDRESS: 'redcolumn.example' } })?.testAddress, undefined);
+});

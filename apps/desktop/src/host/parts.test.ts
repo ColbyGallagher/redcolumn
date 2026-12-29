@@ -30,6 +30,21 @@ test('only a postmaster.pid that is not there means that no process is named', a
   }
 });
 
+test('the server listens on this computer only unless it is told that the firewall allows more', async () => {
+  const root = makeTempDir('redcolumn-parts-');
+  const options = { localAppData: root, nodePath: process.execPath, hostDir: root, cipher: testCipher, fetch: async () => new Response() };
+  try {
+    const plain = await createHostParts(options).network();
+    assert.equal(plain.listen, false);
+    assert.equal(plain.reachable, undefined);
+    assert.equal((await createHostParts({ ...options, listenOnNetwork: async () => true }).network()).listen, true);
+    // A test's address is the only one given out, and changes nothing about listening.
+    assert.deepEqual(await createHostParts({ ...options, testAddress: 'studio-pc' }).network(), { candidates: ['studio-pc'], listen: false, reachable: true });
+  } finally {
+    removeTempDir(root);
+  }
+});
+
 test('the server is ready only if it has the certificate it was given, and says so', async () => {
   const issued = () => {
     const key = createHostKey();

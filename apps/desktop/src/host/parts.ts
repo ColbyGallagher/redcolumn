@@ -44,6 +44,8 @@ export interface HostPartsOptions {
   fetch: DownloadFetch;
   /** Whether the firewall lets the server listen on the network (plan 4.8). Not until it says so. */
   listenOnNetwork?: () => Promise<boolean>;
+  /** Development only (offer.ts): the one address to give out, whether or not the server listens on the network. */
+  testAddress?: string | null;
   component?: PostgresComponent;
   allowUrl?: (url: URL) => boolean;
 }
@@ -169,10 +171,14 @@ export function createHostParts(options: HostPartsOptions): HostParts {
         return (err as NodeJS.ErrnoException).code === 'EPERM';
       }
     },
-    startServer: async (binDir, settings, tls) => startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls }),
+    startServer: async (binDir, settings, tls, identity) => startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls, identity }),
     runAdmin: async (binDir, request, { signal, timeoutMs }) =>
       runAdminTask({ ...(await program(binDir, 'host-admin.mjs')), request, signal, timeoutMs }),
     probe: probeReady,
-    network: async () => ({ candidates: candidateAddresses(), listen: (await options.listenOnNetwork?.()) ?? false }),
+    network: async () => ({
+      candidates: options.testAddress ? [options.testAddress] : candidateAddresses(),
+      listen: (await options.listenOnNetwork?.()) ?? false,
+      ...(options.testAddress ? { reachable: true } : {}),
+    }),
   };
 }

@@ -18,6 +18,14 @@ export interface HostTls {
   cert: string;
 }
 
+/** What the server says about itself (services/server/src/hostIdentity.ts). */
+export interface HostIdentity {
+  id: string;
+  name: string;
+  /** `host:port`. */
+  addresses: string[];
+}
+
 export interface ServerStatus {
   people: number;
   connections: number;
@@ -83,6 +91,7 @@ export interface ServerHandle {
   ended: Promise<ServerEnd>;
   status(): Promise<ServerStatus | null>;
   setTls(tls: HostTls): void;
+  setIdentity(identity: HostIdentity): void;
   /** Asks it to stop, and ends it if it does not. */
   stop(): Promise<void>;
 }
@@ -90,8 +99,10 @@ export interface ServerHandle {
 const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null);
 const CODES: ServerFailureCode[] = ['port_in_use', 'database', 'database_sign_in_refused', 'newer_database', 'config', 'unknown'];
 
-export function startServerProcess(options: ProgramOptions & { settings: Record<string, string>; tls: HostTls }): ServerHandle {
-  const { clock, settings, tls } = options;
+export function startServerProcess(
+  options: ProgramOptions & { settings: Record<string, string>; tls: HostTls; identity?: HostIdentity },
+): ServerHandle {
+  const { clock, settings, tls, identity } = options;
   const child = launch(options, true);
   let said: ServerEnd = { kind: 'exited' };
   let gone = false;
@@ -136,7 +147,7 @@ export function startServerProcess(options: ProgramOptions & { settings: Record<
       for (const answer of asked.splice(0)) answer({ people, connections });
     }
   });
-  send({ type: 'start', env: settings, tls });
+  send({ type: 'start', env: settings, tls, ...(identity ? { identity } : {}) });
 
   let stopping: Promise<void> | undefined;
   return {
@@ -159,6 +170,7 @@ export function startServerProcess(options: ProgramOptions & { settings: Record<
       });
     },
     setTls: (next) => send({ type: 'tls', ...next }),
+    setIdentity: (next) => send({ type: 'identity', ...next }),
     stop() {
       stopping ??= (async () => {
         if (gone) return;
