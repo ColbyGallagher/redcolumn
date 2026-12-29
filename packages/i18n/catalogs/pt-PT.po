@@ -25248,6 +25248,10 @@ msgid "{count, plural, one {# other person is connected.} other {# other people 
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
+msgid "A backup was being restored and it could not be finished, so hosting is off. Do not delete anything. Restart the computer, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
 msgid "A file in the hosting folder could not be read or written. Check the disk, then try again."
 msgstr ""
 
