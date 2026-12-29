@@ -413,8 +413,13 @@ test('sends and delivers pointers once the server offers them, and forgets the o
   socket.receive({ type: 'welcome', protocolVersion: 1, user: { id: 'ben', name: 'Ben' }, connectionId: 'c1', maxOpBytes: 65_536, maxBatchBytes: 65_536, features: ['pointers'] });
   assert.equal(transport.pointersSupported, true);
 
-  transport.setPointer({ pageIndex: 2, x: 10, y: 20 });
-  transport.setPointer(null);
+  assert.equal(transport.setPointer({ pageIndex: 2, x: 10, y: 20 }), true);
+  assert.equal(transport.setPointer(null), true);
+  // While much waits to go out, a place is held back and says so; that it went is still sent.
+  let waiting = 17 * 1024;
+  Object.defineProperty(socket, 'bufferedAmount', { configurable: true, get: () => waiting });
+  assert.equal(transport.setPointer({ pageIndex: 2, x: 11, y: 20 }), false);
+  waiting = 0;
   assert.deepEqual(socket.sent.filter((f) => f.type === 'pointer'), [
     { type: 'pointer', streamId: 'doc-1', at: { pageIndex: 2, x: 10, y: 20 } },
     { type: 'pointer', streamId: 'doc-1', at: null },

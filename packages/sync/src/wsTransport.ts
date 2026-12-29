@@ -141,12 +141,15 @@ export class WsSyncTransport implements SyncTransport {
 
   /**
    * Says where this user's pointer is, or with `null` that there is none to show. Nothing is queued
-   * or sent again: it goes now or not at all, and not to a server that did not offer pointers.
+   * or sent again: it goes now or not at all, and not to a server that did not offer pointers. A
+   * place is held back while much else waits to be sent. Returns whether it went, for the caller to
+   * try again.
    */
-  setPointer(at: PointerPlace | null): void {
-    if (!this.relaysPointers || !this.handshake) return;
-    if (at && (this.socket?.bufferedAmount ?? 0) > MAX_POINTER_BACKLOG_BYTES) return;
+  setPointer(at: PointerPlace | null): boolean {
+    if (!this.relaysPointers || !this.handshake) return false;
+    if (at && (this.socket?.bufferedAmount ?? 0) > MAX_POINTER_BACKLOG_BYTES) return false;
     this.sendFrame({ type: 'pointer', streamId: this.handshake.streamId, at });
+    return true;
   }
 
   /** The user's project role and what it lets them do, sent when the document opens and when it changes. */
