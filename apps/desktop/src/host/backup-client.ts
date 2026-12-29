@@ -6,6 +6,7 @@ import type { Child } from '../token-ipc';
 import type { BackupInfo, VerifyResult } from './backup-read';
 import { isResult, parseReply, type Call, type Hello, type Op } from './backup-protocol';
 import { RunnerError, type ReasonCode } from './backup-reason';
+import type { ShownFile } from './backup-state';
 import type {
   BackupStatus, Controls, Extracted, ExtractRequest, NewStoreRequest, Progress, RestorableStore, RestoreSource, RunRequest, SetUpRequest, SetUpResult,
 } from './backup-runner';
@@ -108,7 +109,7 @@ export class BackupClient {
         return waiting.onProgress?.(reply.progress);
       }
       this.settle(id!);
-      if (reply && 'reason' in reply) waiting.reject(new RunnerError(reply.reason.code, reply.reason.at, reply.reason.needed));
+      if (reply && 'reason' in reply) waiting.reject(new RunnerError(reply.reason.code, reply.reason.at, reply.reason.needed, reply.reason.entries));
       else if (reply && 'value' in reply && isResult(waiting.op, reply.value)) waiting.resolve(reply.value as never);
       else waiting.reject(new RunnerError('invalid_request'));
       if (this.waiting.size === 0) this.idle?.();
@@ -266,6 +267,10 @@ export class BackupClient {
 
   decide(backupKey: Buffer, names: string[]): Promise<BackupStatus> {
     return this.call({ op: 'decide', backupKey, names });
+  }
+
+  accept(files: ShownFile[]): Promise<BackupStatus> {
+    return this.call({ op: 'accept', files });
   }
 
   remove(backupKey: Buffer, name: string): Promise<BackupStatus> {

@@ -87,6 +87,15 @@ test('every call goes to the process and back', async (t) => {
   assert.equal(started.length, 2);
 });
 
+test('the files that make a source invalid are named to the main process', async (t) => {
+  const entries = ['projects/alpha/plan', 'projects/alpha/PLAN'];
+  const { client } = await setUp(t, { list: () => Promise.reject(Object.assign(new RunnerError('source_invalid'), { reason: { code: 'source_invalid', at: 'backup', entries } })) });
+  await assert.rejects(client.list(BACKUP_KEY), (err) => {
+    assert.deepEqual((err as RunnerError).reason.entries, entries);
+    return true;
+  });
+});
+
 test('a second backup of a kind joins the first, and another kind waits for it', async (t) => {
   const { client, drive, started } = await setUp(t);
   await client.setUp({ parent: drive, backupKey: BACKUP_KEY, recoveryKey: RECOVERY_KEY });

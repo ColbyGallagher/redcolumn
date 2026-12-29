@@ -8,7 +8,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { AdminError, defaultExecPgDump, pgToolPath } from './admin.ts';
+import { AdminError, defaultExecPgDump, pgToolPath, runRestore } from './admin.ts';
 import { authenticateLocalUser, createLocalUser, createSession } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import {
@@ -365,7 +365,7 @@ describe('the account of an unfinished setup (Postgres)', { skip: !DATABASE_URL 
 
 describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-  const names = { main: `rc_host_${suffix}`, restored: `rc_host_dst_${suffix}` };
+  const names = { main: `rc_host_${suffix}`, restored: `rc_host_dst_${suffix}`, lossy: `rc_host_lossy_${suffix}`, many: `rc_host_many_${suffix}` };
   const urlFor = (name: string) => {
     const url = new URL(DATABASE_URL!);
     url.pathname = `/${name}`;
@@ -406,6 +406,8 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     admin = createDb(DATABASE_URL!);
     await admin.pool.query(`CREATE DATABASE ${names.main}`);
     await admin.pool.query(`CREATE DATABASE ${names.restored}`);
+    await admin.pool.query(`CREATE DATABASE ${names.lossy}`);
+    await admin.pool.query(`CREATE DATABASE ${names.many}`);
     handle = createDb(urlFor(names.main));
     root = makeTempDir('rc-hostadmin-');
     blobDir = join(root, 'blobs');
@@ -555,7 +557,9 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
       const outDir = join(root, `bad ${name}`);
       const { result } = await call({ task: 'backupInPlace', blobDir, outDir, badFiles: 'list' });
       assert.equal(result.ok, true, JSON.stringify(result));
-      assert.deepEqual(JSON.parse(await readFile(join(outDir, 'bad-files.json'), 'utf8')), [{ path: storageKey, sha256: sheetSha }]);
+      assert.deepEqual(JSON.parse(await readFile(join(outDir, 'bad-files.json'), 'utf8')), [
+        { path: storageKey, sha256: sheetSha, uses: [{ project: 'Harbour Street Depot' }] },
+      ]);
       const manifest = JSON.parse(await readFile(join(outDir, 'manifest.json'), 'utf8'));
       assert.deepEqual(manifest.blobs, [{ path: storageKey, sha256: sheetSha, sizeBytes: sheet.length }]);
       await writeFile(join(blobDir, storageKey), sheet);
@@ -566,6 +570,145 @@ describe('host admin tasks (Postgres)', { skip: !DATABASE_URL }, () => {
     // Only that one task, and only in so many words.
     for (const request of [{ task: 'backup', badFiles: 'list' }, { task: 'backupInPlace', badFiles: 'yes' }]) {
       expectFailure((await call({ ...request, blobDir, outDir: join(root, 'refused') })).result, 'invalid_request');
+    }
+  });
+
+  /** Two documents' files, of which the first is lost: what each backup step says of it. */
+  it('names where a lost file is used, and restores the rest only for a caller that says so', async () => {
+    const other = Buffer.from('%PDF-1.7 fictional detail\n');
+    const otherSha = createHash('sha256').update(other).digest('hex');
+    const otherKey = `projects/${projectId}/${otherSha}`;
+    await handle.pool.query(
+      'INSERT INTO assets (project_id, sha256, size_bytes, media_type, storage_key) VALUES ($1, $2, $3, $4, $5)',
+      [projectId, otherSha, other.length, 'application/pdf', otherKey],
+    );
+    await writeFile(join(blobDir, otherKey), other);
+    const documentId = randomUUID();
+    await handle.pool.query('INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, $3, $4)', [
+      documentId,
+      projectId,
+      'A-101',
+      'Ground floor plan',
+    ]);
+    for (const label of ['A', 'B']) {
+      await handle.pool.query(
+        'INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count) VALUES ($1, $2, $3, $4, $5, 1)',
+        [randomUUID(), documentId, label, sheetSha, sheet.length],
+      );
+    }
+    const uses = [{ project: 'Harbour Street Depot', document: 'A-101 Ground floor plan' }];
+    try {
+      await rm(join(blobDir, storageKey));
+      const listed = join(root, 'lost listed');
+      assert.equal((await call({ task: 'backupInPlace', blobDir, outDir: listed, badFiles: 'list' })).result.ok, true);
+      assert.deepEqual(JSON.parse(await readFile(join(listed, 'bad-files.json'), 'utf8')), [
+        { path: storageKey, sha256: sheetSha, uses },
+      ]);
+      await writeFile(join(blobDir, storageKey), sheet);
+
+      // As the host's backup writes it when a file is lost.
+      const fromDir = join(root, 'backup with a loss');
+      const lossy = async () => {
+        await rm(fromDir, { recursive: true, force: true });
+        assert.equal((await call({ task: 'backup', blobDir, outDir: fromDir })).result.ok, true);
+        const manifest = JSON.parse(await readFile(join(fromDir, 'manifest.json'), 'utf8'));
+        const gone = (blob: { path: string }) => blob.path === storageKey;
+        await writeFile(
+          join(fromDir, 'manifest.json'),
+          JSON.stringify({ ...manifest, version: 2, blobs: manifest.blobs.filter((b: { path: string }) => !gone(b)), lost: manifest.blobs.filter(gone) }),
+        );
+        await rm(join(fromDir, 'blobs', storageKey));
+      };
+      await lossy();
+      // A restore takes only an empty database.
+      const target = realTools ? names.lossy : names.main;
+
+      // `redcolumn-admin restore` does not ask for it, and is told why before anything is changed.
+      const pool = createDb(urlFor(target));
+      try {
+        await assert.rejects(
+          runRestore({ databaseUrl: urlFor(target), pool: pool.pool, blobDir: join(root, 'refused blobs'), fromDir, execPgRestore: async () => assert.fail('restored') }),
+          (err: unknown) => err instanceof AdminError && err.code === 'backup_invalid' && /1 file\(s\) .* lost/.test(err.message),
+        );
+      } finally {
+        await pool.close();
+      }
+
+      // Every other file is checked as strictly as in any backup.
+      await writeFile(join(fromDir, 'blobs', otherKey), 'changed');
+      expectFailure((await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: join(root, 'strict'), fromDir })).result, 'backup_invalid');
+      await lossy();
+
+      const restoredBlobs = join(root, 'restored with a loss');
+      const { result } = await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: restoredBlobs, fromDir });
+      // The stand-in restores nothing, so the source database is what is there.
+      assert.ok(result.ok && result.task === 'restore', JSON.stringify(result));
+      assert.deepEqual(result.missing, uses);
+      assert.deepEqual(await readFile(join(restoredBlobs, otherKey)), other);
+      await assert.rejects(readFile(join(restoredBlobs, storageKey)), { code: 'ENOENT' });
+    } finally {
+      await writeFile(join(blobDir, storageKey), sheet);
+      await handle.pool.query('DELETE FROM documents WHERE id = $1', [documentId]);
+      await handle.pool.query('DELETE FROM assets WHERE sha256 = $1', [otherSha]);
+      await rm(join(blobDir, otherKey), { force: true });
+    }
+  });
+
+  /** The app keeps the last million characters the program writes: a longer result is no result. */
+  it('answers on a short line however many files were lost and people can administer', async () => {
+    const title = 'Fictional detail '.padEnd(250, 'x');
+    const key = "'many/' || lpad(n::text, 64, '0')";
+    try {
+      await handle.pool.query(
+        `INSERT INTO assets (project_id, sha256, size_bytes, media_type, storage_key)
+         SELECT $1::text, lpad(n::text, 64, '0'), 1, 'application/pdf', ${key} FROM generate_series(1, 4000) n`,
+        [projectId],
+      );
+      await handle.pool.query(
+        `INSERT INTO documents (id, project_id, number, title)
+         SELECT 'many-' || n, $1::text, 'L-' || lpad(n::text, 4, '0'), $2::text FROM generate_series(1, 4000) n`,
+        [projectId, title],
+      );
+      await handle.pool.query(
+        `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count)
+         SELECT 'many-' || n, 'many-' || n, 'A', lpad(n::text, 64, '0'), 1, 1 FROM generate_series(1, 4000) n`,
+      );
+      await handle.pool.query(
+        `INSERT INTO users SELECT (jsonb_populate_record(u, jsonb_build_object(
+           'id', 'many-' || n, 'email', 'admin' || n || '@northbridge.example', 'email_lower', 'admin' || n || '@northbridge.example'))).*
+         FROM users u, generate_series(1, 600) n WHERE u.email_lower = 'ada@northbridge.example'`,
+      );
+      const fromDir = join(root, 'backup with many losses');
+      assert.equal((await call({ task: 'backup', blobDir, outDir: fromDir })).result.ok, true);
+      const manifest = JSON.parse(await readFile(join(fromDir, 'manifest.json'), 'utf8'));
+      const gone = Array.from({ length: 4000 }, (_, i) => {
+        const sha256 = String(i + 1).padStart(64, '0');
+        return { path: `many/${sha256}`, sha256, sizeBytes: 1 };
+      });
+      // Half have no copy at all, half could not be read: a restore lacks both.
+      await writeFile(
+        join(fromDir, 'manifest.json'),
+        JSON.stringify({ ...manifest, version: 2, lost: gone.slice(0, 2000), unreadable: gone.slice(2000) }),
+      );
+      const target = realTools ? names.many : names.main;
+      const { result } = await call({ task: 'restore', databaseUrl: urlFor(target), blobDir: join(root, 'restored without many'), fromDir });
+      assert.ok(result.ok && result.task === 'restore', JSON.stringify(result).slice(0, 1000));
+      assert.ok(JSON.stringify(result).length < 1_000_000, String(JSON.stringify(result).length));
+      assert.deepEqual([result.missingCount, result.unreadableCount], [2000, 2000]);
+      assert.deepEqual([result.missing!.length, result.unreadable!.length], [500, 500]);
+      assert.equal(result.unreadable![0]!.document!.slice(0, 6), 'L-2001');
+      assert.equal(result.missing![0]!.document!.length, 200);
+      assert.equal(result.adminCount, 601);
+      assert.equal(result.admins.length, 500);
+      // Every file and its uses, for the record of backups of the restored host.
+      const leftOut = JSON.parse(await readFile(join(fromDir, 'left-out.json'), 'utf8'));
+      assert.equal(leftOut.length, 4000);
+      assert.deepEqual(leftOut[2000], { sha256: gone[2000]!.sha256, reason: 'unreadable', uses: [{ project: 'Harbour Street Depot', document: `L-2001 ${title}`.slice(0, 200) }] });
+      assert.deepEqual(leftOut[0], { sha256: gone[0]!.sha256, reason: 'missing', uses: [{ project: 'Harbour Street Depot', document: `L-0001 ${title}`.slice(0, 200) }] });
+    } finally {
+      await handle.pool.query(`DELETE FROM users WHERE id LIKE 'many-%'`);
+      await handle.pool.query(`DELETE FROM documents WHERE id LIKE 'many-%'`);
+      await handle.pool.query(`DELETE FROM assets WHERE storage_key LIKE 'many/%'`);
     }
   });
 

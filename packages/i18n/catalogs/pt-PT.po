@@ -29806,6 +29806,10 @@ msgid "Could not open the document."
 msgstr "Não foi possível abrir o documento."
 
 #: apps/web/src/review/openRevision.ts
+msgid "The file of this document is missing from the server. Ask whoever hosts the workspace about it."
+msgstr ""
+
+#: apps/web/src/review/openRevision.ts
 msgid "The server is still reading this PDF. Try again in a moment."
 msgstr "O servidor ainda está a ler este PDF. Tente novamente dentro de instantes."
 
