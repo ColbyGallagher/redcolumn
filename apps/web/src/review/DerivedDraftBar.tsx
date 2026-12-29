@@ -4,6 +4,7 @@ import { ServerClientError } from '../connect/client';
 import { listFiles, type StoredFile } from '../storage/fileStore';
 import { deleteWorkingCopy } from './deleteWorkingCopy';
 import { issueAttemptFor, issueKey, leftOutOfIssue, MAX_SUMMARY_LENGTH, readDraft, suggestSummary, writeDraft, type DerivedDraft, type IssueAttempt } from './derivedDrafts';
+import { describeDerivedError, onlyAdminsIssue } from './derivedText';
 import { listDocuments } from './documentsApi';
 import { draftSnapshot, isIssuing, onIssuingChanged, startIssuing, tidyIssuedCopy, watchIssuing, type IssuingStore } from './issuingDrafts';
 import { serverWorkspace } from './serverWorkspace';
@@ -23,11 +24,13 @@ function describeIssueError(err: unknown): string {
   // Not `instanceof`: its module is loaded only when a revision is issued.
   if (err instanceof Error && err.name === 'SignedDraftError') return err.message;
   if (err instanceof ServerClientError) {
+    const derived = describeDerivedError(err);
+    if (derived) return derived;
     if (err.code === 'revision_label_conflict') return msg('This document already has a revision with that label.');
     if (err.code === 'invalid_revision_label') return msg('Give the revision a label of up to 64 characters.');
     if (err.code === 'invalid_total_bytes') return msg('The file is empty or larger than the server accepts.');
     if (err.status === 401) return msg('Your session has expired. Please sign in again.');
-    if (err.status === 403) return msg('Only a project admin can issue a derived revision.');
+    if (err.status === 403) return onlyAdminsIssue();
     if (err.status === 404) return msg('This document is not available. You may no longer have access to it.');
     return msg('Request failed ({code}).', { code: err.code });
   }
@@ -101,15 +104,15 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
       );
       const of = { label, number: draft.documentNumber };
       if (copy === 'deleted') {
-        onIssued(msg('Issued as revision {label} of {number}. The working copy was deleted from this device.', of));
+        onIssued(msg('Issued as revision {label} of {number}. The draft was deleted from this device.', of));
         serverWorkspace.showView({ kind: 'project', projectId: draft.projectId });
       } else if (copy === 'changed') {
         const kept: DerivedDraft = { ...issued, changedSinceIssue: true };
         writeDraft(file.id, kept);
         setDraft(kept);
-        onIssued(msg('Issued as revision {label} of {number}. Changes made while it was being sent are not part of it, so the working copy was kept.', of));
+        onIssued(msg('Issued as revision {label} of {number}. Changes made while it was being sent are not part of it, so the draft was kept.', of));
       } else {
-        onIssued(msg('Issued as revision {label} of {number}. The working copy could not be deleted from this device.', of));
+        onIssued(msg('Issued as revision {label} of {number}. The draft could not be deleted from this device.', of));
       }
     } catch (err) {
       setError(describeIssueError(err));
@@ -132,10 +135,10 @@ export function DerivedDraftBar({ file, store, onIssued }: DerivedDraftBarProps)
   };
 
   return (
-    <section className="derived-draft-bar" aria-label={msg('Derived revision draft')}>
+    <section className="derived-draft-bar" aria-label={msg('Draft of a new revision')}>
       <strong role="status">
         {!draft.issuedLabel
-          ? msg('Unissued draft of revision {label} of {number}', { label: draft.sourceLabel, number: draft.documentNumber })
+          ? msg('Draft of a new revision of {number}, made from revision {label}. Not issued yet.', { label: draft.sourceLabel, number: draft.documentNumber })
           : draft.changedSinceIssue
             ? msg('Issued as revision {label} of {number}. Your later changes are not part of it, so this copy was kept.', { label: draft.issuedLabel, number: draft.documentNumber })
             : msg('Issued as revision {label} of {number}. This copy on your device is no longer needed.', { label: draft.issuedLabel, number: draft.documentNumber })}

@@ -15,6 +15,7 @@ import type { NotificationSink } from './notifications.ts';
 import { recordAndDispatchNotifications } from './notificationStore.ts';
 import type { EmailTransport } from './smtpMailer.ts';
 import {
+  checkersOf,
   processConfigFor,
   projectConfigFor,
   settingsVersion,
@@ -68,12 +69,23 @@ export interface AccessLoss {
   reason: AccessLossReason;
 }
 
+export interface CheckerStep {
+  scopeId: string;
+  scopeName: string;
+  gateId: string;
+  name: string;
+}
+
 export interface AccessChangePreview {
   hasAccessChanges: boolean;
   gains: AccessGain[];
   losses: AccessLoss[];
   /** Sides whose effective default draft visibility widens from private to side-shared. */
   draftVisibilityWidenedLanes: { laneId: string; laneName: string }[];
+  /** For a removal: the approval steps that name the person as a checker. */
+  checkerSteps?: CheckerStep[];
+  /** For a removal: the approval steps that would have nobody to check them. */
+  stepsLeftUnchecked?: CheckerStep[];
   /** Deterministic fingerprint of this diff for explicit confirmation. */
   confirmationToken: string;
 }
@@ -631,6 +643,42 @@ export type MemberPreviewError = {
   code: 'not_found' | 'forbidden' | 'member_not_found' | 'invalid_request' | 'invalid_role';
 };
 
+/**
+ * The approval steps, outside closed sessions, that name `userId` as a checker, and those that need a
+ * check and would have nobody left to do it without them.
+ */
+async function checkerStepsOf(
+  db: Db,
+  projectId: string,
+  userId: string,
+): Promise<{ checkerSteps: CheckerStep[]; stepsLeftUnchecked: CheckerStep[] }> {
+  const checkerSteps: CheckerStep[] = [];
+  const stepsLeftUnchecked: CheckerStep[] = [];
+  const scopes = await db
+    .selectFrom('scopes')
+    .select(['id', 'name'])
+    .where('project_id', '=', projectId)
+    .where((eb) => eb.or([eb('session_state', 'is', null), eb('session_state', '!=', 'closed')]))
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .execute();
+  for (const scope of scopes) {
+    const loaded = await loadProcess(db, projectId, scope.id);
+    if (!loaded) continue;
+    const project = projectConfigFor(projectId, loaded.directory, loaded.settings);
+    const process = processConfigFor(loaded.scope, loaded.settings);
+    const without = { ...project, members: project.members.filter((m) => m.userId !== userId) };
+    for (const gate of process.gates) {
+      const step = { scopeId: scope.id, scopeName: scope.name, gateId: gate.id, name: gate.name };
+      if (gate.checkers?.some((c) => c.kind === 'user' && c.id === userId)) checkerSteps.push(step);
+      if (gate.requiresCheck && checkersOf(project, process, gate).length > 0 && checkersOf(without, process, gate).length === 0) {
+        stepsLeftUnchecked.push(step);
+      }
+    }
+  }
+  return { checkerSteps, stepsLeftUnchecked };
+}
+
 /** Computes a member role-change or removal access preview for an admin caller. */
 export async function previewMemberAccess(
   db: Kysely<Database>,
@@ -661,7 +709,8 @@ export async function previewMemberAccess(
     memberLanes,
     action,
   });
-  return { ok: true, preview };
+  if (action.action !== 'remove') return { ok: true, preview };
+  return { ok: true, preview: { ...preview, ...(await checkerStepsOf(db, projectId, targetUserId)) } };
 }
 
 /** Appends one project-stream audit event (used for `access.changed` and `lane.member_joined`). */

@@ -2,12 +2,20 @@ import { formattingLocale, msg } from '@nb/i18n';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ServerProjectSummary } from '../connect/client';
 import '../connect/connect.css';
+import { AssignProjectAdminDialog } from './AssignProjectAdminDialog';
 import { CreateProjectForm } from './CreateProjectForm';
 import { NotificationsPopover } from './NotificationsPopover';
 import { onNewProjectRequested, requestMembers, takeNewProject } from './newProjectRequest';
 import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
 import { projectRoleLabel } from './ProjectMembersPanel';
-import { describeListError } from './serverText';
+import {
+  askForProject,
+  askForProjectAdmin,
+  canAssignProjectAdmin,
+  describeListError,
+  mayCreateProjects,
+  projectHasNoAdmin,
+} from './serverText';
 import { projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
@@ -79,6 +87,14 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
     look();
     return onNewProjectRequested(look);
   }, []);
+  const [assigningProject, setAssigningProject] = useState<ServerProjectSummary | null>(null);
+  /** The form was open when the list came to say no: whom to ask is said in its place. */
+  const [refused, setRefused] = useState(false);
+  if (creating && list && !mayCreateProjects(list)) {
+    setCreating(false);
+    setThenInvite(false);
+    setRefused(true);
+  }
   const cards = useRef<HTMLUListElement>(null);
   const projects = list?.projects ?? [];
   const summaries = useProjectSummaries(workspace, userId, projects.filter((p) => p.role).map((p) => p.id));
@@ -95,6 +111,8 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
 
   const card = (project: ServerProjectSummary) => {
     const about = [project.number, project.description].filter(Boolean).join(' · ');
+    const canAssign = canAssignProjectAdmin(project);
+    const noAdmin = projectHasNoAdmin(project);
     return (
       <li key={project.id} className={project.role ? 'project-card' : 'project-card disabled'}>
         <div className="project-card-title">
@@ -108,7 +126,10 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
               {project.name}
             </button>
           </h2>
-          {project.role && <span className="connect-pill">{projectRoleLabel(project.role)}</span>}
+          <div className="project-card-pills">
+            {project.role && <span className="connect-pill">{projectRoleLabel(project.role)}</span>}
+            {noAdmin && <span className="connect-pill">{msg('No admin')}</span>}
+          </div>
         </div>
         {about && <p className="project-card-about">{about}</p>}
         {project.role ? (
@@ -116,6 +137,22 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
         ) : (
           <p className="project-card-facts">{msg('You are not a member of this project.')}</p>
         )}
+        {canAssign ? (
+          <div className="project-card-rescue">
+            <p className="project-card-facts">{msg('This project has no admin.')}</p>
+            <button
+              type="button"
+              className="btn small"
+              aria-haspopup="dialog"
+              disabled={!!offline}
+              onClick={() => setAssigningProject(project)}
+            >
+              {msg('Assign admin')}
+            </button>
+          </div>
+        ) : noAdmin && list ? (
+          <p className="project-card-facts">{askForProjectAdmin(list)}</p>
+        ) : null}
       </li>
     );
   };
@@ -125,10 +162,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
       <header className="server-view-header">
         <h1 id={headingId}>{msg('Projects')}</h1>
         <div className="server-view-actions">
-          <NotificationsPopover offline={!!offline} refreshKey={refreshes} />
-          <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
-            {msg('New project')}
-          </button>
+          <NotificationsPopover getFetch={() => workspace.authenticatedFetch()} offline={!!offline} refreshKey={refreshes} />
+          {mayCreateProjects(list) && (
+            <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
+              {msg('New project')}
+            </button>
+          )}
           <button type="button" className="btn" onClick={() => void workspace.refreshAll()}>
             {msg('Refresh')}
           </button>
@@ -138,6 +177,12 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
         <div className="connect-error" role="alert">
           {describeListError(listError)}
         </div>
+      )}
+      {/* With no projects, the empty list below already says it. */}
+      {refused && list && !mayCreateProjects(list) && projects.length > 0 && (
+        <p role="status" className="connect-muted">
+          {askForProject(list)}
+        </p>
       )}
       {creating && (
         <div className="server-view-create">
@@ -154,17 +199,33 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
               setCreating(false);
               setThenInvite(false);
             }}
+            onRefused={() => void workspace.refresh()}
           />
         </div>
       )}
       {!list ? (
         listing && <p className="connect-muted">{msg('Loading…')}</p>
       ) : projects.length === 0 ? (
-        <p className="connect-muted">{msg('Projects and sessions assigned to your account will appear here.')}</p>
+        <p className="connect-muted">
+          {mayCreateProjects(list) ? msg('Projects and sessions assigned to your account will appear here.') : askForProject(list)}
+        </p>
       ) : (
         <ul ref={cards} className="project-cards" aria-label={msg('All projects')} onKeyDown={onCardKey}>
           {projects.map(card)}
         </ul>
+      )}
+      {assigningProject && (
+        <AssignProjectAdminDialog
+          key={assigningProject.id}
+          client={workspace.client}
+          project={assigningProject}
+          onAssigned={() => {
+            setAssigningProject(null);
+            void workspace.refreshAll();
+          }}
+          onClose={() => setAssigningProject(null)}
+          onRefused={() => void workspace.refresh()}
+        />
       )}
     </>
   );

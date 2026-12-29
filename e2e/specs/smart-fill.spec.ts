@@ -112,3 +112,21 @@ test.describe('Smart Fill gap size', () => {
     expect(Math.abs(area - 200.6)).toBeLessThanOrEqual((2 * (r.w + r.h) * px) / 100);
   });
 });
+
+test.describe('Smart Fill options in the ribbon', () => {
+  test.use({ toolbar: 'ribbon' });
+
+  test('picking the tool shows its options on the Markup Format tab, and putting it down leaves it', async ({ app }) => {
+    await app.open('doors.pdf');
+    const ribbon = app.page.locator('.ribbon, .rb-tabs');
+    const tab = ribbon.getByRole('tab', { name: 'Markup Format' });
+    await app.tool('dynamicFill');
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    const gap = ribbon.getByLabel('Close gaps up to');
+    await gap.fill('12');
+    await expect(gap).toHaveValue('12');
+    await expect(ribbon.getByLabel('Fill as')).toBeVisible();
+    await app.tool('select');
+    await expect(tab).toHaveCount(0);
+  });
+});
