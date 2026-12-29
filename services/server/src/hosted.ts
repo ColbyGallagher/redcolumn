@@ -14,7 +14,7 @@ import { ConfigError, loadConfig } from './config.ts';
 import { connectionLimit, throttled } from './connectionLimit.ts';
 import { createPool } from './db.ts';
 import { createHostIdentity } from './hostIdentity.ts';
-import { parseToServer, type FailureCode, type FromServer, type HostTls, type ToServer } from './hostMessages.ts';
+import { parseToServer, type FailureCode, type FromServer, type HostProjectCreation, type HostTls, type ToServer } from './hostMessages.ts';
 import { watchDatabase } from './hostWatch.ts';
 import { createLogger } from './logger.ts';
 import { checkMigrations, MigrationRefusal } from './migrate.ts';
@@ -88,6 +88,8 @@ let tls: HostTls | null = null;
 const identity = createHostIdentity();
 /** The app repeats it every minute: a bad one is warned about once, until a good one comes. */
 let identityRefused = false;
+/** Who may create projects, as the app last said. The host alone until it says otherwise. */
+let projectCreation: HostProjectCreation = 'admins';
 /** The values in the start message, kept out of the log. */
 let sent: string[] = [];
 let ending: Promise<void> | null = null;
@@ -265,6 +267,7 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
     server = await startServer(env, {
       tls: used,
       hostIdentity: identity.get,
+      projectCreation,
       Client: SignInClient,
       logger,
       signal: aborted.signal,
@@ -277,6 +280,8 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
     server.app.server.on('drop', (dropped?: { remoteAddress?: string }) => limitReached(dropped?.remoteAddress));
     if (aborted.signal.aborted) return;
     if (tls !== used) setContext(tls);
+    // Changed while it was starting.
+    server.setProjectCreation(projectCreation);
     await send({ type: 'ready', port: (server.app.server.address() as { port: number }).port });
   } catch (err) {
     if (aborted.signal.aborted) return;
@@ -312,11 +317,16 @@ function onMessage(value: unknown): void {
   const { message } = parsed;
   if (message.type === 'start') {
     if (message.identity && !started) identity.set(message.identity);
+    if (message.projectCreation && !started) projectCreation = message.projectCreation;
     started ??= start(message);
   } else if (message.type === 'stop') {
     void end(0, { type: 'stopped' });
   } else if (message.type === 'status') {
     if (server) void send({ type: 'status', ...server.ws.counts(message.except) });
+  } else if (message.type === 'project-creation') {
+    projectCreation = message.value;
+    server?.setProjectCreation(projectCreation);
+    void send({ type: 'project-creation', value: projectCreation });
   } else if (message.type === 'identity') {
     const taken = identity.set(message);
     if (!taken && !identityRefused) logger.warn('Saying nothing about where this computer is, or what was said before: the app sent nothing usable');

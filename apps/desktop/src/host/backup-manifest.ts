@@ -16,6 +16,9 @@ export const BLOBS = 'blobs';
 export const MANIFEST_MAX_BYTES = 192 * 1024 * 1024;
 export const MANIFEST_MAX_FILES = 600_000;
 
+/** The version of a snapshot, and of its manifest, that lists lost files in `lost`. */
+export const LOST_VERSION = 2;
+
 export const PART_BYTES = 1024 * 1024 * 1024;
 export const SNAPSHOT_MAX_BYTES = 384 * 1024 * 1024;
 export const BACKUP_KINDS = ['scheduled', 'manual', 'before-update'] as const;
@@ -27,7 +30,8 @@ export interface Part {
 }
 
 export interface Snapshot {
-  version: 1;
+  /** `LOST_VERSION` when the manifest lists files that are lost, so that an app without that refuses it. */
+  version: 1 | typeof LOST_VERSION;
   createdAt: string;
   kind: BackupKind;
   manifest: string;
@@ -94,34 +98,72 @@ function entry(raw: unknown, path: string): ManifestFile {
   return { path, sha256, sizeBytes: sizeBytes! };
 }
 
-/** The files a manifest lists: the database first, then each blob. */
+/**
+ * The files a backup holds: the database first, then each blob. A version 2 manifest also names files that
+ * were lost before it was made: they are checked as the rest are, and are not among these.
+ */
 export function manifestFiles(text: string): ManifestFile[] {
-  let raw: { version?: unknown; database?: { file?: unknown }; blobs?: unknown };
+  let raw: { version?: unknown; database?: { file?: unknown }; blobs?: unknown; lost?: unknown; unreadable?: unknown };
   try {
     raw = JSON.parse(text) ?? {};
   } catch {
     throw new BackupError('source_invalid');
   }
-  if (typeof raw.version === 'number' && raw.version > 1) throw new BackupError('newer_version');
-  if (raw.version !== 1 || raw.database?.file !== DUMP_FILE || !Array.isArray(raw.blobs)) throw new BackupError('source_invalid');
-  if (raw.blobs.length >= MANIFEST_MAX_FILES) throw new BackupError('too_large');
+  if (typeof raw.version === 'number' && raw.version > LOST_VERSION) throw new BackupError('newer_version');
+  if ((raw.version !== 1 && raw.version !== LOST_VERSION) || raw.database?.file !== DUMP_FILE || !Array.isArray(raw.blobs)) {
+    throw new BackupError('source_invalid');
+  }
+  const v2 = raw.version === LOST_VERSION;
+  const lost: unknown = (v2 && raw.lost) || [];
+  const unreadable: unknown = (v2 && raw.unreadable) || [];
+  if (!Array.isArray(lost) || !Array.isArray(unreadable) || (v2 && lost.length + unreadable.length === 0)) {
+    throw new BackupError('source_invalid');
+  }
+  const leftOut: unknown[] = [...lost, ...unreadable];
+  if (raw.blobs.length + leftOut.length >= MANIFEST_MAX_FILES) throw new BackupError('too_large');
 
-  const seen = new Set<string>();
-  const blobs = raw.blobs.map((blob) => {
+  const seen = new Map<string, string>();
+  const blobEntry = (blob: unknown) => {
     const path = (blob as { path?: unknown } | null)?.path;
     if (typeof path !== 'string' || !isSafePath(path)) throw new BackupError('source_invalid');
     // Windows and macOS do not tell these apart.
     const folded = path.normalize('NFC').toUpperCase();
-    if (seen.has(folded)) throw new BackupError('source_invalid');
-    seen.add(folded);
+    const other = seen.get(folded);
+    if (other !== undefined) throw new BackupError('source_invalid', 'backup', [other, path]);
+    seen.set(folded, path);
     return entry(blob, `${BLOBS}/${path}`);
-  });
-  const files = [entry(raw.database, DUMP_FILE), ...blobs];
+  };
+  const files = [entry(raw.database, DUMP_FILE), ...raw.blobs.map(blobEntry)];
+  const gone = leftOut.map(blobEntry);
 
   const sizes = new Map<string, number>();
-  for (const file of files) {
+  for (const file of [...files, ...gone]) {
     if ((sizes.get(file.sha256) ?? file.sizeBytes) !== file.sizeBytes) throw new BackupError('source_invalid');
     sizes.set(file.sha256, file.sizeBytes);
   }
+  // Content that is kept is not lost.
+  const kept = new Set(files.map((file) => file.sha256));
+  if (gone.some((file) => kept.has(file.sha256))) throw new BackupError('source_invalid');
   return files;
+}
+
+/** Why a backup is made without a file: there is no good copy of it, or one that cannot be read now. */
+export type LeftOutReason = 'missing' | 'unreadable';
+
+/** A manifest with the files of this content taken from its blobs and named as left out, in `lost` or `unreadable`. */
+export function withLeftOut(text: string, leftOut: ReadonlyMap<string, LeftOutReason>): string {
+  const manifest = JSON.parse(text) as { blobs: { sha256: string }[] };
+  const blobs = manifest.blobs.filter((blob) => !leftOut.has(blob.sha256));
+  const named = (reason: LeftOutReason) => {
+    const list = manifest.blobs.filter((blob) => leftOut.get(blob.sha256) === reason);
+    return list.length > 0 ? list : undefined;
+  };
+  return `${JSON.stringify({ ...manifest, version: LOST_VERSION, blobs, lost: named('missing'), unreadable: named('unreadable') }, null, 2)}\n`;
+}
+
+/** How many files a manifest that has been checked names as left out, each only where there are any. */
+export function leftOutCounts(text: string): { missingFiles?: number; unreadableFiles?: number } {
+  const { version, lost, unreadable } = JSON.parse(text) as { version: number; lost?: unknown[]; unreadable?: unknown[] };
+  if (version !== LOST_VERSION) return {};
+  return { ...(lost?.length && { missingFiles: lost.length }), ...(unreadable?.length && { unreadableFiles: unreadable.length }) };
 }

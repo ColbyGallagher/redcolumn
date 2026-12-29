@@ -14,6 +14,28 @@ import type { ServerMessage } from './types.ts';
  * position, which a client only ever holds sealed inside `cursor`.
  */
 
+/*
+ * Pointers (live cursors) are an optional part of the protocol. A client lists `pointers` among the
+ * `features` in its `hello`, and a server that relays them lists it in its `welcome`. Neither side
+ * sends a pointer frame to one that did not say so.
+ */
+export const WS_FEATURE_POINTERS = 'pointers';
+
+/** A pointer's place: a page, from 0, and a point in that page's own coordinates, before any rotation. */
+export interface PointerPlace {
+  pageIndex: number;
+  x: number;
+  y: number;
+  /** The revision the page belongs to: a document's stream is shared by people reading any of them. */
+  revisionId?: string;
+}
+
+/** Where one connection's pointer is now; `at: null` when it has none to show. Never stored. */
+export interface PointerMove {
+  connectionId: string;
+  at: PointerPlace | null;
+}
+
 /** The most pending operation ids an `open` frame lists. */
 export const MAX_OPEN_PENDING_IDS = 4000;
 
@@ -42,11 +64,12 @@ export interface StatusRules {
 }
 
 export type ClientFrame =
-  | { type: 'hello'; protocol: ProtocolRange }
+  | { type: 'hello'; protocol: ProtocolRange; features?: readonly string[] }
   | { type: 'ping' }
   | { type: 'open'; streamId: string; cursor: string | null; pendingOpIds: readonly string[] }
   | { type: 'send'; streamId: string; ops: readonly Operation[] }
   | { type: 'presence'; streamId: string; pageIndex: number }
+  | { type: 'pointer'; streamId: string; at: PointerPlace | null }
   | { type: 'close'; streamId: string };
 
 export type ServerFrame =
@@ -59,9 +82,12 @@ export type ServerFrame =
       maxOpBytes: number;
       /** The largest batch of operations it accepts, in bytes of JSON. */
       maxBatchBytes: number;
+      /** The optional parts of the protocol this server offers. */
+      features?: readonly string[];
     }
   | { type: 'pong' }
   | { type: 'error'; code: string; message?: string; streamId?: string; server?: ProtocolRange }
   | { type: 'sync'; streamId: string; message: ServerMessage }
   | { type: 'presence'; streamId: string; users: PresenceUser[] }
+  | { type: 'pointers'; streamId: string; moves: PointerMove[] }
   | { type: 'access'; streamId: string; role: string; rules?: StatusRules };

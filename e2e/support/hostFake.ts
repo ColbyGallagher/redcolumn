@@ -72,6 +72,20 @@ function install({ state: first, check }: Required<FakeOptions>) {
         return was;
       },
       onRequest: () => () => {},
+      // `refuseChoice` in the state is the refusal to answer with. As the real one: `not_applied` saves
+      // the choice and says what the server still does, any other refusal changes nothing.
+      setProjectCreation: async (value: unknown) => {
+        calls.push(['setProjectCreation', value]);
+        const next = { ...state };
+        if (state.refuseChoice !== 'not_saved') {
+          const active = state.activeProjectCreation ?? state.projectCreation;
+          next.projectCreation = value;
+          if (state.refuseChoice && active !== value) next.activeProjectCreation = active;
+          else delete next.activeProjectCreation;
+        }
+        emit(next);
+        return state.refuseChoice ? { ...next, refused: state.refuseChoice } : next;
+      },
     },
   });
 }

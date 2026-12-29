@@ -75,8 +75,12 @@ export interface HostPaths {
 
 /** `localAppData` is %LOCALAPPDATA%: not Electron's `userData`, which roams. */
 export function hostPaths(localAppData: string): HostPaths {
-  const root = path.join(localAppData, 'redcolumn-host');
-  const instance = path.join(root, 'instance');
+  return pathsOf(path.join(localAppData, 'redcolumn-host'));
+}
+
+/** `instanceName`: the folder in `root` that holds a workspace. A restore builds one beside the live one. */
+export function pathsOf(root: string, instanceName = 'instance'): HostPaths {
+  const instance = path.join(root, instanceName);
   const logs = path.join(instance, 'logs');
   return {
     root,
@@ -98,6 +102,9 @@ const errorCode = (err: unknown) => (err as NodeJS.ErrnoException | null)?.code;
 
 // ---- host.json ----
 
+/** Who may create projects on this server: everyone with an account, or server admins only. */
+export type ProjectCreation = 'everyone' | 'admins';
+
 export interface HostConfig {
   version: 1;
   hostId: string;
@@ -109,6 +116,8 @@ export interface HostConfig {
   keepAwake: boolean;
   /** Set once the person has been told that closing the window leaves hosting on. */
   saidStillHosting?: true;
+  /** `admins`, the person hosting, unless they let others. */
+  projectCreation: ProjectCreation;
   backup: {
     folder: string | null;
     time: string;
@@ -125,6 +134,7 @@ type Check<T> = (value: unknown) => value is T;
 
 const isObject = (v: unknown): v is Fields => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean';
+const isProjectCreation = (v: unknown): v is ProjectCreation => v === 'everyone' || v === 'admins';
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1000 && !/[\u0000-\u001f]/.test(v);
 const isDate = (v: unknown): v is string => isText(v) && !Number.isNaN(Date.parse(v)) && /^\d{4}-\d\d-\d\dT/.test(v);
 const matching = (pattern: RegExp) => (v: unknown): v is string => typeof v === 'string' && pattern.test(v);
@@ -170,6 +180,7 @@ export function parseHostConfig(text: string): HostConfig {
     keepAwake: field(data, 'keepAwake', isBoolean),
     // Absent in a file from before it, and anything else there is as good as absent.
     ...(data.saidStillHosting === true ? { saidStillHosting: true as const } : {}),
+    projectCreation: data.projectCreation === undefined ? 'admins' : field(data, 'projectCreation', isProjectCreation),
     backup: {
       folder: field(backup, 'folder', orNull(isText)),
       time: field(backup, 'time', matching(/^([01]\d|2[0-3]):[0-5]\d$/)),
@@ -401,6 +412,23 @@ export async function loadOrCreateSecrets(paths: HostPaths, cipher: SecretCipher
     throw new HostError('secrets_write_failed', errorCode(err));
   }
   return secrets;
+}
+
+/** The secrets of a workspace being restored: into a folder that has none. */
+export async function writeSecrets(paths: HostPaths, cipher: SecretCipher, secrets: HostSecrets): Promise<void> {
+  if (!cipher.isEncryptionAvailable()) throw new HostError('encryption_unavailable');
+  let encrypted: Buffer;
+  try {
+    encrypted = Buffer.concat([ENC_PREFIX, cipher.encryptString(JSON.stringify({ version: 1, ...secrets }))]);
+  } catch {
+    throw new HostError('encryption_unavailable');
+  }
+  try {
+    await fs.mkdir(paths.instance, { recursive: true });
+    await writeAtomic(paths.secrets, encrypted, { mode: 0o600, flush: true });
+  } catch (err) {
+    throw new HostError('secrets_write_failed', errorCode(err));
+  }
 }
 
 // ---- The instance lock (plan 3.3, step 1) ----

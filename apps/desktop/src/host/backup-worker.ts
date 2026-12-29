@@ -12,7 +12,7 @@ import { BackupRunner, type Controls } from './backup-runner';
 /** How often at most the process says that a call is still moving. */
 export const BEAT_MS = 10_000;
 
-export type Runner = Pick<BackupRunner, 'status' | 'setUp' | 'backUp' | 'list' | 'verify' | 'decide' | 'remove'>;
+export type Runner = Pick<BackupRunner, 'status' | 'setUp' | 'backUp' | 'list' | 'verify' | 'decide' | 'accept' | 'remove' | 'restorable' | 'extract' | 'newStore' | 'discardStore'>;
 
 export function openRunner({ paths, admin }: Hello, onActivity: () => void): Runner {
   const io = watchedIo(defaultIo, onActivity);
@@ -42,8 +42,22 @@ function run(runner: Runner, call: Call, controls: Controls): Promise<unknown> {
       return runner.verify(key(call.backupKey), controls);
     case 'decide':
       return runner.decide(key(call.backupKey), call.names);
+    case 'accept':
+      return runner.accept(call.files);
     case 'remove':
       return runner.remove(key(call.backupKey), call.name);
+    case 'restorable':
+      return runner.restorable({ folder: call.folder, recoveryKey: key(call.recoveryKey) });
+    case 'extract': {
+      const { folder, store, name, outDir } = call;
+      return runner.extract({ folder, store, name, outDir, recoveryKey: key(call.recoveryKey) }, controls);
+    }
+    case 'discardStore':
+      return runner.discardStore({ folder: call.folder, store: call.store, recoveryKey: key(call.recoveryKey) });
+    case 'newStore': {
+      const { folder, store, stateFile } = call;
+      return runner.newStore({ folder, store, stateFile, leftOut: call.leftOut, recoveryKey: key(call.recoveryKey), backupKey: key(call.backupKey) });
+    }
   }
 }
 

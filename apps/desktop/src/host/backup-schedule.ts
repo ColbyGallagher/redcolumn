@@ -45,8 +45,15 @@ export type Warning =
   | 'clean_up_stopped'
   /** The clean-up or the daily check has not finished several times in a row. */
   | 'upkeep_failing'
-  /** Stored files are missing or damaged with no copy of them: no backup can be made. */
+  /**
+   * Stored files are missing or damaged with no copy of them, and no person has accepted that: backups are
+   * made without them, and one before an update is not made.
+   */
   | 'files_missing'
+  /** The same for stored files, or copies of them, that cannot be read now. */
+  | 'files_unreadable'
+  /** A standing reminder: backups are made without files whose loss a person has accepted. */
+  | 'files_missing_accepted'
   /** Stored files are bad, and another stored file or the backups hold their content: they could be repaired. */
   | 'files_repairable'
   /** A check found stored files of the backups damaged or gone, which no backup has put right. */
@@ -65,9 +72,15 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
   const age = since ? now.getTime() - Date.parse(since) : 0;
   if (age > 7 * DAY) warnings.push('very_stale');
   else if (age > 2 * DAY || ahead) warnings.push('stale');
-  // At once: every backup from now fails.
-  if (status.lostFiles > 0 || status.lastError?.code === 'files_missing') warnings.push('files_missing');
-  else if (status.badFiles > 0) warnings.push('files_repairable');
+  // At once, and until the file is back. A person's yes makes it a quieter reminder.
+  const waiting = status.leftOut.filter((file) => !file.accepted);
+  const refused = status.lastError?.code;
+  const missing = refused === 'files_missing' || refused === 'files_lost' || waiting.some((file) => file.reason === 'missing');
+  const unreadable = refused === 'files_unreadable' || waiting.some((file) => file.reason === 'unreadable');
+  if (missing) warnings.push('files_missing');
+  if (unreadable) warnings.push('files_unreadable');
+  if (status.leftOut.some((file) => file.accepted)) warnings.push('files_missing_accepted');
+  if (!missing && !unreadable && status.badFiles > status.lostFiles + status.unreadableFiles) warnings.push('files_repairable');
   if (status.nearLimit) warnings.push('near_limit');
   if (status.unknown.length > 0 || status.missing.length > 0) warnings.push('clean_up_stopped');
   if (Math.max(status.cleanupFailures, status.checkFailures) >= UPKEEP_FAILURES) warnings.push('upkeep_failing');
@@ -77,12 +90,13 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
   return warnings;
 }
 
-export interface SchedulerOptions {
-  client: Pick<BackupClient, 'backUp' | 'release'>;
+/** `R`: what `request` gives and `client.backUp` takes, besides the kind. */
+export interface SchedulerOptions<R extends object = Omit<RunRequest, 'kind'>> {
+  client: { backUp(run: R & { kind: 'scheduled' }): Promise<unknown>; release: BackupClient['release'] };
   /** What is saved: `savedStatus` with the folder the settings name and `client.backingUp`, in the main process. */
   status: () => Promise<BackupStatus>;
   /** What to back up with, or `null` while the host is not running or no folder is chosen. */
-  request: () => Promise<(Omit<RunRequest, 'kind'> & { time: string }) | null>;
+  request: () => Promise<(R & { time: string }) | null>;
   /**
    * Told why a look or a backup failed, at each one that does: much of it is recorded nowhere, such as a
    * record that is lost or cannot be written, and a process that cannot start.
@@ -92,14 +106,14 @@ export interface SchedulerOptions {
 }
 
 /** Runs the daily backup, including one missed. Nothing starts until `start` is called. */
-export class BackupScheduler {
-  private readonly options: SchedulerOptions;
+export class BackupScheduler<R extends object = Omit<RunRequest, 'kind'>> {
+  private readonly options: SchedulerOptions<R>;
   private timer: ReturnType<typeof setInterval> | undefined;
   private checking: Promise<void> | null = null;
   /** Kept here too: a process that cannot start saves nothing. */
   private failed = { at: 0, count: 0 };
 
-  constructor(options: SchedulerOptions) {
+  constructor(options: SchedulerOptions<R>) {
     this.options = options;
   }
 
@@ -130,7 +144,7 @@ export class BackupScheduler {
     const { time, ...run } = wanted;
     if (within(this.failed.at, retryDelayMs(this.failed.count), now()) || !isDue(await status(), time, now())) return;
     try {
-      await client.backUp({ ...run, kind: 'scheduled' });
+      await client.backUp({ ...(run as unknown as R), kind: 'scheduled' });
       this.failed = { at: 0, count: 0 };
     } catch (err) {
       const reason = reasonOf(err);
