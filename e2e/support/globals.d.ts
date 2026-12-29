@@ -42,6 +42,7 @@ interface Window {
       getView(): { pageIndex: number; zoom: number; mode: string; panX: number; panY: number };
       pageSize(pageIndex: number): { width: number; height: number } | null;
       zoomBy(factor: number, x?: number, y?: number): void;
+      rotateView(quarterTurns: number): void;
       pageView(): { pageIndex: number; centre: [number, number]; zoom: number; rotation: number };
       setPageView(view: { pageIndex: number; centre: [number, number]; zoom: number; rotation: number }): void;
       readonly currentZoom: number;
