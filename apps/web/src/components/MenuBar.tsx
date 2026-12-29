@@ -324,6 +324,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             </Submenu>
             <Cmd id="file.shortcuts" />
             <Cmd id="file.migrateRevu" />
+            {desktop() && <Cmd id="server.join" />}
             <Sep />
             <Cmd id="file.newPdf" />
             <Cmd id="file.newFromTemplate" />

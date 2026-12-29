@@ -47,7 +47,8 @@ export function ConnectView({
   onShowProjects,
 }: ConnectViewProps) {
   const { client } = workspace;
-  const hostLabel = useMemo(() => serverHostLabel(config.origin), [config.origin]);
+  // A hosted server's computer by name, when it has given one: its own words, shown and nothing more.
+  const hostLabel = useMemo(() => config.name ?? serverHostLabel(config.origin), [config.name, config.origin]);
   const { phase, user, signOutFailed } = useServerWorkspace(workspace);
 
   const [inviteToken, setInviteToken] = useState<string | null>(() =>

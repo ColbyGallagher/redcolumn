@@ -1,4 +1,5 @@
 import { msg } from '@nb/i18n';
+import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../components/sessions/SessionDialogs';
 import {
@@ -6,6 +7,7 @@ import {
   formatGainSummary,
   formatLossSummary,
   type AccessChangePreview,
+  type CheckerStep,
 } from './accessPreview';
 import './review.css';
 
@@ -16,6 +18,21 @@ export interface AccessChangeConfirmDialogProps {
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+}
+
+function CheckerStepList({ heading, steps, children }: { heading: string; steps?: readonly CheckerStep[]; children?: ReactNode }) {
+  if (!steps?.length) return null;
+  return (
+    <section className="access-confirm-section" aria-label={heading}>
+      <h4>{heading}</h4>
+      <ul className="access-confirm-list">
+        {steps.map((step) => (
+          <li key={step.gateId}>{msg('{step} ({session})', { step: step.name, session: step.scopeName })}</li>
+        ))}
+      </ul>
+      {children}
+    </section>
+  );
 }
 
 /**
@@ -67,6 +84,11 @@ export function AccessChangeConfirmDialog({
             </ul>
           </section>
         )}
+
+        <CheckerStepList heading={msg('They are a named checker on')} steps={preview.checkerSteps} />
+        <CheckerStepList heading={msg('Steps left with no checker')} steps={preview.stepsLeftUnchecked}>
+          <p className="connect-muted">{msg('Nothing gets past these checks until a checker is named in the process settings.')}</p>
+        </CheckerStepList>
 
         <div className="access-confirm-actions">
           <button type="button" className="btn" disabled={busy} onClick={onCancel}>

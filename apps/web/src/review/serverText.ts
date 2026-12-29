@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { ServerClientError, type ServerProjectSummary, type ServerSessionSummary } from '../connect/client.ts';
+import { ServerClientError, type ServerProjectSummary, type ServerSessionsResponse, type ServerSessionSummary } from '../connect/client.ts';
 import type { ServerView } from './serverViews.ts';
 
 /** What the Projects panel and the server's views call things. */
@@ -7,6 +7,48 @@ import type { ServerView } from './serverViews.ts';
 export function describeListError(err: unknown): string {
   if (err instanceof ServerClientError) return msg('Request failed ({code}).', { code: err.code });
   return msg('Could not reach the server. Check your connection and try again.');
+}
+
+/** Whether to offer creating a project: not until the server's list is here, and not when it says no. */
+export function mayCreateProjects(list: ServerSessionsResponse | null): boolean {
+  return !!list && list.canCreateProjects !== false;
+}
+
+/** For somebody with no project who may not create one: whom to ask. */
+export function askForProject(list: ServerSessionsResponse): string {
+  return list.serverAdminName
+    ? msg("Ask a project's Admin to invite you, or ask {name} or a server admin to create a project.", { name: list.serverAdminName })
+    : msg("Ask a project's Admin to invite you, or ask a server admin to create a project.");
+}
+
+/** Whether to offer assigning an admin to this project: only when the server explicitly says yes. */
+export function canAssignProjectAdmin(project: ServerProjectSummary): boolean {
+  return project.canAssignAdmin === true;
+}
+
+/** Whether the server explicitly reported that this project has no active admin. */
+export function projectHasNoAdmin(project: ServerProjectSummary): boolean {
+  return project.hasActiveAdmin === false;
+}
+
+/** For a member of a project with no active admin: whom to ask. */
+export function askForProjectAdmin(list: ServerSessionsResponse): string {
+  return list.serverAdminName
+    ? msg('This project has no admin. Ask {name} or a server admin to assign one.', { name: list.serverAdminName })
+    : msg('This project has no admin. Ask a server admin to assign one.');
+}
+
+/** Whether the server reported that the signed-in member is not on any side of this project yet. */
+export function projectNeedsSide(project: ServerProjectSummary): boolean {
+  return project.needsSide === true;
+}
+
+/** Plain-language notice for a member who is not on any side of a project yet. */
+export function needsSideNotice(project: ServerProjectSummary): string {
+  if (project.role === 'project_admin') {
+    return msg('You are not on a side in this project yet. Open Process and add yourself to a side to see its documents and comments.');
+  }
+  return msg('You are not on a side in this project yet. Ask a project Admin to add you to a side in Process so you can see its documents and comments.');
 }
 
 export function sessionStateLabel(state: ServerSessionSummary['state']): string {
