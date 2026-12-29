@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { describe, test, type TestContext } from 'node:test';
+import { BLOBS, makeSource } from '../../test/backup-helpers';
+import { inProcessBackups } from '../../test/backup-in-process';
+import { FakeHost, SECRETS } from '../../test/fake-host';
+import { testCipher } from '../../test/test-cipher';
+import { makeTempDir, removeTempDir } from '../safe';
+import type { Dump } from './backup-dump';
+import { listBackups } from './backup-read';
+import { openWithRecoveryKey } from './backup-repo';
+import { RunnerError } from './backup-reason';
+import { folderLabel, HostBackups } from './backup-service';
+import { HostError, hostPaths } from './config';
+import { holdsNothing } from './empty-database';
+import { parseRecoveryKey, recoveryKeyGroups } from './recovery-key';
+
+const INPUT = { displayName: 'Studio PC', name: 'Sam Example', email: 'sam@example.com', password: 'a long password' };
+
+/** A set up host, its real files in a temporary folder, with a folder to back up to. */
+async function host(t: TestContext, { empty = false } = {}) {
+  const root = makeTempDir('redcolumn-service-test-');
+  const paths = hostPaths(root);
+  const drive = path.join(root, 'usb');
+  await fs.mkdir(drive);
+  for (const [name, data] of Object.entries(BLOBS)) {
+    await fs.mkdir(path.dirname(path.join(paths.blobs, name)), { recursive: true });
+    await fs.writeFile(path.join(paths.blobs, name), data);
+  }
+  const world = new FakeHost();
+  world.parts.paths = paths;
+  world.secrets = { ...SECRETS, backupKey: randomBytes(32).toString('base64url') };
+  let dumps = 0;
+  /** What the next dump does instead. */
+  const dumping: { instead?: Dump } = {};
+  const processes = inProcessBackups(async (request, signal) => {
+    if (dumping.instead) return dumping.instead(request, signal);
+    await makeSource(request.outDir, `dump ${++dumps}`, BLOBS);
+  }, () => new Date(world.clock.now()));
+  const logged: string[] = [];
+  const open = () => new HostBackups({
+    parts: world.parts,
+    startProcess: processes.start,
+    admin: { node: process.execPath, args: [path.join(root, 'host-admin.mjs')] },
+    cipher: testCipher,
+    now: () => new Date(world.clock.now()),
+    isEmpty: async () => empty,
+    log: (event, code) => logged.push(`${event} ${code ?? ''}`),
+  });
+  const service = open();
+  t.after(async () => {
+    await service.shutdown();
+    removeTempDir(root);
+  });
+  await service.initialize();
+  await service.controller.setUp(INPUT);
+  const shown = async () => (await service.recoveryKey())!;
+  const chooseAndConfirm = async () => {
+    assert.deepEqual(await service.chooseFolder(drive), { ok: true });
+    const key = await shown();
+    assert.deepEqual(await service.confirmRecoveryKey(key.split('-').at(-1)!), { ok: true });
+    return key;
+  };
+  /** The backups in the folder in use, read with the recovery key. */
+  const backups = async (key: string) => {
+    const parsed = parseRecoveryKey(key);
+    assert.ok(parsed.ok);
+    const repo = await openWithRecoveryKey(world.config!.backup.folder!, parsed.key);
+    return listBackups(repo);
+  };
+  return { open, root, paths, drive, world, service, processes, dumping, logged, shown, chooseAndConfirm, backups };
+}
+
+/** A dump that runs until it is told to stop, and says when it has begun. */
+function endlessDump() {
+  let began!: () => void;
+  const started = new Promise<void>((resolve) => (began = resolve));
+  let ended = false;
+  const dump: Dump = (_request, signal) =>
+    new Promise((_resolve, reject) => {
+      began();
+      signal!.addEventListener('abort', () => {
+        ended = true;
+        reject(new RunnerError('cancelled', 'data'));
+      });
+    });
+  return { dump, started, ended: () => ended };
+}
+
+describe('choosing the folder and the recovery key', () => {
+  test('shows one key until its last group confirms it, also after a restart', async (t) => {
+    const h = await host(t);
+    assert.equal(await h.service.recoveryKey(), null);
+    assert.deepEqual(await h.service.chooseFolder(h.drive), { ok: true });
+    const key = await h.shown();
+    assert.match(key, /^([0-9A-Z]{4}-){8}[0-9A-Z]{4}$/);
+    assert.equal(await h.shown(), key);
+    // As the next run of the app reads it.
+    assert.equal(await h.open().recoveryKey(), key);
+    assert.deepEqual((await h.service.status()).warnings, ['recovery_key_unconfirmed']);
+    assert.deepEqual(await h.service.confirmRecoveryKey('0000'), { ok: false, code: 'wrong_group' });
+    assert.equal(await h.shown(), key);
+    // Encrypted where it is kept.
+    const kept = await fs.readFile(path.join(h.paths.instance, 'recovery.bin'));
+    assert.equal(kept.subarray(0, 4).toString(), 'enc:');
+    const parsed = parseRecoveryKey(key);
+    assert.ok(parsed.ok && !kept.includes(parsed.key) && !kept.includes(parsed.key.toString('hex')));
+
+    assert.deepEqual(await h.service.confirmRecoveryKey(key.split('-').at(-1)!.toLowerCase()), { ok: true });
+    assert.equal(await h.service.recoveryKey(), null);
+    await assert.rejects(fs.stat(path.join(h.paths.instance, 'recovery.bin')), { code: 'ENOENT' });
+    assert.equal(h.world.config!.backup.recoveryKeyConfirmed, true);
+    assert.equal((await h.service.status()).recoveryKey, 'confirmed');
+    // It opens the backups.
+    assert.deepEqual(await h.backups(key), []);
+  });
+
+  test('keeps the same key when the folder could not be used the first time', async (t) => {
+    const h = await host(t);
+    const missing = path.join(h.root, 'not-there');
+    const failed = await h.service.chooseFolder(missing);
+    assert.equal(failed.ok, false);
+    const key = await h.shown();
+    assert.deepEqual(await h.service.chooseFolder(h.drive), { ok: true });
+    assert.equal(await h.shown(), key);
+  });
+
+  test('needs the written key, or a new one, to use another folder once confirmed', async (t) => {
+    const h = await host(t);
+    const key = await h.chooseAndConfirm();
+    const first = h.world.config!.backup.folder;
+    const other = path.join(h.root, 'share');
+    await fs.mkdir(other);
+    assert.deepEqual(await h.service.chooseFolder(other), { ok: false, code: 'recovery_key_needed' });
+    assert.deepEqual(await h.service.chooseFolder(other, { recoveryKey: 'ABCD' }), { ok: false, code: 'recovery_key_typo' });
+    const wrong = recoveryKeyGroups(Buffer.alloc(20, 9)).join(' ');
+    assert.deepEqual(await h.service.chooseFolder(other, { recoveryKey: wrong }), { ok: false, code: 'wrong_recovery_key' });
+    assert.equal(h.world.config!.backup.folder, first);
+
+    assert.deepEqual(await h.service.chooseFolder(other, { recoveryKey: key }), { ok: true });
+    assert.equal(path.dirname(h.world.config!.backup.folder!), other);
+    assert.equal(h.world.config!.backup.recoveryKeyConfirmed, true);
+    assert.equal(await h.service.recoveryKey(), null);
+    // The one left behind is not touched.
+    await fs.stat(path.join(first!, 'repo.json'));
+  });
+
+  test('a new key is unconfirmed, and is dropped if the folder cannot be used', async (t) => {
+    const h = await host(t);
+    const key = await h.chooseAndConfirm();
+    const failed = await h.service.chooseFolder(path.join(h.root, 'not-there'), { newRecoveryKey: true });
+    assert.equal(failed.ok, false);
+    assert.equal(await h.service.recoveryKey(), null);
+    assert.equal((await h.service.status()).recoveryKey, 'confirmed');
+
+    assert.deepEqual(await h.service.chooseFolder(h.drive, { newRecoveryKey: true }), { ok: true });
+    const next = await h.shown();
+    assert.notEqual(next, key);
+    assert.equal(h.world.config!.backup.recoveryKeyConfirmed, false);
+    assert.deepEqual(await h.backups(next), []);
+    await assert.rejects(h.backups(key), { code: 'wrong_recovery_key' });
+  });
+});
+
+describe('backing up', () => {
+  test('now, only while hosting, and the status says when without any path', async (t) => {
+    const h = await host(t);
+    const key = await h.chooseAndConfirm();
+    assert.deepEqual(await h.service.backUpNow(), { ok: false, code: 'not_running' });
+    await h.service.controller.start();
+    assert.deepEqual(await h.service.backUpNow(), { ok: true });
+    assert.deepEqual((await h.backups(key)).map((b) => [b.kind, b.status]), [['manual', 'ok']]);
+    const status = await h.service.status();
+    assert.equal(status.lastSuccess, new Date(h.world.clock.now()).toISOString());
+    assert.equal(status.lastError, null);
+    assert.deepEqual(status.warnings, []);
+    assert.deepEqual(status.folder, folderLabel(h.world.config!.backup.folder!));
+    assert.equal(status.folder!.name, 'usb');
+    const told = JSON.stringify(status);
+    for (const secret of [h.root, path.basename(h.root), ...Object.values(h.world.secrets!), key]) {
+      assert.ok(!told.includes(JSON.stringify(secret).slice(1, -1)), 'the status holds a path or a secret');
+    }
+  });
+
+  test('on the schedule while running, once for the day', async (t) => {
+    const h = await host(t);
+    const key = await h.chooseAndConfirm();
+    await h.service.wake();
+    assert.deepEqual(await h.backups(key), [], 'not while stopped');
+    await h.service.controller.start();
+    await h.service.wake();
+    await h.service.wake();
+    assert.deepEqual((await h.backups(key)).map((b) => b.kind), ['scheduled']);
+    assert.equal(h.service.controller.state().phase, 'running');
+  });
+
+  test('stopping cancels a running backup, waits for it, and then stops the server', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    await h.service.controller.start();
+    const endless = endlessDump();
+    h.dumping.instead = endless.dump;
+    const backup = h.service.backUpNow();
+    await endless.started;
+    h.world.log.length = 0;
+    const order: string[] = [];
+    void backup.then(() => order.push('backup'));
+    const { server } = h.world;
+    void server.ended.then(() => order.push(endless.ended() ? 'server after the dump ended' : 'server first'));
+    const state = await h.service.shutdown();
+    assert.equal(state.phase, 'stopped');
+    assert.equal(state.mayStillRun, false);
+    assert.deepEqual(await backup, { ok: false, code: 'cancelled' });
+    assert.equal(order.includes('server after the dump ended'), true);
+    assert.equal(h.processes.alive, 0);
+    assert.equal(h.world.processes, 0);
+  });
+});
+
+describe('the backup before an update', () => {
+  const pending = { kind: 'migrations-pending' as const, count: 2 };
+  const migrated = (world: FakeHost) => world.servers.some((server) => server.settings.AUTO_MIGRATE === 'true');
+
+  test('is made and can be read before the database is changed', async (t) => {
+    const h = await host(t);
+    const key = await h.chooseAndConfirm();
+    h.world.behaviours = [pending];
+    let atMigration: string[] = [];
+    const { startServer } = h.world.parts;
+    h.world.parts.startServer = async (binDir, settings, tls) => {
+      // The schedule makes nothing while the update is under way.
+      if (settings.AUTO_MIGRATE === 'true') await h.service.wake();
+      if (settings.AUTO_MIGRATE === 'true') atMigration = (await h.backups(key)).map((b) => `${b.kind} ${b.status}`);
+      return startServer(binDir, settings, tls);
+    };
+    assert.equal((await h.service.controller.start()).phase, 'running');
+    assert.deepEqual(atMigration, ['before-update ok']);
+  });
+
+  const refusals: [string, string, (h: Awaited<ReturnType<typeof host>>) => Promise<void>][] = [
+    ['no folder is chosen', 'no_folder', async () => {}],
+    ['the folder cannot be reached', 'folder_unreachable', async (h) => {
+      await h.chooseAndConfirm();
+      await fs.rename(h.drive, `${h.drive}-pulled-out`);
+    }],
+    ['the disk is full', 'disk_full', async (h) => {
+      await h.chooseAndConfirm();
+      h.dumping.instead = async () => Promise.reject(new RunnerError('disk_full', 'data'));
+    }],
+    ['files are missing', 'files_missing', async (h) => {
+      await h.chooseAndConfirm();
+      h.dumping.instead = async () => Promise.reject(new RunnerError('files_missing', 'data'));
+    }],
+  ];
+  for (const [when, reason, arrange] of refusals) {
+    test(`is refused when ${when}, and the database is not changed`, async (t) => {
+      const h = await host(t);
+      await arrange(h);
+      h.world.behaviours = [pending];
+      const state = await h.service.controller.start();
+      assert.equal(state.failure?.code, 'update_backup_failed');
+      assert.equal(migrated(h.world), false);
+      assert.equal(h.world.processes, 0);
+      assert.equal((await h.service.status()).updateRefused, reason);
+    });
+  }
+
+  test('can be put right by choosing a folder and trying again', async (t) => {
+    const h = await host(t);
+    h.world.behaviours = [pending, pending];
+    assert.equal((await h.service.controller.start()).phase, 'failed');
+    await h.chooseAndConfirm();
+    assert.equal((await h.service.controller.retry()).phase, 'running');
+    assert.equal((await h.service.status()).updateRefused, null);
+  });
+
+  test('is not needed by a host proved to be empty', async (t) => {
+    const h = await host(t, { empty: true });
+    h.world.behaviours = [pending];
+    assert.equal((await h.service.controller.start()).phase, 'running');
+    assert.equal(migrated(h.world), true);
+  });
+});
+
+describe('whether a host holds nothing', () => {
+  const rows: Record<string, number> = { users: 1, sessions: 3, schema_migrations: 12, app_secret: 1, projects: 0, assets: 0 };
+  const query = (counts: Record<string, number>) => async (sql: string) => {
+    if (sql.includes('pg_tables')) return Object.keys(counts).map((name) => ['public', name]);
+    const name = /FROM "public"\."(\w+)"/.exec(sql)![1]!;
+    return Array.from({ length: Math.min(counts[name]!, 2) }, () => ['1']);
+  };
+
+  test('is so with only the first account and what signing in leaves', async (t) => {
+    const dir = makeTempDir('redcolumn-empty-test-');
+    t.after(() => removeTempDir(dir));
+    const blobs = path.join(dir, 'blobs');
+    assert.equal(await holdsNothing(query(rows), blobs), true);
+    for (const changed of [{ projects: 1 }, { assets: 1 }, { users: 2 }, { takeoff_templates: 1 }]) {
+      assert.equal(await holdsNothing(query({ ...rows, ...changed }), blobs), false, JSON.stringify(changed));
+    }
+    await fs.mkdir(path.join(blobs, 'projects'), { recursive: true });
+    assert.equal(await holdsNothing(query(rows), blobs), true, 'empty folders');
+    await fs.writeFile(path.join(blobs, 'projects', 'plan'), 'Fictional plan');
+    assert.equal(await holdsNothing(query(rows), blobs), false);
+  });
+});
+
+test('a damaged host.json still gives a status, which says so', async (t) => {
+  const { service, world, chooseAndConfirm } = await host(t);
+  await chooseAndConfirm();
+  world.failing('readConfig', new HostError('config_damaged'), Infinity);
+  const status = await service.status();
+  assert.equal(status.problem, 'config_damaged');
+  assert.equal(status.folder, null);
+  assert.deepEqual(status.warnings, []);
+});
+
+test('a folder is named without its path', () => {
+  const at = (folder: string) => folderLabel(path.join(folder, 'redcolumn-backup-0a1b2c3d'));
+  assert.deepEqual(at(path.join(path.sep, 'media', 'Backups')), { name: 'Backups', drive: null, network: false });
+  if (process.platform === 'win32') {
+    assert.deepEqual(at('E:\\'), { name: '', drive: 'E:', network: false });
+    assert.deepEqual(at('e:\\Studio\\Backups'), { name: 'Backups', drive: 'E:', network: false });
+    assert.deepEqual(at('\\\\nas\\share'), { name: '', drive: null, network: true });
+    assert.deepEqual(at('\\\\nas\\share\\Studio'), { name: 'Studio', drive: null, network: true });
+  }
+});

@@ -77,12 +77,13 @@ export function backupWarnings(status: BackupStatus, now: Date): Warning[] {
   return warnings;
 }
 
-export interface SchedulerOptions {
-  client: Pick<BackupClient, 'backUp' | 'release'>;
+/** `R`: what `request` gives and `client.backUp` takes, besides the kind. */
+export interface SchedulerOptions<R extends object = Omit<RunRequest, 'kind'>> {
+  client: { backUp(run: R & { kind: 'scheduled' }): Promise<unknown>; release: BackupClient['release'] };
   /** What is saved: `savedStatus` with the folder the settings name and `client.backingUp`, in the main process. */
   status: () => Promise<BackupStatus>;
   /** What to back up with, or `null` while the host is not running or no folder is chosen. */
-  request: () => Promise<(Omit<RunRequest, 'kind'> & { time: string }) | null>;
+  request: () => Promise<(R & { time: string }) | null>;
   /**
    * Told why a look or a backup failed, at each one that does: much of it is recorded nowhere, such as a
    * record that is lost or cannot be written, and a process that cannot start.
@@ -92,14 +93,14 @@ export interface SchedulerOptions {
 }
 
 /** Runs the daily backup, including one missed. Nothing starts until `start` is called. */
-export class BackupScheduler {
-  private readonly options: SchedulerOptions;
+export class BackupScheduler<R extends object = Omit<RunRequest, 'kind'>> {
+  private readonly options: SchedulerOptions<R>;
   private timer: ReturnType<typeof setInterval> | undefined;
   private checking: Promise<void> | null = null;
   /** Kept here too: a process that cannot start saves nothing. */
   private failed = { at: 0, count: 0 };
 
-  constructor(options: SchedulerOptions) {
+  constructor(options: SchedulerOptions<R>) {
     this.options = options;
   }
 
@@ -130,7 +131,7 @@ export class BackupScheduler {
     const { time, ...run } = wanted;
     if (within(this.failed.at, retryDelayMs(this.failed.count), now()) || !isDue(await status(), time, now())) return;
     try {
-      await client.backUp({ ...run, kind: 'scheduled' });
+      await client.backUp({ ...(run as unknown as R), kind: 'scheduled' });
       this.failed = { at: 0, count: 0 };
     } catch (err) {
       const reason = reasonOf(err);
