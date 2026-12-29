@@ -493,7 +493,7 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
    * Scroll position captured when a drag-reorder starts its page op, kept across the resulting
    * document reload and active-page update so the list stays put after a drop.
    */
-  const preserveScroll = useRef<{ scrollTop: number; fromDoc: PdfDocument; landedDoc: PdfDocument | null } | null>(null);
+  const preserveScroll = useRef<{ scrollTop: number; fromDoc: PdfDocument; landedDoc: PdfDocument | null; fromPage: number; targetPage: number } | null>(null);
   const preserveScrollFrame = useRef(0);
   const wasBusy = useRef(busy);
   // Below this width the page buttons no longer fit on one row: they collapse into a menu.
@@ -561,18 +561,25 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     const saved = preserveScroll.current;
     if (saved) {
       if (doc === saved.fromDoc) return;
-      const list = scrollerOf(panelRef.current);
-      if (list) list.scrollTop = saved.scrollTop;
-      if (saved.landedDoc !== doc) {
-        saved.landedDoc = doc;
-        cancelAnimationFrame(preserveScrollFrame.current);
-        preserveScrollFrame.current = requestAnimationFrame(() => {
+      // Stop preserving scroll if the user navigated to a different page than the moved active page.
+      if (currentPage !== saved.fromPage && currentPage !== saved.targetPage) {
+        preserveScroll.current = null;
+      } else {
+        const list = scrollerOf(panelRef.current);
+        if (list) list.scrollTop = saved.scrollTop;
+        // Wait until currentPage has also caught up to targetPage before clearing preserveScroll,
+        // so a late viewer page-change notification cannot trigger scrollIntoView.
+        if (currentPage === saved.targetPage && saved.landedDoc !== doc) {
+          saved.landedDoc = doc;
+          cancelAnimationFrame(preserveScrollFrame.current);
           preserveScrollFrame.current = requestAnimationFrame(() => {
-            if (preserveScroll.current?.landedDoc === doc) preserveScroll.current = null;
+            preserveScrollFrame.current = requestAnimationFrame(() => {
+              if (preserveScroll.current?.landedDoc === doc) preserveScroll.current = null;
+            });
           });
-        });
+        }
+        return;
       }
-      return;
     }
     const activeEl = thumbsRef.current?.children[currentPage];
     if (activeEl instanceof HTMLElement) activeEl.scrollIntoView({ block: 'nearest' });
@@ -747,9 +754,17 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     const to = before - pages.filter((p) => p < before).length;
     const unchanged = pages.every((p, k) => p === to + k);
     if (!unchanged) {
-      const list = scrollerOf(panelRef.current);
-      if (list) preserveScroll.current = { scrollTop: list.scrollTop, fromDoc: doc, landedDoc: null };
       const { order, oldToNew } = reorderPages(count, pages, to);
+      const list = scrollerOf(panelRef.current);
+      if (list) {
+        preserveScroll.current = {
+          scrollTop: list.scrollTop,
+          fromDoc: doc,
+          landedDoc: null,
+          fromPage: currentPage,
+          targetPage: oldToNew[currentPage] ?? currentPage,
+        };
+      }
       setPendingMove({ fromDoc: doc, order, oldToNew });
       onPageOps([{ type: 'move', pages, to }]);
     }

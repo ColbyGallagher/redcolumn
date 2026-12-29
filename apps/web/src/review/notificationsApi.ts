@@ -6,7 +6,8 @@ export type UserNotificationKind =
   | 'item_released'
   | 'checker_edited'
   | 'checker_deleted'
-  | 'lane_join';
+  | 'lane_join'
+  | 'project_admin_assigned';
 
 export interface UserNotification {
   id: string;

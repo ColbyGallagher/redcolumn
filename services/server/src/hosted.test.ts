@@ -206,6 +206,11 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
       assert.deepEqual(await status(), { type: 'status', people: 1, connections: 2 });
       sockets.push(await openSocket(base, await signIn(base, tls.cert, BEN.email, BEN.password)));
       assert.deepEqual(await status(), { type: 'status', people: 2, connections: 3 });
+      // Left out, with every connection of theirs.
+      const rows = await query(main, 'SELECT id FROM users WHERE email = $1', [ADA.email]);
+      hosted.messages.splice(0);
+      hosted.send({ type: 'status', except: (rows[0] as { id: string }).id });
+      assert.deepEqual(await hosted.next('status'), { type: 'status', people: 1, connections: 1 });
       for (const { ws, closed } of sockets) {
         ws.close();
         await closed;
@@ -238,6 +243,70 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
       await open.closed;
       hosted.send({ type: 'tls', ...tls });
     });
+  });
+
+  it('lets only a server admin create projects until the app says otherwise, without a restart', async () => {
+    const hosted = launch();
+    hosted.send({ type: 'start', env: settings(main), tls });
+    const { port } = await hosted.next('ready');
+    const base = `https://127.0.0.1:${port}`;
+    const cookie = await signIn(base, tls.cert, ADA.email, ADA.password);
+    const create = async (name: string) =>
+      (await httpsFetch(`${base}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify({ name }) })).status;
+    const change = async (value: string) => {
+      hosted.messages.splice(0);
+      hosted.send({ type: 'project-creation', value });
+      assert.deepEqual(await hosted.next('project-creation'), { type: 'project-creation', value });
+    };
+    // A start message that says nothing about it is not a reason to let everyone.
+    assert.equal(await create('Kestrel Road'), 403);
+    await change('everyone');
+    assert.equal(await create('Kestrel Road'), 201);
+    await change('admins');
+    assert.equal(await create('Quay Offices'), 403);
+    hosted.send({ type: 'stop' });
+    await hosted.ended();
+
+    const open = launch();
+    open.send({ type: 'start', env: settings(main), tls, projectCreation: 'everyone' });
+    const second = await open.next('ready');
+    const at = `https://127.0.0.1:${second.port}`;
+    const again = await signIn(at, tls.cert, ADA.email, ADA.password);
+    const made = await httpsFetch(`${at}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: at, cookie: again }, body: JSON.stringify({ name: 'Harbour Yard' }) });
+    assert.equal(made.status, 201);
+    open.send({ type: 'stop' });
+    await open.ended();
+  });
+
+  it('says who it is in /config.json, from the start message on, and keeps it through a bad or other message', async () => {
+    const id = 'h'.repeat(43);
+    const first = { id, name: 'Studio PC', addresses: ['studio-pc:47321'] };
+    const hosted = launch();
+    hosted.send({ type: 'start', env: settings(main), tls, identity: first });
+    const { port } = await hosted.next('ready');
+    const host = async () => JSON.parse((await httpsFetch(`https://127.0.0.1:${port}/config.json`, tls.cert)).text).host;
+    // Asked for from the first request: the start message carried it.
+    assert.deepEqual(await host(), first);
+
+    const moved = { id, name: 'Studio PC', addresses: ['10.0.0.7:47321', 'studio-pc:47321'] };
+    hosted.send({ type: 'identity', ...moved });
+    // Not an identity, and not taken for a certificate.
+    hosted.send({ type: 'identity', id: 'short' });
+    hosted.send({ type: 'status' });
+    await hosted.next('status');
+    assert.deepEqual(await host(), moved);
+    assert.equal((await httpsFetch(`https://127.0.0.1:${port}/healthz`, tls.cert)).status, 200);
+    assert.doesNotMatch(hosted.output(), /Kept the old certificate/);
+
+    // No address another computer could use: the old ones are dropped, and that is said once.
+    hosted.send({ type: 'identity', id, name: 'Studio PC', addresses: [] });
+    hosted.send({ type: 'identity', id, name: 'Studio PC', addresses: ['example.com:47321'] });
+    hosted.send({ type: 'status' });
+    await hosted.next('status');
+    assert.equal(await host(), undefined);
+    hosted.send({ type: 'stop' });
+    await hosted.ended();
+    assert.equal(hosted.output().split('Saying nothing about where this computer is').length - 1, 1);
   });
 
   /**
@@ -575,6 +644,25 @@ process.once('message', ({ args, start }) => {
         assert.equal(await hosted.ended(), 0);
         assert.ok(!hosted.output().includes('Server listening'), hosted.output());
         assert.ok(attempt.there(), 'unfinished work was recovered');
+      });
+    });
+
+    it('keeps a change of who may create projects that is sent while the server starts', async () => {
+      await holding(main, RECOVERY_LOCK, async (release) => {
+        const hosted = launch();
+        hosted.send({ type: 'start', env: settings(main), tls });
+        // The server has been built with the choice as it was, and now waits for the lock.
+        await tried(main);
+        hosted.send({ type: 'project-creation', value: 'everyone' });
+        await hosted.next('project-creation');
+        await release();
+        const { port } = await hosted.next('ready');
+        const base = `https://127.0.0.1:${port}`;
+        const cookie = await signIn(base, tls.cert, ADA.email, ADA.password);
+        const made = await httpsFetch(`${base}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify({ name: 'Mill Lane' }) });
+        assert.equal(made.status, 201);
+        hosted.send({ type: 'stop' });
+        await hosted.ended();
       });
     });
 

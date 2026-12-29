@@ -380,6 +380,10 @@ test.describe('document pages', () => {
     await app.page.mouse.move(firstBox.x + firstBox.width * 0.2, firstBox.y + firstBox.height * 0.2, { steps: 4 });
     await app.page.mouse.up();
     await expect.poll(async () => thumbs.nth(0).locator('span').first().textContent(), { timeout: 20_000 }).toContain('LAST-SHEET');
+    // Wait for step 3's background page op to finish: the DOM updated optimistically via pendingMove,
+    // while PagesPanel ignores new drags until busyPages clears and the reordered document swaps in.
+    await expect.poll(async () => (await sheetNumbers(app, 15))[0], { timeout: 20_000 }).toBe('LAST-SHEET');
+    await expect.poll(async () => (await app.command('document.rotatePages')).enabled, { timeout: 20_000 }).toBe(true);
     expect((await scroller())!.scrollTop).toBe(0);
 
     // 4. Scrollwheel works while a thumbnail is grabbed, and dropping moves it to the scrolled-to
@@ -388,10 +392,36 @@ test.describe('document pages', () => {
     await app.page.mouse.move(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2);
     await app.page.mouse.down();
     await app.page.mouse.move(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2 + 12, { steps: 3 });
+    await expect(app.page.locator('.thumb-drag-ghost')).toBeVisible();
     // Keep the pointer in the middle of the panel (outside the edge-scroll zones) and wheel down.
     await app.page.mouse.move(atBottom.x, midY, { steps: 2 });
     await app.page.mouse.wheel(0, 600);
     await expect.poll(async () => (await scroller())!.scrollTop, { timeout: 5000 }).toBeGreaterThan(100);
+    // Wait for Chromium's smooth wheel-scroll animation to settle before capturing wheelScroll and dropping.
+    await app.page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let el: HTMLElement | null = document.querySelector('.pages-panel');
+          while (el) {
+            const o = getComputedStyle(el).overflowY;
+            if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight) break;
+            el = el.parentElement;
+          }
+          if (!el) return resolve();
+          let last = el.scrollTop;
+          let stable = 0;
+          const step = () => {
+            if (el!.scrollTop === last) {
+              if (++stable >= 3) return resolve();
+            } else {
+              last = el!.scrollTop;
+              stable = 0;
+            }
+            requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
     const wheelScroll = (await scroller())!.scrollTop;
     // Drop onto whichever thumbnail is now under the cursor, and verify LAST-SHEET moved out of
     // position 0 immediately while scroll stayed put and no "Reading text" job bar appeared.

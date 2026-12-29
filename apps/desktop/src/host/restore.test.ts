@@ -162,6 +162,7 @@ function config(displayName: string): HostConfig {
     postgres: { build: '17.12-1', port: 5001 },
     startWithWindows: false,
     keepAwake: true,
+    projectCreation: 'admins',
     backup: { folder: null, time: '12:30', keepDaily: 7, keepWeekly: 4, lastSuccess: null, lastError: null, recoveryKeyConfirmed: false },
   };
 }
@@ -175,6 +176,8 @@ async function assertNew(paths: HostPaths, source: Source) {
   assert.equal(restored.displayName, 'Studio PC');
   assert.equal(restored.hostId, source.hostId);
   assert.equal(restored.port, source.port);
+  // A backup does not carry the choice: only the host creates projects until they say otherwise.
+  assert.equal(restored.projectCreation, 'admins');
   assert.equal(await fs.readFile(path.join(paths.pgdata, 'restored'), 'utf8'), 'the database of Studio PC');
   const expected = Object.fromEntries(Object.entries(BLOBS).map(([name, data]) => [name, sha(data)]));
   assert.deepEqual(await files(paths.blobs), expected);
