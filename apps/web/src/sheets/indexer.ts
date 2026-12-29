@@ -1,5 +1,5 @@
 import { PdfEngine, type DocumentInfo, type PdfDocument } from '@nb/pdf-core';
-import { DEFAULT_STATUSES, importAnnotations, importColumns, importGeoRegions, importStatuses, isCustomCount, isCustomNoteIcon, statusIdOf, type ImportedExtras, type Markup, type MarkupDocument, type GeoFacet, type ImportFacet, type LinkFacet, type StitchFacet, type StoredStitchGroup } from '@nb/markup';
+import { DEFAULT_STATUSES, importAnnotations, importColumns, importGeoRegions, importStatuses, isCustomCount, isCustomNoteIcon, statusIdOf, type ImportedExtras, type Markup, type MarkupDocument, type GeoFacet, type ImportFacet, type LinkFacet, type PagePlan, type StitchFacet, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_CHAINAGE_HINTS, DEFAULT_LINK_HINTS, detectChainageLinks, idTest, SheetLookup, type DetectedLink, type LinkHints, type SetHints } from '@nb/sheets';
 import { stitchSet, type StitchPage } from '@nb/stitch';
 import { detectLinks, detectSheets, type PageText, type SheetInfo } from '@nb/sheets';
@@ -63,6 +63,26 @@ const generations = new Map<string, number>();
 export function forgetText(fileHash: string) {
   textCache.delete(fileHash);
   generations.set(fileHash, (generations.get(fileHash) ?? 0) + 1);
+}
+
+/**
+ * Remaps cached page text when pages are reordered without changing their contents, so follow-up
+ * actions (search, link checks) do not need to re-parse every page in PDFium.
+ */
+export function remapText(key: string, plan: PagePlan) {
+  const cached = textCache.get(key);
+  if (cached && plan.oldToNew.length === plan.newCount && plan.oldToNew.every((n) => n !== null) && plan.turns.every((t) => !t)) {
+    const next: PageText[] = new Array(plan.newCount);
+    plan.oldToNew.forEach((n, old) => {
+      if (n !== null && cached[old]) next[n] = cached[old]!;
+    });
+    if (next.every(Boolean)) {
+      textCache.set(key, next);
+      generations.set(key, (generations.get(key) ?? 0) + 1);
+      return;
+    }
+  }
+  forgetText(key);
 }
 
 /** Text of every page (cached for the session). `bytes` must return a fresh buffer. */

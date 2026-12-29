@@ -144,6 +144,8 @@ body,
 
 .error {
   position: absolute;
+  /* Above the start screen, which fills an empty workspace. */
+  z-index: 2;
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
@@ -2195,6 +2197,21 @@ select[size] {
 .pages-panel .thumb {
   max-width: 100%;
   min-width: 0;
+}
+
+.pages-panel .thumb.dragging {
+  opacity: 0.45;
+}
+
+.thumb-drag-ghost {
+  position: fixed;
+  top: 0;
+  /* logical-css-ignore: positioned from viewport clientX/clientY via translate3d */
+  left: 0;
+  z-index: 1000;
+  pointer-events: none;
+  opacity: 0.78;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
 }
 
 .pages-panel .thumb > span {
@@ -5745,37 +5762,220 @@ aside.panel.side > section.dock-stack.collapsed {
   }
 }
 
-.customize-toolbars {
-  width: min(640px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-}
-
-.customize-toolbars fieldset {
-  margin: 10px 0 0;
-}
-
-.ct-commands {
-  display: grid;
-  gap: 6px;
-}
-
-.ct-row {
+.modal.customize-toolbars {
   display: flex;
+  flex-direction: column;
+  width: min(900px, calc(100vw - 32px));
+  height: min(600px, calc(100vh - 48px));
+}
+
+.ct-body {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-height: 0;
+  margin-top: 8px;
+}
+
+.ct-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 170px;
+  padding-inline-end: 12px;
+  border-inline-end: 1px solid var(--border);
+}
+
+.ct-nav button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ct-nav button:hover {
+  background: var(--tint-faint);
+}
+
+.ct-nav button[aria-selected='true'] {
+  background: var(--surface-active);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ct-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ct-transfer {
+  display: flex;
+  flex: 1;
   gap: 8px;
-  margin-top: 6px;
+  min-height: 0;
+}
+
+.ct-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Both columns head their list at the same height: a caption, then a control's row on the left. */
+.ct-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modal .ct-column > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
+  flex: none;
 }
 
 .ct-list {
   flex: 1;
-  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface-sunken);
+}
+
+.ct-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.ct-item:hover {
+  background: var(--tint-faint);
+}
+
+.ct-item[aria-selected='true'] {
+  background: var(--surface-active);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ct-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.ct-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ct-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.ct-icon svg {
+  max-width: 16px;
+  max-height: 16px;
+}
+
+.ct-item.level-2 {
+  padding-inline-start: 30px;
+}
+
+.ct-item.level-3 {
+  padding-inline-start: 56px;
+}
+
+.ct-twist {
+  width: 12px;
+  color: var(--muted);
+}
+
+.ct-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.ct-check.on {
+  border-color: var(--accent);
+  color: var(--accent-hi);
+}
+
+.ct-check.fixed {
+  opacity: 0.45;
 }
 
 .ct-buttons {
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 4px;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ct-check-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.modal.customize-toolbars .actions {
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .ct-body {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .ct-nav {
+    flex-direction: row;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .ct-transfer {
+    flex-direction: column;
+    flex: none;
+  }
+
+  .ct-list {
+    flex: none;
+    height: 180px;
+  }
+
+  .ct-buttons {
+    flex-direction: row;
+  }
 }
 
 /* Capture photos: the Properties panel's thumbnails, the Markups list's badge and column, the viewer */
@@ -7332,19 +7532,30 @@ td > :not(.photo-badge):has(+ .photo-badge) {
   overflow-y: auto;
 }
 .font-picker-group {
-  padding: 4px 6px 2px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  height: 22px;
+  padding-block: 0 2px;
+  padding-inline: 6px;
   color: var(--muted);
   font-size: 11px;
+  line-height: 1;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 .font-picker-option {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 6px 3px 8px;
+  height: 28px;
+  padding-block: 0;
+  padding-inline: 8px 6px;
   border-radius: 3px;
   font-size: 14px;
+  line-height: 1.2;
+  overflow: hidden;
   cursor: pointer;
 }
 .font-picker-option-label {

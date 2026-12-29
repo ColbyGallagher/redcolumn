@@ -318,6 +318,9 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       get lastError() {
         return self._lastError;
       },
+      get saveFailed() {
+        return self.persistError !== null;
+      },
       subscribe: (listener) => {
         this.syncListeners.add(listener);
         return () => this.syncListeners.delete(listener);

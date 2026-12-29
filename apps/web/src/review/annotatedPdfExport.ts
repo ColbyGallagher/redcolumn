@@ -3,7 +3,7 @@ import type { CustomColumn, Markup, MarkupStatusDef, Reply, StatusChange } from 
 import { exportWithAnnotations, type ExportOptions } from '@nb/markup/export';
 import type { OpsState } from '@nb/ops';
 import { projectMarkups } from '@nb/sync';
-import { defaultFetch, getRevisionFile, type FetchLike, type RevisionTarget } from './documentsApi.ts';
+import { getRevisionFile, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 import { exportableMarkups } from './exportableMarkups.ts';
 import { projectStatusDefs } from './projectRegister.ts';
 import { getRevisionSnapshot, type AudienceQueryOptions } from './registerApi.ts';
@@ -187,7 +187,7 @@ export function annotatedPdfExportFileName(documentNumber: string, documentTitle
  */
 export async function exportServerRevisionAnnotatedPdf(
   target: RevisionTarget,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
   options: AudienceQueryOptions = {},
 ): Promise<{ filename: string; bytes: Uint8Array }> {
   const [snapshot, pdfBytes] = await Promise.all([

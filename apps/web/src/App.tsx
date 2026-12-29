@@ -3,15 +3,15 @@ import { keyed } from './i18n/keyed';
 import { lazy } from './i18n/lazy';
 import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
-import { desktopServerConnection, loadDesktopServerConfig, onDesktopServerChanged, unlessServerChanged, type ServerSelection } from './connect/desktopServer';
+import { desktopServerConnection, loadDesktopServerConfig, notifyDesktopServerChanged, onDesktopServerChanged, unlessServerChanged, type ServerSelection } from './connect/desktopServer';
 import { serverAddress } from './connect/serverAddress';
-import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
 import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
-import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, DEFAULT_STATUSES, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
-import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type MeasureKind, type Scale } from '@nb/measure';
+import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STATUSES, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type PagePlan, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
+import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type LengthUnit, type MeasureKind, type Scale } from '@nb/measure';
 import { EngineSupervisor } from './viewer/engineSupervisor';
 import { TileViewer, type PagePoint, type ViewerStats, type ViewState } from './viewer/TileViewer';
 import { TileDiagnostics } from './components/TileDiagnostics';
@@ -22,6 +22,7 @@ import { editorContext } from './markup/editorContext';
 import { markupsFromJson } from './markup/readMarkupJson';
 import { cutoutBlocker, cutoutTargetOf } from './markup/cutoutTarget';
 import { parseRotationInput } from './markup/rotationInput';
+import { isMarkupClip, markupClipText, pasteSource } from './markupClipboard';
 import { isMarkupTool, MarkupTools, toolLabel, type FormWidgetHit, type TableDraft, type Tool } from './markup/MarkupTools';
 import { applyStitching, stitchSourceSheets } from './documents/bulkStitch';
 import { useAssemblies, useEstimating, useResolvedAssemblies, useBookmarks, useColumnSet, useLinks, usePlaces, useViewports, useManualStitch, useMarkups, useScales, useSheets, useStitch, useToolsState, useGeoRegions } from './markup/hooks';
@@ -88,13 +89,23 @@ import { itemQuantities, rollup } from './assemblies/quantities';
 import { MarkupSummaryDialog, type SummaryExportRequest } from './components/ExportDialog';
 import { lazyComponent } from './components/lazyComponent';
 import type { Category as PrefCategory } from './components/PreferencesDialog';
-import { scaleInDefaultUnits, settings, systemOf, useSettings, withDefaultUnits } from './settings/settings';
+import { settings, systemOf, useSettings, withDefaultUnits, type UnitSystem } from './settings/settings';
+import {
+  applyMeasureOverride,
+  quantityPrecisionValue,
+  quantityUnitOf,
+  scaleWithPrecision,
+  scaleWithQuantityUnit,
+  scaleWithUnitSystem,
+  type MeasureQuantity,
+  type MeasureUnitOverride,
+} from './measure/measureUnits';
 import { buildRows, cellsFor, listColumns, resolveLayout, rowsToCsv, withThreads, type CellContext, type ListColumn, type ListRowData } from './columns/listColumns';
 import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, serializeLayout } from './workspace/layoutState';
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
 import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, QUICK_KEYS, QUICK_TOOLS_ID, RECENT_TOOLS_ID, RIGHT_BY_DEFAULT, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem, type ToolSet } from './workspace/profiles';
 import { belowStack, dockAllOn, findPanel, movePanel, resetDock, resetOrder, resizeStack, setActive, setCollapsed, STACK_SIZE, zonePanels, type DockLayout, type DockZone } from './workspace/dockLayout';
-import { quickLayout } from './workspace/quickSlots';
+import { quickLayout, quickPlace } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
@@ -162,11 +173,11 @@ import { HEAVY, isAbort, runJob, startJob, useJobRunning, useJobWaiting, type Jo
 import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from './components/VisualSearchPanel';
 import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
-import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
+import { Ribbon, RIBBON_ICONS, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
-import { commandForCombo, comboOf, formatCombo, keyMap } from './commands/keys';
+import { commandForCombo, comboOf, formatCombo, keyMap, removeKey } from './commands/keys';
 import { shortcutLabel } from './commands/shortcuts';
 import { ContextMenu, SEP, type ContextMenuState, type MenuEntry } from './components/ContextMenu';
 import { CommentDialog } from './components/CommentDialog';
@@ -181,7 +192,6 @@ import { MENU_ICONS } from './components/menuIcons';
 import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
-import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
@@ -260,7 +270,7 @@ import { PopOutWindow } from './components/PopOutWindow';
 import { isTypingTarget } from './viewer/hostWindow';
 import { commitOpenEditors } from './components/openEditors';
 import { clickFileInput, inputHost, inputWindow, noteInput, type InputHost } from './inputWindow';
-import type { RibbonTabGroups } from './components/CustomizeToolbarsDialog';
+import type { CustomizePage, RibbonTabGroups } from './components/CustomizeToolbarsDialog';
 import { QuickAccessBar } from './components/QuickAccessBar';
 import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
@@ -294,7 +304,7 @@ import { StandardsWizard } from './components/standardsWizard/StandardsWizard';
 import type { WizardStepId } from './sheets/standardsWizard';
 import { inked, type TaughtMark } from './sheets/marks';
 import { titlesFromRegion } from './sheets/titleRegion';
-import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
+import { forgetText, fromOtherTools, importPdfAnnotations, readGeoRegions, readPdfAnnotations, indexFromText, linkFromMarks, linkFromText, loadPageTexts, remapText, repairSquareImages, stitchFromText, type IndexProgress } from './sheets/indexer';
 import { requireOnline } from './offline/network';
 import { updateGate } from './offline/updates';
 import { InstallDialog } from './components/InstallDialog';
@@ -303,7 +313,9 @@ import { installPack } from './library/install';
 import { describeCounts } from './library/pack';
 import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation, pickFilesToOpen, primeFileLocations, recallHandle, rememberHandle, revealFileLocation, sameFile, saveAsWithPicker, subscribeFileLocations, writeToHandle } from './storage/diskHandles';
 import { nameApartFrom } from './storage/exportName';
-import { desktop, type UpdateState } from './desktop/host';
+import { desktop, type DesktopJoinView, type UpdateState } from './desktop/host';
+import { joinChanged, onJoinRequested } from './connect/joinRequest';
+import { watchOnlyCopy } from './review/onlyCopy';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
 import { createLeaveGuard, settleBeforeLeaving as settleLeaving } from './leaveApp';
@@ -336,6 +348,7 @@ import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink
 const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
 const HostDialog = lazyComponent(() => import('./hosting/HostDialog').then((m) => m.HostDialog));
 const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
+const JoinDialog = lazyComponent(() => import('./connect/JoinDialog').then((m) => m.JoinDialog));
 const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
 const SheetSyncDialog = lazyComponent(() => import('./components/SheetSyncDialog').then((m) => m.SheetSyncDialog));
 const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').then((m) => m.ColumnsDialog));
@@ -568,9 +581,6 @@ function turnMarkups(store: AppDocument, ms: readonly Markup[], degrees: number,
     }
   });
 }
-
-/** Text written to the system clipboard when markups are copied, so pasting knows they are ours. */
-const MARKUP_CLIP = 'redcolumn markups';
 
 /** The drawing standard a document is read with, from this profile (none when it has none, or it was deleted here). */
 function standardOf(store: AppDocument): DrawingStandard | null {
@@ -1152,13 +1162,17 @@ export function App() {
           if (live) setAppConfig(LOCAL_MODE_CONFIG);
           return;
         }
-        const server = serverAddress(origin, servers.find((s) => s.origin === origin)?.hostId, desktopServers);
+        const listed = servers.find((s) => s.origin === origin);
+        const server = serverAddress(origin, listed?.hostId, desktopServers);
         serverWorkspace.configureDesktopServer(desktopServerConnection(server, desktopServers));
         // A slow server's answer must not undo a later choice of another.
         const cfg = await unlessServerChanged(serverWorkspace, () => loadDesktopServerConfig(server));
         if (!cfg) return;
-        if (live) setAppConfig(cfg);
+        // Offline, a hosted server is still called what it was last called.
+        if (live) setAppConfig(cfg.name || !listed?.name ? cfg : { ...cfg, name: listed.name });
         void serverWorkspace.check();
+        // Only the main process stores anything about it, from what it reads itself.
+        if (listed?.hostId && cfg.version) void desktopServers.identify(server.storageKey).catch(() => undefined);
       };
       void desktopServers.list().then(applyDesktopServer);
       const unsubscribe = onDesktopServerChanged((state) => void applyDesktopServer(state));
@@ -1201,6 +1215,8 @@ export function App() {
   const [stats, setStats] = useState<ViewerStats | null>(null);
   const [statsB, setStatsB] = useState<ViewerStats | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Launched files that could not be read. Apart from `error`, which opening the next file clears.
+  const [unreadLaunches, setUnreadLaunches] = useState<string[]>([]);
   /** A passing confirmation (e.g. how many pages were labelled); clears itself. */
   const [notice, setNotice] = useState<string | null>(null);
   /** Convert Again for the PDF converted from a drawing with this id; and whether it is running. */
@@ -1269,6 +1285,10 @@ export function App() {
   const [measureDefaults, setMeasureDefaults] = useState<MeasureDefaults>({ subject: '', label: '' });
   const measureDefaultsRef = useRef(measureDefaults);
   measureDefaultsRef.current = measureDefaults;
+  /** Tool-level unit/precision override for new measurements drawn while a measure tool is active (null: page default). */
+  const [measureUnitOverride, setMeasureUnitOverride] = useState<MeasureUnitOverride | null>(null);
+  const measureUnitOverrideRef = useRef(measureUnitOverride);
+  measureUnitOverrideRef.current = measureUnitOverride;
   // The side panels' open state and tab are remembered between sessions, separately for PDF and 3D modes.
   const readSavedPanel = (side: DockSide, keyPrefix = 'nb.panel') => {
     try {
@@ -1391,7 +1411,8 @@ export function App() {
   const exportBusy = useJobRunning('export');
   const [profilesOpen, setProfilesOpen] = useState(false);
   /** Window › Customize Toolbars. */
-  const [toolbarsOpen, setToolbarsOpen] = useState(false);
+  /** The Customize dialog's page; `assignKey` is a Quick Tools key waiting for a command. */
+  const [customize, setCustomize] = useState<{ page: CustomizePage; assignKey?: string } | null>(null);
   /** The profile's Quick Access Toolbar and ribbon arrangement (workspace/toolbarLayout.ts). */
   const quickAccess = quickAccessOf(ws.quickAccess);
   const setQuickAccess = (list: string[]) => updateWorkspace((w) => ({ ...w, quickAccess: list }));
@@ -1601,7 +1622,6 @@ export function App() {
   };
   const [fullScreen, setFullScreen] = useState(false);
   const [activePane, setActivePane] = useState<'a' | 'b'>('a');
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   /** The tools Print's Select window is being dragged with; the Print window hides until it is done. */
   const [printPicking, setPrintPicking] = useState<MarkupTools | null>(null);
@@ -1689,6 +1709,33 @@ export function App() {
   /** The current Tool Library tool runner and whether it may run, for the Quick Tools keys. */
   const useToolItemRef = useRef<(item: ToolChestItem) => void>(() => {});
   const [prefsOpen, setPrefsOpen] = useState(false);
+  /** The Join a Shared Workspace dialog, while it is up (desktop only). */
+  const [joinView, setJoinView] = useState<DesktopJoinView | null>(null);
+  const openJoin = useCallback(() => {
+    void desktop()
+      ?.join?.state()
+      .then((view) => {
+        setPrefsOpen(false);
+        setJoinView(view);
+      });
+  }, []);
+  useEffect(() => {
+    const join = desktop()?.join;
+    if (!join) return;
+    let live = true;
+    // A link opened while the app runs; one that started it is waiting to be asked for.
+    const stopLinks = join.onChange((view) => setJoinView(view.step === 'none' ? null : view));
+    const stopRequests = onJoinRequested(openJoin);
+    void join.state().then((view) => {
+      if (live && view.step !== 'none') setJoinView(view);
+    });
+    return () => {
+      live = false;
+      stopLinks();
+      stopRequests();
+    };
+  }, [openJoin]);
+  useEffect(() => joinChanged(), [joinView]);
   const [prefsCategory, setPrefsCategory] = useState<{ category: PrefCategory; tab?: string; query?: string } | undefined>();
   useEffect(() => {
     const open = () => {
@@ -1725,6 +1772,8 @@ export function App() {
   const lastPointer = useRef<{ x: number; y: number; viewer: TileViewer } | null>(null);
   /** Markups copied or cut, pasted into any open document. */
   const clipboard = useRef<Markup[]>([]);
+  /** The copy last written to the system clipboard; unlike `clipboard` when that write was refused. */
+  const systemCopy = useRef<Markup[] | null>(null);
   /** Pages cut or copied from the thumbnails, as a PDF of just those pages and what was on them, for Paste Pages. */
   const pageClipboard = useRef<{ bytes: ArrayBuffer; clips: PageClip[] } | null>(null);
   /** How many markups are on the clipboard; state so menus and shortcuts see copies at once. */
@@ -1749,6 +1798,7 @@ export function App() {
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
   const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
   const pasteImageRef = useRef<(file: Blob, at?: { pane: Pane; x: number; y: number }) => void>(() => {});
+  const pasteTextRef = useRef<(text: string) => void>(() => {});
   /** Images dropped on an open document, at a point on screen (Preferences › Images › Image Drag/Drop Behaviour). */
   const dropImagesRef = useRef<(pane: Pane, files: File[], x: number, y: number) => void>(() => {});
   /** The markups the Markups list's filter keeps (null: not filtering). */
@@ -1971,6 +2021,13 @@ export function App() {
         // The assembly chosen in one document is not one of another's.
         const d = measureDefaultsRef.current;
         return d.assemblyId && !front()?.store.assemblies().some((a) => a.id === d.assemblyId) ? { ...d, assemblyId: undefined } : d;
+      },
+      measureScale: (pageIndex, anchor) => {
+        const override = measureUnitOverrideRef.current;
+        const store = front()?.store;
+        if (!override || !store) return undefined;
+        const base = anchor ? store.scaleAt(pageIndex, anchor) : store.scaleFor(pageIndex);
+        return applyMeasureOverride(base, override);
       },
       manualQuantity: () => {
         const p = manualPendingRef.current;
@@ -3070,8 +3127,15 @@ export function App() {
     }
   }, [tabsA, tabsB, open, openB, activePane]);
 
+  /** Document opened by a pure page reorder: its pages' contents did not change, so skip re-analysis. */
+  const skipAnalyseDoc = useRef<PdfDocument | null>(null);
   useEffect(() => {
-    if (open) void analyseDocument(open);
+    if (!open) return;
+    if (skipAnalyseDoc.current === open.doc) {
+      skipAnalyseDoc.current = null;
+      return;
+    }
+    void analyseDocument(open);
   }, [open, analyseDocument]);
 
   // Keep an open stitched view in step with re-stitching.
@@ -3143,7 +3207,15 @@ export function App() {
    * `label` in the Undo History (a Live Session's shared file is not undone here).
    */
   const swapDocument = useCallback(
-    async (cur: OpenFile, intoB: boolean, edited: ArrayBuffer, remap?: (file: StoredFile) => void, pageFor: (was: number) => number = (was) => was, label = 'Change document') => {
+    async (
+      cur: OpenFile,
+      intoB: boolean,
+      edited: ArrayBuffer,
+      remap?: (file: StoredFile) => void,
+      pageFor: (was: number) => number = (was) => was,
+      label = 'Change document',
+      opts?: { textPlan?: PagePlan; skipAnalyse?: boolean },
+    ) => {
       const pane: Pane = intoB ? 'b' : 'a';
       if (!ctl || !ctlOf(pane)) return;
       // Before anything is written: a server document's file must never be changed or copied here.
@@ -3164,10 +3236,12 @@ export function App() {
         holdFor(cur.store, [file.hash]);
         cur.store.fileStep(label, cur.file.hash, file.hash, () => remap?.(file));
       }
-      forgetText(cur.file.id);
+      if (opts?.textPlan) remapText(cur.file.id, opts.textPlan);
+      else forgetText(cur.file.id);
 
       // Both writes above have finished with `edited`, so the engine can take it.
       const doc = await ctl.engine.open(edited);
+      if (opts?.skipAnalyse) skipAnalyseDoc.current = doc;
       await reopenInPane(cur, pane, { file, doc, store: cur.store }, pageFor);
       void refreshLibrary();
     },
@@ -3267,7 +3341,8 @@ export function App() {
         setError(msg('Pages of a Live Session document cannot be changed: everyone in the session shares the same file.'));
         return;
       }
-      const job = startJob(`Pages · ${cur.file.name}`, PAGES_JOB);
+      const isMoveOnly = ops.length > 0 && ops.every((op) => op.type === 'move');
+      const job = startJob(`Pages · ${cur.file.name}`, isMoveOnly ? { ...PAGES_JOB, shown: false } : PAGES_JOB);
       try {
         const oldSizes = cur.doc.pages.map((p) => ({ width: p.width, height: p.height }));
         // Page counts of inserted documents, needed to work out the new page numbering.
@@ -3290,6 +3365,7 @@ export function App() {
           },
           (was) => pageAfter(plan, was),
           pageOpsLabel(ops),
+          isMoveOnly ? { textPlan: plan, skipAnalyse: true } : undefined,
         );
         // Inserted pages have no sheet information yet, and links to and from them are new; the tab now holds the new file.
         if (ops.some((op) => op.type === 'insert')) void detectSheetsOffline(openRefOf(intoB ? 'b' : 'a').current);
@@ -4502,10 +4578,15 @@ export function App() {
                 return t;
               };
               if (command.format === 'csv') {
-                const lines = rowsToCsv(rows, cols, true).split('\r\n');
-                const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-                if (!csv.length) csv.push(`File,${lines[0]}`);
-                for (const line of lines.slice(1)) csv.push(`${cell(cur.file.name)},${line}`);
+                // Prepend File as a real column rather than splitting serialized CSV on \r\n (which breaks multiline comments).
+                const fileCols = [{ key: '__file', label: msg('File'), defaultWidth: 160 }, ...cols];
+                const fileRows = rows.map((r) => ({ ...r, cells: { ...r.cells, __file: { text: cur.file.name, num: null } } }));
+                const built = rowsToCsv(fileRows, fileCols, true);
+                if (!csv.length) csv.push(built);
+                else {
+                  const firstBreak = built.indexOf('\r\n');
+                  if (firstBreak >= 0) csv.push(built.slice(firstBreak + 2));
+                }
               } else if (command.format === 'xml') {
                 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
                 xml.push(`  <File name="${esc(cur.file.name)}" pages="${cur.doc.pages.length}">`);
@@ -5521,6 +5602,13 @@ export function App() {
     const offs = [...stores.map((t) => t.store.subscribe(report)), ...sessions.map((s) => s.subscribe(report))];
     return () => offs.forEach((off) => off());
   }, [tabsA, tabsB, savedTick, sessions]);
+  // The desktop app can also load the window again, which would lose changes held only in it.
+  useEffect(() => {
+    const host = desktop();
+    if (!host?.setHoldsOnlyCopy) return;
+    const docs = pdfTabs([...tabsA, ...tabsB]).flatMap((t) => (isReviewDocument(t.store) ? [t.store] : []));
+    return watchOnlyCopy(docs, heldDocuments, (on) => host.setHoldsOnlyCopy!(on));
+  }, [tabsA, tabsB]);
   // In a browser, leaving or refreshing the page while documents have unsaved changes asks first
   // (the browser shows its own Leave / Reload site? prompt). The desktop app asks above instead.
   useEffect(() => {
@@ -6423,7 +6511,13 @@ export function App() {
     if (!ctl) return;
     const launch = parseLaunch(window.location.search);
     if (launch.action) stripLaunchQuery();
-    consumeLaunchFiles((files) => void openNewFileRef.current(files, 'a'));
+    let launched: Promise<unknown> = Promise.resolve();
+    consumeLaunchFiles(
+      // One launch after another: a drawing's or a PDF's question would cancel the one still open. One that failed holds up none.
+      (files) => void (launched = launched.catch(() => undefined).then(() => openNewFileRef.current(files, 'a'))),
+      // Added to what is already shown: files picked together can arrive one at a time.
+      (sentences) => setUnreadLaunches((shown) => [...shown, ...sentences.filter((s) => !shown.includes(s))]),
+    );
     if (launch.action === 'new') setBlankPdf('new');
     else if (launch.action === 'open') setLaunchOpen(true);
     else if (launch.action === 'shared') {
@@ -6506,14 +6600,23 @@ export function App() {
     window.addEventListener('keydown', onAppKey);
     const onPaste = (e: ClipboardEvent) => {
       clearTimeout(pasteFallback);
-      // Already taken by what had the focus (the Photos box).
-      if (e.defaultPrevented || isTypingTarget(e.target)) return;
+      // Already taken by what had the focus (the text editor, or the Photos box).
+      if (e.defaultPrevented) return;
       const data = e.clipboardData;
       const text = data?.getData('text/plain') ?? '';
+      if (isTypingTarget(e.target)) {
+        if (isMarkupClip(text)) e.preventDefault();
+        return;
+      }
       const image = [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'));
       e.preventDefault();
-      if (image && !text.startsWith(MARKUP_CLIP)) pasteImageRef.current(image);
-      else {
+      const source = pasteSource(
+        { text, hasImage: !!image },
+        { hasMarkups: clipboard.current.length > 0, copyReachedSystem: systemCopy.current === clipboard.current },
+      );
+      if (source === 'image') pasteImageRef.current(image!);
+      else if (source === 'text') pasteTextRef.current(text);
+      else if (source === 'markups') {
         const paste = commandsRef.current.get('edit.paste');
         if (paste?.enabled) paste.run();
       }
@@ -6983,13 +7086,15 @@ export function App() {
         modifiedAt: now,
       };
       // Also on the app's own clipboard, so pasting works where the system clipboard is off limits.
-      clipboard.current = [markup];
+      const copied = [markup];
+      clipboard.current = copied;
       // Pasted back from the system clipboard, the picture is recognised by its pixel size and placed
       // at the size it was captured, not at a size that depends on the zoom.
       lastSnapshot.current = { width: canvas.width, height: canvas.height, markup };
       setClipboardCount(1);
       try {
         await inputWindow().navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        systemCopy.current = copied;
         setNotice(msg('Snapshot copied to the clipboard. Ctrl+V pastes it as an image.'));
       } catch {
         setNotice(msg('Snapshot copied. Ctrl+V pastes it as an image here.'));
@@ -7038,6 +7143,52 @@ export function App() {
         const m: Markup = { id: 'pasted', type: 'image', pageIndex: page, points: [[0, 0], [w, h]], style: { ...DEFAULT_STYLES.image }, image, status: 'none', author: authorRef.current, createdAt: now, modifiedAt: now };
         c.tools.paste([m], page, [centre[0] - w / 2, centre[1] - h / 2]);
       });
+  };
+  // Plain text pasted onto the page becomes a text box markup at the pointer (or the view's centre).
+  pasteTextRef.current = (raw) => {
+    const text = raw.replace(/\r\n?/g, '\n');
+    if (!text.trim()) return;
+    const pane: Pane = activePaneRef.current;
+    const { c, o } = paneParts(pane);
+    if (!c || !o || o.store.readOnly) return;
+    const viewer = c.viewer;
+    const at = lastPointer.current?.viewer === viewer ? lastPointer.current : null;
+    const page = at ? viewer.pageNearClient(at.x, at.y) : viewer.currentPageIndex;
+    const r = (pane === 'b' ? canvasBRef.current : canvasRef.current)?.getBoundingClientRect();
+    const centre = at ? viewer.clientToPage(at.x, at.y, page) : r ? viewer.clientToPage(r.left + r.width / 2, r.top + r.height / 2, page) : ([0, 0] as PagePoint);
+    const size = o.doc.pages[page];
+    const state = c.tools.getState();
+    const style = { ...state.styles.text };
+    const toolDef = state.defaults.text;
+    const maxW = Math.max(80, Math.min(320, size ? size.width * 0.6 : 320));
+    const now = Date.now();
+    const draft: Markup = {
+      id: 'pasted',
+      type: 'text',
+      pageIndex: page,
+      points: [[0, 0], [maxW, 40]],
+      style,
+      text,
+      ...(toolDef?.subject ? { subject: toolDef.subject } : {}),
+      ...(toolDef?.label ? { label: toolDef.label } : {}),
+      ...(toolDef?.layer ? { layer: toolDef.layer } : {}),
+      status: 'none',
+      author: authorRef.current,
+      createdAt: now,
+      modifiedAt: now,
+    };
+    const ctx = document.createElement('canvas').getContext('2d');
+    const measure = ctx ? textMeasurer(ctx, style) : null;
+    const fitted = measure ? autoSizedPoints(draft, (s) => measure(s, !!style.bold, !!style.italic)) : null;
+    const pts = fitted ?? draft.points;
+    const w = Math.max(24, pts[1]![0] - pts[0]![0]);
+    const h = Math.max(16, pts[1]![1] - pts[0]![1]);
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    if (size) {
+      centre[0] = clamp(centre[0], w / 2, Math.max(w / 2, size.width - w / 2));
+      centre[1] = clamp(centre[1], h / 2, Math.max(h / 2, size.height - h / 2));
+    }
+    c.tools.paste([{ ...draft, points: [[0, 0], [w, h]] }], page, [centre[0] - w / 2, centre[1] - h / 2]);
   };
   dropImagesRef.current = (pane, files, x, y) => {
     const { c, o } = paneParts(pane);
@@ -9119,7 +9270,10 @@ export function App() {
       clipboard.current = copied;
       setClipboardCount(copied.length);
       // Mark the system clipboard, so a later paste takes these rather than an older picture there.
-      void inputWindow().navigator.clipboard?.writeText(`${MARKUP_CLIP} (${copied.length})`).catch(() => {});
+      void inputWindow().navigator.clipboard?.writeText(markupClipText(copied.length)).then(
+        () => (systemCopy.current = copied),
+        () => {},
+      );
     }
     return copied.length > 0;
   };
@@ -9697,7 +9851,7 @@ export function App() {
     { label: msg('Bottom Panel'), checked: bottomOpen, onClick: toggleBottom },
     { label: split ? msg('Unsplit') : msg('Split View'), shortcut: 'Ctrl+2', disabled: !split && !activeOpen, onClick: () => (split ? unsplit() : startSplit()) },
     SEP,
-    { label: msg('Keyboard Shortcuts'), onClick: () => setShortcutsOpen(true) },
+    { label: msg('Keyboard Shortcuts'), onClick: () => setCustomize({ page: 'keys' }) },
   ];
 
   /** Copies pages of the active document, with their markups, to the page clipboard. */
@@ -10282,9 +10436,10 @@ export function App() {
       setPrefsCategory(undefined);
       setPrefsOpen(true);
     },
+    joinWorkspace: openJoin,
     manageProfiles: () => setProfilesOpen(true),
     migrateRevu: () => setRevuMigrationOpen(true),
-    shortcuts: () => setShortcutsOpen(true),
+    shortcuts: () => setCustomize({ page: 'keys' }),
     about: () =>
       alert(
         [
@@ -10675,7 +10830,7 @@ export function App() {
     toggleToolbar,
     setToolbarStyle: (toolbarStyle, collapsed) => updateWorkspace((w) => ({ ...w, toolbarStyle, showToolbar: true, ribbonCollapsed: collapsed ?? w.ribbonCollapsed })),
     resetLayout,
-    customizeToolbars: () => setToolbarsOpen(true),
+    customizeToolbars: () => setCustomize({ page: 'ribbon' }),
     toggleQuickAccess: () => updateWorkspace((w) => ({ ...w, hideQuickAccess: !w.hideQuickAccess })),
     toggleLeft: () => setLeftOpen((s) => !s),
     toggleRight: () => {
@@ -11162,6 +11317,14 @@ export function App() {
   /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
   const customizeToolbars = (tabs: RibbonTabGroups[] | null) => (
     <CustomizeToolbarsDialog
+      page={customize?.page ?? 'ribbon'}
+      onPage={(page) => setCustomize({ page })}
+      assignKey={customize?.assignKey}
+      onAssigned={(key) => {
+        freeQuickSlot(key);
+        setCustomize(null);
+      }}
+      onDownload={(name, text) => download(name, new Blob([text], { type: 'application/json' }))}
       commands={commandMap}
       quickAccess={quickAccess}
       showQuickAccess={!ws.hideQuickAccess}
@@ -11170,10 +11333,38 @@ export function App() {
       ribbon={tabs ? ribbonLayout : null}
       ribbonTabs={tabs}
       onRibbon={setRibbonLayout}
-      onClose={() => setToolbarsOpen(false)}
+      onClose={() => setCustomize(null)}
     />
   );
   commandsRef.current = commandMap;
+
+  /** The command a bare Quick Tools key runs, if a shortcut was put on it. */
+  const keyCommands = keyMap([...commandMap.keys()], ws.shortcuts);
+  const quickCommandId = (key: string) => keyCommands.get(key);
+  const quickCommand = (key: string) => {
+    const id = quickCommandId(key);
+    const c = id ? commandMap.get(id) : undefined;
+    return c ? { label: c.label.replace(/…$/, ''), icon: RIBBON_ICONS[c.id], enabled: c.enabled, run: c.run } : null;
+  };
+  /** A command took a slot's key: its tool moves to a slot whose key is still free, so it keeps a key. */
+  const freeQuickSlot = (key: string) =>
+    updateWorkspace((w) => ({
+      ...w,
+      toolChests: w.toolChests.map((t) => {
+        if (t.id !== QUICK_TOOLS_ID) return t;
+        const { slots } = quickLayout(t.items);
+        const item = slots[QUICK_KEYS.indexOf(key)];
+        const free = QUICK_KEYS.findIndex((k, i) => k !== key && !slots[i] && !quickCommandId(k));
+        return item && free >= 0 ? { ...t, items: quickPlace(t.items, item, free) } : t;
+      }),
+    }));
+  const quickSlotMenu = (e: ReactMouseEvent, key: string) => {
+    const id = quickCommandId(key);
+    showMenu(e, [
+      { label: msg('Set a Command to {key}…', { key }), onClick: () => setCustomize({ page: 'keys', assignKey: key }) },
+      ...(id ? [{ label: msg('Remove the Command from {key}', { key }), onClick: () => updateWorkspace((w) => ({ ...w, shortcuts: removeKey(w.shortcuts, id, key) })) }] : []),
+    ]);
+  };
 
   /** A side's panel rail: click a panel to show it; drag it along the rail, or onto the other side, to move it. */
   const panelRail = (side: DockSide, items: ReturnType<typeof RAIL>) => {
@@ -12361,7 +12552,7 @@ export function App() {
           showMenu(e, [
             { label: msg('Remove {command} from the Quick Access Toolbar', { command: label }), onClick: () => setQuickAccess(removeQuickCommand(quickAccess, qat)) },
             SEP,
-            { label: msg('Customize Toolbars…'), onClick: () => setToolbarsOpen(true) },
+            { label: msg('Customize Toolbars…'), onClick: () => setCustomize({ page: 'quickAccess' }) },
           ]);
           return;
         }
@@ -12414,7 +12605,7 @@ export function App() {
         }}
       />
       <MenuBar
-        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setToolbarsOpen(true)} />}
+        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setCustomize({ page: 'quickAccess' })} />}
         commands={commandMap}
         author={author}
         onAuthorChange={persistAuthor}
@@ -12463,36 +12654,106 @@ export function App() {
           textMarkupStyle: selectedText?.type === 'table' && toolsState.tableCells?.id === selectedText.id ? (activeTools?.selectedCellStyle() ?? selectedText.style) : selectedText?.style,
           enabled: !!activeOpen && !activeReadOnly,
           pageScale: activeOpen?.store.scaleFor(pageIndex) ?? null,
-          // Units & Scale shows while measuring: a measure tool is active, or measurements are selected.
-          unitsScale:
-            activeOpen && hasFacet(activeOpen.store, 'setup') && (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool) || selectedMarkups.some((m) => isMeasureKind(m.type)))
-              ? {
-                  scale: scales[pageIndex] ?? null,
-                  disabled: activeReadOnly,
-                  // The area or volume tool, or only area (or only volume) measurements selected: the group offers that unit.
-                  quantity: ((): 'length' | 'area' | 'volume' => {
-                    if (MEASURE_TOOLS.some((t) => t.tool === toolsState.tool)) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
-                    const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
-                    const [only] = kinds;
-                    return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
-                  })(),
-                  onPreset: (scale) => activeOpen.store.setScale([pageIndex], withDefaultUnits(scale)),
-                  onCustom: () => {
-                    setCustomScalePage(pageIndex);
-                    setCustomScalePane(paneB ? 'b' : 'a');
-                  },
-                  onUnitsChanged: () => {
-                    const current = scales[pageIndex];
-                    if (current) activeOpen.store.setScale([pageIndex], scaleInDefaultUnits(current));
-                  },
-                  onPrecision: (feetInches, precision) => {
-                    const current = scales[pageIndex];
-                    if (!current) return;
-                    const fi = feetInches && (current.unit === 'ft' || current.unit === 'in');
-                    activeOpen.store.setScale([pageIndex], { ...current, feetInches: fi, precision });
-                  },
+          // Markup Format › Units: overrides units/precision for the selected measurement(s), or for new
+          // measurements while a measure tool is active, without changing other measurements or the page scale.
+          unitsScale: (() => {
+            if (!activeOpen || !hasFacet(activeOpen.store, 'setup')) return null;
+            const measureToolActive = MEASURE_TOOLS.some((t) => t.tool === toolsState.tool);
+            const scalableSelected = selectedMarkups.filter((m) => isMeasureKind(m.type) && m.type !== 'count' && m.type !== 'angle' && m.type !== 'manual');
+            const hasSelectedMeasure = selectedMarkups.some((m) => isMeasureKind(m.type));
+            if (!measureToolActive && !hasSelectedMeasure) return null;
+
+            const pageScale = activeOpen.store.scaleFor(pageIndex);
+            const quantity: MeasureQuantity = (() => {
+              if (measureToolActive) return toolsState.tool === 'area' || toolsState.tool === 'volume' ? toolsState.tool : 'length';
+              const kinds = new Set(selectedMarkups.filter((m) => isMeasureKind(m.type)).map((m) => quantityOf(m.type as MeasureKind, measureProps(m))));
+              const [only] = kinds;
+              return kinds.size === 1 && (only === 'area' || only === 'volume') ? only : 'length';
+            })();
+
+            if (scalableSelected.length > 0) {
+              const canEditAll = !activeReadOnly && scalableSelected.every((m) => !m.locked && activeOpen.store.mayEdit(m));
+              const targetScales = scalableSelected.map((m) => activeOpen.store.scaleOf(m));
+              const systems = new Set(targetScales.map((s) => systemOf(s.unit)));
+              const unitSystem: UnitSystem | null = systems.size === 1 ? [...systems][0]! : null;
+              const unitValues = new Set<LengthUnit | 'default'>(
+                scalableSelected.map((m, i) => (m.measureScale ? quantityUnitOf(targetScales[i]!, quantity) : 'default')),
+              );
+              const unitValue: LengthUnit | 'default' | null = unitValues.size === 1 ? [...unitValues][0]! : null;
+              const precisions = new Set(targetScales.map((s) => quantityPrecisionValue(s, quantity)));
+              const precision: string | null = precisions.size === 1 ? [...precisions][0]! : null;
+              const fracOk = quantity === 'length' && targetScales.every((s) => s.unit === 'ft' || s.unit === 'in');
+              const updateSelected = (transform: (current: Scale) => Scale | undefined) => {
+                activeOpen.store.checkpoint();
+                activeOpen.store.batch(() => {
+                  for (const m of scalableSelected) {
+                    activeOpen.store.update(m.id, { measureScale: transform(activeOpen.store.scaleOf(m)) });
+                  }
+                });
+              };
+              return {
+                scale: targetScales[0]!,
+                pageScale,
+                disabled: !canEditAll,
+                quantity,
+                unitSystem,
+                unitValue,
+                precision,
+                fracOk,
+                onUnitSystem: (sys) => updateSelected((current) => scaleWithUnitSystem(current, sys)),
+                onUnit: (unit) => updateSelected((current) => (unit === 'default' ? undefined : scaleWithQuantityUnit(current, quantity, unit))),
+                onPrecision: (feetInches, prec) => updateSelected((current) => scaleWithPrecision(current, quantity, feetInches, prec)),
+              };
+            }
+
+            const effective = applyMeasureOverride(pageScale, measureUnitOverride) ?? pageScale;
+            const unitSystem = systemOf(effective.unit);
+            const unitValue: LengthUnit | 'default' = measureUnitOverride ? quantityUnitOf(effective, quantity) : 'default';
+            const precision = quantityPrecisionValue(effective, quantity);
+            const fracOk = quantity === 'length' && (effective.unit === 'ft' || effective.unit === 'in');
+            return {
+              scale: effective,
+              pageScale,
+              disabled: activeReadOnly || (!measureToolActive && scalableSelected.length === 0),
+              quantity,
+              unitSystem,
+              unitValue,
+              precision,
+              fracOk,
+              onUnitSystem: (sys) => setMeasureUnitOverride({ unitSystem: sys }),
+              onUnit: (unit) => {
+                if (unit === 'default') {
+                  setMeasureUnitOverride(null);
+                  return;
                 }
-              : null,
+                setMeasureUnitOverride((prev) => {
+                  const next: MeasureUnitOverride = { ...(prev ?? {}) };
+                  if (quantity === 'area') next.areaUnit = unit;
+                  else if (quantity === 'volume') next.volumeUnit = unit;
+                  else {
+                    next.unit = unit;
+                    if (next.feetInches && unit !== 'ft' && unit !== 'in') {
+                      next.feetInches = false;
+                      delete next.precision;
+                    }
+                  }
+                  return next;
+                });
+              },
+              onPrecision: (feetInches, prec) => {
+                setMeasureUnitOverride((prev) => {
+                  const next: MeasureUnitOverride = { ...(prev ?? {}) };
+                  if (quantity === 'area') next.areaPrecision = prec;
+                  else if (quantity === 'volume') next.volumePrecision = prec;
+                  else {
+                    next.feetInches = feetInches && (effective.unit === 'ft' || effective.unit === 'in');
+                    next.precision = prec;
+                  }
+                  return next;
+                });
+              },
+            };
+          })(),
           visibleTools: toolsFor(activeOpen?.store, ws.toolbarTools, [...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool)),
           author,
           onPlaceStamp: (s) => placeStamp(s),
@@ -12516,8 +12777,8 @@ export function App() {
           <Ribbon
             layout={ribbonLayout}
             onLayout={setRibbonLayout}
-            onCustomize={() => setToolbarsOpen(true)}
-            customizeDialog={toolbarsOpen ? customizeToolbars : null}
+            onCustomize={() => setCustomize({ page: 'ribbon' })}
+            customizeDialog={customize ? customizeToolbars : null}
             quickAccess={quickAccess}
             onQuickAccess={setQuickAccess}
             commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
@@ -12656,7 +12917,7 @@ export function App() {
                     doc={activeOpen.store}
                     pageIndex={pageIndex}
                     selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null}
-                    fetchImpl={serverWorkspace.fetch}
+                    fetchImpl={(activeOpen.store as ReviewDocument).serverFetch ?? serverWorkspace.fetch}
                     onExportAnnotatedPdf={async () => {
                       try {
                         const { annotatedPdfExportFileName } = await import('./review/annotatedPdfExport');
@@ -12688,9 +12949,10 @@ export function App() {
                     {notice}
                   </div>
                 )}
-                {error && !paneB && (
-                  <div className="error" onClick={() => setError(null)}>
-                    {error}
+                {/* `error` waits for the first pane; launched files are named whichever pane is in use. */}
+                {((error && !paneB) || unreadLaunches.length > 0) && (
+                  <div className="error" onClick={() => { if (!paneB) setError(null); setUnreadLaunches([]); }}>
+                    {[!paneB && error, ...unreadLaunches].filter(Boolean).join(' ')}
                   </div>
                 )}
                 {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}
@@ -12956,7 +13218,7 @@ export function App() {
           )}
           {showBottom && (!isModelActive || bottomPanels.length > 0) && !dockFull && bottomDock}
         </div>
-        {prefs.quickToolsColumn && activeOpen && <QuickToolsColumn enabled={!activeReadOnly} presetId={toolsState.preset?.id ?? null} onUse={useToolItem} />}
+        {prefs.quickToolsColumn && activeOpen && <QuickToolsColumn enabled={!activeReadOnly} presetId={toolsState.preset?.id ?? null} onUse={useToolItem} commandFor={quickCommand} onSlotMenu={quickSlotMenu} />}
         {rightHas && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
         )}
@@ -14000,13 +14262,6 @@ export function App() {
             />
           );
         })()}
-      {shortcutsOpen && (
-        <ShortcutsDialog
-          commands={commands}
-          onDownload={(name, text) => download(name, new Blob([text], { type: 'application/json' }))}
-          onClose={() => setShortcutsOpen(false)}
-        />
-      )}
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
       {lineStylesOpen && <LineStylesDialog onClose={() => setLineStylesOpen(false)} />}
       {countSymbolsOpen && (
@@ -14538,10 +14793,33 @@ export function App() {
           onClose={() => setLibraryOpen(false)}
         />
       )}
-      {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
+      {/* Without the ribbon on screen there is nothing else to draw the dialog. */}
+      {customize && !(activeTools && showTools && ws.toolbarStyle === 'ribbon') && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
       {/* After Preferences, so that it opens above it: closing Preferences would drop unsaved changes. */}
       {hostOpen && hosting && <HostDialog bridge={hosting} onClose={() => setHostOpen(false)} />}
+      {joinView && desktop()?.join && (
+        <JoinDialog
+          bridge={desktop()!.join!}
+          view={joinView}
+          onView={setJoinView}
+          onClose={() => setJoinView(null)}
+          onJoined={async (joined) => {
+            const bridge = desktop()!;
+            notifyDesktopServerChanged(await bridge.servers!.list());
+            await serverWorkspace.check();
+            const userId = serverWorkspace.userId;
+            if (!userId || serverWorkspace.storageKey !== joined.server) return false;
+            setJoinView(null);
+            await bridge.join!.cancel();
+            updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+            showPanel('projects');
+            if (joined.projectId) serverWorkspace.showNewProject(userId, joined.projectId);
+            else serverWorkspace.showView(OVERVIEW);
+            return true;
+          }}
+        />
+      )}
       {profilesOpen && (
         <ProfilesDialog
           documentColumns={activeOpen ? columnSet : null}

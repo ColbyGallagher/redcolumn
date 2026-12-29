@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
+import { getJson, responseError, type FetchLike } from './documentsApi.ts';
 import type { ProcessPresetId, ProcessSettings, ProjectRole } from './processApi.ts';
 
 export type AccessGainReason = 'added_to_lane' | 'party_visibility_widened' | 'role_upgraded';
@@ -26,11 +26,22 @@ export interface AccessLoss {
   reason: AccessLossReason;
 }
 
+export interface CheckerStep {
+  scopeId: string;
+  scopeName: string;
+  gateId: string;
+  name: string;
+}
+
 export interface AccessChangePreview {
   hasAccessChanges: boolean;
   gains: AccessGain[];
   losses: AccessLoss[];
   draftVisibilityWidenedLanes?: { laneId: string; laneName: string }[];
+  /** For a removal, from a server that reports it: the approval steps that name the person as a checker. */
+  checkerSteps?: CheckerStep[];
+  /** For a removal: the approval steps that would have nobody to check them. */
+  stepsLeftUnchecked?: CheckerStep[];
   confirmationToken: string;
 }
 
@@ -63,8 +74,8 @@ async function postJson<T>(path: string, body: unknown, fetchImpl: FetchLike): P
 export function previewProcessAccess(
   projectId: string,
   input: { settings: ProcessSettings } | { preset: ProcessPresetId },
-  scopeId?: string,
-  fetchImpl: FetchLike = defaultFetch,
+  scopeId: string | undefined,
+  fetchImpl: FetchLike,
 ): Promise<AccessChangePreview> {
   return postJson<AccessChangePreview>(
     `/api/projects/${encodeURIComponent(projectId)}/process/access-preview`,
@@ -77,7 +88,7 @@ export function previewMemberAccess(
   projectId: string,
   userId: string,
   action: MemberChangeAction,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<AccessChangePreview> {
   return postJson<AccessChangePreview>(
     `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}/access-preview`,
@@ -88,7 +99,7 @@ export function previewMemberAccess(
 
 export async function listLaneNotices(
   projectId: string,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
 ): Promise<LaneJoinNotice[]> {
   const data = await getJson<{ notices: LaneJoinNotice[] }>(
     `/api/projects/${encodeURIComponent(projectId)}/lane-notices`,

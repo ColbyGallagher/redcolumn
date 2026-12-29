@@ -9,6 +9,7 @@ export * from './broadcaster.ts';
 export * from './cli.ts';
 export * from './config.ts';
 export * from './db.ts';
+export * from './hostIdentity.ts';
 export * from './logger.ts';
 export * from './migrate.ts';
 export * from './oidc.ts';

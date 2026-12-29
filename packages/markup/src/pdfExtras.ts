@@ -4,6 +4,7 @@ import { arr, dict, nameOf, num, PdfName, refNum, str, type PdfDictValue, type P
 import { toPdfValue } from './pdfValue';
 import { PATTERN_TILE, readPatternTile } from './bluebeamHatch';
 import { readAppearance, type Matrix } from './measureAppearance';
+import { parseToUnicodeCMap, readFreeTextRuns, type ToUnicodeMap } from './richText';
 import { AI_REVIEW_KEY, ASSEMBLIES_KEY, ESTIMATING_KEY, PORTALS_KEY, pageMatrix } from './export';
 import { isEmptyAiReview, sanitizeAiReview, type AiReviewData } from './aiReview';
 import { sanitizePortals, type Portal } from './portals';
@@ -63,6 +64,11 @@ export async function readPdfExtras(bytes: ArrayBuffer | Uint8Array): Promise<Pd
         helvetica ??= await doc.embedFont(StandardFonts.Helvetica);
         const drawn = apDraw(ctx, entry, helvetica);
         if (drawn) a = { ...a, APDraw: drawn };
+      }
+      // A FreeText whose appearance uses mixed sizes or text rise (e.g. Bluebeam Revu subscript).
+      if (a && entry && nameOf(a.Subtype) === 'FreeText') {
+        const runs = apTextRuns(ctx, entry);
+        if (runs) a = { ...a, APTextRuns: runs };
       }
       const image = refNum(a?.Image);
       if (a && image !== null && entry) {
@@ -202,6 +208,49 @@ function apDraw(ctx: PDFDocument['context'], entry: PDFObject, font: PDFFont): P
       Arrows: drawn.arrows.map((h) => [...h]),
       Curves: drawn.curves.map((p) => [...p]),
     };
+  } catch {
+    return null;
+  }
+}
+
+/** Per-run `[text, size, rise, charSpacing, wordSpacing, scaleX]` from a FreeText's normal appearance stream. */
+function apTextRuns(ctx: PDFDocument['context'], entry: PDFObject): [string, number, number, number, number, number][] | null {
+  try {
+    const annot = entry instanceof PDFRef ? ctx.lookup(entry) : entry;
+    if (!(annot instanceof PDFDict)) return null;
+    const n = annot.lookupMaybe(PDFName.of('AP'), PDFDict)?.lookup(PDFName.of('N'));
+    if (!(n instanceof PDFRawStream)) return null;
+    const bytes = decodePdfStream(n);
+    if (bytes.length > 200_000) return null;
+    const numbers = (d: PDFDict, key: string) => d.lookupMaybe(PDFName.of(key), PDFArray)?.asArray().map((x) => (ctx.lookup(x) instanceof PDFNumber ? (ctx.lookup(x) as PDFNumber).asNumber() : NaN));
+    let scale = 1;
+    const rect = numbers(annot, 'Rect');
+    const box = numbers(n.dict, 'BBox');
+    if (rect?.length === 4 && box?.length === 4 && rect.every(Number.isFinite) && box.every(Number.isFinite)) {
+      const [a, b, c, d] = numbers(n.dict, 'Matrix') ?? [1, 0, 0, 1, 0, 0];
+      const corners = [[box[0]!, box[1]!], [box[2]!, box[1]!], [box[2]!, box[3]!], [box[0]!, box[3]!]].map(([x, y]) => [a! * x! + c! * y!, b! * x! + d! * y!] as const);
+      const ys = corners.map((p) => p[1]);
+      const h = Math.max(...ys) - Math.min(...ys);
+      const sy = h > 1e-4 ? Math.abs(rect[3]! - rect[1]!) / h : 1;
+      const mScale = Math.hypot(c!, d!);
+      if (Number.isFinite(sy * mScale) && sy * mScale > 0) scale = sy * mScale;
+    }
+    const fontMaps = new Map<string, ToUnicodeMap>();
+    const fonts = n.dict.lookupMaybe(PDFName.of('Resources'), PDFDict)?.lookupMaybe(PDFName.of('Font'), PDFDict);
+    if (fonts) {
+      for (const [fKey, fVal] of fonts.entries()) {
+        const fontDict = ctx.lookup(fVal);
+        if (!(fontDict instanceof PDFDict)) continue;
+        const tu = fontDict.lookup(PDFName.of('ToUnicode'));
+        if (!(tu instanceof PDFRawStream)) continue;
+        const tuBytes = decodePdfStream(tu);
+        if (tuBytes.length > 200_000) continue;
+        const parsed = parseToUnicodeCMap(new TextDecoder('latin1').decode(tuBytes));
+        if (parsed) fontMaps.set(fKey.decodeText(), parsed);
+      }
+    }
+    const runs = readFreeTextRuns(new TextDecoder('latin1').decode(bytes), scale, fontMaps.size ? fontMaps : undefined);
+    return runs ? runs.map((r) => [r.text, r.size, r.rise, r.charSpacing ?? 0, r.wordSpacing ?? 0, r.scaleX ?? 100]) : null;
   } catch {
     return null;
   }
