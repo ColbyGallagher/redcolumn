@@ -107,7 +107,7 @@ describe('who can help, in GET /api/sessions (Postgres 17)', { skip: !DATABASE_U
     assert.equal((await list(baseUrl, 'viewer@example.test')).hostedBy, undefined);
     await join(shared, host.id, 'project_admin');
     assert.deepEqual((await list(baseUrl, 'viewer@example.test')).hostedBy, contact('host'));
-    assert.deepEqual(await list(baseUrl, 'stranger@example.test'), { projects: [], sessions: [] });
+    assert.deepEqual(await list(baseUrl, 'stranger@example.test'), { projects: [], sessions: [], canCreateProjects: true });
     assert.ok(stranger);
   });
 
