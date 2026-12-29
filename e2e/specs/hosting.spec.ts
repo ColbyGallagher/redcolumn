@@ -136,3 +136,58 @@ test('Preferences › Servers offers hosting, above Preferences', async ({ app }
   await dialog(app).getByRole('button', { name: 'Cancel' }).click();
   await expect(app.page.locator('.prefs-dialog')).toBeVisible();
 });
+
+test.describe('once set up', () => {
+  const status = (app: App) => dialog(app).getByRole('status');
+
+  test('the status screen says who is connected and asks before stopping', async ({ app }) => {
+    await installFakeHost(app, { state: { phase: 'running', people: 0, connections: 0 } });
+    await app.cmd('server.host');
+    await expect(heading(app, 'Hosting on this computer')).toBeFocused();
+    await expect(status(app)).toHaveText('Hosting. Nobody is connected yet.');
+    await expect(dialog(app)).toContainText('Backups are not set up.');
+    await expect(dialog(app)).toContainText('this computer only');
+    await emitHost(app, { phase: 'running', people: 3, connections: 4 });
+    await expect(status(app)).toHaveText('Hosting. 3 people connected.');
+
+    await dialog(app).getByRole('button', { name: 'Stop hosting' }).click();
+    await expect(dialog(app).getByRole('button', { name: 'Keep hosting' })).toBeFocused();
+    await expect(dialog(app)).toContainText('3 people are connected. Stop hosting?');
+    await expect(dialog(app)).toContainText('sync when you start again');
+    await dialog(app).getByRole('button', { name: 'Keep hosting' }).click();
+    // The button has gone: focus stays in the window, so the keyboard still reaches it.
+    await expect(heading(app, 'Hosting on this computer')).toBeFocused();
+    expect(await hostCalls(app)).toEqual([]);
+
+    await dialog(app).getByRole('button', { name: 'Stop hosting' }).click();
+    await dialog(app).getByRole('button', { name: 'Stop hosting' }).click();
+    await expect(status(app)).toContainText('Not hosting. Others can keep working on documents they have opened');
+    await expect(heading(app, 'Hosting on this computer')).toBeFocused();
+    await dialog(app).getByRole('button', { name: 'Start hosting' }).click();
+    await expect(status(app)).toHaveText('Hosting. Nobody is connected yet.');
+    expect((await hostCalls(app)).map((c) => c[0])).toEqual(['stop', 'start']);
+    await app.page.keyboard.press('Escape');
+    await expect(dialog(app)).toHaveCount(0);
+  });
+
+  test('an app that is not signed in to its own server can be asked to again', async ({ app }) => {
+    await installFakeHost(app, { state: { phase: 'running', people: 0, connections: 0, ownHost: 'needs_sign_in' } });
+    await app.cmd('server.host');
+    await expect(dialog(app)).toContainText('This app is not signed in to it.');
+    await dialog(app).getByRole('button', { name: 'Sign this app in' }).click();
+    await expect(dialog(app)).not.toContainText('This app is not signed in to it.');
+    expect((await hostCalls(app)).map((c) => c[0])).toEqual(['connect']);
+    await expect(heading(app, 'Hosting on this computer')).toBeFocused();
+  });
+
+  test('a start after a crash, and a failure, are said plainly', async ({ app }) => {
+    await installFakeHost(app, { state: { phase: 'starting', step: 'recovering' } });
+    await app.cmd('server.host');
+    await expect(status(app)).toHaveText('Checking your data after an unexpected stop…');
+    await emitHost(app, { phase: 'failed', failure: { code: 'update_backup_failed', canRetry: true } });
+    await expect(dialog(app).getByRole('alert')).toContainText('cannot back it up first yet, so nothing has been changed');
+    await emitHost(app, { phase: 'failed', failure: { code: 'instance_exists', canRetry: false } });
+    await expect(dialog(app).getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(dialog(app).getByRole('button', { name: 'Open logs' })).toBeVisible();
+  });
+});

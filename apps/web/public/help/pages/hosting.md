@@ -27,3 +27,9 @@ Everything hosted stays on your computer. Whoever can use your Windows account c
 ## If something goes wrong
 
 The window says what happened. **Try again** starts over from where it stopped, and **Open logs** opens the folder of log files, which someone helping you may ask for.
+
+## Seeing what it is doing
+
+Choose {{File > Host on This Computer…}} again. The window says whether the computer is hosting and how many people are connected.
+
+**Stop hosting** asks first, and says how many people are connected. They can keep working on documents they have opened; their changes stay on their computers and sync when you start again. **Start hosting** starts it again. After you quit and reopen redcolumn, hosting stays stopped until you start it.

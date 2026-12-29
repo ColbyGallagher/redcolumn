@@ -249,6 +249,7 @@ test('try again starts a finished setup and only looks again at an unfinished on
   assert.deepEqual(finished.calls, ['initialize', 'retry']);
 });
 
+
 test('check() reports what setup needs', async () => {
   assert.deepEqual(await bridge().check(), { freeBytes: REQUIRED_FREE_BYTES, blocked: null, requiredBytes: 5 * 1024 ** 3, downloadBytes: 27, computerName: 'PC' });
 });

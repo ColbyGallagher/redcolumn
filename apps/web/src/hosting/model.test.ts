@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { DesktopHostCheck, DesktopHostState } from '../desktop/host.ts';
 import { formatBytes } from '../offline/storage.ts';
-import { canBegin, CONTROL_CHARACTERS, detailErrors, downloadPercent, HIDDEN_CHARACTERS, LIMITS, progressStep, screenFor, shownFreeBytes, type Flow } from './model.ts';
+import { canBegin, canStop, CONTROL_CHARACTERS, detailErrors, downloadPercent, HIDDEN_CHARACTERS, LIMITS, progressStep, screenFor, shownFreeBytes, statusKind, type Flow } from './model.ts';
 
 const flow: Flow = { stage: 'intro', submitted: false, asked: false };
 
@@ -103,4 +103,24 @@ test('the page asks for agreement to what the package’s own notice says', () =
     assert.ok(page.includes(phrase), `page: ${phrase}`);
   }
   assert.ok(page.includes('You may use them only with redcolumn.'));
+});
+
+test('what the status screen says hosting is doing', () => {
+  assert.equal(statusKind({ phase: 'running', people: 3 }), 'hosting');
+  assert.equal(statusKind({ phase: 'backing-up', people: 1 }), 'hosting');
+  // Also after a restart, when people have connected before: it claims no more than what is so now.
+  assert.equal(statusKind({ phase: 'running', people: 0 }), 'nobody');
+  assert.equal(statusKind({ phase: 'starting', step: 'server' }), 'starting');
+  assert.equal(statusKind({ phase: 'starting', step: 'recovering' }), 'recovering');
+  assert.equal(statusKind({ phase: 'starting', step: 'waiting' }), 'retrying');
+  assert.equal(statusKind({ phase: 'updating' }), 'updating');
+  assert.equal(statusKind({ phase: 'stopping' }), 'stopping');
+  assert.equal(statusKind({ phase: 'stopped' }), 'stopped');
+});
+
+test('stop is offered while there is something to stop', () => {
+  assert.equal(canStop({ phase: 'running' }), true);
+  assert.equal(canStop({ phase: 'starting' }), true);
+  assert.equal(canStop({ phase: 'stopped' }), false);
+  assert.equal(canStop({ phase: 'stopping' }), false);
 });
