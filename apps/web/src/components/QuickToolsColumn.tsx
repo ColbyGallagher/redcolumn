@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useState, type DragEvent } from 'react';
+import { useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { QUICK_TOOLS_ID, updateWorkspace, useWorkspace, type ToolChestItem } from '../workspace/profiles';
 import { QUICK_KEYS, quickLayout, quickPlace } from '../workspace/quickSlots';
 import { TOOL_DRAG_TYPE, ToolPreview } from './ToolChest';
@@ -13,6 +13,9 @@ interface Props {
   /** The Tool Library tool the tools are armed with now. */
   presetId: string | null;
   onUse: (item: ToolChestItem) => void;
+  /** The command whose keyboard shortcut is a slot's key; it is what the key runs. */
+  commandFor: (key: string) => { label: string; icon?: ReactNode; enabled: boolean; run: () => void } | null;
+  onSlotMenu: (e: MouseEvent, key: string) => void;
 }
 
 /**
@@ -20,7 +23,7 @@ interface Props {
  * dragged here from the Tool Library are copied into the slot they are dropped on; a tool can be dragged
  * to any slot, empty or not, and swaps with the one there.
  */
-export function QuickToolsColumn({ enabled, presetId, onUse }: Props) {
+export function QuickToolsColumn({ enabled, presetId, onUse, commandFor, onSlotMenu }: Props) {
   const ws = useWorkspace();
   const items = ws.toolChests.find((t) => t.id === QUICK_TOOLS_ID)?.items ?? [];
   const { slots } = quickLayout(items);
@@ -69,7 +72,19 @@ export function QuickToolsColumn({ enabled, presetId, onUse }: Props) {
           },
           onDragLeave: () => setOver((o) => (o === slot ? null : o)),
           onDrop: (e: DragEvent) => drop(e, slot),
+          onContextMenu: (e: MouseEvent) => onSlotMenu(e, key),
         };
+        const command = commandFor(key);
+        if (command) {
+          return (
+            <div key={`c${slot}`} className="quick-slot" {...over_}>
+              <button type="button" className="tool-item quick-tool quick-command" disabled={!command.enabled} title={msg('{name}: press {key}', { name: command.label, key })} onClick={command.run}>
+                <kbd className="tool-quickkey">{key}</kbd>
+                {command.icon ?? <span>{command.label}</span>}
+              </button>
+            </div>
+          );
+        }
         return item ? (
           <div key={item.id} className={`quick-slot${hot ? ' drop' : ''}`} {...over_}>
             <button

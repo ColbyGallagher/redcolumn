@@ -151,7 +151,7 @@ import {
   type FlowShapeKind,
   type Side,
 } from '@nb/markup';
-import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
+import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Scale, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
 import { pageGray, scanFillPrefs, scanScale } from './pageGray';
 import type { PdfDocument } from '@nb/pdf-core';
@@ -665,6 +665,8 @@ export interface MarkupToolsOptions {
   stampValues?: (pageIndex: number) => { file: string; page: string };
   /** Subject, label and assembly the Measurements panel applies to the next measurement. */
   measureDefaults?: () => { subject?: string; label?: string; assemblyId?: string; assemblyInputs?: Record<string, number> };
+  /** Per-measurement scale/unit override for newly drawn measurements (undefined: inherit page default). */
+  measureScale?: (pageIndex: number, anchor?: Point) => Scale | undefined;
   /** The typed quantity the Manual Quantity command armed for the next click; null when none (the click places nothing). */
   manualQuantity?: () => { manual: ManualQuantity; subject?: string; assemblyId?: string } | null;
   /** A manual quantity was placed (or the click was refused): the command is done. */
@@ -5216,6 +5218,10 @@ export class MarkupTools implements ViewerOverlay {
     const now = Date.now();
     const fields = this.options.defaultFields?.();
     const drawnDefaults = isMeasureKind(type) && type !== 'manual' && !preset?.template ? this.options.measureDefaults?.() : undefined;
+    const measureScale =
+      isMeasureKind(type) && type !== 'count' && type !== 'angle' && type !== 'manual' && !preset?.template
+        ? this.options.measureScale?.(pageIndex, points[0])
+        : undefined;
     const typed = type === 'manual' ? this.options.manualQuantity?.() : null;
     const toolAsmId =
       toolDef?.assemblyId &&
@@ -5239,6 +5245,7 @@ export class MarkupTools implements ViewerOverlay {
       modifiedAt: now,
       ...(preset?.subject ? { subject: preset.subject } : drawnDefaults?.subject ? { subject: drawnDefaults.subject } : preset?.stamp ? { subject: preset.stamp.name } : toolDef?.subject ? { subject: toolDef.subject } : {}),
       ...(drawnDefaults?.label ? { text: drawnDefaults.label } : {}),
+      ...(measureScale ? { measureScale } : {}),
       ...(typed ? { manual: typed.manual, subject: typed.subject || 'Manual', ...(typed.assemblyId ? { assemblyId: typed.assemblyId } : {}) } : {}),
       ...(toolAsmId ? { assemblyId: toolAsmId, ...(toolDef?.assemblyInputs ? { assemblyInputs: { ...toolDef.assemblyInputs } } : {}) } : {}),
       ...(drawnDefaults?.assemblyId && type !== 'angle' ? { assemblyId: drawnDefaults.assemblyId, ...(drawnDefaults.assemblyInputs ? { assemblyInputs: { ...drawnDefaults.assemblyInputs } } : {}) } : {}),

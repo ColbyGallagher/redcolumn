@@ -6,6 +6,7 @@ import type { Database, ProjectRole } from './db.ts';
 import { appendProjectAuditEvent, loadUserLanesInProject } from './accessPreview.ts';
 import { DEFAULT_CLOSING } from './documentAccess.ts';
 import { createInvite, isValidEmail } from './invites.ts';
+import { clearProjectLinks } from './projectLinks.ts';
 import { lockProject } from './projectLock.ts';
 
 export const PROJECT_ROLES: readonly ProjectRole[] = ['project_admin', 'reviewer', 'viewer'] as const;
@@ -654,24 +655,7 @@ export async function removeProjectMember(
       .where('user_id', '=', targetUserId)
       .execute();
 
-    const laneRows = await trx
-      .selectFrom('lanes')
-      .select('id')
-      .where('project_id', '=', projectId)
-      .execute();
-
-    if (laneRows.length > 0) {
-      await trx
-        .deleteFrom('lane_members')
-        .where('subject_kind', '=', 'user')
-        .where('subject_id', '=', targetUserId)
-        .where(
-          'lane_id',
-          'in',
-          laneRows.map((l) => l.id),
-        )
-        .execute();
-    }
+    const { checkerGateIds } = await clearProjectLinks(trx, projectId, targetUserId);
 
     await appendProjectAuditEvent(trx, {
       projectId,
@@ -685,6 +669,7 @@ export async function removeProjectMember(
         displayName: targetName,
         previousRole: target.role,
         removedLaneIds: removedLanes.map((l) => l.laneId),
+        removedCheckerGateIds: checkerGateIds,
       },
       now,
     });

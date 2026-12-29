@@ -40,7 +40,7 @@ import { readLineStyle } from './lineStyle';
 import { blendModeOfPdf, effectiveBlendMode, styleCapabilities, type LineDash } from './style';
 import { importHatch } from './bluebeamHatch';
 import { familyFromPdfName } from './fonts';
-import { spansFromRichText } from './richText';
+import { mergeApTextRuns, paragraphStylesFromRichText, spansFromRichText, type ApTextRun } from './richText';
 import { sanitizePhotos } from './photos';
 import { baseTextStyle, type TextSpan } from './textSpans';
 import { scaleOfMarkup, type Viewport } from './viewports';
@@ -224,12 +224,36 @@ function editedPath(m: Markup, found: Found | undefined, hasCurves: boolean): Pi
   return { points: theirs.map((p) => [p[0], p[1]] as Point), curves: curves?.some(Boolean) ? curves : undefined };
 }
 
-/** The styled parts of a text markup's /RC (as `{ spans }`), left out where there are none or the text does not agree with them. */
-function richSpans(r: PdfDictValue | null, a: ImportableAnnotation, text: string, style: MarkupStyle): { spans?: TextSpan[] } {
+/** The styled parts of a text markup's /RC and /AP (as `{ spans, paragraphs }`), left out where there are none or the text does not agree with them. */
+function richSpans(r: PdfDictValue | null, a: ImportableAnnotation, text: string, style: MarkupStyle): { spans?: TextSpan[]; paragraphs?: (import('./model').ParagraphStyle | null)[] } {
   const rc = r ? str(r.RC) : a.rc;
-  if (!rc) return {};
-  const spans = spansFromRichText(rc, text, baseTextStyle({ style }));
-  return spans.length ? { spans } : {};
+  const base = baseTextStyle({ style });
+  let spans = rc ? spansFromRichText(rc, text, base) : [];
+  if (r?.APTextRuns) {
+    const apRuns: ApTextRun[] = [];
+    for (const item of arr(r.APTextRuns)) {
+      const tuple = arr(item);
+      const t = str(tuple[0]);
+      const size = num(tuple[1]);
+      const rise = num(tuple[2]);
+      const charSpacing = num(tuple[3]) ?? 0;
+      const wordSpacing = num(tuple[4]) ?? 0;
+      const scaleX = num(tuple[5]) ?? 100;
+      if (t !== null && size !== null && rise !== null) {
+        apRuns.push({
+          text: t,
+          size,
+          rise,
+          ...(Math.abs(charSpacing) > 1e-3 ? { charSpacing } : {}),
+          ...(Math.abs(wordSpacing) > 1e-3 ? { wordSpacing } : {}),
+          ...(Math.abs(scaleX - 100) >= 0.5 ? { scaleX } : {}),
+        });
+      }
+    }
+    if (apRuns.length) spans = mergeApTextRuns(spans, apRuns, text, base);
+  }
+  const paragraphs = rc ? paragraphStylesFromRichText(rc, text, style) : undefined;
+  return { ...(spans.length ? { spans } : {}), ...(paragraphs ? { paragraphs } : {}) };
 }
 
 /** The kind, identifier and label a `/Link` we wrote carries in our app data, if it is ours and well formed. */

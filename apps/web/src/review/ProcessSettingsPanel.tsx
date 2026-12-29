@@ -2,6 +2,7 @@ import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ServerClientError } from '../connect/client';
 import { AccessChangeConfirmDialog } from './AccessChangeConfirmDialog';
+import type { FetchLike } from './documentsApi';
 import { needsAccessConfirmation, previewProcessAccess, type AccessChangePreview } from './accessPreview';
 import {
   ProcessSaveError,
@@ -67,6 +68,8 @@ export interface ProcessSettingsPanelProps {
   projectId: string;
   /** A session's own process, when it is a session's that is shown; the project's review otherwise. */
   scopeId?: string;
+  /** The signed-in person's `fetch`, asked for when a call is made: in the desktop app it goes to the chosen server. */
+  getFetch: () => FetchLike;
 }
 
 const PLAIN_CLOSERS: readonly CloserRule[] = [{ kind: 'author' }, { kind: 'assignee' }, { kind: 'role', role: 'project_admin' }];
@@ -84,7 +87,9 @@ function failureText(err: unknown, settings?: ProcessSettings): string {
  * the project can read it. What is changed here is kept as a draft until it is saved, and the
  * server checks every draft as it is edited, so a problem shows before it can be saved.
  */
-export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPanelProps) {
+export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSettingsPanelProps) {
+  const fetchRef = useRef(getFetch);
+  fetchRef.current = getFetch;
   const [view, setView] = useState<ProcessView | null>(null);
   const [draft, setDraft] = useState<ProcessSettings | null>(null);
   const [report, setReport] = useState<ProcessReport | null>(null);
@@ -109,7 +114,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const next = await getProcess(projectId, scopeId);
+      const next = await getProcess(projectId, scopeId, fetchRef.current());
       setView(next);
       setDraft(next.settings);
       setReport(next.validation);
@@ -140,7 +145,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
     const seq = (checkSeq.current += 1);
     setChecking(true);
     const timer = setTimeout(() => {
-      validateProcess(projectId, { settings: draft }, scopeId)
+      validateProcess(projectId, { settings: draft }, scopeId, fetchRef.current())
         .then((result) => {
           if (seq === checkSeq.current) setReport({ ok: result.ok, issues: result.issues });
         })
@@ -183,7 +188,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
     setSaveError(null);
     setSaved(false);
     try {
-      const made = await validateProcess(projectId, { preset }, scopeId);
+      const made = await validateProcess(projectId, { preset }, scopeId, fetchRef.current());
       setDraft(made.settings);
       setReport({ ok: made.ok, issues: made.issues });
     } catch (err) {
@@ -195,7 +200,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
     setSaving(true);
     setSaveError(null);
     try {
-      const next = await saveProcess(projectId, settingsToSave, versionToSave, scopeId);
+      const next = await saveProcess(projectId, settingsToSave, versionToSave, scopeId, fetchRef.current());
       setView(next);
       setDraft(next.settings);
       setReport(next.validation);
@@ -217,7 +222,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
     setSaving(true);
     setSaveError(null);
     try {
-      const preview = await previewProcessAccess(projectId, { settings: draft }, scopeId);
+      const preview = await previewProcessAccess(projectId, { settings: draft }, scopeId, fetchRef.current());
       if (needsAccessConfirmation(preview)) {
         setPendingConfirm({ preview, settings: draft, version: view.version });
         setSaving(false);
@@ -552,7 +557,7 @@ export function ProcessSettingsPanel({ projectId, scopeId }: ProcessSettingsPane
         </section>
       )}
 
-      {canEdit && <ViewAs projectId={projectId} scopeId={scopeId} settings={draft} savedSettings={view.settings} people={people} />}
+      {canEdit && <ViewAs getFetch={getFetch} projectId={projectId} scopeId={scopeId} settings={draft} savedSettings={view.settings} people={people} />}
       {pendingConfirm && (
         <AccessChangeConfirmDialog
           preview={pendingConfirm.preview}
@@ -624,12 +629,14 @@ function sampleText(item: ViewAsPreview['sample'][number], settings: ProcessSett
 
 /** What a side, a firm or a person would see and do under the settings as they are now, drawn from a made-up scenario. */
 function ViewAs({
+  getFetch,
   projectId,
   scopeId,
   settings,
   savedSettings,
   people,
 }: {
+  getFetch: () => FetchLike;
   projectId: string;
   scopeId?: string;
   settings: ProcessSettings;
@@ -653,7 +660,7 @@ function ViewAs({
     setError(null);
     try {
       // The draft is previewed as it stands, so a change can be tried before it is saved.
-      const result = await viewProcessAs(projectId, chosen.perspective, settings, scopeId);
+      const result = await viewProcessAs(projectId, chosen.perspective, settings, scopeId, getFetch());
       setPreview({ result, settings });
     } catch (err) {
       setPreview(null);
