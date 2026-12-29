@@ -1,4 +1,10 @@
-import type { ReactNode } from 'react';
+import { msg } from '@nb/i18n';
+import { useEffect, useState, type ReactNode } from 'react';
+import '../connect/connect.css';
+import { onDesktopServerChanged } from '../connect/desktopServer';
+import { onJoinChanged, requestJoin } from '../connect/joinRequest';
+import { ReloadNotice } from '../connect/ReloadNotice';
+import { desktop as bridge } from '../desktop/host';
 import { DesktopOnlyNotice } from '../components/studio/DesktopOnlyNotice';
 import type { AppConfig } from '../connect/config';
 import type { UnsentWork } from './serverText';
@@ -15,6 +21,28 @@ interface Props {
   unsentChanges?: () => Pick<UnsentWork, 'changes' | 'onlyInWindow'>;
 }
 
+/** Whether a server has been added that this window may not connect to yet. */
+function useNeedsReload(inApp: boolean): boolean {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    const servers = inApp ? bridge()?.servers : undefined;
+    if (!servers) return;
+    let live = true;
+    const look = () =>
+      void servers.list().then(
+        (state) => live && setWaiting(state.servers.some((s) => s.needsReload)),
+        () => undefined,
+      );
+    look();
+    const offs = [onJoinChanged(look), onDesktopServerChanged(look)];
+    return () => {
+      live = false;
+      offs.forEach((off) => off());
+    };
+  }, [inApp]);
+  return waiting;
+}
+
 /** The Projects side panel: the server's projects, or the Projects in shared folders. */
 export function ProjectsTab({ config, desktop, projects, unsentChanges }: Props) {
   const sections = projectsTabSections({ serverMode: config.mode === 'server', desktop });
@@ -23,10 +51,25 @@ export function ProjectsTab({ config, desktop, projects, unsentChanges }: Props)
   // `projectsTabSections` gives one section or the other, which is the side panel's content itself,
   // sized and scrolled by the panel. For the desktop app to reach a server it would have to give
   // both, and they would need a wrapper here that shares the panel's height between them.
+  // With no server chosen, joining a colleague's is offered above the folder Projects.
+  const join = desktop && config.mode !== 'server' && bridge()?.join;
+  const waiting = useNeedsReload(desktop);
   return (
     <>
+      {waiting && (
+        <div className="projects-tab-join">
+          <ReloadNotice />
+        </div>
+      )}
       {/* With no server chosen, this computer can become one. */}
       {!server && <HostEntry />}
+      {join && (
+        <div className="projects-tab-join">
+          <button type="button" className="btn small" onClick={requestJoin}>
+            {msg('Join a Shared Workspace…')}
+          </button>
+        </div>
+      )}
       {server ?? local}
     </>
   );

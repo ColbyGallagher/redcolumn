@@ -723,6 +723,37 @@ export interface MeasureDetails {
   volume?: number;
   /** Lengths with a depth (height): the wall they describe. */
   wallArea?: number;
+  /** Bounding-box width of an area, volume or perimeter measurement (meters). */
+  width?: number;
+  /** Bounding-box height of an area, volume or perimeter measurement (meters). */
+  height?: number;
+}
+
+/** Bounding-box width and height (meters) of a closed outline, including curved edges. */
+function outlineBounds(points: readonly Pt[], props: MeasureProps, metersPerPoint: number): { width: number; height: number } | null {
+  if (points.length < 2) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const include = (p: Pt) => {
+    if (p[0] < minX) minX = p[0];
+    if (p[0] > maxX) maxX = p[0];
+    if (p[1] < minY) minY = p[1];
+    if (p[1] > maxY) maxY = p[1];
+  };
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
+    include(p);
+    const q = points[(i + 1) % points.length]!;
+    const c = props.curves?.[i];
+    if (c) {
+      for (const s of sampleCubic(p, c[0], c[1], q)) include(s);
+    } else if (props.bulges?.[i]) {
+      for (const s of arcPoints(p, q, props.bulges[i]!)) include(s);
+    }
+  }
+  return { width: (maxX - minX) * metersPerPoint, height: (maxY - minY) * metersPerPoint };
 }
 
 export function measureDetails(kind: MeasureKind, points: readonly Pt[], metersPerPoint: number, props: MeasureProps = {}, yMetersPerPoint?: number): MeasureDetails {
@@ -735,14 +766,21 @@ export function measureDetails(kind: MeasureKind, points: readonly Pt[], metersP
   const q = QUANTITY[kind];
   if (q === 'length') {
     const length = measureValue(kind, points, metersPerPoint, props);
-    return props.depth ? { length, wallArea: length * props.depth } : { length };
+    const bounds = kind === 'perimeter' ? outlineBounds(points, props, metersPerPoint) : null;
+    return {
+      length,
+      ...(props.depth ? { wallArea: length * props.depth } : {}),
+      ...(bounds ? { width: bounds.width, height: bounds.height } : {}),
+    };
   }
   if (kind === 'area' || kind === 'volume') {
+    const bounds = outlineBounds(points, props, metersPerPoint);
     const out: MeasureDetails = {
       // A sloped area's perimeter stays its plan perimeter on purpose: level eaves keep their plan
       // length while rakes grow with the slope, and which edges are which is not known here.
       length: pathLengthArcs(points, props.bulges, true, props.curves) * metersPerPoint,
       area: measureValue('area', points, metersPerPoint, kind === 'volume' ? { holes: props.holes, bulges: props.bulges, holeBulges: props.holeBulges, curves: props.curves, holeCurves: props.holeCurves } : props),
+      ...(bounds ? { width: bounds.width, height: bounds.height } : {}),
     };
     if (props.depth) out.volume = measureValue('volume', points, metersPerPoint, props);
     return out;

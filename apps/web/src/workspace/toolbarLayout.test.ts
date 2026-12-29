@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addCommand, arrangeSlots, cleanCommands, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, orderGroups, parseRibbon, quickAccessCustomized, quickAccessOf, removeCommand, ribbonCustomized, ribbonOf, setGroupShown, setTabCommands, MAX_LIST_LENGTH, MAX_TABS, own, usableCommands, validSelection } from './toolbarLayout.ts';
+import { setTabShown, addCommand, arrangeSlots, cleanCommands, DEFAULT_QUICK_ACCESS, emptyRibbon, moveGroup, moveItem, orderGroups, parseRibbon, quickAccessCustomized, quickAccessOf, removeCommand, ribbonCustomized, ribbonOf, setGroupShown, setTabCommands, MAX_LIST_LENGTH, MAX_TABS, own, usableCommands, validSelection } from './toolbarLayout.ts';
 
 test('adding a command puts it at the end, or where asked, and never twice', () => {
   assert.deepEqual(addCommand(['a', 'b'], 'c'), ['a', 'b', 'c']);
@@ -131,4 +131,13 @@ test('a list selection is kept only while the item is in the list', () => {
   assert.equal(validSelection('Clipboard', ['Draw']), '');
   assert.equal(validSelection('Clipboard', []), '');
   assert.equal(validSelection('', ['a']), '');
+});
+
+test('a tab is hidden by its id alone and shown again, leaving hidden groups as they are', () => {
+  const start = { ...emptyRibbon(), hidden: ['home/Clipboard'] };
+  const hidden = setTabShown(start, 'markup', false);
+  assert.deepEqual(hidden.hidden, ['home/Clipboard', 'markup']);
+  assert.deepEqual(setTabShown(hidden, 'markup', false).hidden, ['home/Clipboard', 'markup']);
+  assert.deepEqual(setTabShown(hidden, 'markup', true).hidden, ['home/Clipboard']);
+  assert.deepEqual(parseRibbon(hidden).hidden, ['home/Clipboard', 'markup']);
 });

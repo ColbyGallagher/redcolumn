@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { edgeScrollStep, sideBySide, thumbDropIndex } from './thumbDrop.ts';
+import { edgeScrollStep, reorderPages, sideBySide, thumbDropIndex, visibleScrollBounds } from './thumbDrop.ts';
 
 // Thumbnail of page index 1: 100 wide, 140 high, at (20, 200). Middle: x 70, y 270.
 const box = { left: 20, top: 200, width: 100, height: 140 };
@@ -40,4 +40,26 @@ test('dragging near an edge scrolls towards it, faster the closer to the edge', 
   assert.equal(edgeScrollStep(90, 100, 600), -18); // above it: no faster
   assert.equal(edgeScrollStep(576, 100, 600), 9); // halfway into the bottom band: 18 × 24/48 down
   assert.equal(edgeScrollStep(612, 100, 600), 18); // below the bottom edge
+  assert.equal(edgeScrollStep(100, 300, 300), 0); // collapsed visible area never scrolls
+});
+
+test('visibleScrollBounds subtracts sticky header and footer from the scrolling panel', () => {
+  // Panel runs from y 100 to y 600; sticky header ends at 180, sticky zoom bar starts at 568.
+  const bounds = visibleScrollBounds({ top: 100, bottom: 600 }, { bottom: 180 }, { top: 568 });
+  assert.deepEqual(bounds, { top: 180, bottom: 568 });
+  // Dragging 24 px below the sticky header (y 204) is halfway into the top band -> scrolls up.
+  assert.equal(edgeScrollStep(204, bounds.top, bounds.bottom), -9);
+  // Dragging 24 px above the sticky footer (y 544) is halfway into the bottom band -> scrolls down.
+  assert.equal(edgeScrollStep(544, bounds.top, bounds.bottom), 9);
+  // Dragging in the middle of the visible thumbnails does not scroll.
+  assert.equal(edgeScrollStep(374, bounds.top, bounds.bottom), 0);
+  // Missing header/footer falls back to the list bounds.
+  assert.deepEqual(visibleScrollBounds({ top: 100, bottom: 600 }), { top: 100, bottom: 600 });
+});
+
+test('reorderPages computes the new page order and inverse old-to-new map', () => {
+  // Move last page (3) to index 0: [3, 0, 1, 2].
+  assert.deepEqual(reorderPages(4, [3], 0), { order: [3, 0, 1, 2], oldToNew: [1, 2, 3, 0] });
+  // Move two non-contiguous pages [0, 2] to index 1: [1, 0, 2, 3].
+  assert.deepEqual(reorderPages(4, [0, 2], 1), { order: [1, 0, 2, 3], oldToNew: [1, 0, 2, 3] });
 });

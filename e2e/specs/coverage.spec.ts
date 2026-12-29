@@ -5,7 +5,7 @@ import { expect, test } from '../support/app.ts';
 
 // Commands that exist in one app only (desktop() in apps/web/src/desktop/host.ts decides).
 const WEB_ONLY = new Set(['help.install']);
-const DESKTOP_ONLY = new Set<string>([]);
+const DESKTOP_ONLY = new Set<string>(['server.join']);
 // Only where this computer can host, which no test run does unasked (hosting.spec.ts runs it).
 const HOSTING_ONLY = ['server.host'];
 

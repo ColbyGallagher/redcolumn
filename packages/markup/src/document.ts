@@ -58,7 +58,7 @@ export interface DocumentSetup {
   /** The scale at a point: its viewport's, else the page's. */
   scaleAt(pageIndex: number, p: Point): Scale;
   /** The scale a markup is measured at: its viewport's, else its page's. */
-  scaleOf(m: Pick<Markup, 'points' | 'pageIndex'>): Scale;
+  scaleOf(m: Pick<Markup, 'points' | 'pageIndex' | 'measureScale'>): Scale;
   hasScale(pageIndex: number): boolean;
   /** Whether a point has a real scale: a calibrated viewport's, else its page's. */
   isScaledAt(pageIndex: number, p: Point): boolean;

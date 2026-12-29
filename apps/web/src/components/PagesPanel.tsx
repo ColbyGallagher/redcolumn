@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PageOp, PdfDocument } from '@nb/pdf-core';
 import { drawMarkup, onImageLoad, type Markup, type MarkupDocument } from '@nb/markup';
 import type { SheetInfo } from '@nb/sheets';
@@ -11,7 +11,7 @@ import { SetScaleDialog } from './SetScaleDialog';
 import { hasFacet } from '../review/facets';
 import { isImageFile } from '../documents/imagePdf';
 import { isCadFile } from '../cad/files';
-import { edgeScrollStep, sideBySide, thumbDropIndex } from '../documents/thumbDrop';
+import { edgeScrollStep, reorderPages, sideBySide, thumbDropIndex, visibleScrollBounds } from '../documents/thumbDrop';
 
 /** Thumbnail width in CSS px. The slider moves between these; 150 is the default. */
 const THUMB_MIN = 64;
@@ -84,6 +84,28 @@ class ThumbnailQueue {
 
   cancel(doc: PdfDocument, page: number, width: number) {
     this.wanted.delete(this.key(doc, page, width));
+  }
+
+  /** Transfers cached bitmaps from `fromDoc` to `toDoc` after a pure page reorder so thumbnails do not flash blank. */
+  remap(fromDoc: PdfDocument, toDoc: PdfDocument, oldToNew: readonly (number | null)[]) {
+    const prefix = `${fromDoc.id}:`;
+    const entries: [string, string, ImageBitmap][] = [];
+    for (const [k, bitmap] of this.cache) {
+      if (!k.startsWith(prefix)) continue;
+      const rest = k.slice(prefix.length);
+      const colon = rest.indexOf(':');
+      if (colon < 0) continue;
+      const oldPage = Number(rest.slice(0, colon));
+      const newPage = oldToNew[oldPage];
+      if (newPage == null) continue;
+      entries.push([k, `${toDoc.id}:${newPage}:${rest.slice(colon + 1)}`, bitmap]);
+    }
+    for (const [oldKey, newKey, bitmap] of entries) {
+      this.cache.delete(oldKey);
+      const prev = this.cache.get(newKey);
+      if (prev && prev !== bitmap) prev.close();
+      this.cache.set(newKey, bitmap);
+    }
   }
 
   private async pump() {
@@ -203,12 +225,14 @@ interface ThumbProps {
   editable: boolean;
   active: boolean;
   selected: boolean;
+  dragging: boolean;
   dropBefore: boolean;
   /** A drop after this page: the line shows after it. */
   dropAfter: boolean;
+  /** Visual slot index in the thumbnail grid (used for pointer hit-testing). */
+  slot: number;
   onClick: (e: React.MouseEvent) => void;
-  onDragStart: (e: React.DragEvent) => void;
-  onDragEnd: () => void;
+  onPointerDown: (e: React.PointerEvent) => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: (e: React.DragEvent) => void;
   onRename: (sheet: string) => void;
@@ -217,7 +241,7 @@ interface ThumbProps {
   renameTick: number;
 }
 
-function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, scale, yScale, editable, active, selected, dropBefore, dropAfter, onClick, onDragStart, onDragEnd, onDragOver, onDrop, onRename, onContextMenu, renameTick }: ThumbProps) {
+function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, scale, yScale, editable, active, selected, dragging, dropBefore, dropAfter, slot, onClick, onPointerDown, onDragOver, onDrop, onRename, onContextMenu, renameTick }: ThumbProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [editing, setEditing] = useState(false);
   /** The rendered page, kept so markup edits redraw without rendering the page again. */
@@ -299,19 +323,14 @@ function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renameTick]);
 
-  useEffect(() => {
-    if (active) canvasRef.current?.parentElement?.scrollIntoView({ block: 'nearest' });
-  }, [active]);
-
   return (
     <button
-      className={`thumb${active ? ' active' : ''}${selected ? ' selected' : ''}${dropBefore ? ' drop-before' : ''}${dropAfter ? ' drop-after' : ''}`}
+      className={`thumb${active ? ' active' : ''}${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}${dropBefore ? ' drop-before' : ''}${dropAfter ? ' drop-after' : ''}`}
+      data-page={slot}
       onClick={onClick}
+      onPointerDown={editing ? undefined : onPointerDown}
       onContextMenu={editing ? undefined : onContextMenu}
       title={editable ? msg('{label} — double-click the label to rename', { label }) : label}
-      draggable={!editing}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
@@ -423,15 +442,60 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
    * its "before" side when `at` is its page, on its "after" side when `at` is the next one).
    */
   const [dropAt, setDropAt] = useState<{ at: number; thumb: number } | null>(null);
+  const dropAtRef = useRef<{ at: number; thumb: number } | null>(null);
+  const updateDropAt = (next: { at: number; thumb: number } | null) => {
+    const cur = dropAtRef.current;
+    if (cur?.at === next?.at && cur?.thumb === next?.thumb) return;
+    dropAtRef.current = next;
+    setDropAt(next);
+  };
   const [thumbW, setThumbW] = useState(storedThumbWidth);
   /** Bitmap width. Follows the slider after a short pause so dragging does not re-render every pixel. */
   const [renderW, setRenderW] = useState(thumbW);
-  /** Pages being dragged, captured at drag start (selection state may not have updated yet). */
-  const dragging = useRef<number[]>([]);
+  /** Optimistic page order shown immediately on drop while PDFium finishes saving the reordered PDF. */
+  const [pendingMove, setPendingMove] = useState<{ fromDoc: PdfDocument; order: number[]; oldToNew: number[] } | null>(null);
+  /** Floating translucent thumbnail clone shown while a thumbnail is dragged with the pointer. */
+  const [dragGhost, setDragGhost] = useState<{
+    label: string;
+    pages: number[];
+    width: number;
+    height: number;
+    offsetX: number;
+    offsetY: number;
+    srcCanvas: HTMLCanvasElement | null;
+  } | null>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const ghostCanvasRef = useRef<HTMLCanvasElement>(null);
+  /** Active pointer drag (internal thumbnail reorder, which keeps wheel scrolling working). */
+  const pointerDrag = useRef<{
+    pages: number[];
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    offsetX: number;
+    offsetY: number;
+    width: number;
+    height: number;
+    srcCanvas: HTMLCanvasElement | null;
+    active: boolean;
+    label: string;
+    cleanup: () => void;
+  } | null>(null);
+  const suppressClick = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const thumbsRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef<HTMLLabelElement>(null);
   /** Scrolling while something is dragged near the list's top or bottom: where the pointer was, and when. */
   const edgeScroll = useRef<{ y: number; at: number; frame: number } | null>(null);
+  /**
+   * Scroll position captured when a drag-reorder starts its page op, kept across the resulting
+   * document reload and active-page update so the list stays put after a drop.
+   */
+  const preserveScroll = useRef<{ scrollTop: number; fromDoc: PdfDocument; landedDoc: PdfDocument | null; fromPage: number; targetPage: number } | null>(null);
+  const preserveScrollFrame = useRef(0);
+  const wasBusy = useRef(busy);
   // Below this width the page buttons no longer fit on one row: they collapse into a menu.
   const head = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
@@ -470,13 +534,86 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     if (edgeScroll.current) cancelAnimationFrame(edgeScroll.current.frame);
     edgeScroll.current = null;
   };
-  useEffect(() => stopEdgeScroll, []);
+  useEffect(() => {
+    window.addEventListener('dragend', stopEdgeScroll);
+    window.addEventListener('drop', stopEdgeScroll);
+    return () => {
+      window.removeEventListener('dragend', stopEdgeScroll);
+      window.removeEventListener('drop', stopEdgeScroll);
+      pointerDrag.current?.cleanup();
+      stopEdgeScroll();
+      cancelAnimationFrame(preserveScrollFrame.current);
+    };
+  }, []);
+
+  // Transfer cached thumbnail bitmaps before rendering when a reordered document arrives.
+  if (pendingMove && doc && doc !== pendingMove.fromDoc) {
+    queue.remap(pendingMove.fromDoc, doc, pendingMove.oldToNew);
+  }
+  useEffect(() => {
+    if (pendingMove && doc !== pendingMove.fromDoc) setPendingMove(null);
+  }, [doc, pendingMove]);
+
+  // Keep the active thumbnail in view when navigating, but preserve the scroll position after a
+  // drag-reorder reloads the document (and may shift the active page's index).
+  useLayoutEffect(() => {
+    if (!doc) return;
+    const saved = preserveScroll.current;
+    if (saved) {
+      if (doc === saved.fromDoc) return;
+      // Stop preserving scroll if the user navigated to a different page than the moved active page.
+      if (currentPage !== saved.fromPage && currentPage !== saved.targetPage) {
+        preserveScroll.current = null;
+      } else {
+        const list = scrollerOf(panelRef.current);
+        if (list) list.scrollTop = saved.scrollTop;
+        // Wait until currentPage has also caught up to targetPage before clearing preserveScroll,
+        // so a late viewer page-change notification cannot trigger scrollIntoView.
+        if (currentPage === saved.targetPage && saved.landedDoc !== doc) {
+          saved.landedDoc = doc;
+          cancelAnimationFrame(preserveScrollFrame.current);
+          preserveScrollFrame.current = requestAnimationFrame(() => {
+            preserveScrollFrame.current = requestAnimationFrame(() => {
+              if (preserveScroll.current?.landedDoc === doc) preserveScroll.current = null;
+            });
+          });
+        }
+        return;
+      }
+    }
+    const activeEl = thumbsRef.current?.children[currentPage];
+    if (activeEl instanceof HTMLElement) activeEl.scrollIntoView({ block: 'nearest' });
+  }, [doc, currentPage]);
+
+  // Paint the grabbed thumbnail's bitmap into the floating drag preview once it mounts.
+  useLayoutEffect(() => {
+    const dst = ghostCanvasRef.current;
+    const src = dragGhost?.srcCanvas;
+    if (!dst || !src || !src.width || !src.height) return;
+    dst.width = src.width;
+    dst.height = src.height;
+    dst.getContext('2d')?.drawImage(src, 0, 0);
+  }, [dragGhost]);
+
+  // If a reorder's page op failed or was rejected without replacing the document, revert optimistic state.
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      if (preserveScroll.current?.fromDoc === doc) preserveScroll.current = null;
+      if (pendingMove?.fromDoc === doc) setPendingMove(null);
+    }
+    wasBusy.current = busy;
+  }, [busy, doc, pendingMove]);
 
   if (!doc) return <p className="empty">{msg('No document open.')}</p>;
   const count = doc.pages.length;
   const chosen = selected.length ? [...selected].sort((a, b) => a - b) : [currentPage];
 
   const click = (i: number, e: React.MouseEvent) => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    preserveScroll.current = null;
     if (e.shiftKey) {
       const [a, b] = [Math.min(anchor, i), Math.max(anchor, i)];
       setSelected(Array.from({ length: b - a + 1 }, (_, k) => a + k));
@@ -530,12 +667,12 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     e.stopPropagation();
     const accepted = pagesEditable && canInsertFiles;
     e.dataTransfer.dropEffect = accepted ? 'copy' : 'none';
-    setDropAt(accepted ? { at, thumb } : null);
+    updateDropAt(accepted ? { at, thumb } : null);
   };
   const dropFiles = (e: React.DragEvent, at: number) => {
     e.preventDefault();
     e.stopPropagation();
-    setDropAt(null);
+    updateDropAt(null);
     const files = [...e.dataTransfer.files].filter(insertable);
     if (files.length && pagesEditable && canInsertFiles) onInsertFiles(files, at);
   };
@@ -548,41 +685,178 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     return thumbDropIndex(i, box, e.clientX, e.clientY, { sideBySide: sideBySide(box, neighbour), rtl: getComputedStyle(el).direction === 'rtl' });
   };
 
-  // A drag near the top or bottom of the list scrolls it, so a page can go somewhere out of view.
-  // Browsers do not do this for a scrolling panel on their own. Each dragover notes the pointer; a
-  // frame loop scrolls until the drag ends, leaves the panel, or (as a safety net) goes quiet.
-  const dragScroll = (e: React.DragEvent) => {
+  /** Hit-tests which thumbnail slot pointer coordinates `(x, y)` would drop onto. */
+  const hitTestDrop = (x: number, y: number): { at: number; thumb: number } | null => {
+    const panel = panelRef.current;
+    const thumbs = thumbsRef.current;
+    if (!panel || !thumbs) return null;
+    const panelBox = panel.getBoundingClientRect();
+    if (x < panelBox.left || x > panelBox.right || y < panelBox.top || y > panelBox.bottom) return null;
+    const el = document.elementFromPoint(x, y);
+    const thumbEl = el?.closest<HTMLElement>('.thumb');
+    if (thumbEl && thumbs.contains(thumbEl)) {
+      const slot = Number(thumbEl.dataset.page);
+      if (Number.isInteger(slot) && slot >= 0 && slot < count) {
+        const box = thumbEl.getBoundingClientRect();
+        const neighbour = (thumbEl.nextElementSibling ?? thumbEl.previousElementSibling)?.getBoundingClientRect();
+        const at = thumbDropIndex(slot, box, x, y, { sideBySide: sideBySide(box, neighbour), rtl: getComputedStyle(thumbEl).direction === 'rtl' });
+        return { at, thumb: slot };
+      }
+    }
+    if (el && thumbs.contains(el) && count > 0) return { at: count, thumb: count - 1 };
+    return null;
+  };
+
+  // A drag near the top or bottom of the visible thumbnail area scrolls the list, so a page can go
+  // somewhere out of view. Works for both pointer-based thumbnail drags and external file drags.
+  const scrollStepFor = (y: number) => {
+    const list = scrollerOf(panelRef.current);
+    if (!list) return null;
+    const { top, bottom } = visibleScrollBounds(
+      list.getBoundingClientRect(),
+      head.current?.getBoundingClientRect(),
+      zoomRef.current?.getBoundingClientRect(),
+    );
+    return { list, step: edgeScrollStep(y, top, bottom) };
+  };
+
+  const updateEdgeScroll = (y: number, internal: boolean) => {
+    const hit = scrollStepFor(y);
+    if (!hit || !hit.step) {
+      stopEdgeScroll();
+      return;
+    }
     const now = performance.now();
     if (edgeScroll.current) {
-      edgeScroll.current.y = e.clientY;
+      edgeScroll.current.y = y;
       edgeScroll.current.at = now;
       return;
     }
     const tick = () => {
       const state = edgeScroll.current;
-      const list = scrollerOf(panelRef.current);
-      if (!state || !list || performance.now() - state.at > 1000) return stopEdgeScroll();
-      const box = list.getBoundingClientRect();
-      const step = edgeScrollStep(state.y, box.top, box.bottom);
-      if (step) list.scrollTop += step;
+      // External file drags have no dragend inside the panel, so time out if dragover goes quiet.
+      if (!state || (!internal && performance.now() - state.at > 1000)) return stopEdgeScroll();
+      const next = scrollStepFor(state.y);
+      if (!next || !next.step) return stopEdgeScroll();
+      next.list.scrollTop += next.step;
+      const d = pointerDrag.current;
+      if (d?.active) updateDropAt(hitTestDrop(d.x, d.y));
       state.frame = requestAnimationFrame(tick);
     };
-    edgeScroll.current = { y: e.clientY, at: now, frame: requestAnimationFrame(tick) };
+    edgeScroll.current = { y, at: now, frame: requestAnimationFrame(tick) };
   };
 
-  const moveTo = (before: number) => {
-    const pages = dragging.current;
+  const dragScroll = (e: React.DragEvent) => updateEdgeScroll(e.clientY, false);
+
+  const moveTo = (pages: number[], before: number) => {
     if (!pages.length) return;
     // FPDF_MovePages places the moved pages starting at an index of the resulting document.
     const to = before - pages.filter((p) => p < before).length;
     const unchanged = pages.every((p, k) => p === to + k);
-    if (!unchanged) onPageOps([{ type: 'move', pages, to }]);
+    if (!unchanged) {
+      const { order, oldToNew } = reorderPages(count, pages, to);
+      const list = scrollerOf(panelRef.current);
+      if (list) {
+        preserveScroll.current = {
+          scrollTop: list.scrollTop,
+          fromDoc: doc,
+          landedDoc: null,
+          fromPage: currentPage,
+          targetPage: oldToNew[currentPage] ?? currentPage,
+        };
+      }
+      setPendingMove({ fromDoc: doc, order, oldToNew });
+      onPageOps([{ type: 'move', pages, to }]);
+    }
   };
+
+  // Pointer-based thumbnail reordering: unlike HTML5 draggable, the mouse wheel scrolls the panel
+  // natively while a thumbnail is grabbed.
+  const startThumbPointerDrag = (page: number, label: string, e: React.PointerEvent) => {
+    if (e.button !== 0 || !canInsertFiles || !pagesEditable) return;
+    pointerDrag.current?.cleanup();
+    const pages = selected.includes(page) ? chosen : [page];
+    const thumbEl = e.currentTarget as HTMLElement;
+    const rect = thumbEl.getBoundingClientRect();
+    const srcCanvas = thumbEl.querySelector('canvas');
+    const canvasRect = srcCanvas?.getBoundingClientRect();
+    const width = Math.round(canvasRect?.width ?? thumbW);
+    const height = Math.round(canvasRect?.height ?? thumbW);
+    const offsetX = e.clientX - rect.left;
+    const offsetY = e.clientY - rect.top;
+    const onMove = (ev: PointerEvent) => {
+      const d = pointerDrag.current;
+      if (!d) return;
+      d.x = ev.clientX;
+      d.y = ev.clientY;
+      if (!d.active) {
+        if (Math.hypot(ev.clientX - d.startX, ev.clientY - d.startY) < 5) return;
+        d.active = true;
+        suppressClick.current = true;
+        if (!selected.includes(page)) setSelected([page]);
+        document.body.style.userSelect = 'none';
+        setDragGhost({ label: d.label, pages: d.pages, width: d.width, height: d.height, offsetX: d.offsetX, offsetY: d.offsetY, srcCanvas: d.srcCanvas });
+      }
+      if (ghostRef.current) ghostRef.current.style.transform = `translate3d(${ev.clientX - d.offsetX}px, ${ev.clientY - d.offsetY}px, 0)`;
+      const panelBox = panelRef.current?.getBoundingClientRect();
+      const insidePanel = !!panelBox && ev.clientX >= panelBox.left && ev.clientX <= panelBox.right && ev.clientY >= panelBox.top && ev.clientY <= panelBox.bottom;
+      if (insidePanel) {
+        updateEdgeScroll(ev.clientY, true);
+        updateDropAt(hitTestDrop(ev.clientX, ev.clientY));
+      } else {
+        stopEdgeScroll();
+        updateDropAt(null);
+      }
+    };
+    const finish = (commit: boolean, ev?: PointerEvent) => {
+      const d = pointerDrag.current;
+      if (!d) return;
+      d.cleanup();
+      if (!d.active) return;
+      const target = commit && ev ? (hitTestDrop(ev.clientX, ev.clientY) ?? dropAtRef.current) : null;
+      updateDropAt(null);
+      if (target) moveTo(d.pages, target.at);
+      // Clear click suppression after the synthetic click (if any) from pointerup has fired.
+      window.setTimeout(() => {
+        suppressClick.current = false;
+      }, 0);
+    };
+    const onUp = (ev: PointerEvent) => finish(true, ev);
+    const onCancel = () => finish(false);
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        finish(false);
+      }
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.body.style.userSelect = '';
+      stopEdgeScroll();
+      setDragGhost(null);
+      pointerDrag.current = null;
+    };
+    pointerDrag.current = { pages, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, offsetX, offsetY, width, height, srcCanvas, active: false, label, cleanup };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKeyDown, true);
+  };
+
+  const activePending = pendingMove?.fromDoc === doc ? pendingMove : null;
+  const pageOrder = activePending ? activePending.order : doc.pages.map((_, i) => i);
 
   return (
     <div
       className="pages-panel"
       ref={panelRef}
+      onScroll={() => {
+        const d = pointerDrag.current;
+        if (d?.active) updateDropAt(hitTestDrop(d.x, d.y));
+      }}
       onDragOverCapture={dragScroll}
       onDropCapture={stopEdgeScroll}
       onDragEndCapture={stopEdgeScroll}
@@ -654,6 +928,7 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
       </div>
       <div
         className="thumbs"
+        ref={thumbsRef}
         style={{ '--thumb-w': `${thumbW}px` } as CSSProperties}
         tabIndex={-1}
         onKeyDown={keys}
@@ -663,64 +938,70 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
           setSelected([]);
           onThumbMenu(e, [], () => {});
         }}
-        onDragLeave={() => setDropAt(null)}
+        onDragLeave={() => updateDropAt(null)}
         onDrop={(e) => {
           // Dropped below the last page.
           if (filesDragged(e)) return dropFiles(e, count);
           e.preventDefault();
-          if (dropAt === null) moveTo(count);
-          setDropAt(null);
+          updateDropAt(null);
         }}
         onDragOver={(e) => (filesDragged(e) ? dragFilesOver(e, count, count - 1) : e.preventDefault())}
       >
-        {doc.pages.map((_, i) => (
-          <Thumbnail
-            store={store}
-            markups={byPage.get(i) ?? NO_MARKUPS}
-            key={`${doc.id}:${i}`}
-            doc={doc}
-            page={i}
-            thumbW={thumbW}
-            renderW={renderW}
-            label={sheets[i]?.number ? `${sheets[i]!.number} · ${i + 1}` : String(i + 1)}
-            sheet={sheets[i]?.number ?? ''}
-            scale={scales[i]?.label}
-            yScale={scales[i] ? yScaleLabel(scales[i]!) ?? undefined : undefined}
-            editable={!busy}
-            onRename={(v) => onSetLabel([i], v)}
-            active={i === currentPage}
-            selected={selected.includes(i)}
-            dropBefore={dropAt?.thumb === i && dropAt.at === i}
-            dropAfter={dropAt?.thumb === i && dropAt.at === i + 1}
-            onClick={(e) => click(i, e)}
-            onContextMenu={(e) => menu(i, e)}
-            renameTick={rename?.page === i ? rename.tick : 0}
-            onDragStart={(e) => {
-              dragging.current = selected.includes(i) ? chosen : [i];
-              if (!selected.includes(i)) setSelected([i]);
-              e.dataTransfer.effectAllowed = 'move';
-              e.dataTransfer.setData('text/plain', String(i));
-            }}
-            onDragEnd={() => {
-              dragging.current = [];
-              setDropAt(null);
-            }}
-            onDragOver={(e) => {
-              if (filesDragged(e)) return dragFilesOver(e, dropIndexOver(e, i), i);
-              e.preventDefault();
-              setDropAt({ at: dropIndexOver(e, i), thumb: i });
-            }}
-            onDrop={(e) => {
-              if (filesDragged(e)) return dropFiles(e, dropIndexOver(e, i));
-              e.preventDefault();
-              e.stopPropagation();
-              setDropAt(null);
-              moveTo(dropIndexOver(e, i));
-            }}
-          />
-        ))}
+        {pageOrder.map((srcPage, pos) => {
+          const label = sheets[srcPage]?.number ? `${sheets[srcPage]!.number} · ${pos + 1}` : String(pos + 1);
+          return (
+            <Thumbnail
+              store={store}
+              markups={byPage.get(srcPage) ?? NO_MARKUPS}
+              key={`${doc.id}:${srcPage}`}
+              doc={doc}
+              page={srcPage}
+              slot={pos}
+              thumbW={thumbW}
+              renderW={renderW}
+              label={label}
+              sheet={sheets[srcPage]?.number ?? ''}
+              scale={scales[srcPage]?.label}
+              yScale={scales[srcPage] ? yScaleLabel(scales[srcPage]!) ?? undefined : undefined}
+              editable={!busy}
+              onRename={(v) => onSetLabel([srcPage], v)}
+              active={srcPage === currentPage}
+              selected={selected.includes(srcPage)}
+              dragging={!!dragGhost?.pages.includes(srcPage)}
+              dropBefore={dropAt?.thumb === pos && dropAt.at === pos}
+              dropAfter={dropAt?.thumb === pos && dropAt.at === pos + 1}
+              onClick={(e) => click(srcPage, e)}
+              onPointerDown={(e) => startThumbPointerDrag(srcPage, label, e)}
+              onContextMenu={(e) => menu(srcPage, e)}
+              renameTick={rename?.page === srcPage ? rename.tick : 0}
+              onDragOver={(e) => {
+                if (filesDragged(e)) return dragFilesOver(e, dropIndexOver(e, pos), pos);
+                e.preventDefault();
+              }}
+              onDrop={(e) => {
+                if (filesDragged(e)) return dropFiles(e, dropIndexOver(e, pos));
+                e.preventDefault();
+                e.stopPropagation();
+                updateDropAt(null);
+              }}
+            />
+          );
+        })}
       </div>
-      <label className="thumb-zoom">
+      {dragGhost && (
+        <div
+          ref={ghostRef}
+          className="thumb thumb-drag-ghost"
+          style={{ transform: `translate3d(${(pointerDrag.current?.x ?? 0) - dragGhost.offsetX}px, ${(pointerDrag.current?.y ?? 0) - dragGhost.offsetY}px, 0)` }}
+        >
+          <canvas ref={ghostCanvasRef} style={{ width: dragGhost.width, height: dragGhost.height }} />
+          <span>
+            {dragGhost.label}
+            {dragGhost.pages.length > 1 ? ` (+${dragGhost.pages.length - 1})` : ''}
+          </span>
+        </div>
+      )}
+      <label className="thumb-zoom" ref={zoomRef}>
         <span aria-hidden="true">−</span>
         <input
           type="range"
