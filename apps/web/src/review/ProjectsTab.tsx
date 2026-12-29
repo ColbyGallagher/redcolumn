@@ -10,6 +10,7 @@ import type { AppConfig } from '../connect/config';
 import type { UnsentWork } from './serverText';
 import { projectsTabSections } from './projectsTabSections';
 import { ServerProjects } from './ServerProjects';
+import { HostEntry } from '../hosting/HostEntry';
 
 interface Props {
   config: AppConfig;
@@ -60,6 +61,8 @@ export function ProjectsTab({ config, desktop, projects, unsentChanges }: Props)
           <ReloadNotice />
         </div>
       )}
+      {/* With no server chosen, this computer can become one. */}
+      {!server && <HostEntry />}
       {join && (
         <div className="projects-tab-join">
           <button type="button" className="btn small" onClick={requestJoin}>
