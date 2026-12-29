@@ -26,11 +26,22 @@ export interface AccessLoss {
   reason: AccessLossReason;
 }
 
+export interface CheckerStep {
+  scopeId: string;
+  scopeName: string;
+  gateId: string;
+  name: string;
+}
+
 export interface AccessChangePreview {
   hasAccessChanges: boolean;
   gains: AccessGain[];
   losses: AccessLoss[];
   draftVisibilityWidenedLanes?: { laneId: string; laneName: string }[];
+  /** For a removal, from a server that reports it: the approval steps that name the person as a checker. */
+  checkerSteps?: CheckerStep[];
+  /** For a removal: the approval steps that would have nobody to check them. */
+  stepsLeftUnchecked?: CheckerStep[];
   confirmationToken: string;
 }
 

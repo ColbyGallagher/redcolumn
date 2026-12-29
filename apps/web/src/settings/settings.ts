@@ -307,6 +307,10 @@ export interface Settings {
   showThumbnailsOnOpen: boolean;
   /** The start screen (no document open) shows a step-by-step tip from the help. */
   startTips: boolean;
+  /** On a server document, draw the other people's pointers on the drawing. */
+  showOtherCursors: boolean;
+  /** On a server document, let the others see this pointer. */
+  showMyCursor: boolean;
   /** Ribbon groups the user switched off, as "tab/Group name" (Customize Ribbon). */
   hiddenRibbonGroups: string[];
   /** Snapshot: resolution of the picture it copies, in dots per inch. */
@@ -626,6 +630,8 @@ export const DEFAULT_SETTINGS: Settings = {
   restoreTabs: false,
   showThumbnailsOnOpen: false,
   startTips: true,
+  showOtherCursors: true,
+  showMyCursor: true,
   hiddenRibbonGroups: [],
   snapshotDpi: 200,
   snapshotVector: true,
@@ -860,6 +866,23 @@ function applyDefaultScale(s: Settings) {
   setPreferredVolumeUnit(s.volumeUnit);
 }
 applyDefaultScale(current);
+
+/** What others are shown of this person: turned off in one window, it is off in all of them at once. */
+const SHARED_BETWEEN_WINDOWS = ['showMyCursor', 'showOtherCursors'] as const;
+
+globalThis.window?.addEventListener?.('storage', (e: StorageEvent) => {
+  if (e.key !== KEY || !e.newValue) return;
+  let saved: Partial<Settings>;
+  try {
+    saved = JSON.parse(e.newValue) as Partial<Settings>;
+  } catch {
+    return;
+  }
+  const changed = SHARED_BETWEEN_WINDOWS.filter((k) => typeof saved[k] === 'boolean' && saved[k] !== current[k]);
+  if (!changed.length) return;
+  current = { ...current, ...Object.fromEntries(changed.map((k) => [k, saved[k]])) };
+  listeners.forEach((l) => l());
+});
 
 export const settings = {
   get: (): Settings => current,

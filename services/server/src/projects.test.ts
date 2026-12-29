@@ -356,6 +356,30 @@ describe('project & member management (Postgres 17)', { skip: !DATABASE_URL ? 'D
     );
   });
 
+  it("gives a server admin no way into another person's project, to invite or to change roles", async () => {
+    const ada = await createLocalUser(dbHandle.db, { email: 'ada@northbridge.example', name: 'Ada Admin', password: 'fictional-password-1' });
+    await createLocalUser(dbHandle.db, { email: 'sam@northbridge.example', name: 'Sam Server', password: 'fictional-password-2', role: 'admin' });
+    const adaCookie = await login(baseUrl, 'ada@northbridge.example', 'fictional-password-1');
+    const sam = await login(baseUrl, 'sam@northbridge.example', 'fictional-password-2');
+    const created = await fetch(`${baseUrl}/api/projects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adaCookie, origin: baseUrl },
+      body: JSON.stringify({ name: 'East Station' }),
+    });
+    const { project } = (await created.json()) as { project: { id: string } };
+
+    const asSam = (method: string, path: string, body?: unknown) =>
+      fetch(`${baseUrl}/api/projects/${project.id}${path}`, {
+        method,
+        headers: { cookie: sam, origin: baseUrl, ...(body ? { 'content-type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    assert.equal((await asSam('POST', '/invites', { email: 'sam@northbridge.example', role: 'project_admin' })).status, 404);
+    assert.equal((await asSam('PATCH', `/members/${ada.id}`, { role: 'viewer' })).status, 404);
+    assert.equal((await asSam('DELETE', `/members/${ada.id}`)).status, 404);
+    assert.equal((await asSam('GET', '/members')).status, 404);
+  });
+
   it('enforces the last active admin guard on role demotion and member removal', async () => {
     const ada = await createLocalUser(dbHandle.db, {
       email: 'ada@northbridge.example',

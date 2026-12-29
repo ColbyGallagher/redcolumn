@@ -6,6 +6,7 @@ import { keyed } from '../i18n/keyed';
 import { serverWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { notifyDesktopServerChanged, signInThroughBrowser } from './desktopServer';
+import { HostEntry } from '../hosting/HostEntry';
 import { requestJoin } from './joinRequest';
 import { ReloadNotice } from './ReloadNotice';
 import { storageKeyOf } from './serverAddress';
@@ -251,6 +252,7 @@ export function ServersPrefs() {
         </ul>
       )}
 
+      <HostEntry />
       {desktop()?.join && (
         <p className="servers-prefs-join">
           <button type="button" className="btn small" onClick={requestJoin}>

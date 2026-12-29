@@ -298,6 +298,7 @@ window.HELP_TOC = [
       { id: 'sessions-join', title: 'Join a session' },
       { id: 'projects', title: 'Projects' },
       { id: 'review-projects', title: 'Review projects (redcolumn server)' },
+      { id: 'hosting', title: 'Host on this computer' },
     ],
   },
   {

@@ -1,0 +1,96 @@
+.modal.host-dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.host-dialog h3:focus {
+  outline: none;
+}
+
+.host-dialog .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 16px;
+}
+
+.host-facts,
+.host-steps {
+  margin: 0 0 12px;
+  padding-inline-start: 20px;
+  color: var(--muted);
+}
+
+.host-steps li {
+  padding-block: 3px;
+}
+
+.host-steps li span + span {
+  margin-inline-start: 8px;
+}
+
+.host-steps li.current {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.host-terms {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.host-terms p {
+  margin-block-end: 8px;
+}
+
+.host-terms a {
+  color: var(--accent);
+}
+
+.host-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.host-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-block-end: 10px;
+}
+
+/* The dialog's inputs otherwise grow to fill a row. */
+.modal .host-field input {
+  flex: none;
+}
+
+.host-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.host-dialog p.host-error,
+.host-dialog .host-error {
+  color: var(--danger-text);
+}
+
+.host-dialog p.host-warning {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--danger-text);
+  border-radius: 4px;
+  color: var(--text);
+}
+
+.host-progress {
+  width: 100%;
+}
+
+.host-details {
+  color: var(--muted);
+}

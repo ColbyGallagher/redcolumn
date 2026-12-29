@@ -294,6 +294,8 @@ export async function restoreWorkspace(
       postgres: { build: parts.build, port: databasePort },
       startWithWindows: false,
       keepAwake: true,
+      // A backup does not carry the choice.
+      projectCreation: 'admins',
       backup: {
         folder: newStore.ok ? newStore.folder : null,
         time: '12:30',

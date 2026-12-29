@@ -249,6 +249,21 @@
   padding: 8px;
 }
 
+/* Below the server's projects, only as tall as its buttons (styles.css shares the panel between its children). */
+.projects-tab-more,
+.panel.side > .projects-tab-more:not(h2):not(.panel-split) {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border-block-start: 1px solid var(--border);
+}
+
+.projects-tab-more .host-entry {
+  padding: 0;
+}
+
 .projects-tab-join .servers-prefs-reload {
   flex-wrap: wrap;
 }
