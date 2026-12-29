@@ -656,6 +656,9 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['preview', msg('Previews the sheet beside the plan')],
           ['jump', msg('Jumps to the sheet')],
         ])}
+        {head(msg('Live Cursors'))}
+        <C>{check('showOtherCursors', msg('Show Other People’s Cursors'), { title: msg('On a document from a server, show where the others who have it open are pointing') })}</C>
+        <C>{check('showMyCursor', msg('Show My Cursor to Others'), { title: msg('Let the others who have the same server document open see where you are pointing') })}</C>
       </Grid>
     ),
     // Tools
