@@ -40,6 +40,7 @@ function fake(initial: HostState['phase'] = 'not-set-up') {
     stop: () => to('stop', { phase: 'stopped' }),
     retry: () => to('retry', { phase: 'running' }),
     shutdown: async () => ({ ...(await to('shutdown', { phase: 'stopped' })), mayStillRun: false }),
+    mayStillRun: async () => false,
     config: async () => controller.saved as never,
     updateConfig: async (change: (config: never) => unknown) => (controller.saved = change(controller.saved as never) as never) as never,
   };

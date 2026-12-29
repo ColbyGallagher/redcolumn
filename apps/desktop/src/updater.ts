@@ -1,8 +1,9 @@
 import { app } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { MacUpdater } from './mac-update';
-import { UpdateService, canSelfUpdate, canSelfUpdateMac, updateChannel, type NativeUpdater } from './update-service';
+import { UpdateService, canSelfUpdate, canSelfUpdateMac, updateChannel, type NativeUpdater, type UpdateServiceOptions } from './update-service';
 
 /** The repository whose releases carry the installer. */
 const RELEASES_API = 'https://api.github.com/repos/ColbyGallagher/redcolumn/releases/latest';
@@ -70,7 +71,29 @@ function macUpdater(): MacUpdater | null {
   return updater;
 }
 
-export function createUpdater(hasUnsavedChanges: () => boolean): UpdateService {
+/**
+ * For the e2e suite alone: electron-updater does nothing in a run from source, so a test is handed
+ * something to stand in for it, which starts no installer and only counts.
+ */
+function standInUpdater(): NativeUpdater | null {
+  if (app.isPackaged || process.env.RECOLUMN_E2E !== '1' || process.env.RECOLUMN_E2E_UPDATER !== '1') return null;
+  const events = new EventEmitter();
+  const native = Object.assign(events, {
+    autoInstallOnAppQuit: true,
+    installs: 0,
+    /** As where the downloaded installer is gone. */
+    missing: false,
+    checkForUpdates: async () => null,
+    quitAndInstall: () => {
+      if (native.missing) events.emit('error', new Error('No installer.'));
+      else native.installs++;
+    },
+  });
+  Object.assign(globalThis, { __rcUpdater: native });
+  return native;
+}
+
+export function createUpdater(hasUnsavedChanges: () => boolean, beforeInstall?: UpdateServiceOptions['beforeInstall']): UpdateService {
   const mac = macUpdater();
-  return new UpdateService({ current: app.getVersion(), native: mac ?? nativeUpdater(), releasePageOnError: mac !== null, fetchLatest, hasUnsavedChanges });
+  return new UpdateService({ current: app.getVersion(), native: mac ?? standInUpdater() ?? nativeUpdater(), releasePageOnError: mac !== null, fetchLatest, hasUnsavedChanges, beforeInstall });
 }

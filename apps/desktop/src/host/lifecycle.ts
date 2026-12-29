@@ -36,6 +36,16 @@ export function stopQuestion(people: number, t: (english: string) => string): Qu
   };
 }
 
+/** Asked before "Restart and update" stops a host. */
+export function updateQuestion(people: number, t: (english: string) => string): Question {
+  const who = people ? t('People connected: {count}').replace('{count}', String(people)) : t('Nobody else is connected.');
+  return {
+    message: t('Stop hosting and update?'),
+    detail: `${who}\n\n${t('Their changes are kept on their computers and sync when you host again.')}`,
+    buttons: [t('Stop hosting and update'), t('Cancel')],
+  };
+}
+
 /**
  * Whether a window has yet to ask about unsaved changes. A page that hung cannot ask, and its
  * window closes without it (main.ts), so it must not stand in front of the question about hosting.
@@ -201,4 +211,101 @@ export function keepComputerAwake(hosting: AwakeHosting, blocker: Blocker): void
       }
     });
   });
+}
+
+/** The server has 15 s to stop and the database 60 s, as when quitting. */
+export const STOP_LIMIT_MS = 90_000;
+
+export interface UpdateStopOptions {
+  current: () => { phase: HostPhase; people?: number };
+  /** True: stop hosting and update. */
+  ask: (people: number) => Promise<boolean>;
+  stop: () => Promise<unknown>;
+  /** Whether a server or database of this app may be running (HostBridge.mayStillRun). */
+  mayStillRun: () => Promise<boolean>;
+  start: () => Promise<unknown>;
+  /** Tells the app the installer starts that hosting was on. */
+  marker: { set: () => Promise<unknown>; clear: () => Promise<unknown> };
+  limitMs?: number;
+}
+
+/**
+ * `UpdateService.beforeInstall`: stops hosting so that the installer replaces no file in use.
+ * `declined` if the person would not; `null` if something may still be running; else what takes it
+ * back, should the install be called off.
+ */
+export async function stopForUpdate(options: UpdateStopOptions): Promise<(() => void) | 'declined' | null> {
+  const { phase, people } = options.current();
+  const was = hostingOn(phase);
+  // A question that could not be shown leaves hosting alone; the update installs at the next quit.
+  if (was && !(await options.ask(people ?? 0).catch(() => false))) return 'declined';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), options.limitMs ?? STOP_LIMIT_MS)));
+  const stopped = await Promise.race([options.stop().then(() => true), late]);
+  clearTimeout(timer);
+  if (!stopped || (await options.mayStillRun())) return null;
+  if (was) await options.marker.set().catch(() => undefined);
+  return () => {
+    if (!was) return;
+    void options.marker
+      .clear()
+      .catch(() => undefined)
+      .then(() => options.start())
+      .catch(() => undefined);
+  };
+}
+
+/** What a quit needs to know of an update waiting to be installed (QuitHoldOptions). */
+export const installerHooks = (updater: () => { installsOnQuit: () => boolean; holdInstallOnQuit: () => void } | null) => ({
+  installsOnQuit: () => updater()?.installsOnQuit() ?? false,
+  callOffInstall: () => updater()?.holdInstallOnQuit(),
+});
+
+export interface QuitHoldOptions {
+  /** Stops the server and the database; never rejects, and gives up after a limit. */
+  shutdown: () => Promise<string>;
+  quit: () => void;
+  /** Whether an installer starts once the app has quit. */
+  installsOnQuit: () => boolean;
+  callOffInstall: () => void;
+  relaunch: (args: string[]) => void;
+  log: (outcome: string) => void;
+}
+
+/**
+ * For `will-quit`, when the windows have closed: the quit is held until the server and the database
+ * have stopped. electron-updater starts the installer at `quit`, which comes after, so it never
+ * runs over files still in use; where they may be, it does not run at all.
+ */
+export function createQuitHold(options: QuitHoldOptions) {
+  let stopped = false;
+  let stopping = false;
+  let again: string[] | null = null;
+  return {
+    /**
+     * A second launch while stopping. Meanwhile there is no window and this copy still holds the
+     * single-instance lock, so what it was asked for is kept and the app starts again with it.
+     */
+    secondInstance(args: string[]): void {
+      if (!stopping) return;
+      // A later launch adds what it names to what an earlier one did.
+      again = again ? [...again, ...args.filter((arg) => !again!.includes(arg))] : args;
+    },
+    willQuit(event: { preventDefault: () => void }): void {
+      if (stopped) return;
+      event.preventDefault();
+      if (stopping) return;
+      stopping = true;
+      void options.shutdown().then((outcome) => {
+        if (outcome !== 'stopped') {
+          options.log(outcome);
+          options.callOffInstall();
+        }
+        stopped = true;
+        // Not beside an installer, which is replacing the app.
+        if (again && !options.installsOnQuit()) options.relaunch(again);
+        options.quit();
+      });
+    },
+  };
 }
