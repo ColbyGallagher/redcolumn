@@ -15,15 +15,14 @@ export interface WorkingCopy {
 }
 
 /**
- * A working copy of the revision in this device's library, for a project or server admin to
+ * A working copy of the revision in this device's library, for a project admin to
  * change. One already started and not issued is carried on with.
  */
 export async function createWorkingCopy(target: RevisionTarget, userId: string): Promise<WorkingCopy> {
   const fetchImpl = serverWorkspace.fetchAs(userId);
   const info = await getOpenInfo(target, fetchImpl);
   // The server refuses the issue itself; this keeps the file tools from being offered for nothing.
-  const { user } = serverWorkspace.getSnapshot();
-  if (!mayDerive(info.role, user?.id === userId ? user : null)) throw new ServerClientError(403, 'forbidden');
+  if (!mayDerive(info.role)) throw new ServerClientError(403, 'forbidden');
   const of = { origin: serverWorkspace.storageKey, userId, documentId: target.documentId, sourceRevisionId: target.revisionId };
   const started = new Set(unissuedDraftsOf(of));
   const kept = (await listFiles()).find((f) => started.has(f.id));

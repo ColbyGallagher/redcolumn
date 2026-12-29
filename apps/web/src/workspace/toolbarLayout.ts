@@ -12,7 +12,7 @@ export const DEFAULT_QUICK_ACCESS: readonly string[] = ['file.save', 'edit.undo'
 export const MY_COMMANDS_GROUP = 'My Commands';
 
 export interface RibbonLayout {
-  /** Hidden groups, as `tab/group`. */
+  /** Hidden groups, as `tab/group`, and hidden tabs, as `tab`. */
   hidden: string[];
   /** Each tab's groups in the user's order (groups not listed keep their place after them). */
   order: Record<string, string[]>;
@@ -98,6 +98,12 @@ export function setGroupShown(r: RibbonLayout, tab: string, id: string, shown: b
   const key = groupKey(tab, id);
   const hidden = r.hidden.filter((k) => k !== key);
   return { ...r, hidden: shown ? hidden : [...hidden, key] };
+}
+
+/** Shows or hides a whole tab, kept in the hidden list by its id alone. */
+export function setTabShown(r: RibbonLayout, tab: string, shown: boolean): RibbonLayout {
+  const hidden = r.hidden.filter((k) => k !== tab);
+  return { ...r, hidden: shown ? hidden : [...hidden, tab] };
 }
 
 /** Changes a tab's added commands. An empty list removes the tab's entry. */
