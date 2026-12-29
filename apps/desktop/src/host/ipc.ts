@@ -102,6 +102,7 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
   handle('host:connect', () => bridge.connect());
   handle('host:settings', () => bridge.settings());
   handle('host:set-keep-awake', (input) => bridge.setKeepAwake(input));
+  handle('host:set-project-creation', (input) => bridge.setProjectCreation(input));
   bridge.onChange((view) => {
     for (const contents of options.windows()) if (!contents.isDestroyed()) contents.send('host:changed', view);
   });

@@ -10,6 +10,7 @@ import type { AppConfig } from '../connect/config';
 import type { UnsentWork } from './serverText';
 import { projectsTabSections } from './projectsTabSections';
 import { ServerProjects } from './ServerProjects';
+import { ServerSwitch } from './ServerSwitch';
 import { HostEntry } from '../hosting/HostEntry';
 
 interface Props {
@@ -51,8 +52,13 @@ export function ProjectsTab({ config, desktop, projects, unsentChanges }: Props)
   // `projectsTabSections` gives one section or the other, which is the side panel's content itself,
   // sized and scrolled by the panel. For the desktop app to reach a server it would have to give
   // both, and they would need a wrapper here that shares the panel's height between them.
-  // With no server chosen, joining a colleague's is offered above the folder Projects.
-  const join = desktop && config.mode !== 'server' && bridge()?.join;
+  // Joining a colleague's is offered above the folder Projects with no server chosen, and below the
+  // server's with one: a person given a link must find it, whatever state that server is in.
+  const join = desktop && bridge()?.join && (
+    <button type="button" className="btn small" onClick={requestJoin}>
+      {msg('Join a Shared Workspace…')}
+    </button>
+  );
   const waiting = useNeedsReload(desktop);
   return (
     <>
@@ -63,14 +69,15 @@ export function ProjectsTab({ config, desktop, projects, unsentChanges }: Props)
       )}
       {/* With no server chosen, this computer can become one. */}
       {!server && <HostEntry />}
-      {join && (
-        <div className="projects-tab-join">
-          <button type="button" className="btn small" onClick={requestJoin}>
-            {msg('Join a Shared Workspace…')}
-          </button>
+      {!server && join && <div className="projects-tab-join">{join}</div>}
+      {server ?? local}
+      {server && desktop && (
+        <div className="projects-tab-more">
+          <ServerSwitch />
+          {join}
+          <HostEntry />
         </div>
       )}
-      {server ?? local}
     </>
   );
 }

@@ -2,7 +2,7 @@ import { isAiDraft } from './aiReview';
 import { DEFAULT_SCALE, labelAnchor, measureLabel, polygonCentroid, type Scale } from '@nb/measure';
 import { spaceName } from './spaces';
 import { layoutParagraphs } from './textLists';
-import { baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
+import { adjustedRunWidth, baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
 import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
 import { boundsOf, contentBox, curveHandles, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, pointsInOwnFrame, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
@@ -572,6 +572,14 @@ export interface LineRun {
   /** Set only where it differs from the box's own. */
   size?: number;
   font?: string;
+  /** Non-zero baseline shift in points (positive up, negative down). */
+  rise?: number;
+  /** Non-zero extra character spacing in points (`Tc`). */
+  charSpacing?: number;
+  /** Non-zero extra word spacing in points (`Tw`). */
+  wordSpacing?: number;
+  /** Horizontal scaling in percent (`Tz`), set only when not 100. */
+  scaleX?: number;
 }
 
 export interface TextLine {
@@ -621,15 +629,21 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
   const wrapAt = inner + WRAP_SLACK;
   const spans = styled ? spansOf(m) : [];
   const base = baseTextStyle(m);
-  const runLines = styled && spans.length ? layoutRuns(m.text ?? '', spans, base, wrapAt, styled) : null;
+  const runLines = styled && spans.length ? layoutRuns(m.text ?? '', spans, base, wrapAt, styled, m.paragraphs) : null;
   const runs = runLines ? styleRuns(m.text ?? '', spans, base) : [];
-  const lines: { text: string; indent: number; last: boolean; start?: number; end?: number; width?: number }[] = runLines ?? layoutParagraphs(m.text ?? '', wrapAt, measure);
+  const lines: { text: string; indent: number; last: boolean; paraIndex?: number; start?: number; end?: number; width?: number }[] =
+    runLines ?? layoutParagraphs(m.text ?? '', wrapAt, measure, m.paragraphs);
   // A line with smaller or larger parts is as tall as its largest one.
   const sizes = lines.map(({ start, end }) => (runLines && start !== undefined && end !== undefined ? lineSize(runs, start, end, size) : size));
   const first = sizes[0] ?? size;
   const last = sizes[sizes.length - 1] ?? size;
+  const baseLh = textLineHeight(m.style);
+  const lineLh = (i: number) => {
+    const pi = lines[i]?.paraIndex;
+    return (pi !== undefined ? m.paragraphs?.[pi]?.lineHeight : undefined) ?? baseLh;
+  };
   // Glyphs sit at the top of their line; CSS (the editor, other tools' rich text) splits the extra leading above and below, so shift by half of it. Zero at the default.
-  const lead = ((textLineHeight(m.style) - TEXT_LINE_HEIGHT) * first) / 2;
+  const lead = ((lineLh(0) - TEXT_LINE_HEIGHT) * first) / 2;
   const valign = m.style.verticalAlign ?? 'top';
   // Middle and bottom place the visible ink, not the line boxes, which carry empty space below the glyphs.
   // Middle centres the first line's cap top to the last baseline, so capitals and digits have equal gaps above and below (descenders hang into the lower gap). Bottom keeps descenders on the padding.
@@ -639,7 +653,7 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
   // Each baseline drops by at least the box's base line height (CSS / Bluebeam paragraph strut),
   // expanding when a line has a span larger than the box's base size.
   const drops: number[] = [];
-  sizes.forEach((s, i) => drops.push(i ? drops[i - 1]! + Math.max(s, size) * textLineHeight(m.style) : 0));
+  sizes.forEach((s, i) => drops.push(i ? drops[i - 1]! + Math.max(s, size) * lineLh(i) : 0));
   const inkH = (drops[drops.length - 1] ?? 0) + fm.cap * first + (valign === 'middle' ? 0 : fm.descent * last);
   const top =
     valign === 'middle'
@@ -647,11 +661,11 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
       : valign === 'bottom'
         ? b.y + b.h - pad - inkH - inkTopOffset
         : b.y + pad;
-  return lines.map(({ text, indent, last, start, end, width: measured }, i) => {
+  return lines.map(({ text, indent, last, paraIndex, start, end, width: measured }, i) => {
     let width = measured ?? measure(text);
     // A wrapped list line hangs in from its first line; aligned text treats the indent as part of the line.
     const full = indent + width;
-    const align = m.style.textAlign ?? 'left';
+    const align = (paraIndex !== undefined ? m.paragraphs?.[paraIndex]?.textAlign : undefined) ?? m.style.textAlign ?? 'left';
     const x = (align === 'center' ? b.x + (b.w - full) / 2 : align === 'right' ? b.x + b.w - pad - full : b.x + pad) + indent;
     // Justified: spread the slack over the spaces of every line but a paragraph's last.
     let gap = 0;
@@ -666,8 +680,23 @@ export function textBoxLines(m: Markup, measure: (s: string) => number, styled?:
     if (runLines && styled && start !== undefined && end !== undefined) {
       let at = x;
       line.runs = runsWithin(runs, start, end).map((r) => {
-        const w = styled(r.text, r.bold, r.italic, r.size, r.font) + gap * (r.text.match(/ /g) ?? []).length;
-        const run: LineRun = { text: r.text, x: at, width: w, bold: r.bold, italic: r.italic, underline: r.underline, strikethrough: r.strikethrough, color: r.color, ...(r.size !== undefined ? { size: r.size } : {}), ...(r.font !== undefined ? { font: r.font } : {}) };
+        const w = adjustedRunWidth(styled(r.text, r.bold, r.italic, r.size, r.font), r.text, r) + gap * (r.text.match(/ /g) ?? []).length;
+        const run: LineRun = {
+          text: r.text,
+          x: at,
+          width: w,
+          bold: r.bold,
+          italic: r.italic,
+          underline: r.underline,
+          strikethrough: r.strikethrough,
+          color: r.color,
+          ...(r.size !== undefined ? { size: r.size } : {}),
+          ...(r.font !== undefined ? { font: r.font } : {}),
+          ...(r.rise ? { rise: r.rise } : {}),
+          ...(r.charSpacing ? { charSpacing: r.charSpacing } : {}),
+          ...(r.wordSpacing ? { wordSpacing: r.wordSpacing } : {}),
+          ...(r.scaleX ? { scaleX: r.scaleX } : {}),
+        };
         at += w;
         return run;
       });
@@ -686,6 +715,32 @@ export function textBlockShift(m: Markup, measure: (s: string) => number, styled
   const aligned = textBoxLines(m, measure, styled)[0];
   const top = textBoxLines({ ...m, style: { ...m.style, verticalAlign: 'top' } }, measure, styled)[0];
   return aligned && top ? aligned.y - top.y : 0;
+}
+
+/** Draws one run, applying character spacing (`Tc`), word spacing (`Tw`) and horizontal scaling (`Tz`). */
+function drawStyledRun(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, gap: number, charSpacing = 0, wordSpacing = 0, scaleX = 100) {
+  const sx = scaleX / 100;
+  const effGap = sx !== 1 ? gap / sx + wordSpacing : gap + wordSpacing;
+  const paint = (px: number) => {
+    if (!charSpacing) {
+      drawJustified(ctx, { text, x: px, y, gap: effGap });
+      return;
+    }
+    let cx = px;
+    for (const ch of text) {
+      ctx.fillText(ch, cx, y);
+      cx += ctx.measureText(ch).width + charSpacing + (ch === ' ' ? effGap : 0);
+    }
+  };
+  if (sx === 1) {
+    paint(x);
+    return;
+  }
+  ctx.save();
+  ctx.translate(x, 0);
+  ctx.scale(sx, 1);
+  paint(0);
+  ctx.restore();
 }
 
 /** Draws one laid-out line, widening its word gaps when the line is justified. */
@@ -961,12 +1016,13 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
         const baseline = line.y + textBaselineOffset({ ...style, fontSize: line.size ?? size });
         for (const run of line.runs) {
           const runSize = run.size ?? size;
+          const rise = run.rise ?? 0;
           ctx.font = cssFont({ ...style, bold: run.bold, italic: run.italic, fontFamily: run.font ?? style.fontFamily }, runSize);
           ctx.fillStyle = run.color;
-          drawJustified(ctx, { text: run.text, x: run.x, y: baseline, gap: line.gap });
+          drawStyledRun(ctx, run.text, run.x, baseline - rise, line.gap, run.charSpacing, run.wordSpacing, run.scaleX);
           if (/^\s*$/.test(run.text)) continue;
           // Decorations hang from the top this run would have on the shared baseline.
-          const top = baseline - textBaselineOffset({ ...style, fontSize: runSize });
+          const top = baseline - rise - textBaselineOffset({ ...style, fontSize: runSize });
           if (run.underline) underline(ctx, run.x, top + runSize * 0.98, run.width, runSize);
           if (run.strikethrough) underline(ctx, run.x, top + runSize * 0.55, run.width, runSize);
         }

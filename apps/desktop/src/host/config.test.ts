@@ -12,6 +12,7 @@ import {
   hostPaths,
   instanceExists,
   loadOrCreateSecrets,
+  parseHostConfig,
   readHostConfig,
   readSecrets,
   removeSetupRecord,
@@ -42,6 +43,7 @@ const config: HostConfig = {
   postgres: { build: '17.12-1', port: 51877 },
   startWithWindows: false,
   keepAwake: true,
+  projectCreation: 'admins',
   backup: { folder: null, time: '12:30', keepDaily: 7, keepWeekly: 4, lastSuccess: null, lastError: null, recoveryKeyConfirmed: false },
 };
 
@@ -521,4 +523,14 @@ describe('the instance lock', () => {
       }
       await (await acquireInstanceLock(paths)).release();
     }));
+});
+
+test('who may create projects: only the host unless host.json says everyone', () => {
+  const { projectCreation: _, ...before } = config;
+  // Written before there was such a choice.
+  assert.equal(parseHostConfig(JSON.stringify(before)).projectCreation, 'admins');
+  assert.equal(parseHostConfig(JSON.stringify({ ...config, projectCreation: 'everyone' })).projectCreation, 'everyone');
+  for (const projectCreation of ['Everyone', 'nobody', true, null]) {
+    assert.throws(() => parseHostConfig(JSON.stringify({ ...config, projectCreation })), { code: 'config_damaged' }, String(projectCreation));
+  }
 });

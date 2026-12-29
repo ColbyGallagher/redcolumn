@@ -4,7 +4,9 @@ import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts'
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { previewMemberAccess, type MemberChangeAction } from './accessPreview.ts';
+import type { NotificationDispatchDeps } from './notificationStore.ts';
 import { callerOf, canManageProcess } from './processStore.ts';
+import { assignProjectAdmin, listAssignAdminCandidates } from './projectAdminRescue.ts';
 import {
   createProject,
   createProjectInvite,
@@ -15,6 +17,7 @@ import {
   revokeProjectInvite,
   updateProjectMemberRole,
 } from './projects.ts';
+import { mayCreateProjects, type ReadProjectCreation } from './projectCreation.ts';
 
 async function authenticateRequest(
   request: FastifyRequest,
@@ -36,6 +39,8 @@ async function authenticateRequest(
 }
 
 export interface ProjectRoutesHooks {
+  projectCreation: ReadProjectCreation;
+  notifications?: NotificationDispatchDeps;
   /** Called after a member's role changed or a member was removed. */
   onMembershipChanged?: () => void;
 }
@@ -44,13 +49,16 @@ export function registerProjectRoutes(
   app: FastifyInstance,
   db: Kysely<Database>,
   config: ServerConfig,
-  hooks: ProjectRoutesHooks = {},
+  hooks: ProjectRoutesHooks,
 ): void {
   app.post<{ Body: { name?: unknown; number?: unknown; description?: unknown } }>(
     '/api/projects',
     async (request, reply) => {
       const user = await authenticateRequest(request, reply, db, config);
       if (!user) return;
+      if (!mayCreateProjects(hooks.projectCreation(), user)) {
+        return reply.code(403).send({ error: 'project_creation_forbidden' });
+      }
 
       const name = typeof request.body?.name === 'string' ? request.body.name : '';
       const number = typeof request.body?.number === 'string' ? request.body.number : null;
@@ -239,6 +247,42 @@ export function registerProjectRoutes(
       }
       hooks.onMembershipChanged?.();
       return reply.code(200).send({ ok: true, userId: result.userId });
+    },
+  );
+
+  app.get<{ Params: { projectId: string } }>(
+    '/api/projects/:projectId/assign-admin',
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const user = await authenticateRequest(request, reply, db, config);
+      if (!user) return;
+
+      const result = await listAssignAdminCandidates(db, user, request.params.projectId);
+      if (!result.ok) {
+        return reply.code(result.status).send({ error: result.code });
+      }
+      return reply.code(200).send({ accounts: result.accounts });
+    },
+  );
+
+  app.post<{ Params: { projectId: string }; Body: { userId?: unknown } }>(
+    '/api/projects/:projectId/assign-admin',
+    async (request, reply) => {
+      const user = await authenticateRequest(request, reply, db, config);
+      if (!user) return;
+
+      const result = await assignProjectAdmin(
+        db,
+        user,
+        request.params.projectId,
+        request.body?.userId,
+        hooks.notifications,
+      );
+      if (!result.ok) {
+        return reply.code(result.status).send({ error: result.code });
+      }
+      hooks.onMembershipChanged?.();
+      return reply.code(200).send({ ok: true, assigned: result.assigned });
     },
   );
 }

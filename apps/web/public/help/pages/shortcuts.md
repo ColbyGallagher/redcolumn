@@ -7,11 +7,13 @@ See every shortcut, and change any of them.
 1. Choose {{File > Keyboard Shortcuts…}} (also {{Help > Keyboard Shortcuts Guide}}).
 
    ![The Keyboard Shortcuts window](img/shortcuts-dialog.png)
-2. Find the command: scroll, or type in **Search commands or keys**.
+2. Find the command: scroll, or type in **Search commands or keys**. It is the **Keyboard Shortcuts** page of the [Customize](#toolbars) window.
 3. To **change** a shortcut, click the command's key box, then press the new keys (for example [[Ctrl+Shift+K]]).
 4. To **add** another shortcut, click **+** (or **Add** if it has none) and press the keys.
 5. To **remove** a shortcut, click **×** beside it.
 6. Click **Done**.
+
+You can also right-click a command there and choose **Set a Shortcut…**.
 
 If the keys were used by another command, they move to this one and redcolumn tells you which command lost them. [[Esc]], [[Enter]] and [[Tab]] can't be shortcuts.
 

@@ -44,7 +44,7 @@ export const DEFAULT_UNIT_CHOICES: Record<UnitSystem, Record<'length' | 'area' |
   imperial: { length: ['in', 'ft', 'yd', 'mi'], area: ['in', 'ft', 'yd', 'mi'], volume: ['in', 'ft', 'yd'] },
 };
 
-const SYSTEM_DEFAULTS: Record<UnitSystem, Pick<Settings, 'lengthUnit' | 'areaUnit' | 'volumeUnit'>> = {
+export const SYSTEM_DEFAULTS: Record<UnitSystem, Pick<Settings, 'lengthUnit' | 'areaUnit' | 'volumeUnit'>> = {
   metric: { lengthUnit: 'm', areaUnit: 'm', volumeUnit: 'm' },
   imperial: { lengthUnit: 'ft', areaUnit: 'ft', volumeUnit: 'ft' },
 };
@@ -80,7 +80,7 @@ export function switchUnitSystem(s: Settings, system: UnitSystem): Partial<Setti
  * default length unit. Scales in the other unit system are left as they are.
  */
 export function withDefaultUnits(scale: Scale, s: Settings = current): Scale {
-  if (systemOf(scale.unit) !== s.unitSystem) return scale;
+  if (scale.ownUnits || systemOf(scale.unit) !== s.unitSystem) return scale;
   const next: Scale = { ...scale, areaUnit: scale.areaUnit ?? s.areaUnit, volumeUnit: scale.volumeUnit ?? s.volumeUnit };
   const preset = SCALE_PRESETS.find((p) => p.label === scale.label)?.scale;
   if (preset && scale.unit === preset.unit && s.lengthUnit !== scale.unit) {
@@ -307,6 +307,10 @@ export interface Settings {
   showThumbnailsOnOpen: boolean;
   /** The start screen (no document open) shows a step-by-step tip from the help. */
   startTips: boolean;
+  /** On a server document, draw the other people's pointers on the drawing. */
+  showOtherCursors: boolean;
+  /** On a server document, let the others see this pointer. */
+  showMyCursor: boolean;
   /** Ribbon groups the user switched off, as "tab/Group name" (Customize Ribbon). */
   hiddenRibbonGroups: string[];
   /** Snapshot: resolution of the picture it copies, in dots per inch. */
@@ -626,6 +630,8 @@ export const DEFAULT_SETTINGS: Settings = {
   restoreTabs: false,
   showThumbnailsOnOpen: false,
   startTips: true,
+  showOtherCursors: true,
+  showMyCursor: true,
   hiddenRibbonGroups: [],
   snapshotDpi: 200,
   snapshotVector: true,
@@ -860,6 +866,23 @@ function applyDefaultScale(s: Settings) {
   setPreferredVolumeUnit(s.volumeUnit);
 }
 applyDefaultScale(current);
+
+/** What others are shown of this person: turned off in one window, it is off in all of them at once. */
+const SHARED_BETWEEN_WINDOWS = ['showMyCursor', 'showOtherCursors'] as const;
+
+globalThis.window?.addEventListener?.('storage', (e: StorageEvent) => {
+  if (e.key !== KEY || !e.newValue) return;
+  let saved: Partial<Settings>;
+  try {
+    saved = JSON.parse(e.newValue) as Partial<Settings>;
+  } catch {
+    return;
+  }
+  const changed = SHARED_BETWEEN_WINDOWS.filter((k) => typeof saved[k] === 'boolean' && saved[k] !== current[k]);
+  if (!changed.length) return;
+  current = { ...current, ...Object.fromEntries(changed.map((k) => [k, saved[k]])) };
+  listeners.forEach((l) => l());
+});
 
 export const settings = {
   get: (): Settings => current,

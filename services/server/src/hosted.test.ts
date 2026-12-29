@@ -245,6 +245,39 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
     });
   });
 
+  it('lets only a server admin create projects until the app says otherwise, without a restart', async () => {
+    const hosted = launch();
+    hosted.send({ type: 'start', env: settings(main), tls });
+    const { port } = await hosted.next('ready');
+    const base = `https://127.0.0.1:${port}`;
+    const cookie = await signIn(base, tls.cert, ADA.email, ADA.password);
+    const create = async (name: string) =>
+      (await httpsFetch(`${base}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify({ name }) })).status;
+    const change = async (value: string) => {
+      hosted.messages.splice(0);
+      hosted.send({ type: 'project-creation', value });
+      assert.deepEqual(await hosted.next('project-creation'), { type: 'project-creation', value });
+    };
+    // A start message that says nothing about it is not a reason to let everyone.
+    assert.equal(await create('Kestrel Road'), 403);
+    await change('everyone');
+    assert.equal(await create('Kestrel Road'), 201);
+    await change('admins');
+    assert.equal(await create('Quay Offices'), 403);
+    hosted.send({ type: 'stop' });
+    await hosted.ended();
+
+    const open = launch();
+    open.send({ type: 'start', env: settings(main), tls, projectCreation: 'everyone' });
+    const second = await open.next('ready');
+    const at = `https://127.0.0.1:${second.port}`;
+    const again = await signIn(at, tls.cert, ADA.email, ADA.password);
+    const made = await httpsFetch(`${at}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: at, cookie: again }, body: JSON.stringify({ name: 'Harbour Yard' }) });
+    assert.equal(made.status, 201);
+    open.send({ type: 'stop' });
+    await open.ended();
+  });
+
   it('says who it is in /config.json, from the start message on, and keeps it through a bad or other message', async () => {
     const id = 'h'.repeat(43);
     const first = { id, name: 'Studio PC', addresses: ['studio-pc:47321'] };
@@ -611,6 +644,25 @@ process.once('message', ({ args, start }) => {
         assert.equal(await hosted.ended(), 0);
         assert.ok(!hosted.output().includes('Server listening'), hosted.output());
         assert.ok(attempt.there(), 'unfinished work was recovered');
+      });
+    });
+
+    it('keeps a change of who may create projects that is sent while the server starts', async () => {
+      await holding(main, RECOVERY_LOCK, async (release) => {
+        const hosted = launch();
+        hosted.send({ type: 'start', env: settings(main), tls });
+        // The server has been built with the choice as it was, and now waits for the lock.
+        await tried(main);
+        hosted.send({ type: 'project-creation', value: 'everyone' });
+        await hosted.next('project-creation');
+        await release();
+        const { port } = await hosted.next('ready');
+        const base = `https://127.0.0.1:${port}`;
+        const cookie = await signIn(base, tls.cert, ADA.email, ADA.password);
+        const made = await httpsFetch(`${base}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify({ name: 'Mill Lane' }) });
+        assert.equal(made.status, 201);
+        hosted.send({ type: 'stop' });
+        await hosted.ended();
       });
     });
 

@@ -127,6 +127,21 @@ async function drawingPdf(): Promise<Buffer> {
   return Buffer.from(await pdf.save());
 }
 
+/** The browser a person would sign in with, played by the main process against the plain port. */
+function browserSignsIn(app: Awaited<ReturnType<typeof launch>>['app'], port: number, email: string): Promise<void> {
+  return app.evaluate(
+    ({ shell }, { port, email, password }) => {
+      shell.openExternal = async (url: string) => {
+        const asked = new URL(url);
+        const form = new URLSearchParams([...asked.searchParams, ['email', email], ['password', password]]);
+        const res = await fetch(`http://127.0.0.1:${port}/auth/desktop/authorize`, { method: 'POST', body: form, redirect: 'manual' });
+        await fetch(res.headers.get('location')!);
+      };
+    },
+    { port, email, password: PASSWORD },
+  );
+}
+
 const synced = (page: Page) => page.locator('.sync-status[data-sync-state="synced"]');
 const markupCount = (page: Page) => page.evaluate(() => window.__nb.tools.store.all().length);
 
@@ -191,18 +206,7 @@ test('a hosted server changes address with changes waiting: each is sent once, b
   try {
     running = await launch(profile);
     let { app, page } = running;
-    // The browser a person would sign in with, played by the main process against the plain port.
-    await app.evaluate(
-      ({ shell }, { port, email, password }) => {
-        shell.openExternal = async (url: string) => {
-          const asked = new URL(url);
-          const form = new URLSearchParams([...asked.searchParams, ['email', email], ['password', password]]);
-          const res = await fetch(`http://127.0.0.1:${port}/auth/desktop/authorize`, { method: 'POST', body: form, redirect: 'manual' });
-          await fetch(res.headers.get('location')!);
-        };
-      },
-      { port: server.port, email, password: PASSWORD },
-    );
+    await browserSignsIn(app, server.port, email);
     await page.evaluate((o) => (window as unknown as Bridge).redcolumn.servers.signIn(o), `host:${hostIdOf(key)}`);
     await page.reload();
     await page.waitForSelector('.menubar');
@@ -297,6 +301,91 @@ async function turnOnTwoFactor(port: number, email: string): Promise<Buffer> {
   await post('/api/auth/totp/confirm', { code: totpCode(key, Date.now() - 30_000) });
   return key;
 }
+
+test('on a server, a project’s Process tab, Notifications and members answer from that server', async () => {
+  test.skip(test.info().project.name !== 'desktop', 'in a browser the page and the server are one address');
+  test.skip(!DATABASE_URL, 'E2E_DATABASE_URL is not set');
+  test.setTimeout(180_000);
+  const email = `alex-${randomUUID().slice(0, 8)}@example.test`;
+  const joiner = `blake-${randomUUID().slice(0, 8)}@example.test`;
+  const project = `Quay Offices ${randomUUID().slice(0, 6)}`;
+  const profile = makeTempDir('rc-e2e-host-');
+  const blobDir = makeTempDir('rc-e2e-blobs-');
+  const server = await startRedcolumn(blobDir, email);
+  const origin = `http://127.0.0.1:${server.port}`;
+  writeFileSync(join(profile, 'servers.json'), JSON.stringify({ servers: [origin], selectedOrigin: origin }));
+  let running: Awaited<ReturnType<typeof launch>> | null = null;
+  try {
+    running = await launch(profile);
+    const { app, page } = running;
+    await browserSignsIn(app, server.port, email);
+    await page.evaluate((o) => (window as unknown as Bridge).redcolumn.servers.signIn(o), origin);
+    await page.reload();
+    await page.waitForSelector('.menubar');
+    await page.getByRole('button', { name: 'Show projects' }).click();
+    await page.getByRole('button', { name: 'New project' }).last().click();
+    await page.getByLabel('Project name').fill(project);
+    await page.getByRole('button', { name: 'Create project' }).click();
+    const view = page.locator('.server-view');
+    await expect(view.getByRole('heading', { level: 1 })).toHaveText(project);
+
+    await view.getByRole('button', { name: 'Notifications' }).click();
+    const notifications = view.getByRole('region', { name: 'Notifications' });
+    await expect.soft(notifications).toContainText('No notifications yet.');
+    await expect.soft(notifications.getByRole('alert')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await view.getByRole('tab', { name: 'Process' }).click();
+    await expect(view.getByRole('heading', { name: 'How is this project reviewed?' })).toBeVisible({ timeout: 15_000 });
+    // Checked and previewed by the server too.
+    await view.getByRole('button', { name: 'Show', exact: true }).click();
+    await expect(view.getByRole('heading', { name: 'Can send' })).toBeVisible();
+
+    // A second member, invited here and accepted in their own browser.
+    await view.getByRole('button', { name: 'Members' }).click();
+    const members = page.getByRole('dialog', { name: 'Members' });
+    await members.getByRole('button', { name: 'Create invite link' }).click();
+    const link = await members.getByLabel('Shareable single-use invite link').inputValue();
+    const accepted = await fetch(`${origin}/api/invites/${link.split('/invite/')[1]}/accept`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: joiner, name: 'Blake Example', password: PASSWORD }),
+    });
+    expect(accepted.status).toBe(200);
+    await members.getByRole('button', { name: 'Close' }).click();
+    await expect(members).toHaveCount(0);
+    await view.getByRole('button', { name: 'Members' }).click();
+    // A role is changed, and a member removed, only once the server has said what that would take away.
+    const confirm = page.getByRole('button', { name: 'Confirm changes' });
+    const role = members.getByLabel('Role for Blake Example');
+    await role.selectOption('viewer');
+    await expect
+      .poll(async () => {
+        if (await confirm.isVisible()) await confirm.click();
+        return (await role.isEnabled()) ? role.inputValue() : 'changing';
+      })
+      .toBe('viewer');
+    await expect(members.getByRole('alert')).toHaveCount(0);
+    await members.getByRole('button', { name: 'Remove' }).last().click();
+    await expect
+      .poll(async () => {
+        if (await confirm.isVisible()) await confirm.click();
+        return members.getByLabel('Role for Blake Example').count();
+      })
+      .toBe(0);
+    await expect(members.getByRole('alert')).toHaveCount(0);
+  } finally {
+    await running?.close();
+    server.child.kill();
+    for (const dir of [profile, blobDir]) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
+      } catch (err) {
+        console.warn(`Could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+});
 
 test('a browser sign-in left waiting does not leave the next server’s button waiting', async () => {
   test.skip(test.info().project.name !== 'desktop', 'server switching belongs to the desktop app');

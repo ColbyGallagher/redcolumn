@@ -163,6 +163,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
           connect: () => call('host:connect'),
           settings: () => call('host:settings'),
           setKeepAwake: (on: boolean) => call('host:set-keep-awake', on),
+          setProjectCreation: (value: unknown) => call('host:set-project-creation', value),
         },
       }
     : {}),

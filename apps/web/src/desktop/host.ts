@@ -120,6 +120,10 @@ export interface DesktopHostState {
   /** While running: whether other computers are told where it is. */
   reachable?: boolean;
   server?: string;
+  /** Once set up: who may create projects on this server. */
+  projectCreation?: 'everyone' | 'admins';
+  /** Only while the running server still does something else than the saved choice. */
+  activeProjectCreation?: 'everyone' | 'admins';
 }
 
 export type DesktopHostRefusal =
@@ -129,6 +133,8 @@ export type DesktopHostRefusal =
   | 'not_running'
   | 'invalid_input'
   | 'shut_down'
+  | 'not_saved'
+  | 'not_applied'
   | 'synced_folder'
   | 'network_drive'
   | 'linked_folder'
@@ -174,6 +180,8 @@ export interface DesktopHostBridge {
   connect(): Promise<DesktopHostState>;
   settings(): Promise<DesktopHostSettings>;
   setKeepAwake(on: boolean): Promise<DesktopHostSettings>;
+  /** Saved, and taken by a running server at once. */
+  setProjectCreation(value: 'everyone' | 'admins'): Promise<DesktopHostState>;
 }
 
 export interface RedcolumnDesktop {
