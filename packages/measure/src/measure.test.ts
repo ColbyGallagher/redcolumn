@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calibratedScale, readableScaleEquation, formatArea, formatFeetInches, formatLength, formatScaleNumber, parseLength, parseScaleNumber, parseScaleText, parseTypedScale, SCALE_PRESETS, scaleFromParts, scaleParts, yScaleLabel } from './scale.ts';
+import { calibratedScale, readableScaleEquation, formatArea, formatFeetInches, formatLength, formatScaleNumber, parseAngle, parseLength, parseScaleNumber, parseScaleText, parseTypedScale, SCALE_PRESETS, scaleFromParts, scaleParts, yScaleLabel } from './scale.ts';
 import { angleAt, arcPoints, arcSegment, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, expandArcs, labelAnchor, measureLabel, measureValue, pathLengthArcs, polygonArea, polygonAreaArcs, toDisplayQuantity } from './measure.ts';
 import { betterSnap, SnapIndex } from './snap.ts';
 
@@ -449,4 +449,18 @@ test('a scale kept in fractions shows lengths in other units with the default de
 test('a very small imperial scale is not shown as 0"', () => {
   // 1" of paper is 20000 ft: too small for a 1/16" paper length, so it reads with a whole inch of paper.
   assert.equal(readableScaleEquation(calibratedScale(72, 20000, 'ft')), `1" = 20000'-0"`);
+});
+
+test('parseAngle accepts 0–180 degrees with optional degree symbol or suffix', () => {
+  assert.equal(parseAngle('45'), 45);
+  assert.equal(parseAngle('45°'), 45);
+  assert.equal(parseAngle('45.5 deg'), 45.5);
+  assert.equal(parseAngle('90 degrees'), 90);
+  assert.equal(parseAngle('0°'), 0);
+  assert.equal(parseAngle('180'), 180);
+  assert.equal(parseAngle('.5'), 0.5);
+  assert.equal(parseAngle('-1'), null);
+  assert.equal(parseAngle('181'), null);
+  assert.equal(parseAngle(''), null);
+  assert.equal(parseAngle('abc'), null);
 });

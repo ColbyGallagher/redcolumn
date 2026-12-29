@@ -3494,3 +3494,38 @@ test('disposed tools hear nothing more, so a closed second window can be freed',
   flip();
   assert.equal(told, before);
 });
+
+test('double-clicking a length measurement invokes onEditMeasure unless locked or finishing a drawing', async () => {
+  const edited: [string, number | undefined][] = [];
+  const h = await setup({ onEditMeasure: (id, seg) => edited.push([id, seg]) });
+  h.store.add({ id: 'len', type: 'length', pageIndex: 0, points: [[100, 100], [300, 100]], style: { ...DEFAULT_STYLES.length }, status: 'none', author: 'Ben', createdAt: 1, modifiedAt: 1 });
+  h.store.add({ id: 'locked', type: 'length', pageIndex: 0, points: [[100, 200], [300, 200]], style: { ...DEFAULT_STYLES.length }, status: 'none', author: 'Ben', createdAt: 2, modifiedAt: 2, locked: true });
+  h.store.add({ id: 'cnt', type: 'count', pageIndex: 0, points: [[150, 300]], style: { ...DEFAULT_STYLES.count }, status: 'none', author: 'Ben', createdAt: 3, modifiedAt: 3 });
+  h.store.add({ id: 'poly', type: 'polylength', pageIndex: 0, points: [[50, 50], [250, 50], [250, 250]], style: { ...DEFAULT_STYLES.polylength }, status: 'none', author: 'Ben', createdAt: 4, modifiedAt: 4 });
+  h.store.add({ id: 'ang', type: 'angle', pageIndex: 0, points: [[300, 450], [400, 450], [300, 350]], style: { ...DEFAULT_STYLES.angle }, status: 'none', author: 'Ben', createdAt: 5, modifiedAt: 5 });
+
+  h.tools.setTool('select');
+  h.tools.doubleClick([200, 100], 0);
+  h.tools.doubleClick([200, 200], 0);
+  h.tools.doubleClick([150, 300], 0);
+  // Segment 0 midpoint is [150, 50]; segment 1 midpoint is [250, 150]; angle vertex is [400, 450].
+  h.tools.doubleClick([150, 50], 0);
+  h.tools.doubleClick([250, 150], 0);
+  h.tools.doubleClick([400, 450], 0);
+  assert.deepEqual(edited, [
+    ['len', undefined],
+    ['poly', 0],
+    ['poly', 1],
+    ['ang', undefined],
+  ]);
+
+  // Finishing a polylength with double-click must not open Set Length.
+  h.tools.setTool('polylength');
+  press(h.tools, [50, 400]);
+  release(h.tools, [50, 400]);
+  press(h.tools, [200, 400]);
+  release(h.tools, [200, 400]);
+  h.tools.doubleClick([200, 400], 0);
+  assert.equal(edited.length, 4);
+  await h.store.destroy();
+});

@@ -351,11 +351,11 @@ export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): Measu
 }
 
 /**
- * Each segment's length on the segment, turned along it: a Polylength's unless turned off, an area's
- * or volume's sides where turned on. (The whole's is `measurementLabel`.)
+ * Each segment's length on the segment, turned along it: a Polylength's unless turned off, an area's,
+ * volume's or perimeter's edges where turned on. (The whole's is `measurementLabel`.)
  */
 export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureLabel[] {
-  const sided = (m.type === 'area' || m.type === 'volume') && m.style.showSegmentLabels === true;
+  const sided = (m.type === 'area' || m.type === 'volume' || m.type === 'perimeter') && m.style.showSegmentLabels === true;
   if (!(sided || (m.type === 'polylength' && m.style.showSegmentLabels !== false)) || m.points.length < 3 || m.style.showLabel === false) return [];
   const count = segmentCount(m);
   // Dragged labels, one entry per segment (left over from another shape of the path, they are ignored).
@@ -374,9 +374,9 @@ export function segmentLabels(m: Markup, scale: Scale = DEFAULT_SCALE): MeasureL
   });
 }
 
-/** False for a Polylength or Area whose total is turned off (`showTotalLabel`); its segment or side lengths can still show. */
+/** False for a Polylength, Area or Perimeter whose total is turned off (`showTotalLabel`); its segment or edge lengths can still show. */
 export function totalShown(m: Pick<Markup, 'type' | 'style'>): boolean {
-  return !((m.type === 'polylength' || m.type === 'area') && m.style.showTotalLabel === false);
+  return !((m.type === 'polylength' || m.type === 'area' || m.type === 'perimeter') && m.style.showTotalLabel === false);
 }
 
 /** The labels drawn on a measurement: its total (unless turned off) and its segments' lengths. None while its label is hidden. */
@@ -392,25 +392,41 @@ export function labelWidthOf(m: Markup): (s: string) => number {
   return standardMeasure(m.style.fontFamily, m.style.bold ?? true, !!m.style.italic, size, rough) ?? rough;
 }
 
+function inLabelBox(p: Point, at: readonly number[], angle: number, w: number, h: number, tolerance: number): boolean {
+  const [gx, gy] = [p[0] - at[0]!, p[1] - at[1]!];
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return Math.abs(gx * cos + gy * sin) <= w / 2 + tolerance && Math.abs(-gx * sin + gy * cos) <= h / 2 + tolerance;
+}
+
+/**
+ * The index of the segment label box containing `p` (within `tolerance`), or -1 when `p` is not
+ * on any drawn segment label.
+ */
+export function segmentLabelHit(m: Markup, p: Point, scale: Scale | undefined, tolerance: number, widthOf: (s: string) => number = labelWidthOf(m)): number {
+  const { size } = labelStyle(m);
+  const segs = segmentLabels(m, scale);
+  for (let i = 0; i < segs.length; i++) {
+    const l = segs[i]!;
+    const { w, h } = labelBox(l.lines, size, widthOf);
+    if (inLabelBox(p, l.at, l.angle, w, h, tolerance)) return i;
+  }
+  return -1;
+}
+
 /**
  * True if `p` is on one of the labels a markup draws: a measurement's total and segment lengths
  * (each label's box, turned with it), or a Dimension's text; within `tolerance`. A label moved off
  * the line is still part of its markup, so clicking it picks the markup.
  */
 export function labelHit(m: Markup, p: Point, scale: Scale | undefined, tolerance: number, widthOf: (s: string) => number = labelWidthOf(m)): boolean {
-  const inBox = (at: readonly number[], angle: number, w: number, h: number) => {
-    const [gx, gy] = [p[0] - at[0]!, p[1] - at[1]!];
-    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    return Math.abs(gx * cos + gy * sin) <= w / 2 + tolerance && Math.abs(-gx * sin + gy * cos) <= h / 2 + tolerance;
-  };
   const { size } = labelStyle(m);
   if (drawnLabels(m, scale).some((l) => {
     const { w, h } = labelBox(l.lines, size, widthOf);
-    return inBox(l.at, l.angle, w, h);
+    return inLabelBox(p, l.at, l.angle, w, h, tolerance);
   })) return true;
   const dim = dimensionText(m);
   // Its text is set at its own size: the label's widths scaled to it.
-  return !!dim && inBox(dim.at, dim.angle, (widthOf(dim.text) * dim.size) / size, dim.size * 1.2);
+  return !!dim && inLabelBox(p, dim.at, dim.angle, (widthOf(dim.text) * dim.size) / size, dim.size * 1.2, tolerance);
 }
 
 /**
