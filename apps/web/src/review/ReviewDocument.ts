@@ -30,6 +30,7 @@ import type { StatusDef, StatusCategory } from '@nb/ops';
 import type { PresenceUser, StatusRules, SyncDocument, SyncFacet, SyncStatus } from '@nb/sync';
 import type { SheetInfo } from '@nb/sheets';
 import type { AppDocument, FacetName } from './facets.ts';
+import type { FetchLike } from './documentsApi.ts';
 import { issueTempLabel } from './issueNumbering.ts';
 import type { SharedStatuses } from './statusUi.ts';
 import type { ProjectRole } from '../connect/client.ts';
@@ -145,6 +146,8 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   private _statusVersion = 0;
   /** Whether unsent and refused changes are saved on this device, and so outlast this document. */
   keptOnDevice = false;
+  /** `fetch` on the server this document came from, for what is asked about it after it has opened. */
+  serverFetch?: FetchLike;
   /** When this device saved the copy of the revision it was opened from, when the server could not be reached to read it. */
   openedFromCopySavedAt: number | null = null;
 
@@ -256,7 +259,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
 
   /** Whether there are changes, not sent or refused, that are not saved on this device. */
   get holdsOnlyCopy(): boolean {
-    return !this.keptOnDevice && this.hasUnsettled;
+    return (!this.keptOnDevice || this.sync.saveFailed) && this.hasUnsettled;
   }
 
   private get hasUnsettled(): boolean {

@@ -68,6 +68,5 @@
   "window.model3dViews",
   "window.panels",
   "window.ribbon",
-  "window.ribbonTabs",
-  "window.rightPanel"
+  "window.ribbonTabs"
 ]

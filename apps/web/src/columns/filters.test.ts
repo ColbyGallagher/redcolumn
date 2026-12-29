@@ -108,3 +108,40 @@ test('replies export under their parent, and a reply to a reply under that reply
   assert.match(csv, /r1,m1,> Reply,Yes/);
   assert.match(csv, /r2,r1,> > Reply,And/);
 });
+
+test('rowsToCsv strips thousands separators from measurements, uses ISO for created, and neutralizes formulas', () => {
+  const markup: Markup = {
+    id: 'm2',
+    type: 'length',
+    pageIndex: 0,
+    points: [[0, 0], [10, 0]],
+    style: { ...DEFAULT_STYLES.length },
+    status: 'none',
+    author: 'A',
+    createdAt: Date.parse('2026-05-01T12:00:00Z'),
+    modifiedAt: Date.parse('2026-05-02T12:00:00Z'),
+  };
+  const row: ListRowData = {
+    markup,
+    cells: {
+      subject: { text: 'Wall', num: null },
+      measurement: { text: '3,213.54 m', num: 3213.54 },
+      created: { text: '5/1/2026, 12:00:00 PM', num: markup.createdAt },
+      comment: { text: '=SUM(A1:A2)', num: null },
+    },
+  };
+  const csv = rowsToCsv(
+    [row],
+    [
+      { key: 'subject', label: 'Subject', defaultWidth: 10 },
+      { key: 'measurement', label: 'Measurement', defaultWidth: 10 },
+      { key: 'created', label: 'Creation Date', defaultWidth: 10 },
+      { key: 'comment', label: 'Comments', defaultWidth: 10 },
+    ],
+    false,
+  );
+  assert.deepEqual(csv.split('\r\n'), [
+    'Subject,Measurement,Creation Date,Comments',
+    "Wall,3213.54 m,2026-05-01T12:00:00.000Z,'=SUM(A1:A2)",
+  ]);
+});

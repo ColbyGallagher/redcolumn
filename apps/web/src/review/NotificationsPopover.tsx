@@ -6,6 +6,7 @@ import {
   formatUnreadBadge,
   notificationKindLabel,
 } from './notifications';
+import type { FetchLike } from './documentsApi';
 import {
   listNotifications,
   markAllNotificationsRead,
@@ -14,6 +15,8 @@ import {
 } from './notificationsApi';
 
 export interface NotificationsPopoverProps {
+  /** The signed-in person's `fetch`, asked for when a call is made: in the desktop app it goes to the chosen server. */
+  getFetch: () => FetchLike;
   offline?: boolean;
   /** Increment to trigger a background refresh of the notification list and badge. */
   refreshKey?: number;
@@ -23,7 +26,9 @@ const formatTimestamp = (iso: string): string =>
   new Intl.DateTimeFormat(formattingLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 
 /** Header button with unread count pill and expandable notification panel. */
-export function NotificationsPopover({ offline = false, refreshKey = 0 }: NotificationsPopoverProps) {
+export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0 }: NotificationsPopoverProps) {
+  const fetchRef = useRef(getFetch);
+  fetchRef.current = getFetch;
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +59,7 @@ export function NotificationsPopover({ offline = false, refreshKey = 0 }: Notifi
     setLoading(true);
     setError(null);
     try {
-      const res = await listNotifications({ limit: 50 });
+      const res = await listNotifications({ limit: 50 }, fetchRef.current());
       if (mountedRef.current && requestSeqRef.current === seq) {
         setState({ notifications: res.notifications, unreadCount: res.unreadCount });
       }
@@ -113,7 +118,7 @@ export function NotificationsPopover({ offline = false, refreshKey = 0 }: Notifi
     requestSeqRef.current += 1;
     setBusyId(id);
     try {
-      await markNotificationRead(id);
+      await markNotificationRead(id, fetchRef.current());
       if (!mountedRef.current) return;
       requestSeqRef.current += 1;
       setState((prev) => applyMarkRead(prev.notifications, prev.unreadCount, id));
@@ -133,7 +138,7 @@ export function NotificationsPopover({ offline = false, refreshKey = 0 }: Notifi
     requestSeqRef.current += 1;
     setMarkingAll(true);
     try {
-      await markAllNotificationsRead();
+      await markAllNotificationsRead(fetchRef.current());
       if (!mountedRef.current) return;
       requestSeqRef.current += 1;
       setState((prev) => applyMarkAllRead(prev.notifications));

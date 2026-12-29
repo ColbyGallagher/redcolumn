@@ -91,6 +91,58 @@ async function removeTemporary(repo: BackupRepo, folder: string, names: string[]
   }
 }
 
+/**
+ * Removes what a killed run of this host had not finished writing, which could otherwise fill the drive.
+ * The folder may be shared, so a file goes only when nothing can still be writing it:
+ * - its name begins with `repo.writer`, made from this computer's name and the host's data folder, so no
+ *   other computer and no other data folder writes such a name;
+ * - it was last written before `before`, which the caller puts before its own start and longer ago than
+ *   a writer may go without writing before it is ended (`STALL_MS`, backup-client.ts).
+ * Snapshots, objects and repo.json never have such a name.
+ */
+export function removeLeftovers(repo: BackupRepo, before: number): Promise<void> {
+  const prefix = `.rcbk-tmp-${repo.writer}`;
+  return withRepoLock(repo, async () => {
+    if (!repo.writer) return;
+    const root = join(repo.dir, OBJECTS);
+    const names = async (folder: string) => {
+      // Never through a link: what it leads to is not this backup.
+      const info = await lstatOrNull(repo.io, folder);
+      return info?.isDirectory() ? repo.io.readdir(folder) : [];
+    };
+    const shards = (await names(root)).filter((name) => /^[0-9a-f]{2}$/.test(name)).map((name) => join(root, name));
+    for (const folder of [repo.dir, join(repo.dir, SNAPSHOTS), ...shards]) {
+      await removeTemporary(repo, folder, (await names(folder)).filter((name) => name.startsWith(prefix)), before);
+    }
+  });
+}
+
+/**
+ * Which of these objects some backup in the folder needs. While there is a backup that cannot be read, all
+ * of them.
+ */
+export async function neededObjects(repo: BackupRepo, objects: ReadonlySet<string>): Promise<Set<string>> {
+  const folder = join(repo.dir, SNAPSHOTS);
+  const needed = new Set<string>();
+  for (const entry of await snapshotEntries(repo)) {
+    if (TEMPORARY.test(entry)) continue;
+    try {
+      const info = await lstatOrNull(repo.io, join(folder, entry));
+      if (info?.isDirectory()) return new Set(objects);
+      if (isSnapshotName(entry)) {
+        const { snapshot } = await readSnapshot(repo, entry);
+        for (const { object } of partsOf(snapshot)) if (objects.has(object)) needed.add(object);
+      } else if (info?.isFile() && hasMagic(await startOf(repo, join(folder, entry)))) {
+        return new Set(objects);
+      }
+    } catch (err) {
+      await fileProblem(repo, err);
+      return new Set(objects);
+    }
+  }
+  return needed;
+}
+
 /** Whether this file opens with our key under this name. Only then is it ours to delete. */
 async function isOurs(repo: BackupRepo, name: string, path: string): Promise<boolean> {
   try {
@@ -140,6 +192,8 @@ export interface PruneOptions {
    * them; after a crash, those of them no longer in the folder are not `gone` but its own removals.
    */
   onRemove?: (names: string[]) => Promise<void>;
+  /** Reads and reports, and removes nothing: for when a person has to decide something first. */
+  reportOnly?: boolean;
 }
 
 /**
@@ -222,7 +276,7 @@ export function pruneBackups(repo: BackupRepo, options: PruneOptions): Promise<P
     // after writing finds one gone by then; later it is `incomplete`, and its next backup writes it again.
     const unknown = entries.filter((entry) => isSnapshotName(entry) && !known.has(entry));
     const result = { snapshotsRemoved: [] as string[], objectsRemoved: 0, objectsKept: true, unreadable, gone, unknown, incomplete };
-    if (strangeFolder || unknown.length > 0) return result;
+    if (options.reportOnly || strangeFolder || unknown.length > 0) return result;
 
     const keep = backupsToKeep(restorable, retention);
     // By the order they were made: a clock that was wrong and is right again would else remove all but one.

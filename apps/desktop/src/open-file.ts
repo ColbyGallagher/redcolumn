@@ -1,3 +1,4 @@
+import { redactJoinLinks } from './joinLink';
 import { pdfArguments } from './pdf-args';
 
 /**
@@ -17,7 +18,7 @@ export class OpenFileRouter {
 
   handle(filePath: string) {
     if (!this.accepts(filePath)) {
-      console.warn(`open-file ignored (not a PDF/TIFF/DWG/DXF/IFC, or not found): ${filePath}`);
+      console.warn(`open-file ignored (not a PDF/TIFF/DWG/DXF/IFC, or not found): ${redactJoinLinks(filePath)}`);
       return;
     }
     if (this.deliver) this.deliver(filePath);
@@ -31,7 +32,7 @@ export class OpenFileRouter {
       try {
         deliver(filePath);
       } catch (error) {
-        console.warn(`open-file failed for ${filePath}`, error);
+        console.warn(redactJoinLinks(`open-file failed for ${filePath}: ${error instanceof Error ? error.stack : String(error)}`));
       }
     }
   }

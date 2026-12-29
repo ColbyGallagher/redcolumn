@@ -9,6 +9,7 @@ import type { DrawingStandard } from '../sheets/standards';
 import { cleanCustomColors, cleanRecentColors, cleanSavedColors, savedSlots } from './customColors';
 import { legacyFields, migrateDock, parseDock, type DockLayout } from './dockLayout';
 import { LEFT_TABS } from './panels';
+import { cleanToolDetailColumns, type ToolDetailColumns } from '../toolchest/toolColumns';
 import type { RibbonLayout } from './toolbarLayout';
 
 /**
@@ -139,6 +140,8 @@ export interface WorkspaceState {
   lineSets: LineSet[];
   /** Markup scripts saved from Tools › Scripts (kept on this device, with the profile). */
   scripts?: SavedScript[];
+  /** Bulk sequences saved from Bulk › Sequences (read with readSavedSequences: older or edited profiles may hold anything). */
+  sequences?: unknown[];
   /** Imported Revu hatch sets (.bhx), offered in the Hatch pickers. */
   hatchSets: HatchSet[];
   /** Imported Revu bookmark templates, offered in the Bookmarks panel (the built-in one is always there). */
@@ -171,6 +174,8 @@ export interface WorkspaceState {
   hideQuickAccess?: boolean;
   /** The ribbon's arrangement: groups hidden or reordered, and commands added to a tab. Unset takes the groups Preferences hid. */
   ribbon?: RibbonLayout;
+  /** Tool Library detail view column visibility and widths. */
+  toolDetailColumns?: ToolDetailColumns;
 }
 
 export type ToolbarStyle = 'simplified' | 'ribbon';
@@ -233,6 +238,19 @@ interface Saved {
   activeId: string;
 }
 
+/** A saved bulk sequence with no password in its steps; all else, unknown steps included, as it was. */
+function withoutPasswords(sequence: unknown): unknown {
+  const s = sequence as { steps?: unknown } | null;
+  if (!Array.isArray(s?.steps)) return sequence;
+  return {
+    ...s,
+    steps: (s.steps as unknown[]).map((step) => {
+      const sign = (step as { sign?: { password?: unknown } } | null)?.sign;
+      return sign?.password ? { ...(step as object), sign: { ...sign, password: '' } } : step;
+    }),
+  };
+}
+
 /** Fills fields added since a profile was saved. */
 function upgrade(state: Partial<WorkspaceState>): WorkspaceState {
   const d = defaultWorkspace();
@@ -248,11 +266,14 @@ function upgrade(state: Partial<WorkspaceState>): WorkspaceState {
   if (!next.toolChests.some((t) => t.id === QUICK_TOOLS_ID)) {
     next.toolChests = [{ id: QUICK_TOOLS_ID, name: 'Quick Tools', collapsed: false, view: 'icon', items: [] }, ...next.toolChests];
   }
+  // A profile file or backup can be edited by hand: a password in it is not kept.
+  if (Array.isArray(state.sequences)) next.sequences = state.sequences.map(withoutPasswords);
   if ('customColors' in state) next.customColors = cleanCustomColors(state.customColors);
   if ('recentColors' in state) next.recentColors = cleanRecentColors(state.recentColors);
   if ('savedColors' in state) next.savedColors = cleanSavedColors(state.savedColors);
   // The old Custom row becomes the first saved colours.
   else if (next.customColors?.length) next.savedColors = savedSlots(next.customColors);
+  if ('toolDetailColumns' in state) next.toolDetailColumns = cleanToolDetailColumns(state.toolDetailColumns);
   return next;
 }
 

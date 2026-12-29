@@ -25,6 +25,8 @@ export interface BackupRepo {
   backupKey: Buffer;
   /** The text of repo.json: the host keeps it in its own settings, and it repairs a bad copy. */
   repoFile: string;
+  /** Begins the names of the temporary files written here (see `removeLeftovers`). */
+  writer?: string;
 }
 
 export const objectFolder = (repo: BackupRepo, name: string) => join(repo.dir, OBJECTS, name.slice(0, 2));
@@ -83,7 +85,8 @@ function parsed(text: string | undefined): RepoFile | null {
   }
 }
 
-const opened = (io: BackupIo, dir: string, backupKey: Buffer, repoFile: string): BackupRepo => ({
+const opened = (io: BackupIo, dir: string, backupKey: Buffer, repoFile: string, writer?: string): BackupRepo => ({
+  writer,
   dir,
   io,
   backupKey,
@@ -98,18 +101,18 @@ const opened = (io: BackupIo, dir: string, backupKey: Buffer, repoFile: string):
 export async function openRepository(
   dir: string,
   backupKey: Buffer,
-  { hostCopy, io = defaultIo }: { hostCopy?: string; io?: BackupIo } = {},
+  { hostCopy, io = defaultIo, writer }: { hostCopy?: string; io?: BackupIo; writer?: string } = {},
 ): Promise<BackupRepo> {
   if (backupKey.length !== KEY_BYTES) throw new BackupError('wrong_key');
   const copies = await readCopies(io, dir);
   const fitting = copies.flatMap((copy) => (copy.file && repoFileMatches(copy.file, backupKey) ? [copy.text] : []));
   const text = fitting.find((t) => t === hostCopy) ?? fitting[0];
-  if (text !== undefined) return opened(io, dir, backupKey, text);
+  if (text !== undefined) return opened(io, dir, backupKey, text, writer);
   if (copies.some((copy) => copy.file)) throw new BackupError('wrong_key');
   // Neither copy is readable. The host's own counts only in the folder that is named after it.
   const own = parsed(hostCopy);
   if (own && repoFileMatches(own, backupKey) && basename(resolve(dir)).toLowerCase() === repoFolderName(own.repoId)) {
-    return opened(io, dir, backupKey, hostCopy!);
+    return opened(io, dir, backupKey, hostCopy!, writer);
   }
   throw noCopy(copies);
 }
@@ -167,7 +170,7 @@ export async function repairRepoFile(repo: BackupRepo): Promise<void> {
     if (good[i]) continue;
     try {
       await ensureFolder(repo.io, copy.folder);
-      await writeRepoFile(repo.io, copy.folder, repo.repoFile);
+      await writeRepoFile(repo.io, copy.folder, repo.repoFile, repo.writer);
     } catch (err) {
       // One that cannot be replaced now is left for the next backup, as long as the other is good.
       if (!good.includes(true)) throw err;
@@ -175,21 +178,24 @@ export async function repairRepoFile(repo: BackupRepo): Promise<void> {
   }
 }
 
-const writeRepoFile = (io: BackupIo, folder: string, text: string) =>
-  writeNewFile(io, folder, REPO_FILE, async (handle) => handle.writeFile(text));
+const writeRepoFile = (io: BackupIo, folder: string, text: string, writer?: string) =>
+  writeNewFile(io, folder, REPO_FILE, async (handle) => handle.writeFile(text), undefined, writer);
 
 /**
  * A new repository in `parent`, which must exist, with a new backup key and id: the host keeps the key,
  * `dir` and `repoFile`. A host restored from a backup calls this too, with the recovery key just typed,
  * and leaves the old repository as it is, since another computer may still be writing to it.
  */
-export async function createRepository({ parent, recoveryKey, io = defaultIo }: {
+export async function createRepository({ parent, recoveryKey, backupKey: hostKey, io = defaultIo, writer }: {
   parent: string;
   recoveryKey: Buffer;
+  /** The key the host already keeps (plan 4.4). Without it a new one is made. */
+  backupKey?: Buffer;
   io?: BackupIo;
+  writer?: string;
 }): Promise<BackupRepo> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const backupKey = randomBytes(KEY_BYTES);
+    const backupKey = hostKey ?? randomBytes(KEY_BYTES);
     const repoId = randomBytes(REPO_ID_BYTES);
     // Refuses a recovery key that is not one before anything is made.
     const text = buildRepoFile(backupKey, recoveryKey, repoId, randomBytes);
@@ -202,8 +208,8 @@ export async function createRepository({ parent, recoveryKey, io = defaultIo }: 
     }
     await flushFolder(io, parent);
     await ensureFolder(io, join(dir, SNAPSHOTS));
-    for (const folder of copyFolders(dir).reverse()) await writeRepoFile(io, folder, text);
-    return opened(io, dir, backupKey, text);
+    for (const folder of copyFolders(dir).reverse()) await writeRepoFile(io, folder, text, writer);
+    return opened(io, dir, backupKey, text, writer);
   }
   throw new BackupError('folder_not_ours');
 }

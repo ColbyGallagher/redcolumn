@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import type { ClientFrame, ServerFrame } from '@nb/sync';
 import type { ServerUser } from '../connect/client.ts';
+import { desktopServerConnection } from '../connect/desktopServer.ts';
 import { openRevision } from './openRevision.ts';
 import type { ReviewDocument } from './ReviewDocument.ts';
 import { serverWorkspace } from './serverWorkspace.ts';
@@ -26,7 +27,13 @@ const requests: string[] = [];
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-globalThis.fetch = (async (input: string, init?: RequestInit) => {
+/** Each request's whole address, for the tests where the window changes server. */
+const addresses: string[] = [];
+
+globalThis.fetch = (async (asked: string, init?: RequestInit) => {
+  const url = new URL(asked, 'https://server.example');
+  addresses.push(`${url.href} ${new Headers(init?.headers).get('authorization') ?? '-'}`);
+  const input = url.pathname;
   const named = new Headers(init?.headers).get('x-redcolumn-user');
   requests.push(`${input} ${named ?? '-'}`);
   if (holding.has(input)) await new Promise<void>((resolve) => holding.set(input, resolve));
@@ -315,4 +322,32 @@ test('the workspace scope stops being current at sign-out, and for anyone else s
   await workspace.check();
   assert.equal(scope.current(), false);
   assert.equal(workspace.offlineScope('ada')!.current(), true);
+});
+
+// ---- The desktop app, moved to another server while a document is open --------------------------
+
+// Last: it leaves the window in desktop mode.
+test("a document asks its own server, not the one the window has moved to", async (t) => {
+  const bridge = { accessToken: async (server: string) => ({ accessToken: `token-for-${server}`, expiresAt: 0, user: { ...ADA } }), signOut: async () => {} };
+  Object.assign(window, { redcolumn: { servers: bridge } });
+  const connect = (origin: string) => serverWorkspace.configureDesktopServer(desktopServerConnection({ storageKey: origin, origin }, bridge));
+  connect('https://office.example');
+  const doc = await openDocument();
+  t.after(async () => {
+    await doc.destroy();
+    serverWorkspace.configureDesktopServer(null);
+  });
+  const history = () => doc.serverFetch!('/api/projects/p1/documents/d1/history');
+
+  addresses.length = 0;
+  await history();
+  assert.deepEqual(addresses, ['https://office.example/api/projects/p1/documents/d1/history Bearer token-for-https://office.example']);
+
+  connect('https://site.example');
+  addresses.length = 0;
+  requests.length = 0;
+  await history();
+  assert.deepEqual(addresses, ['https://office.example/api/projects/p1/documents/d1/history Bearer token-for-https://office.example']);
+  // Still for the person who opened it, so the server refuses if that account is no longer theirs.
+  assert.deepEqual(requests, ['/api/projects/p1/documents/d1/history ada']);
 });

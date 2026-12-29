@@ -78,9 +78,8 @@ export function unissuedDraftsOfPerson(
     .map(([id]) => id);
 }
 
-/** Whether to offer a derived revision: to the project's admins, and to the server's, as the server does. */
-export const mayDerive = (role: string | null | undefined, user: { isAdmin: boolean } | null | undefined): boolean =>
-  role === 'project_admin' || !!user?.isAdmin;
+/** Whether to offer a derived revision: to the project's admins, as the server does. */
+export const mayDerive = (role: string | null | undefined): boolean => role === 'project_admin';
 
 /** The name of the file an issued revision is uploaded as. */
 export const issuedFileName = (documentNumber: string): string => `${documentNumber.replace(/[/\\\0]/g, '-').slice(0, 200)}.pdf`;

@@ -5,119 +5,24 @@ import { useState } from 'react';
 import type { StoredFile } from '../storage/fileStore';
 import type { DrawingSet } from '../storage/sets';
 import { collectGroupFileIds, flattenGroupsInOrder, groupPath, type FileGroup } from '../storage/fileGroups';
-import type { ColourMode } from '../documents/process';
 import type { HeaderFooterSpec } from '../documents/headerFooter';
 import type { DigitalIdRecord } from '../documents/digitalIdStore';
 import type { SavedSignature } from '../signatures/signatures';
 import type { StampDef } from '@nb/markup';
 import { PAGE_SIZES } from '../documents/pageSizes';
 import { HeaderFooterDialog } from './HeaderFooterDialog';
-import { LtvOption, savedLtv, saveLtv, savedTsa, saveTsa, TimestampOption, tsaUrl } from './DigitalSignatures';
+import { canTimestamp, LtvOption, savedLtv, saveLtv, savedTsa, saveTsa, TimestampOption, tsaUrl } from './DigitalSignatures';
 import { recalledPassword } from '../documents/idPasswords';
 import type { SplitSpec } from '../documents/pageTools';
 import { DEFAULT_SPLIT, SplitOptions } from './SplitOptions';
 import { commandPolicy } from '../commands/commandPolicy';
+import { parseScript } from '../scripts/script';
+import type { SavedScript } from '../workspace/profiles';
+import { EXAMPLES as SCRIPT_EXAMPLES } from './ScriptsDialog';
 
-export type Corner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+import { BATCH_KINDS, batchLabel, WRITES, type BatchCommand, type BatchKind, type BatchResult, type BatchSign, type BatchSpec, type Corner } from '../batch/commands';
 
-/** Batch Sign & Seal: one Digital ID signs every file, with an optional seal picture. */
-export interface BatchSign {
-  idId: string;
-  password: string;
-  reason: string;
-  location: string;
-  certify: 0 | 1 | 2 | 3;
-  /** A saved signature or seal picture shown in the signature, or none. */
-  imageId: string | null;
-  placement: 'invisible' | Corner;
-  page: 'first' | 'last';
-  timestampUrl: string | null;
-  /** Add long-term validation data once signed. */
-  ltv: boolean;
-}
-
-export type BatchCommand =
-  | { kind: 'flatten'; recovery: boolean }
-  | { kind: 'unflatten' }
-  | { kind: 'reduce'; recompress: boolean; quality: number }
-  | { kind: 'repair' }
-  | { kind: 'colour'; mode: ColourMode }
-  | { kind: 'ocr'; dpi: number }
-  | { kind: 'removeHeaderFooter' }
-  | { kind: 'summary'; format: 'csv' | 'xml' | 'pdf' }
-  | { kind: 'print'; content: 'all' | 'document' | 'markups' }
-  | { kind: 'link' }
-  | { kind: 'stamp'; stampId: string; position: Corner | 'center'; pages: 'all' | 'first' | 'last'; width: number }
-  | { kind: 'headerFooter'; spec: HeaderFooterSpec }
-  | { kind: 'crop'; margins: { top: number; right: number; bottom: number; left: number } }
-  | { kind: 'pageSetup'; size: { width: number; height: number }; fit: boolean }
-  | ({ kind: 'split' } & SplitSpec)
-  | { kind: 'sign'; sign: BatchSign }
-  | { kind: 'pageLabels' };
-
-export type BatchKind = BatchCommand['kind'];
-
-export interface BatchSpec {
-  command: BatchCommand;
-  fileIds: string[];
-  /** Files that change keep their contents before as a revision. */
-  keepRevisions: boolean;
-}
-
-export interface BatchResult {
-  fileId: string;
-  name: string;
-  ok: boolean;
-  message: string;
-}
-
-/** The bulk operations in English, in menu order: revision notes are stored in English. */
-export const BATCH_ENGLISH: Record<BatchKind, string> = {
-  flatten: 'Flatten',
-  unflatten: 'Unflatten',
-  reduce: 'Reduce File Size',
-  repair: 'Repair',
-  colour: 'Colour Processing',
-  ocr: 'OCR',
-  removeHeaderFooter: 'Remove Headers & Footers',
-  summary: 'Markup Summary',
-  print: 'Print',
-  link: 'Auto-Link Sheets',
-  stamp: 'Apply Stamp',
-  headerFooter: 'Headers & Footers',
-  crop: 'Crop Pages',
-  pageSetup: 'Page Setup',
-  split: 'Split',
-  sign: 'Sign & Seal',
-  pageLabels: 'Page Labels (AutoMark)',
-};
-
-/** The bulk operations, in menu order. */
-export const BATCH_KINDS = Object.keys(BATCH_ENGLISH) as BatchKind[];
-
-/** A bulk operation's name. */
-export function batchLabel(kind: BatchKind): string {
-  const labels: Record<BatchKind, string> = {
-    flatten: msg('Flatten'),
-    unflatten: msg('Unflatten'),
-    reduce: msg('Reduce File Size'),
-    repair: msg('Repair'),
-    colour: msg('Colour Processing'),
-    ocr: msg('OCR'),
-    removeHeaderFooter: msg('Remove Headers & Footers'),
-    summary: msg('Markup Summary'),
-    print: msg('Print'),
-    link: msg('Auto-Link Sheets'),
-    stamp: msg('Apply Stamp'),
-    headerFooter: msg('Headers & Footers'),
-    crop: msg('Crop Pages'),
-    pageSetup: msg('Page Setup'),
-    split: msg('Split'),
-    sign: msg('Sign & Seal'),
-    pageLabels: msg('Page Labels (AutoMark)'),
-  };
-  return labels[kind];
-}
+export { BATCH_ENGLISH, BATCH_KINDS, batchLabel, type BatchCommand, type BatchKind, type BatchResult, type BatchSign, type BatchSpec, type Corner } from '../batch/commands';
 
 const HINTS = lazy((): Record<BatchKind, string> => ({
   flatten: msg('Burns each file’s markups into its pages. Links stay interactive.'),
@@ -137,10 +42,9 @@ const HINTS = lazy((): Record<BatchKind, string> => ({
   sign: msg('Signs each file with a Digital ID (certifying it if asked), with an optional seal or signature picture and a trusted time stamp.'),
   print: msg('Prints the files one after another, in the order listed, through one print dialog.'),
   link: msg('Finds sheet and detail references across the files and links them to the sheets in the other files. Links within a file are found when it is opened.'),
+  script: msg('Runs a markup script (Tools › Scripts) on the markups of each file. One Undo in a file takes it back.'),
+  download: msg('Downloads each file with its markups: one PDF, or one ZIP file for several.'),
 }));
-
-/** Commands that write the files (and so can keep revisions). */
-const WRITES: ReadonlySet<BatchKind> = new Set(['flatten', 'unflatten', 'reduce', 'repair', 'colour', 'ocr', 'removeHeaderFooter', 'headerFooter', 'crop', 'pageSetup', 'sign', 'pageLabels']);
 
 const CORNERS = lazy((): [Corner, string][] => [
   ['topLeft', msg('Top left')],
@@ -164,32 +68,53 @@ interface Props {
   /** Digital IDs and saved pictures, for Sign & Seal. */
   ids: readonly DigitalIdRecord[];
   pictures: readonly SavedSignature[];
+  /** Saved markup scripts, for Run Script. */
+  scripts: readonly SavedScript[];
+  /**
+   * Choosing a step of a sequence: only the command and its options (no files), starting from
+   * `initial` if given, and the button gives the command to `onPick` instead of running it.
+   */
+  step?: { initial?: BatchCommand; onPick: (command: BatchCommand) => void };
+  /** Options to start from (Tools › Scripts › Run on Files… starts Run Script with its script). */
+  preset?: BatchCommand;
 }
 
 /**
  * The Batch menu: one document command run over many library files, with a result for each.
  * Files can be picked one by one or all the files of a Set or a File Access group.
  */
-export function BatchDialog({ initial, files, sets, groups, selected, onRun, onClose, stamps, ids, pictures }: Props) {
-  const [kind, setKind] = useState<BatchKind>(initial);
+export function BatchDialog({ initial, files, sets, groups, selected, onRun, onClose, stamps, ids, pictures, scripts, step, preset }: Props) {
+  // A step being changed starts from its own options.
+  const from = step?.initial ?? preset;
+  const [kind, setKind] = useState<BatchKind>(from?.kind ?? initial);
   const [chosen, setChosen] = useState<string[]>(() => selected.filter((id) => files.some((f) => f.id === id)));
-  const [recovery, setRecovery] = useState(true);
-  const [recompress, setRecompress] = useState(true);
-  const [quality, setQuality] = useState(0.7);
-  const [mode, setMode] = useState<'grayscale' | 'black'>('grayscale');
-  const [dpi, setDpi] = useState(200);
-  const [printContent, setPrintContent] = useState<'all' | 'document' | 'markups'>('all');
-  const [format, setFormat] = useState<'csv' | 'xml' | 'pdf'>('csv');
-  const [stamp, setStamp] = useState({ stampId: stamps[0]?.id ?? '', position: 'topRight' as Corner | 'center', pages: 'first' as 'all' | 'first' | 'last', width: 180 });
-  const [hf, setHf] = useState<HeaderFooterSpec | null>(null);
+  const [recovery, setRecovery] = useState(from?.kind === 'flatten' ? from.recovery : true);
+  const [recompress, setRecompress] = useState(from?.kind === 'reduce' ? from.recompress : true);
+  const [quality, setQuality] = useState(from?.kind === 'reduce' ? from.quality : 0.7);
+  const [mode, setMode] = useState<'grayscale' | 'black'>(from?.kind === 'colour' && from.mode === 'black' ? 'black' : 'grayscale');
+  const [dpi, setDpi] = useState(from?.kind === 'ocr' ? from.dpi : 200);
+  const [printContent, setPrintContent] = useState<'all' | 'document' | 'markups'>(from?.kind === 'print' ? from.content : 'all');
+  const [format, setFormat] = useState<'csv' | 'xml' | 'pdf'>(from?.kind === 'summary' ? from.format : 'csv');
+  // A step imported from elsewhere may name a stamp or Digital ID this device does not have: the user picks one.
+  const [stamp, setStamp] = useState(from?.kind === 'stamp' ? { stampId: stamps.some((s) => s.id === from.stampId) ? from.stampId : '', position: from.position, pages: from.pages, width: from.width } : { stampId: stamps[0]?.id ?? '', position: 'topRight' as Corner | 'center', pages: 'first' as 'all' | 'first' | 'last', width: 180 });
+  const [hf, setHf] = useState<HeaderFooterSpec | null>(from?.kind === 'headerFooter' ? from.spec : null);
   const [hfOpen, setHfOpen] = useState(false);
-  const [margins, setMargins] = useState({ top: 0.5, right: 0.5, bottom: 0.5, left: 0.5 });
-  const [paper, setPaper] = useState(PAGE_SIZES.find((p) => p.id === 'tabloid')!.id);
-  const [fit, setFit] = useState(true);
-  const [split, setSplit] = useState<SplitSpec>(DEFAULT_SPLIT);
-  const [sign, setSign] = useState<Omit<BatchSign, 'timestampUrl' | 'ltv'>>({ idId: ids[0]?.id ?? '', password: (ids[0] && !ids[0].token && recalledPassword(ids[0].id)) || '', reason: msg('I am approving this document'), location: '', certify: 0, imageId: null, placement: 'bottomRight', page: 'first' });
-  const [tsa, setTsa] = useState(savedTsa);
-  const [ltv, setLtv] = useState(savedLtv);
+  const [margins, setMargins] = useState(from?.kind === 'crop' ? { top: from.margins.top / 72, right: from.margins.right / 72, bottom: from.margins.bottom / 72, left: from.margins.left / 72 } : { top: 0.5, right: 0.5, bottom: 0.5, left: 0.5 });
+  const [paper, setPaper] = useState((from?.kind === 'pageSetup' && PAGE_SIZES.find((p) => p.width === from.size.width && p.height === from.size.height)?.id) || PAGE_SIZES.find((p) => p.id === 'tabloid')!.id);
+  const [fit, setFit] = useState(from?.kind === 'pageSetup' ? from.fit : true);
+  const [split, setSplit] = useState<SplitSpec>(from?.kind === 'split' ? { by: from.by, count: from.count, maxMb: from.maxMb, naming: from.naming } : DEFAULT_SPLIT);
+  const [sign, setSign] = useState<Omit<BatchSign, 'timestampUrl' | 'ltv'>>(() => {
+    if (from?.kind === 'sign') {
+      const { timestampUrl: _, ltv: __, ...rest } = from.sign;
+      const id = ids.find((i) => i.id === rest.idId);
+      if (!id) return { ...rest, idId: '', password: '' };
+      return { ...rest, password: rest.password || (!id.token && recalledPassword(id.id)) || '' };
+    }
+    return { idId: ids[0]?.id ?? '', password: (ids[0] && !ids[0].token && recalledPassword(ids[0].id)) || '', reason: msg('I am approving this document'), location: '', certify: 0, imageId: null, placement: 'bottomRight', page: 'first' };
+  });
+  const [tsa, setTsa] = useState(() => (from?.kind === 'sign' ? { on: canTimestamp() && !!from.sign.timestampUrl, url: from.sign.timestampUrl ?? savedTsa().url } : savedTsa()));
+  const [ltv, setLtv] = useState(() => (from?.kind === 'sign' ? from.sign.ltv : savedLtv()));
+  const [script, setScript] = useState(() => (from?.kind === 'script' ? { name: from.name, source: from.source } : scripts[0] ? { name: scripts[0].name, source: scripts[0].source } : { name: SCRIPT_EXAMPLES[0]!.name, source: SCRIPT_EXAMPLES[0]!.source }));
   const [keepRevisions, setKeepRevisions] = useState(true);
   const [results, setResults] = useState<BatchResult[] | null>(null);
   const [running, setRunning] = useState(false);
@@ -221,16 +146,23 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
       case 'split':
         return { kind, ...split };
       case 'sign':
-        return { kind, sign: { ...sign, timestampUrl: tsaUrl(tsa), ltv: ltv && !!tsaUrl(tsa) } };
+        // A step never holds a password (not even one remembered for this ID): it is typed when the sequence runs.
+        return { kind, sign: { ...sign, password: step ? '' : sign.password, timestampUrl: tsaUrl(tsa), ltv: ltv && !!tsaUrl(tsa) } };
+      case 'script':
+        return { kind, name: script.name, source: script.source };
       default:
         return { kind } as BatchCommand;
     }
   };
-  const toggle = (id: string, on: boolean) => setChosen((c) => (on ? [...c, id] : c.filter((x) => x !== id)));
   const ordered = files.filter((f) => chosen.includes(f.id)).map((f) => f.id);
   const card = ids.find((i) => i.id === sign.idId)?.token;
-  const ready = kind === 'stamp' ? !!stamp.stampId : kind === 'headerFooter' ? !!hf : kind === 'sign' ? !!sign.idId && (!!card?.pinPad || !!sign.password) : true;
-  const enough = (kind === 'link' ? ordered.length >= 2 : ordered.length >= 1) && ready;
+  const scriptError = kind === 'script' ? parseScript(script.source).errors[0] : undefined;
+  const knownStamp = stamps.some((s) => s.id === stamp.stampId);
+  const knownId = ids.some((i) => i.id === sign.idId);
+  const missingPicture = !!sign.imageId && !pictures.some((p) => p.id === sign.imageId);
+  // A step's Sign & Seal password is asked for when the sequence runs (it is never saved).
+  const ready = kind === 'stamp' ? knownStamp : kind === 'headerFooter' ? !!hf : kind === 'sign' ? knownId && !missingPicture && (!!step || !!card?.pinPad || !!sign.password) : kind === 'script' ? !!script.source.trim() && !scriptError : true;
+  const enough = step ? ready : (kind === 'link' ? ordered.length >= 2 : ordered.length >= 1) && ready;
 
   if (hfOpen)
     return (
@@ -261,6 +193,8 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
         onSubmit={(e) => {
           e.preventDefault();
           if (!enough || running) return;
+          // A step's time stamp server stays with the step: it does not become the one signing starts from.
+          if (step) return step.onPick(command());
           // The Command select offers every Bulk kind, so Run is where the kinds a host refuses are stopped.
           const refused = commandPolicy(`batch.${kind}`).disabledReason;
           if (refused) return void alert(refused);
@@ -273,7 +207,7 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
           void onRun({ command: command(), fileIds: ordered, keepRevisions }, (r) => setResults((list) => [...(list ?? []), r])).finally(() => setRunning(false));
         }}
       >
-        <h3>{msg('Bulk · {operation}', { operation: batchLabel(kind) })}</h3>
+        <h3>{step ? msg('Sequence step · {operation}', { operation: batchLabel(kind) }) : msg('Bulk · {operation}', { operation: batchLabel(kind) })}</h3>
         {results ? (
           <>
             <p>
@@ -361,6 +295,11 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                 <label className="row">
                   {msg('Stamp')}
                   <select value={stamp.stampId} onChange={(e) => setStamp({ ...stamp, stampId: e.target.value })}>
+                    {!knownStamp && (
+                      <option value="" disabled>
+                        {msg('Choose a stamp…')}
+                      </option>
+                    )}
                     {stamps.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
@@ -447,13 +386,18 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                     setSign({ ...sign, idId: e.target.value, password: (next && !next.token && recalledPassword(next.id)) || '' });
                   }}
                 >
+                    {!knownId && ids.length > 0 && (
+                      <option value="" disabled>
+                        {msg('Choose a Digital ID…')}
+                      </option>
+                    )}
                     {ids.map((id) => (
                       <option key={id.id} value={id.id}>
                         {id.name}
                       </option>
                     ))}
                   </select>
-                  {!card?.pinPad && (
+                  {!card?.pinPad && !step && (
                     <>
                       {card ? msg('PIN') : msg('Password')}
                       <input type="password" autoComplete="off" value={sign.password} title={card ? msg('Sent to the card for each file’s signature while the batch runs; never stored') : undefined} onChange={(e) => setSign({ ...sign, password: e.target.value })} />
@@ -476,6 +420,11 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                   {msg('Seal')}
                   <select value={sign.imageId ?? ''} onChange={(e) => setSign({ ...sign, imageId: e.target.value || null })}>
                     <option value="">{msg('None (name and date)')}</option>
+                    {missingPicture && (
+                      <option value={sign.imageId!} disabled>
+                        {msg('Not on this device: choose another')}
+                      </option>
+                    )}
                     {pictures.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name || (p.kind === 'initials' ? msg('Initials') : msg('Signature'))}
@@ -504,43 +453,39 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                 <LtvOption value={ltv} onChange={setLtv} timestamped={!!tsaUrl(tsa)} />
               </fieldset>
             )}
-            <fieldset>
-              <legend>{msg('Files ({count})', { count: ordered.length })}</legend>
-              <div className="row">
-                <select
-                  value=""
-                  aria-label={msg('Choose the files of a set or group')}
-                  onChange={(e) => {
-                    const [type, id] = e.target.value.split(':');
-                    const ids = type === 'set' ? sets.find((s) => s.id === id)?.entries.map((x) => x.fileId) : type === 'group' && id ? collectGroupFileIds(groups, id) : type === 'all' ? files.map((f) => f.id) : type === 'none' ? [] : null;
-                    if (ids) setChosen(ids.filter((x) => files.some((f) => f.id === x)));
-                  }}
-                >
-                  <option value="">{msg('Choose…')}</option>
-                  <option value="all:">{msg('All files')}</option>
-                  <option value="none:">{msg('None')}</option>
-                  {sets.map((s) => (
-                    <option key={s.id} value={`set:${s.id}`}>
-                      {msg('Set: {name}', { name: s.name })}
-                    </option>
-                  ))}
-                  {flattenGroupsInOrder(groups).map(({ group: g }) => (
-                    <option key={g.id} value={`group:${g.id}`}>
-                      {msg('Group: {name}', { name: groupPath(groups, g.id) })}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="batch-files">
-                {files.map((f) => (
-                  <label key={f.id} className="check">
-                    <input type="checkbox" checked={chosen.includes(f.id)} onChange={(e) => toggle(f.id, e.target.checked)} />
-                    {f.name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            {WRITES.has(kind) && (
+            {kind === 'script' && (
+              <>
+                <label className="row">
+                  {msg('Script')}
+                  <select
+                    value=""
+                    aria-label={msg('Start from a saved script or an example')}
+                    onChange={(e) => {
+                      const [type, i] = e.target.value.split(':');
+                      const pick = type === 'saved' ? scripts[Number(i)] : type === 'example' ? SCRIPT_EXAMPLES[Number(i)] : undefined;
+                      if (pick) setScript({ name: pick.name, source: pick.source });
+                    }}
+                  >
+                    <option value="">{script.name || msg('Choose…')}</option>
+                    {scripts.map((x, i) => (
+                      <option key={x.id} value={`saved:${i}`}>
+                        {x.name}
+                      </option>
+                    ))}
+                    {SCRIPT_EXAMPLES.map((x, i) => (
+                      <option key={x.name} value={`example:${i}`}>
+                        {msg('Example: {name}', { name: x.name })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <textarea className="batch-script" aria-label={msg('Script text')} rows={5} spellCheck={false} value={script.source} onChange={(e) => setScript({ name: '', source: e.target.value })} />
+                {scriptError && <p className="print-error">{msg('Line {line}: {message}', { line: scriptError.line, message: scriptError.message })}</p>}
+              </>
+            )}
+            {kind === 'sign' && step && <p className="print-hint">{msg('The password is asked for each time the sequence runs; it is not saved with it.')}</p>}
+            {!step && <BatchFiles files={files} sets={sets} groups={groups} chosen={chosen} onChange={setChosen} />}
+            {!step && WRITES.has(kind) && (
               <label className="check">
                 {keyed(msgParts('{input}Keep each file as it was as a revision (Document › Revisions)', { input: <input type="checkbox" checked={keepRevisions} onChange={(e) => setKeepRevisions(e.target.checked)} /> }))}
               </label>
@@ -551,12 +496,55 @@ export function BatchDialog({ initial, files, sets, groups, selected, onRun, onC
                 {msg('Cancel')}
               </button>
               <button type="submit" className="btn primary" disabled={!enough}>
-                {msg('Run on {count, plural, one {# file} other {# files}}', { count: ordered.length })}
+                {step ? (step.initial ? msg('Save step') : msg('Add step')) : msg('Run on {count, plural, one {# file} other {# files}}', { count: ordered.length })}
               </button>
             </div>
           </>
         )}
       </form>
     </div>
+  );
+}
+
+/** The files a bulk command or sequence runs on: ticked one by one, or all the files of a Set or a File Access group. */
+export function BatchFiles({ files, sets, groups, chosen, onChange }: { files: readonly StoredFile[]; sets: readonly DrawingSet[]; groups: readonly FileGroup[]; chosen: readonly string[]; onChange: (ids: string[]) => void }) {
+  const count = files.filter((f) => chosen.includes(f.id)).length;
+  return (
+    <fieldset>
+      <legend>{msg('Files ({count})', { count })}</legend>
+      <div className="row">
+        <select
+          value=""
+          aria-label={msg('Choose the files of a set or group')}
+          onChange={(e) => {
+            const [type, id] = e.target.value.split(':');
+            const ids = type === 'set' ? sets.find((s) => s.id === id)?.entries.map((x) => x.fileId) : type === 'group' && id ? collectGroupFileIds(groups, id) : type === 'all' ? files.map((f) => f.id) : type === 'none' ? [] : null;
+            if (ids) onChange(ids.filter((x) => files.some((f) => f.id === x)));
+          }}
+        >
+          <option value="">{msg('Choose…')}</option>
+          <option value="all:">{msg('All files')}</option>
+          <option value="none:">{msg('None')}</option>
+          {sets.map((s) => (
+            <option key={s.id} value={`set:${s.id}`}>
+              {msg('Set: {name}', { name: s.name })}
+            </option>
+          ))}
+          {flattenGroupsInOrder(groups).map(({ group: g }) => (
+            <option key={g.id} value={`group:${g.id}`}>
+              {msg('Group: {name}', { name: groupPath(groups, g.id) })}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="batch-files">
+        {files.map((f) => (
+          <label key={f.id} className="check">
+            <input type="checkbox" checked={chosen.includes(f.id)} onChange={(e) => onChange(e.target.checked ? [...chosen, f.id] : chosen.filter((x) => x !== f.id))} />
+            {f.name}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
