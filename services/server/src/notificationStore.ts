@@ -49,6 +49,97 @@ export interface ListUserNotificationsResult {
 }
 
 /**
+ * Persists in-app notification rows inside an existing database transaction.
+ * Errors propagate so the caller's transaction rolls back if any notification cannot be written.
+ */
+export async function insertUserNotificationsInTx(
+  trx: Transaction<Database>,
+  recipients: readonly NotificationRecipient[],
+  options: RecordNotificationInput,
+  now: Date = new Date(),
+): Promise<NotificationRecipient[]> {
+  if (recipients.length === 0) return [];
+
+  const uniqueRecipients = new Map<string, NotificationRecipient>();
+  for (const r of recipients) {
+    if (!uniqueRecipients.has(r.userId)) {
+      uniqueRecipients.set(r.userId, r);
+    }
+  }
+  const deduped = [...uniqueRecipients.values()];
+
+  await trx
+    .insertInto('user_notifications')
+    .values(
+      deduped.map((recipient) => ({
+        id: randomUUID(),
+        recipient_user_id: recipient.userId,
+        project_id: options.projectId,
+        scope_id: options.scopeId ?? null,
+        lane_id: options.laneId ?? null,
+        kind: options.kind,
+        item_kind: options.itemKind ?? null,
+        item_id: options.itemId ?? null,
+        title: options.title,
+        body: options.body,
+        read_at: null,
+        created_at: now,
+      })),
+    )
+    .execute();
+
+  return deduped;
+}
+
+/**
+ * Forwards already-persisted notifications to optional `NotificationSink` and `EmailTransport`
+ * channels. Strictly best-effort so external channel errors never fail the caller.
+ */
+export async function dispatchNotificationChannels(
+  recipients: readonly NotificationRecipient[],
+  options: RecordNotificationInput,
+  deps: NotificationDispatchDeps = {},
+  now: Date = new Date(),
+): Promise<void> {
+  if (recipients.length === 0 || (!deps.sink && !deps.emailTransport)) return;
+
+  for (const recipient of recipients) {
+    if (deps.sink) {
+      try {
+        await deps.sink.send(
+          createNotification(
+            {
+              kind: options.kind,
+              projectId: options.projectId,
+              scopeId: options.scopeId ?? '',
+              recipientUserId: recipient.userId,
+              recipientEmail: recipient.email,
+              subject: options.title,
+              body: options.body,
+            },
+            () => now.getTime(),
+          ),
+        );
+      } catch (err) {
+        deps.logger?.warn({ err, recipientUserId: recipient.userId, kind: options.kind }, 'Notification sink failed');
+      }
+    }
+
+    if (deps.emailTransport && recipient.email) {
+      try {
+        await deps.emailTransport.send({
+          to: recipient.email,
+          subject: options.title,
+          text: options.body,
+        });
+      } catch (err) {
+        deps.logger?.warn({ err, recipientUserId: recipient.userId, kind: options.kind }, 'Email notification delivery failed');
+      }
+    }
+  }
+}
+
+/**
  * Persists in-app notification rows and forwards them to optional `NotificationSink` and
  * `EmailTransport` channels.
  *

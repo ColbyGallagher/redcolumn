@@ -15,6 +15,21 @@ export interface HostedInvites {
   fetch: (path: string) => Promise<Response>;
 }
 
+/**
+ * Whether the hosted server answers and gives no address another computer could use, as one does
+ * that only listens on its own computer. No answer is not that.
+ */
+export async function givesNoAddress(hosted: HostedInvites): Promise<boolean> {
+  try {
+    const res = await hosted.fetch('/config.json');
+    if (!res.ok) return false;
+    const host = parseHostBlock(((await res.json()) as { host?: unknown }).host, hosted.storageKey);
+    return !host || !buildJoinLink({ hostId: host.id, addresses: host.addresses, token: 'x'.repeat(43) });
+  } catch {
+    return false;
+  }
+}
+
 /** Null when the hosted server does not say where it is, so no link would work. */
 export async function inviteLink(invitePath: string, origin: string, hosted: HostedInvites | null): Promise<string | null> {
   if (!hosted) {

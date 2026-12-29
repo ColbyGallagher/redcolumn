@@ -8,11 +8,12 @@
 import path from 'node:path';
 import type { Clock } from './clock';
 import { issueCertificate, needsReissue, spkiPin } from './certificate';
-import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type HostSecrets, type InstanceLock } from './config';
+import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type ProjectCreation, type HostSecrets, type InstanceLock } from './config';
 import type { ComponentErrorCode, InstallProgress } from './component';
+import { computerNameOk } from './limits';
 import { DATABASE_USER } from './pgClient';
 import { DATABASE_NAME, type StartOptions } from './postgres';
-import type { AdminRequest, AdminResult, HostTls, ServerFailureCode, ServerHandle } from './server';
+import type { AdminRequest, AdminResult, HostIdentity, HostTls, ServerFailureCode, ServerHandle } from './server';
 import type { ServerCheck } from './serverProcess';
 
 export interface Database {
@@ -63,12 +64,15 @@ export interface HostParts {
   processAlive(pid: number): boolean;
   /** Whether that process is the server that wrote the file (serverProcess.ts). */
   checkPostmaster(pid: number): Promise<ServerCheck>;
-  startServer(binDir: string, settings: Record<string, string>, tls: HostTls): Promise<ServerHandle>;
+  startServer(binDir: string, settings: Record<string, string>, tls: HostTls, identity?: HostIdentity, projectCreation?: ProjectCreation): Promise<ServerHandle>;
   runAdmin(binDir: string, request: AdminRequest, options: { signal: AbortSignal; timeoutMs: number }): Promise<AdminResult>;
   /** Signs nothing in: asks `/readyz` of the server that has this certificate. Rejects unless it says ready. */
   probe(port: number, certificate: string, signal: AbortSignal): Promise<void>;
-  /** `candidates` as addresses.ts gives them; `listen` once the firewall allows it (plan 4.8). */
-  network(): Promise<{ candidates: string[]; listen: boolean }>;
+  /**
+   * `candidates` as addresses.ts gives them; `listen` once the firewall allows it (plan 4.8).
+   * `reachable`: give the addresses out without listening (development only).
+   */
+  network(): Promise<{ candidates: string[]; listen: boolean; reachable?: boolean }>;
 }
 
 export type HostFailureCode =
@@ -106,7 +110,8 @@ export interface HostState {
 }
 
 export class HostControlError extends Error {
-  readonly code: 'busy' | 'already_set_up' | 'not_set_up' | 'not_running' | 'invalid_input' | 'shut_down';
+  /** `not_saved`: host.json could not be written. `not_applied`: it was, and the running server did not take the change. */
+  readonly code: 'busy' | 'already_set_up' | 'not_set_up' | 'not_running' | 'invalid_input' | 'shut_down' | 'not_saved' | 'not_applied';
   constructor(code: HostControlError['code']) {
     super(code);
     this.name = 'HostControlError';
@@ -174,8 +179,18 @@ const NO_RESTART = new Set<HostFailureCode>([
   'config_damaged', 'config_unknown_version', 'secrets_missing', 'secrets_damaged', 'secrets_unknown_version', 'secrets_undecryptable',
   'encryption_unavailable', 'unsupported_path', 'instance_locked', 'version_mismatch', 'pgdata_unknown', 'not_initialized', 'restore_unfinished',
 ]);
-/** Not even by hand, without something changing outside this app. */
-const NO_RETRY = new Set<HostFailureCode>(['instance_exists', 'config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path']);
+/**
+ * Not even by hand, without something changing outside this app. `pgdata_unknown` and
+ * `pgdata_exists` are left out: a file that could not be looked at once, or two copies of a start,
+ * can give them, and trying again then helps.
+ */
+const NO_RETRY = new Set<HostFailureCode>([
+  'instance_exists', 'config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path', 'path_too_long',
+  'config_damaged', 'secrets_missing', 'secrets_damaged', 'secrets_undecryptable', 'version_mismatch', 'not_our_database',
+  'not_initialized', 'identity_mismatch',
+  // Until there are backups, every try is refused the same way (ipc.ts, beforeMigrate).
+  'update_backup_failed',
+]);
 
 const codeOf = (err: unknown): HostFailureCode =>
   err instanceof Failure || err instanceof HostError ? err.code : (err as Error | null)?.name === 'ComponentError' ? (err as { code: ComponentErrorCode }).code : 'unexpected';
@@ -192,6 +207,8 @@ interface Running {
   secrets: HostSecrets;
   config: HostConfig;
   tls: HostTls;
+  /** Whether other computers are told where this one is: as at the start, like what it listens on. */
+  reachable: boolean;
   /** Ends the watches. */
   watch: AbortController;
 }
@@ -213,6 +230,13 @@ export class HostController {
   private closed = false;
   private held = 0;
   private writing: Promise<unknown> = Promise.resolve();
+  /** As host.json last had it. */
+  private creation: ProjectCreation | undefined;
+  /** What the server was started with or has since said it took, and whether it then missed a change. */
+  private serverCreation: ProjectCreation | undefined;
+  private creationMissed = false;
+  /** Counts the changes made here, so that a read begun before one does not undo it. */
+  private creationChanges = 0;
 
   constructor(parts: HostParts, hooks: HostHooks) {
     this.parts = parts;
@@ -369,13 +393,58 @@ export class HostController {
   /** What the files say when nothing is running. Throws `instance_exists` for a lost host.json. */
   private async phaseOnDisk(): Promise<'stopped' | 'not-set-up'> {
     if (await this.parts.restoreUnfinished()) throw new Failure('restore_unfinished');
-    if (await this.parts.readConfig()) return 'stopped';
+    if (await this.readSaved()) return 'stopped';
     if (await this.orphaned()) throw new Failure('instance_exists');
     return 'not-set-up';
   }
 
   async config(): Promise<HostConfig | null> {
     return this.parts.readConfig();
+  }
+
+  /** Who may create projects; undefined before there is a host.json. */
+  projectCreation(): ProjectCreation | undefined {
+    return this.creation;
+  }
+
+  /** What the running server still does, when that is not the saved choice. */
+  activeProjectCreation(): ProjectCreation | undefined {
+    return this.running && this.creationMissed && this.serverCreation !== this.creation ? this.serverCreation : undefined;
+  }
+
+  private async readSaved(): Promise<HostConfig | null> {
+    const changes = this.creationChanges;
+    const config = await this.parts.readConfig();
+    if (config && changes === this.creationChanges) this.creation = config.projectCreation;
+    return config;
+  }
+
+  private async tellServer(server: ServerHandle, value: ProjectCreation): Promise<boolean> {
+    const taken = await server.setProjectCreation(value);
+    if (this.server !== server) return true;
+    if (taken) this.serverCreation = value;
+    else this.creationMissed = true;
+    this.set(this.current);
+    // One that is stopping has no need of it: the next start reads it.
+    return taken || this.operation?.kind === 'stop';
+  }
+
+  /** Saved first, then told to a running server, which takes it at once. */
+  async setProjectCreation(value: ProjectCreation): Promise<HostState> {
+    this.refuseIfClosed();
+    try {
+      await this.updateConfig((config) => ({ ...config, projectCreation: value }));
+    } catch (err) {
+      if (err instanceof HostControlError) throw err;
+      this.hooks.log?.('project_creation_not_saved', codeOf(err));
+      throw new HostControlError('not_saved');
+    }
+    this.creation = value;
+    this.creationChanges++;
+    this.set(this.current);
+    // One still starting is told too: it may have been given the choice before.
+    if (this.server && this.operation?.kind !== 'stop' && !(await this.tellServer(this.server, value))) throw new HostControlError('not_applied');
+    return this.current;
   }
 
   /** The one way to change host.json, so that two changes never lose one another. */
@@ -402,7 +471,7 @@ export class HostController {
     this.refuseIfHeld();
     if (this.operation) throw new HostControlError('busy');
     const text = (v: string) => v.trim().length > 0 && v.length <= 1000 && !/[\u0000-\u001f]/.test(v);
-    if (!text(input.displayName) || !text(input.name) || !input.email.includes('@') || input.password.length < 8) {
+    if (!computerNameOk(input.displayName) || !text(input.name) || !input.email.includes('@') || input.password.length < 8) {
       throw new HostControlError('invalid_input');
     }
     if (this.running || this.current.phase === 'stopped') throw new HostControlError('already_set_up');
@@ -491,6 +560,7 @@ export class HostController {
     await step(() =>
       parts.writeConfig({
         version: 1,
+        projectCreation: 'admins',
         hostId: spkiPin(certificate),
         displayName: input.displayName.trim(),
         createdAt: new Date(parts.clock.now()).toISOString(),
@@ -501,6 +571,7 @@ export class HostController {
         backup: { folder: null, time: '12:30', keepDaily: 7, keepWeekly: 4, lastSuccess: null, lastError: null, recoveryKeyConfirmed: false },
       }),
     );
+    this.creation = 'admins';
     // Setup has finished whether or not this works; the next start tries again before the server runs.
     await step(() => parts.endSetup().catch((err: unknown) => this.hooks.log?.('setup_record_left', codeOf(err))));
   }
@@ -583,10 +654,10 @@ export class HostController {
     return port;
   }
 
-  private async certificate(secrets: HostSecrets): Promise<{ certificate: string; candidates: string[]; listen: boolean }> {
-    const { candidates, listen } = await this.parts.network();
+  private async certificate(secrets: HostSecrets): Promise<{ certificate: string; candidates: string[]; listen: boolean; reachable: boolean }> {
+    const { candidates, listen, reachable = listen } = await this.parts.network();
     const { names, addresses } = certificateHosts(candidates);
-    return { certificate: issueCertificate({ privateKey: secrets.tlsPrivateKey, names, addresses, now: new Date(this.parts.clock.now()) }), candidates, listen };
+    return { certificate: issueCertificate({ privateKey: secrets.tlsPrivateKey, names, addresses, now: new Date(this.parts.clock.now()) }), candidates, listen, reachable };
   }
 
   /** Everything from the lock to `running` (plan 3.3, "Starting"). */
@@ -595,7 +666,7 @@ export class HostController {
     const check = () => signal.throwIfAborted();
     await this.finishLeft();
     check();
-    let config = await parts.readConfig();
+    let config = await this.readSaved();
     if (!config) {
       if (await this.orphaned()) throw new Failure('instance_exists');
       throw new HostControlError('not_set_up');
@@ -623,7 +694,7 @@ export class HostController {
     // A crash can have left it after host.json was written. The server never runs beside it.
     await parts.endSetup();
     check();
-    const { certificate, candidates, listen } = await this.certificate(secrets);
+    const { certificate, candidates, listen, reachable } = await this.certificate(secrets);
     check();
     if (spkiPin(certificate) !== config.hostId) throw new Failure('identity_mismatch');
     const tls: HostTls = { key: secrets.tlsPrivateKey, cert: certificate };
@@ -639,7 +710,8 @@ export class HostController {
       AUTO_MIGRATE: 'false',
       DESKTOP_DIRECT_AUTH: 'true',
     };
-    let server = await this.listen(binDir, settings, tls, START_LIMIT_MS, signal);
+    const identity = reachable ? identityOf(config, candidates) : undefined;
+    let server = await this.listen(binDir, settings, tls, START_LIMIT_MS, signal, identity);
     if (typeof server === 'number') {
       this.set({ phase: 'updating' });
       const access = this.access(binDir, secrets, config, port, signal);
@@ -650,7 +722,7 @@ export class HostController {
         throw new Failure('update_backup_failed');
       }
       check();
-      server = await this.listen(binDir, { ...settings, AUTO_MIGRATE: 'true' }, tls, MIGRATE_LIMIT_MS, signal);
+      server = await this.listen(binDir, { ...settings, AUTO_MIGRATE: 'true' }, tls, MIGRATE_LIMIT_MS, signal, identity);
       if (typeof server === 'number') throw new Failure('unknown');
     }
     try {
@@ -660,16 +732,21 @@ export class HostController {
       throw new Failure('server_unreachable');
     }
     check();
-    this.running = { server, binDir, secrets, config, tls, watch: new AbortController() };
+    this.running = { server, binDir, secrets, config, tls, reachable, watch: new AbortController() };
     this.set({ phase: 'running', port: config.port, people: 0, connections: 0 });
   }
 
   /** The listening server, or the number of migrations it waits for. */
-  private async listen(binDir: string, settings: Record<string, string>, tls: HostTls, limit: number, signal: AbortSignal): Promise<ServerHandle | number> {
+  private async listen(binDir: string, settings: Record<string, string>, tls: HostTls, limit: number, signal: AbortSignal, identity?: HostIdentity): Promise<ServerHandle | number> {
     signal.throwIfAborted();
-    const server = await this.parts.startServer(binDir, settings, tls);
+    const given = this.creation;
+    const server = await this.parts.startServer(binDir, settings, tls, identity, given);
     // Kept at once, so that whatever happens next it is stopped.
     this.server = server;
+    this.serverCreation = given;
+    this.creationMissed = false;
+    // Changed while the process was being started. Not waited for: it answers when it can.
+    if (this.creation && this.creation !== given) void this.tellServer(server, this.creation);
     signal.throwIfAborted();
     const waited = new AbortController();
     const waiting = AbortSignal.any([signal, waited.signal]);
@@ -721,12 +798,19 @@ export class HostController {
     void every(ADDRESSES_EVERY_MS, () => this.refreshAddresses());
   }
 
+  /** Whether the running server says where it is to other computers. */
+  reachable(): boolean {
+    return this.running?.reachable ?? false;
+  }
+
   /** Reissues the certificate, without a restart, when the addresses change or it nears its end. */
   async refreshAddresses(): Promise<void> {
     const running = this.running;
     if (!running) return;
     const { candidates } = await this.parts.network();
     const { names, addresses } = certificateHosts(candidates);
+    // Before the return below, which is about the certificate only.
+    if (this.running === running && running.reachable) running.server.setIdentity(identityOf(running.config, candidates));
     if (this.running !== running || !needsReissue(running.tls.cert, running.config.hostId, names, addresses, new Date(this.parts.clock.now()))) return;
     const { certificate } = await this.certificate(running.secrets);
     if (this.running !== running) return;
@@ -918,6 +1002,11 @@ export class HostController {
     const others = state.failure?.code === 'instance_locked';
     return { ...state, mayStillRun: !others && (this.server !== null || (await this.maybeRunning())) };
   }
+}
+
+/** What other computers are told: the key, the name and where to find it, each address with the port. */
+function identityOf(config: HostConfig, candidates: readonly string[]): HostIdentity {
+  return { id: config.hostId, name: config.displayName, addresses: candidates.map((host) => `${host}:${config.port}`) };
 }
 
 /** Certificate names and addresses for the candidates, with the loopback the host's probe uses. */

@@ -4,6 +4,7 @@ import { ServerClientError, type ServerProjectSummary } from '../connect/client'
 import type { RegisterTemplate } from '../sheetsync/register';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
 import { AudienceExportDialog } from './AudienceExportDialog';
+import { ClampedText } from './ClampedText';
 import { shouldPromptForAudience, type AudienceExportFormat } from './audienceExport';
 import { CheckerEditDialog, type CheckerDialogMode } from './CheckerEditDialog';
 import {
@@ -714,7 +715,7 @@ export function ProjectRegisterPanel({
             : msg('No register items match the current filters.')}
         </p>
       ) : (
-        <div className="server-register-table-wrap">
+        <div className="server-register-table-wrap" role="region" aria-label={msg('Register table')}>
           <table className="server-register-table">
             <thead>
               <tr>
@@ -856,7 +857,7 @@ export function ProjectRegisterPanel({
                               {wfItem.actions.canSubmit && (
                                 <button
                                   type="button"
-                                  className="link"
+                                  className="btn small"
                                   disabled={workflowBusy || !!offline}
                                   onClick={() => void runCheckingAction('submit', [{ kind: wfItem.kind, id: wfItem.id }])}
                                 >
@@ -866,7 +867,7 @@ export function ProjectRegisterPanel({
                               {wfItem.actions.canApprove && (
                                 <button
                                   type="button"
-                                  className="link"
+                                  className="btn small"
                                   disabled={workflowBusy || !!offline}
                                   onClick={() => void runCheckingAction('approve', [{ kind: wfItem.kind, id: wfItem.id }])}
                                 >
@@ -876,7 +877,7 @@ export function ProjectRegisterPanel({
                               {wfItem.actions.canReturn && (
                                 <button
                                   type="button"
-                                  className="link"
+                                  className="btn small"
                                   disabled={workflowBusy || !!offline}
                                   onClick={() => {
                                     setReturnNote('');
@@ -889,7 +890,7 @@ export function ProjectRegisterPanel({
                               {wfItem.actions.canRelease && workflow.gates.length > 0 && (
                                 <button
                                   type="button"
-                                  className="link"
+                                  className="btn small"
                                   disabled={workflowBusy || !!offline}
                                   onClick={() => setReleaseTargets([{ kind: wfItem.kind, id: wfItem.id }])}
                                 >
@@ -947,30 +948,29 @@ export function ProjectRegisterPanel({
                     <td className="server-register-doc" title={formatDocumentName(entry)}>
                       {formatDocumentName(entry)}
                     </td>
-                    <td>{entry.revisionLabel}</td>
-                    <td>{revisionRaisedOn(entry)}</td>
-                    <td>{entry.sheetNumber || msg('p. {page}', { page: entry.pageIndex + 1 })}</td>
-                    <td>{entry.subject}</td>
-                    <td className="server-register-comment" title={body}>
-                      {body}
+                    <td className="server-register-short">{entry.revisionLabel}</td>
+                    <td className="server-register-short">{revisionRaisedOn(entry)}</td>
+                    <td className="server-register-short">{entry.sheetNumber || msg('p. {page}', { page: entry.pageIndex + 1 })}</td>
+                    <td className="server-register-subject">{entry.subject}</td>
+                    <td className="server-register-comment">
+                      <ClampedText text={body} />
                     </td>
-                    <td>{entry.authorName}</td>
+                    <td className="server-register-short">{entry.authorName}</td>
                     <td className="server-register-date">{shortDate(entry.createdAt)}</td>
-                    <td
-                      className="server-register-replies"
-                      title={latestReply ? `${latestReply.authorName}: ${latestReply.text}` : undefined}
-                    >
-                      {entry.replies.length > 0
-                        ? msg('{count} · {author}: {text}', {
+                    <td className="server-register-replies">
+                      {entry.replies.length > 0 && (
+                        <ClampedText
+                          text={msg('{count} · {author}: {text}', {
                             count: entry.replies.length,
                             author: latestReply!.authorName,
                             text: latestReply!.text,
-                          })
-                        : ''}
+                          })}
+                        />
+                      )}
                     </td>
-                    <td>{entry.closedByName ?? ''}</td>
+                    <td className="server-register-short">{entry.closedByName ?? ''}</td>
                     <td className="server-register-date">{shortDate(entry.closedAt)}</td>
-                    <td>{revisionChecked(entry)}</td>
+                    <td className="server-register-short">{revisionChecked(entry)}</td>
                   </tr>
                 );
               })}

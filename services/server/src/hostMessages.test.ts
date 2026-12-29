@@ -28,6 +28,21 @@ describe('messages from the app', () => {
     }
   });
 
+  it('takes a status request that names one person to leave out', () => {
+    assert.deepEqual(parseToServer({ type: 'status', except: 'u1' }), { message: { type: 'status', except: 'u1' } });
+    for (const except of [4, '', 'x'.repeat(101), null]) assert.deepEqual(parseToServer({ type: 'status', except }), { message: { type: 'status' } });
+  });
+
+  it('takes an identity, in the start message or alone, and leaves a bad one out of a start', () => {
+    const identity = { id: 'h'.repeat(43), name: 'Studio PC', addresses: ['studio-pc:47321'] };
+    assert.deepEqual(parseToServer({ type: 'identity', ...identity, extra: 1 }), { message: { type: 'identity', ...identity } });
+    assert.deepEqual(parseToServer({ type: 'start', env, tls, identity }), { message: { type: 'start', env, tls, identity } });
+    for (const bad of [null, 'x', { ...identity, addresses: 'studio-pc:47321' }, { ...identity, name: 4 }, { ...identity, addresses: [4] }]) {
+      assert.deepEqual(parseToServer({ type: 'start', env, tls, identity: bad }), { message: { type: 'start', env, tls } });
+    }
+    assert.equal(parseToServer({ type: 'identity', id: 'x' }), null);
+  });
+
   it('refuses a start or tls message of the wrong shape, without repeating what it held', () => {
     const secret = 'fictional-secret-value';
     const bad: unknown[] = [
@@ -54,5 +69,24 @@ describe('messages from the app', () => {
 
   it('imports nothing, so the desktop app can hold a copy', () => {
     assert.doesNotMatch(readFileSync(new URL('./hostMessages.ts', import.meta.url), 'utf8'), /^\s*(import|export .* from)\b/m);
+  });
+});
+
+describe('who may create projects', () => {
+  const env = { DATABASE_URL: 'postgres://localhost/x', BLOB_DIR: 'blobs' };
+  const tls = { key: '-----BEGIN PRIVATE KEY-----', cert: '-----BEGIN CERTIFICATE-----' };
+
+  it('takes the two values, in the start message and afterwards, and nothing else', () => {
+    for (const projectCreation of ['everyone', 'admins']) {
+      const start = { type: 'start', env, tls, projectCreation };
+      assert.deepEqual(parseToServer(start), { message: start });
+      assert.deepEqual(parseToServer({ type: 'project-creation', value: projectCreation, extra: 1 }), {
+        message: { type: 'project-creation', value: projectCreation },
+      });
+    }
+    for (const value of [undefined, 'Everyone', 'nobody', true]) assert.equal(parseToServer({ type: 'project-creation', value }), null, String(value));
+    for (const projectCreation of ['nobody', 1, null]) {
+      assert.equal((parseToServer({ type: 'start', env, tls, projectCreation }) as { invalid?: string }).invalid, 'start', String(projectCreation));
+    }
   });
 });

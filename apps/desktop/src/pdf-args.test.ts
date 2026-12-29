@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pdfArguments, staplerArguments } from './pdf-args.ts';
+import { namesFile, pdfArguments, staplerArguments } from './pdf-args.ts';
 
 test('pdf arguments keep existing pdf paths', () => {
   const found = pdfArguments(['electron', '--spike', 'C:\\Drawings\\A-101.pdf', 'missing.pdf', 'notes.txt'], (p) => p.endsWith('A-101.pdf'));
@@ -27,4 +27,9 @@ test('staplerArguments detects --combine and --convert with combinable files', (
 test('TIFF scans on the command line open too, in any case', () => {
   const found = pdfArguments(['electron', 'C:\\Scans\\a.tif', 'C:\\Scans\\b.TIFF', 'C:\\Scans\\c.tiff', 'C:\\Scans\\d.tif.txt'], () => true);
   assert.deepEqual(found, ['C:\\Scans\\a.tif', 'C:\\Scans\\b.TIFF', 'C:\\Scans\\c.tiff']);
+});
+
+test('a launch keeps a file that is not there, so the page can say so, but not a link', () => {
+  const argv = ['redcolumn', '--flag', 'C:\\Gone\\A-101.pdf', '/Volumes/gone/b.pdf', 'redcolumn://markup?name=c.pdf', 'https://example.com/d.pdf'];
+  assert.deepEqual(pdfArguments(argv, namesFile), ['C:\\Gone\\A-101.pdf', '/Volumes/gone/b.pdf']);
 });

@@ -30,6 +30,47 @@ test('only a postmaster.pid that is not there means that no process is named', a
   }
 });
 
+test('the server listens on this computer only unless it is told that the firewall allows more', async () => {
+  const root = makeTempDir('redcolumn-parts-');
+  const options = { localAppData: root, nodePath: process.execPath, hostDir: root, cipher: testCipher, fetch: async () => new Response() };
+  try {
+    const plain = await createHostParts(options).network();
+    assert.equal(plain.listen, false);
+    assert.equal(plain.reachable, undefined);
+    assert.equal((await createHostParts({ ...options, listenOnNetwork: async () => true }).network()).listen, true);
+    // A test's address is the only one given out, and changes nothing about listening.
+    assert.deepEqual(await createHostParts({ ...options, testAddress: 'studio-pc' }).network(), { candidates: ['studio-pc'], listen: false, reachable: true });
+  } finally {
+    removeTempDir(root);
+  }
+});
+
+test('the server is told who this app is, so that it counts only others', async () => {
+  const root = makeTempDir('redcolumn-parts-');
+  try {
+    // A server that says one person is connected only when it is asked to leave `u1` out.
+    await fs.mkdir(path.join(root, 'dist'));
+    await fs.writeFile(
+      path.join(root, 'dist', 'hosted.mjs'),
+      `process.on('message', (m) => {
+        if (m.type === 'start') process.send({ type: 'ready', port: 1 });
+        if (m.type === 'status') process.send({ type: 'status', people: m.except === 'u1' ? 1 : 0, connections: 0 });
+        if (m.type === 'stop') process.send({ type: 'stopped' }, () => process.exit(0));
+      });`,
+    );
+    const parts = createHostParts({ localAppData: root, nodePath: process.execPath, hostDir: root, cipher: testCipher, fetch: async () => new Response(), ownUserId: () => 'u1' });
+    const server = await parts.startServer(root, {}, { key: 'k', cert: 'c' });
+    try {
+      assert.equal(await server.ready, true);
+      assert.deepEqual(await server.status(), { people: 1, connections: 0 });
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    removeTempDir(root);
+  }
+});
+
 test('the server is ready only if it has the certificate it was given, and says so', async () => {
   const issued = () => {
     const key = createHostKey();

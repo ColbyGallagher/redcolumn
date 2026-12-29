@@ -1,0 +1,8 @@
+.host-entry {
+  padding: 8px;
+}
+
+/* The side panel shares its height between its children (styles.css); this one takes only what it needs. */
+.panel.side > .host-entry:not(h2):not(.panel-split) {
+  flex: none;
+}
