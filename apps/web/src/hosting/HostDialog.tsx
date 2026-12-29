@@ -182,6 +182,7 @@ export function HostDialog({ bridge, onGo, onClose }: Props) {
             onStop={() => (state.phase === 'running' || state.phase === 'backing-up' ? setConfirming(true) : void request(() => bridge.stop()))}
             // Where it is for the person to sign in (two-factor, say), to the screen that takes it.
             onConnect={() => (state.ownHost === 'needs_sign_in' && go ? go('sign-in') : void request(() => bridge.connect()))}
+            onProjectCreation={(value) => void request(() => bridge.setProjectCreation(value))}
             onClose={onClose}
           />
         )}

@@ -55,6 +55,18 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: dir ? join(dir, `${name}.png`) : test.info().outputPath(`${name}.png`) });
 }
 
+/** The window in the light theme and in a dark one, whichever this app is set to. */
+async function shotInBothThemes(page: Page, name: string): Promise<void> {
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  const put = (id: string | undefined) => page.evaluate((to) => (document.documentElement.dataset.theme = to), id);
+  const before = await theme();
+  for (const [scheme, id] of [['light', 'light'], ['dark', 'graphite']] as const) {
+    await put(id);
+    await shot(page, `${name}-${scheme}`);
+  }
+  await put(before);
+}
+
 test('this computer hosts, its app signs in by itself, and a second app joins from an invite', async () => {
   test.skip(test.info().project.name !== 'desktop', 'hosting belongs to the desktop app');
   test.skip(process.platform !== 'win32' || process.arch !== 'x64', 'hosting is offered on 64-bit Windows only');
@@ -127,6 +139,28 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
     await join.getByRole('button', { name: 'Reload to finish' }).click({ timeout: 60_000 });
     await expect(guest.page.getByRole('region', { name: 'Documents in Kestrel Road' })).toBeVisible({ timeout: 60_000 });
     await shot(guest.page, 'guest-1-joined');
+
+    // Only the host creates projects, until they say that others may.
+    const guestPanel = guest.page.locator('.panel.side');
+    if (!(await guestPanel.getByRole('button', { name: 'Refresh' }).isVisible())) await guest.page.getByRole('button', { name: /^Projects/ }).first().click();
+    await expect(guestPanel.getByRole('button', { name: 'Refresh' })).toBeVisible();
+    await expect(guestPanel.locator('.server-project-list')).toContainText('Kestrel Road');
+    await expect(guestPanel.getByRole('button', { name: 'New project' })).toHaveCount(0);
+    await shot(guest.page, 'guest-2-no-new-project');
+
+    await command(page, 'server.host');
+    dialog = hosting(page);
+    const others = dialog.getByRole('checkbox', { name: 'Let other people create projects on this server' });
+    await expect(others).not.toBeChecked();
+    await others.click();
+    await expect(others).toBeChecked();
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await shotInBothThemes(page, 'host-6-others-may');
+    await page.keyboard.press('Escape');
+
+    await guestPanel.getByRole('button', { name: 'Refresh' }).click();
+    await expect(guestPanel.getByRole('button', { name: 'New project' })).toBeVisible();
+    await shot(guest.page, 'guest-3-new-project');
     await guest.close();
 
     // A later run of the host's app: once hosting is started, the app is signed in without asking.
@@ -139,6 +173,12 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
     await expect(dialog.getByRole('status').first()).toHaveText('Hosting. Nobody else is connected yet.', { timeout: 120_000 });
     await expect(dialog.getByText('Signing this app in to it…')).toHaveCount(0, { timeout: 60_000 });
     await expect(dialog).not.toContainText('This app is not signed in to it.');
+    // The choice is kept, and can be taken back.
+    const kept = dialog.getByRole('checkbox', { name: 'Let other people create projects on this server' });
+    await expect(kept).toBeChecked();
+    await kept.click();
+    await expect(kept).not.toBeChecked();
+    await shotInBothThemes(page, 'host-7-only-the-host');
     await shot(page, 'host-4-started-again');
     // The page opened before the server was up, on its saved copy, and catches up by itself.
     await page.keyboard.press('Escape');

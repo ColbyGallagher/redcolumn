@@ -8,6 +8,7 @@ Choose {{File > Host on This Computer…}}. You can also open it from the Projec
 
 - Hosting works on this computer only. Letting others on your network connect comes in a later update, so there is no invite link to give them yet.
 - This app signs in to your own host by itself once it is set up.
+- Only you and other server admins can create projects on your host, unless you turn on **Let other people create projects on this server** in the hosting window. Other people work in the projects they are invited to. A change applies at once; their apps show or hide **New project** the next time they read the project list, for example when they choose **Refresh** in the Projects panel or restart the app.
 - **Backups are not set up.** If this computer is lost or its disk fails, what is hosted on it is lost.
 - The computer has to be on, and redcolumn has to be running. Quitting redcolumn stops hosting.
 
