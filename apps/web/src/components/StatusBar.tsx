@@ -5,6 +5,8 @@ import type { PagePoint, TileViewer } from '../viewer/TileViewer';
 import { settings, useSettings } from '../settings/settings';
 import { useOnline } from '../offline/network';
 import { desktop } from '../desktop/host';
+import { hostBridge } from '../hosting/bridge';
+import { HostStatusItem } from '../hosting/HostStatusItem';
 import { assistantIsOn, subscribeAssistant } from '../desktop/assistantFlag';
 import { ContextMenu, type ContextMenuState } from './ContextMenu';
 import { toolLabel, type ArcMode, type Tool } from '../markup/MarkupTools';
@@ -85,6 +87,7 @@ function Toggle({
 export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapContent, onSnapContent, disabled, sync, onSync, onOpenSettings, tool, onSelectTool, arc, placingCallout }: Props) {
   const prefs = useSettings();
   const online = useOnline();
+  const hosting = hostBridge();
   const assistantOn = useSyncExternalStore(subscribeAssistant, assistantIsOn, () => false);
   const [cursor, setCursor] = useState<{ pageIndex: number; point: PagePoint } | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -188,6 +191,7 @@ export function StatusBar({ viewer, rotation: turns, scaleFor, geoRegions, snapC
           </span>
         )}
       </div>
+      {hosting && <HostStatusItem bridge={hosting} />}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );

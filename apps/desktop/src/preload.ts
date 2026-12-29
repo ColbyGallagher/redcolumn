@@ -170,6 +170,7 @@ contextBridge.exposeInMainWorld('redcolumn', {
             ipcRenderer.on('host:request', listener);
             return () => unsubscribe('host:request', listener as (...args: unknown[]) => void);
           },
+          setProjectCreation: (value: unknown) => call('host:set-project-creation', value),
         },
       }
     : {}),

@@ -20,6 +20,14 @@ export interface SpanStyle {
   size?: number;
   /** As `MarkupStyle.fontFamily`. */
   font?: string;
+  /** Baseline shift in points: positive rises (superscript), negative lowers (subscript). */
+  rise?: number;
+  /** Extra spacing between characters in points (PDF `Tc`, CSS `letter-spacing`). */
+  charSpacing?: number;
+  /** Extra spacing on space characters in points (PDF `Tw`, CSS `word-spacing`). */
+  wordSpacing?: number;
+  /** Horizontal scaling in percent (PDF `Tz`, default 100; e.g. 80 = condensed). */
+  scaleX?: number;
 }
 
 /** `[start, end)` of the text drawn in `style`. */
@@ -53,6 +61,14 @@ export interface TextRun {
   /** Set only where it differs from the markup's own. */
   size?: number;
   font?: string;
+  /** Non-zero baseline shift in points (positive up, negative down). */
+  rise?: number;
+  /** Non-zero extra spacing between characters in points. */
+  charSpacing?: number;
+  /** Non-zero extra spacing on space characters in points. */
+  wordSpacing?: number;
+  /** Horizontal scaling in percent, set only when not 100. */
+  scaleX?: number;
 }
 
 /** Width of a string in the font of the given weight and slant; at the markup's size and in its font unless others are given. */
@@ -76,10 +92,14 @@ function cleanStyle(s: SpanStyle): SpanStyle {
   if (typeof s.size === 'number' && s.size > 0 && s.size <= 1000) out.size = s.size;
   const font = typeof s.font === 'string' ? cleanFontName(s.font) : undefined;
   if (font) out.font = font;
+  if (typeof s.rise === 'number' && Number.isFinite(s.rise) && Math.abs(s.rise) > 1e-4 && Math.abs(s.rise) <= 1000) out.rise = s.rise;
+  if (typeof s.charSpacing === 'number' && Number.isFinite(s.charSpacing) && Math.abs(s.charSpacing) > 1e-4 && Math.abs(s.charSpacing) <= 1000) out.charSpacing = s.charSpacing;
+  if (typeof s.wordSpacing === 'number' && Number.isFinite(s.wordSpacing) && Math.abs(s.wordSpacing) > 1e-4 && Math.abs(s.wordSpacing) <= 1000) out.wordSpacing = s.wordSpacing;
+  if (typeof s.scaleX === 'number' && Number.isFinite(s.scaleX) && s.scaleX >= 10 && s.scaleX <= 500 && Math.abs(s.scaleX - 100) >= 0.5) out.scaleX = s.scaleX;
   return out;
 }
 
-const VALUES = ['color', 'size', 'font'] as const;
+const VALUES = ['color', 'size', 'font', 'rise', 'charSpacing', 'wordSpacing', 'scaleX'] as const;
 const sameStyle = (a: SpanStyle, b: SpanStyle) => FLAGS.every((f) => a[f] === b[f]) && VALUES.every((v) => a[v] === b[v]);
 const isEmptyStyle = (s: SpanStyle) => FLAGS.every((f) => s[f] === undefined) && VALUES.every((v) => s[v] === undefined);
 
@@ -141,6 +161,10 @@ export function styleRuns(text: string, spans: readonly TextSpan[], base: BaseTe
     color: s?.color ?? base.color,
     ...(s?.size !== undefined && s.size !== base.size ? { size: s.size } : {}),
     ...(s?.font !== undefined && s.font !== base.font ? { font: s.font } : {}),
+    ...(s?.rise !== undefined && Math.abs(s.rise) > 1e-4 ? { rise: s.rise } : {}),
+    ...(s?.charSpacing !== undefined && Math.abs(s.charSpacing) > 1e-4 ? { charSpacing: s.charSpacing } : {}),
+    ...(s?.wordSpacing !== undefined && Math.abs(s.wordSpacing) > 1e-4 ? { wordSpacing: s.wordSpacing } : {}),
+    ...(s?.scaleX !== undefined && Math.abs(s.scaleX - 100) >= 0.5 ? { scaleX: s.scaleX } : {}),
   });
   while (i < text.length) {
     const r = resolve(per[i]);
@@ -253,6 +277,17 @@ export interface RunLine {
   indent: number;
   last: boolean;
   width: number;
+  /** 0-based paragraph index in `text.split('\n')`. */
+  paraIndex?: number;
+}
+
+/** Adjusts a run's raw measured width for character spacing (`Tc`), word spacing (`Tw`) and horizontal scaling (`Tz`). */
+export function adjustedRunWidth(rawWidth: number, text: string, run: Pick<SpanStyle, 'charSpacing' | 'wordSpacing' | 'scaleX'>): number {
+  let w = rawWidth;
+  if (run.charSpacing) w += run.charSpacing * text.length;
+  if (run.wordSpacing) w += run.wordSpacing * (text.match(/ /g) ?? []).length;
+  if (run.scaleX) w *= run.scaleX / 100;
+  return w;
 }
 
 /**
@@ -260,32 +295,45 @@ export interface RunLine {
  * word measured in the font of the characters it is made of. Lines are ranges of the text, so a
  * caller can cut them into the runs they are drawn in.
  */
-export function layoutRuns(text: string, spans: readonly TextSpan[], base: BaseTextStyle, maxWidth: number, measure: StyledMeasure): RunLine[] {
+export function layoutRuns(
+  text: string,
+  spans: readonly TextSpan[],
+  base: BaseTextStyle,
+  maxWidth: number,
+  measure: StyledMeasure,
+  paraIndents?: readonly ({ indent?: number; firstIndent?: number } | null | undefined)[],
+): RunLine[] {
   const runs = styleRuns(text, spans, base);
   const fallback = { bold: !!base.bold, italic: !!base.italic };
-  /** Width of `[a, b)`, each piece in its own font. */
+  /** Width of `[a, b)`, each piece in its own font and spacing/scale. */
   const rangeWidth = (a: number, b: number): number => {
     if (b <= a) return 0;
     let w = 0;
-    for (const r of runsWithin(runs, a, b)) w += measure(r.text, r.bold, r.italic, r.size, r.font);
+    for (const r of runsWithin(runs, a, b)) w += adjustedRunWidth(measure(r.text, r.bold, r.italic, r.size, r.font), r.text, r);
     return w;
   };
   const out: RunLine[] = [];
   let offset = 0;
-  for (const para of text.split('\n')) {
+  const paras = text.split('\n');
+  for (let pi = 0; pi < paras.length; pi++) {
+    const para = paras[pi]!;
     const start = offset;
     offset += para.length + 1;
     const item = parseListItem(para);
     const prefixLen = item ? item.prefixLen : 0;
+    const pIndent = paraIndents?.[pi]?.indent ?? 0;
+    const firstExtra = paraIndents?.[pi]?.firstIndent ?? 0;
+    const avail = Math.max(1, maxWidth - pIndent);
     // Measured with a trailing glyph, since widths of trailing spaces may not count.
     const pipe = measure('|', fallback.bold, fallback.italic);
-    const hang = item ? Math.min(rangeWidthWithGlyph(runs, start, start + prefixLen, measure, fallback) - pipe, maxWidth / 2) : 0;
-    const lines = wrapRange(para.slice(prefixLen), start + prefixLen, maxWidth - hang, rangeWidth);
+    const hang = item ? Math.min(rangeWidthWithGlyph(runs, start, start + prefixLen, measure, fallback) - pipe, avail / 2) : 0;
+    const lines = wrapRange(para.slice(prefixLen), start + prefixLen, Math.max(1, avail - hang - Math.max(0, firstExtra)), rangeWidth);
+    const tag = paraIndents ? { paraIndex: pi } : {};
     lines.forEach((ln, i) => {
       const last = i === lines.length - 1;
       const first = i === 0;
       const a = first ? start : ln.start;
-      out.push({ text: text.slice(a, ln.end), start: a, end: ln.end, indent: first ? 0 : hang, last, width: rangeWidth(a, ln.end) });
+      out.push({ text: text.slice(a, ln.end), start: a, end: ln.end, indent: pIndent + (first ? firstExtra : hang), last, width: rangeWidth(a, ln.end), ...tag });
     });
   }
   return out;

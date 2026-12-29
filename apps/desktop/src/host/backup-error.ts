@@ -28,8 +28,11 @@ export class BackupError extends Error {
   readonly code: BackupErrorCode;
   /** Whether it is the backup folder, or the folder being restored to. */
   readonly at: 'backup' | 'destination';
-  constructor(code: BackupErrorCode, at: 'backup' | 'destination' = 'backup') {
+  /** `source_invalid` for two files that are one to Windows: their places in the backup, as the manifest has them. */
+  readonly entries?: string[];
+  constructor(code: BackupErrorCode, at: 'backup' | 'destination' = 'backup', entries?: string[]) {
     super(code);
+    if (entries) this.entries = entries;
     this.name = 'BackupError';
     this.code = code;
     this.at = at;

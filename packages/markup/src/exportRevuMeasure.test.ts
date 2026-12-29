@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString, PDFHexString } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRef, PDFString, PDFHexString, degrees } from 'pdf-lib';
 import type { Scale } from '@nb/measure';
 import { exportWithAnnotations } from './export.ts';
 import { DEFAULT_STYLES, type Markup, type MarkupType, type Point } from './model.ts';
@@ -159,9 +159,9 @@ test('with mm, cm² and cm³ chosen in Preferences, a metre-scale page is saved 
       near(n(m, 'TargetUnitConversion'), 25.4 / 72);
       assert.equal(text(m.lookup(PDFName.of('R'))), '1 mm = 100 mm');
       // 1 mm² is 0.01 cm² (a tenth of a cm, squared), 1 mm³ is 0.001 cm³ (a tenth, cubed).
-      assert.equal(text(first(m, 'A').lookup(PDFName.of('U'))), 'cm²');
+      assert.equal(text(first(m, 'A').lookup(PDFName.of('U'))), 'sq cm');
       near(n(first(m, 'A'), 'C'), 0.01);
-      assert.equal(text(first(m, 'V').lookup(PDFName.of('U'))), 'cm³');
+      assert.equal(text(first(m, 'V').lookup(PDFName.of('U'))), 'cu cm');
       near(n(first(m, 'V'), 'C'), 0.001);
     }
     // The 2.4 m depth is 2400 mm, as /X's unit.
@@ -207,6 +207,8 @@ test("/R is made from the scale unless its label is already paper = real in the 
   const rOf = async (s: Scale) => text((await savedWith(s)).vp.lookup(PDFName.of('R')));
   // A label reworded from metres: /X is in mm, so it must not say "1 m = 100 m".
   assert.equal(await rOf({ metersPerPoint: mm100, unit: 'mm', feetInches: false, precision: 0, label: '1 m = 100 m' }), '1 mm = 100 mm');
+  // Conversely, a 1:200 scale in metres writes /R in metres to match /X and /TargetUnitConversion.
+  assert.equal(await rOf({ metersPerPoint: POINT_M * 200, unit: 'm', feetInches: false, precision: 2, label: '1:200' }), '1 m = 200 m');
   // A calibrated scale has no equation of its own.
   assert.equal(await rOf({ metersPerPoint: mm100, unit: 'mm', feetInches: false, precision: 0, label: 'Calibrated' }), '1 mm = 100 mm');
   // 1 inch = 10 ft: 0.3048 m × 10 over 72 points.
@@ -215,4 +217,55 @@ test("/R is made from the scale unless its label is already paper = real in the 
   assert.equal(await rOf({ metersPerPoint: 0.3048 / 18, unit: 'ft', feetInches: true, precision: 16, label: '1/4" = 1\'-0"' }), '1/4" = 1\'-0"');
   // The same label on a scale of 9 points to the foot (an eighth of an inch) is not kept.
   assert.equal(await rOf({ metersPerPoint: 0.3048 / 9, unit: 'ft', feetInches: true, precision: 16, label: '1/4" = 1\'-0"' }), '1/8 in = 1 ft');
+});
+
+test('page-scale /VP, /Viewport and /Measure are indirect objects with /NM, Revu NumberFormat keys, and rotated BBox', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([595.28, 841.89]);
+  const turned = doc.addPage([595.28, 841.89]);
+  turned.setRotation(degrees(90));
+  const shifted = doc.addPage([2383.92, 1683.96]);
+  shifted.setMediaBox(-1191.96, -841.98, 2383.92, 1683.96);
+  shifted.setCropBox(-1191.96, -841.98, 2383.92, 1683.96);
+  const bytes = await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, [], {
+    pageScales: { 0: scale, 1: scale, 2: scale },
+  });
+  await assertValidPdf(bytes);
+  const out = await PDFDocument.load(bytes);
+
+  for (const [idx, expectedBox] of [[0, [0, 0, 595.28, 841.89]], [1, [0, 0, 841.89, 595.28]], [2, [0, 0, 2383.92, 1683.96]]] as const) {
+    const page = out.getPage(idx);
+    const vpRaw = page.node.get(PDFName.of('VP'));
+    assert.ok(vpRaw instanceof PDFRef, 'page /VP should be an indirect reference');
+    const vpArr = out.context.lookup(vpRaw, PDFArray);
+    const entryRaw = vpArr.get(0);
+    assert.ok(entryRaw instanceof PDFRef, 'viewport entry should be an indirect reference');
+    const vpDict = out.context.lookup(entryRaw, PDFDict);
+    const nm = vpDict.lookup(PDFName.of('NM'), PDFString).decodeText();
+    assert.match(nm, /^[A-Z]{16}$/);
+    const bbox = vpDict.lookup(PDFName.of('BBox'), PDFArray).asArray().map((v) => (v as PDFNumber).asNumber());
+    expectedBox.forEach((v, k) => assert.ok(Math.abs(bbox[k]! - v) < 1e-3, `bbox[${k}] ${bbox[k]} !== ${v}`));
+    const mRaw = vpDict.get(PDFName.of('Measure'));
+    assert.ok(mRaw instanceof PDFRef, 'viewport /Measure should be an indirect reference');
+    const m = out.context.lookup(mRaw, PDFDict);
+    for (const key of ['X', 'D', 'A', 'V', 'T']) {
+      assert.equal(text(first(m, key).lookup(PDFName.of('SS'))), '');
+    }
+    for (const key of ['A', 'V', 'T']) {
+      assert.equal(first(m, key).get(PDFName.of('FD'))?.toString(), 'true');
+    }
+    assert.equal(text(first(m, 'T').lookup(PDFName.of('PS'))), '');
+    assert.equal(first(m, 'T').lookup(PDFName.of('U'), PDFString).decodeText(), '°');
+  }
+
+  // Both unrotated and rotated pages still re-import as page scales in Redcolumn.
+  const { readPdfExtras } = await import('./pdfExtras.ts');
+  const { importViewports } = await import('./bluebeam.ts');
+  const extras = await readPdfExtras(bytes);
+  assert.ok(extras);
+  for (const idx of [0, 1, 2]) {
+    const back = importViewports(idx, extras.pages[idx]!);
+    assert.ok(back.scale, `page ${idx} scale should re-import`);
+    assert.equal(back.viewports.length, 0);
+  }
 });

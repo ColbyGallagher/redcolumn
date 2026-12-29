@@ -112,6 +112,7 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
   bridge.onRequest(() => {
     for (const contents of options.windows()) if (!contents.isDestroyed()) contents.send('host:request');
   });
+  handle('host:set-project-creation', (input) => bridge.setProjectCreation(input));
   bridge.onChange((view) => {
     for (const contents of options.windows()) if (!contents.isDestroyed()) contents.send('host:changed', view);
   });
