@@ -30,7 +30,8 @@ function install({ state: first, check }: Required<FakeOptions>) {
     emit(next);
     return next;
   };
-  let settings: Record<string, unknown> = { keepAwake: true };
+  let settings: Record<string, unknown> = first.settings as never ?? { keepAwake: true, startAtSignIn: false };
+  let asked: unknown = first.asked ?? null;
   Object.assign(window, {
     __hostFake: {
       calls,
@@ -61,6 +62,16 @@ function install({ state: first, check }: Required<FakeOptions>) {
         calls.push(['setKeepAwake', on]);
         return (settings = { ...settings, keepAwake: on });
       },
+      setStartAtSignIn: async (on: boolean) => {
+        calls.push(['setStartAtSignIn', on]);
+        return (settings = { ...settings, startAtSignIn: on });
+      },
+      takeRequest: async () => {
+        const was = asked;
+        asked = null;
+        return was;
+      },
+      onRequest: () => () => {},
       // `refuseChoice` in the state is the refusal to answer with. As the real one: `not_applied` saves
       // the choice and says what the server still does, any other refusal changes nothing.
       setProjectCreation: async (value: unknown) => {

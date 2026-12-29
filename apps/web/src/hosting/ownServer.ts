@@ -1,7 +1,7 @@
 // Going to this computer's own server from the hosting window: choosing it, loading the page again
 // where it may not connect to it yet (as after joining), and saying where to go afterwards.
 import { notifyDesktopServerChanged } from '../connect/desktopServer.ts';
-import type { DesktopJoinBridge, DesktopServersBridge } from '../desktop/host.ts';
+import type { DesktopHostBridge, DesktopJoinBridge, DesktopServersBridge } from '../desktop/host.ts';
 
 export type HostNext = 'create-project' | 'invite' | 'sign-in';
 
@@ -41,6 +41,26 @@ export async function openOwnServer(app: OwnServerApp, server: string, next: Hos
   }
   await app.servers.reload();
   return 'reloading';
+}
+
+export interface TrayInvite {
+  bridge: Pick<DesktopHostBridge, 'state' | 'takeRequest'>;
+  app: OwnServerApp | null;
+  storage: Held;
+  /** Signed in or about to be: go on to the invitation. */
+  show: (server: string) => void;
+  /** Where it cannot be gone to from here: the hosting window says why. */
+  explain: () => void;
+}
+
+/** **Invite people…** in the notification area: the same way as from the hosting window. */
+export async function answerTrayInvite({ bridge, app, storage, show, explain }: TrayInvite): Promise<void> {
+  if ((await bridge.takeRequest()) !== 'invite') return;
+  const { server } = await bridge.state();
+  if (!server || !app) return explain();
+  const outcome = await openOwnServer(app, server, 'invite', storage);
+  if (outcome === 'ready') show(server);
+  else if (outcome !== 'reloading') explain();
 }
 
 export interface OwnWorkspace {

@@ -125,7 +125,23 @@ test('keeping the computer awake is on, and can be turned off', async ({ app }) 
   await expect(dialog(app)).toContainText('Closing a laptop’s lid may still put it to sleep.');
   await box.uncheck();
   await expect(box).not.toBeChecked();
-  expect(await hostCalls(app)).toEqual([['setKeepAwake', false]]);
+  const atSignIn = dialog(app).getByLabel('Start hosting when I sign in to Windows');
+  await expect(atSignIn).not.toBeChecked();
+  await atSignIn.check();
+  await expect(atSignIn).toBeChecked();
+  expect(await hostCalls(app)).toEqual([['setKeepAwake', false], ['setStartAtSignIn', true]]);
+});
+
+test('a run from source says that starting at sign-in needs the installed app', async ({ app }) => {
+  await installFakeHost(app, { state: { phase: 'stopped', settings: { keepAwake: true, startAtSignIn: null } } });
+  await app.cmd('server.host');
+  await expect(dialog(app)).toContainText('offered in the installed app only.');
+  await expect(dialog(app).getByLabel('Start hosting when I sign in to Windows')).toHaveCount(0);
+});
+
+test('Invite people from the notification area opens the hosting window where the app cannot go there', async ({ app }) => {
+  await installFakeHost(app, { state: { phase: 'running', people: 0, connections: 0, asked: 'invite' } });
+  await expect(heading(app, 'Hosting on this computer')).toBeVisible();
 });
 
 test('the Projects panel offers hosting when no server is chosen', async ({ app }) => {
