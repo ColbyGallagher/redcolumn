@@ -8,6 +8,12 @@ export interface StaplerLaunchArgs {
   files: string[];
 }
 
+/**
+ * For a launch: every argument that names a file, there or not, so that the page can say which one
+ * could not be read. A link (`name:`, two letters or more, unlike a drive) is not a file.
+ */
+export const namesFile = (arg: string) => !/^[a-z][a-z0-9+.-]+:/i.test(arg);
+
 /** PDF (and TIFF scan, DWG/DXF drawing and IFC model) paths on a command line. Flags and missing paths are ignored. */
 export function pdfArguments(argv: readonly string[], exists: (filePath: string) => boolean = fs.existsSync): string[] {
   const out: string[] = [];

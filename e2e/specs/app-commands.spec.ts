@@ -33,7 +33,7 @@ test.describe('with plan.pdf open', () => {
 
   test('file.shortcuts lists each command with its keys', async ({ app }) => {
     await app.cmd('file.shortcuts');
-    const dialog = modal(app, 'Keyboard Shortcuts');
+    const dialog = app.page.getByRole('dialog', { name: 'Keyboard shortcuts' });
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Search shortcuts').fill('Save As');
     await expect(dialog).toContainText(/Ctrl\+Shift\+S|⇧⌘S/);

@@ -7,6 +7,7 @@ import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
 import { formatLaneJoinNotice, listLaneNotices, type LaneJoinNotice } from './accessPreview';
+import { AssignProjectAdminDialog } from './AssignProjectAdminDialog';
 import type { RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
 import { NotificationsPopover } from './NotificationsPopover';
@@ -15,7 +16,16 @@ import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
 import { ProjectRegisterPanel } from './ProjectRegisterPanel';
 import { ScopeRevisionsPanel } from './ScopeRevisionsPanel';
-import { describeListError, sessionStateLabel, viewTitle } from './serverText';
+import {
+  askForProjectAdmin,
+  canAssignProjectAdmin,
+  describeListError,
+  needsSideNotice,
+  projectHasNoAdmin,
+  projectNeedsSide,
+  sessionStateLabel,
+  viewTitle,
+} from './serverText';
 import { OVERVIEW, projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
@@ -45,6 +55,7 @@ export interface ProjectHomeProps {
 export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onMakeDerivedRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
   const { list, listing, listError, offline, refreshes, uploaded } = useServerWorkspace(workspace);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [assigningAdmin, setAssigningAdmin] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [section, setSection] = useState<'documents' | 'register' | 'process'>('documents');
   const [laneNotices, setLaneNotices] = useState<LaneJoinNotice[]>([]);
@@ -65,14 +76,14 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
       return;
     }
     try {
-      const notices = await listLaneNotices(activeProjectId);
+      const notices = await listLaneNotices(activeProjectId, workspace.authenticatedFetch());
       if (!isCancelled?.()) {
         setLaneNotices(notices);
       }
     } catch {
       // Non-blocking: ignore transient errors fetching optional lane join notices.
     }
-  }, [activeProjectId, offline]);
+  }, [activeProjectId, offline, workspace]);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,7 +131,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
               {msg('Members')}
             </button>
           )}
-          <NotificationsPopover offline={!!offline} refreshKey={notifRefreshKey} />
+          <NotificationsPopover getFetch={() => workspace.authenticatedFetch()} offline={!!offline} refreshKey={notifRefreshKey} />
           <button type="button" className="btn" onClick={refresh}>
             {msg('Refresh')}
           </button>
@@ -149,6 +160,36 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
         )
       ) : (
         <>
+          {projectHasNoAdmin(project) && list && (
+            <div className="project-home-notice" role="status">
+              {canAssignProjectAdmin(project) ? (
+                <>
+                  <span>{msg('This project has no admin.')}</span>
+                  <button
+                    type="button"
+                    className="btn small"
+                    aria-haspopup="dialog"
+                    disabled={!!offline}
+                    onClick={() => setAssigningAdmin(true)}
+                  >
+                    {msg('Assign admin')}
+                  </button>
+                </>
+              ) : (
+                <span>{askForProjectAdmin(list)}</span>
+              )}
+            </div>
+          )}
+          {projectNeedsSide(project) && (
+            <div className="project-home-notice" role="status">
+              <span>{needsSideNotice(project)}</span>
+              {project.role === 'project_admin' && section !== 'process' && (
+                <button type="button" className="btn small" onClick={() => setSection('process')}>
+                  {msg('Open Process')}
+                </button>
+              )}
+            </div>
+          )}
           {visibleLaneNotices.length > 0 && (
             <ul className="lane-notices" aria-label={msg('Side membership notices')}>
               {visibleLaneNotices.map((notice) => (
@@ -204,7 +245,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
           {section === 'process' ? (
             <section className="server-view-section">
               <h2>{msg('Review process')}</h2>
-              <ProcessSettingsPanel key={project.id} projectId={project.id} />
+              <ProcessSettingsPanel key={project.id} projectId={project.id} getFetch={() => workspace.authenticatedFetch()} />
             </section>
           ) : section === 'register' ? (
             <section className="server-view-section">
@@ -266,6 +307,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
           <Dialog title={msg('Members')} className="wide server-members-dialog" onClose={() => setMembersOpen(false)}>
             <ProjectMembersPanel
               client={workspace.client}
+              getFetch={() => workspace.authenticatedFetch()}
               project={project}
               currentUserId={user.id}
               // Invitation links name where a hosted server is now.
@@ -284,6 +326,19 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
           </Dialog>,
           document.body,
         )}
+      {assigningAdmin && project && (
+        <AssignProjectAdminDialog
+          key={project.id}
+          client={workspace.client}
+          project={project}
+          onAssigned={() => {
+            setAssigningAdmin(false);
+            refresh();
+          }}
+          onClose={() => setAssigningAdmin(false)}
+          onRefused={() => void workspace.refresh()}
+        />
+      )}
     </>
   );
 }
