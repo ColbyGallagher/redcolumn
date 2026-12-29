@@ -12,6 +12,7 @@ import { POSTGRES_PACKAGE } from './component';
 import { electronDownloadFetch, type NetRequestLike } from './download';
 import { HostController } from './controller';
 import { hostOffer } from './offer';
+import { ownHost, type OwnServers } from './ownSignIn';
 import { createHostParts } from './parts';
 import { checkDataFolder } from './windows';
 import { hostPaths } from './config';
@@ -19,6 +20,8 @@ import { hostPaths } from './config';
 export interface HostIpcOptions {
   /** A smoke run hosts nothing. */
   smoke: boolean;
+  /** The servers this app knows, among which it adds its own. */
+  servers: OwnServers;
   /** The app's own windows: the only pages that are answered or told of changes. */
   windows: () => Iterable<WebContents>;
 }
@@ -43,7 +46,9 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
   const { localAppData, pgBinDir } = folders;
   const paths = hostPaths(localAppData);
   const log = (event: string, code?: string) => console.log(`host: ${event}${code ? ` ${code}` : ''}`);
+  const own = ownHost(options.servers);
   const parts = createHostParts({
+    ownUserId: own.userId,
     localAppData,
     nodePath: folders.nodePath,
     hostDir: folders.hostDir,
@@ -72,6 +77,8 @@ export function registerHostIpc(options: HostIpcOptions): HostBridge | null {
       if (await shell.openPath(paths.logs)) throw new Error('not opened');
     },
     checkPaths: () => parts.checkFolders(),
+    connectOwnHost: own.connect,
+    signedIn: () => own.userId() !== null,
     computerName: os.hostname(),
     downloadBytes: POSTGRES_PACKAGE.size,
     log,

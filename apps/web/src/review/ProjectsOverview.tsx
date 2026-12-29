@@ -5,6 +5,7 @@ import '../connect/connect.css';
 import { AssignProjectAdminDialog } from './AssignProjectAdminDialog';
 import { CreateProjectForm } from './CreateProjectForm';
 import { NotificationsPopover } from './NotificationsPopover';
+import { onNewProjectRequested, requestMembers, takeNewProject } from './newProjectRequest';
 import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
 import { projectRoleLabel } from './ProjectMembersPanel';
 import {
@@ -74,11 +75,24 @@ function ProjectFacts({ summary }: { summary: ProjectSummary | null | undefined 
 export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverviewProps) {
   const { list, listing, listError, offline, refreshes } = useServerWorkspace(workspace);
   const [creating, setCreating] = useState(false);
+  /** The form was asked for by "Invite people": an invitation belongs to a project. */
+  const [thenInvite, setThenInvite] = useState(false);
+  useEffect(() => {
+    const look = () => {
+      const request = takeNewProject();
+      if (!request) return;
+      setCreating(true);
+      setThenInvite(request.thenInvite);
+    };
+    look();
+    return onNewProjectRequested(look);
+  }, []);
   const [assigningProject, setAssigningProject] = useState<ServerProjectSummary | null>(null);
   /** The form was open when the list came to say no: whom to ask is said in its place. */
   const [refused, setRefused] = useState(false);
   if (creating && list && !mayCreateProjects(list)) {
     setCreating(false);
+    setThenInvite(false);
     setRefused(true);
   }
   const cards = useRef<HTMLUListElement>(null);
@@ -172,13 +186,19 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
       )}
       {creating && (
         <div className="server-view-create">
+          {thenInvite && <p className="connect-muted">{msg('Invitations are made for a project. Create one, then invite people to it.')}</p>}
           <CreateProjectForm
             client={workspace.client}
             onCreated={(created) => {
               setCreating(false);
+              if (thenInvite) requestMembers(created.project.id);
+              setThenInvite(false);
               workspace.showNewProject(userId, created.project.id);
             }}
-            onCancel={() => setCreating(false)}
+            onCancel={() => {
+              setCreating(false);
+              setThenInvite(false);
+            }}
             onRefused={() => void workspace.refresh()}
           />
         </div>

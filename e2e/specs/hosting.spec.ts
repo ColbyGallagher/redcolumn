@@ -137,6 +137,23 @@ test('Preferences › Servers offers hosting, above Preferences', async ({ app }
   await expect(app.page.locator('.prefs-dialog')).toBeVisible();
 });
 
+const OWN_SERVER = `host:${'h'.repeat(43)}`;
+
+test('the last screen of setup offers invitations only where another computer could use one', async ({ app }) => {
+  test.skip(app.kind === 'web', 'going to the server is in the desktop app only');
+  await installFakeHost(app);
+  await app.cmd('server.host');
+  await toDetails(app);
+  await fillDetails(app);
+  await dialog(app).getByRole('button', { name: 'Set up hosting' }).click();
+  await finishSetUp(app, { phase: 'running', people: 0, connections: 0, ownHost: 'connected', server: OWN_SERVER, reachable: false });
+  await expect(dialog(app).getByRole('status')).toContainText('this app is signed in to it');
+  await expect(dialog(app).getByRole('button', { name: 'Create a project' })).toBeVisible();
+  await expect(dialog(app).getByRole('button', { name: 'Invite people' })).toHaveCount(0);
+  await emitHost(app, { phase: 'running', people: 0, connections: 0, ownHost: 'connected', server: OWN_SERVER, reachable: true });
+  await expect(dialog(app).getByRole('button', { name: 'Invite people' })).toBeVisible();
+});
+
 test.describe('once set up', () => {
   const status = (app: App) => dialog(app).getByRole('status');
 
@@ -144,15 +161,15 @@ test.describe('once set up', () => {
     await installFakeHost(app, { state: { phase: 'running', people: 0, connections: 0 } });
     await app.cmd('server.host');
     await expect(heading(app, 'Hosting on this computer')).toBeFocused();
-    await expect(status(app)).toHaveText('Hosting. Nobody is connected yet.');
+    await expect(status(app)).toHaveText('Hosting. Nobody else is connected yet.');
     await expect(dialog(app)).toContainText('Backups are not set up.');
     await expect(dialog(app)).toContainText('this computer only');
     await emitHost(app, { phase: 'running', people: 3, connections: 4 });
-    await expect(status(app)).toHaveText('Hosting. 3 people connected.');
+    await expect(status(app)).toHaveText('Hosting. 3 other people are connected.');
 
     await dialog(app).getByRole('button', { name: 'Stop hosting' }).click();
     await expect(dialog(app).getByRole('button', { name: 'Keep hosting' })).toBeFocused();
-    await expect(dialog(app)).toContainText('3 people are connected. Stop hosting?');
+    await expect(dialog(app)).toContainText('3 other people are connected. Stop hosting?');
     await expect(dialog(app)).toContainText('sync when you start again');
     await dialog(app).getByRole('button', { name: 'Keep hosting' }).click();
     // The button has gone: focus stays in the window, so the keyboard still reaches it.
@@ -164,7 +181,7 @@ test.describe('once set up', () => {
     await expect(status(app)).toContainText('Not hosting. Others can keep working on documents they have opened');
     await expect(heading(app, 'Hosting on this computer')).toBeFocused();
     await dialog(app).getByRole('button', { name: 'Start hosting' }).click();
-    await expect(status(app)).toHaveText('Hosting. Nobody is connected yet.');
+    await expect(status(app)).toHaveText('Hosting. Nobody else is connected yet.');
     expect((await hostCalls(app)).map((c) => c[0])).toEqual(['stop', 'start']);
     await app.page.keyboard.press('Escape');
     await expect(dialog(app)).toHaveCount(0);
@@ -178,6 +195,16 @@ test.describe('once set up', () => {
     await expect(dialog(app)).not.toContainText('This app is not signed in to it.');
     expect((await hostCalls(app)).map((c) => c[0])).toEqual(['connect']);
     await expect(heading(app, 'Hosting on this computer')).toBeFocused();
+  });
+
+  test('a server removed from Preferences is added again, not a dead end', async ({ app }) => {
+    // The stand-in names a server this app's list does not have.
+    await installFakeHost(app, { state: { phase: 'running', people: 0, connections: 0, ownHost: 'needs_sign_in', server: OWN_SERVER } });
+    await app.cmd('server.host');
+    await dialog(app).getByRole('button', { name: 'Sign this app in' }).click();
+    await expect(dialog(app)).not.toContainText('This app is not signed in to it.');
+    await expect(dialog(app).getByRole('alert')).toHaveCount(0);
+    expect((await hostCalls(app)).map((c) => c[0])).toEqual(['connect']);
   });
 
   test('a start after a crash, and a failure, are said plainly', async ({ app }) => {

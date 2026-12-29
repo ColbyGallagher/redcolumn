@@ -1,0 +1,163 @@
+// Host on This Computer, end to end (Windows desktop only): one app sets hosting up with the real
+// server and PostgreSQL programs, signs in to it, makes a project and an invite, and a second app
+// with a profile of its own joins. Skipped unless RC_PG_BIN names a folder of PostgreSQL 17
+// programs. The server listens on this computer only, so the address it gives out is `studio-pc`
+// (RECOLUMN_HOST_ADDRESS, which a packaged app ignores), and the second app is told that is 127.0.0.1.
+import { execFile } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { _electron as electron, expect, test, type Page } from '@playwright/test';
+import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
+
+const ROOT = resolve(import.meta.dirname, '../..');
+const PG_BIN = process.env.RC_PG_BIN;
+const HOST = 'studio-pc';
+const PASSWORD = 'correct horse battery staple';
+const run = promisify(execFile);
+
+/** The app on this profile folder, told where `studio-pc` is. */
+async function launch(profile: string, extra: Record<string, string> = {}) {
+  const app = await electron.launch({
+    cwd: join(ROOT, 'apps/desktop'),
+    args: ['.', `--user-data-dir=${profile}`, `--host-resolver-rules=MAP ${HOST} 127.0.0.1`],
+    env: { ...process.env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile, XDG_CONFIG_HOME: profile, RECOLUMN_POLICY_FILE: '', RECOLUMN_HOSTING: '', ...extra },
+  });
+  // The main process asks which key the computer has through Node, which has its own name lookup.
+  await app.evaluate((_electron, host) => {
+    const dns = process.getBuiltinModule('node:dns');
+    const lookup = dns.lookup;
+    dns.lookup = ((name: string, ...rest: unknown[]) => (lookup as (...args: unknown[]) => void)(name === host ? '127.0.0.1' : name, ...rest)) as typeof dns.lookup;
+  }, HOST);
+  const page = await app.firstWindow();
+  await page.waitForSelector('.menubar', { timeout: 30_000 });
+  await page.waitForFunction(() => !!window.__nb?.commands);
+  /** Quits as a person would, so that hosting stops the server and the database. */
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    const proc = app.process();
+    if (proc.exitCode !== null) return;
+    const exited = new Promise<void>((done) => proc.once('exit', () => done()));
+    await app.evaluate(({ app }) => void setImmediate(() => app.quit())).catch(() => {});
+    await Promise.race([exited, new Promise((done) => setTimeout(done, 60_000))]);
+    if (proc.exitCode === null) proc.kill();
+  };
+  return { app, page, close };
+}
+
+const command = (page: Page, id: string) => page.evaluate((c) => window.__nb.commands().get(c)!.run(), id);
+const hosting = (page: Page) => page.getByRole('dialog').filter({ has: page.locator('#host-title') });
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env.RC_E2E_SHOTS;
+  await page.screenshot({ path: dir ? join(dir, `${name}.png`) : test.info().outputPath(`${name}.png`) });
+}
+
+test('this computer hosts, its app signs in by itself, and a second app joins from an invite', async () => {
+  test.skip(test.info().project.name !== 'desktop', 'hosting belongs to the desktop app');
+  test.skip(process.platform !== 'win32' || process.arch !== 'x64', 'hosting is offered on 64-bit Windows only');
+  test.skip(!PG_BIN || !existsSync(join(PG_BIN, 'pg_ctl.exe')), 'RC_PG_BIN does not name a folder of PostgreSQL 17 programs');
+  test.setTimeout(600_000);
+
+  const bundle = makeTempDir('rc-e2e-bundle-');
+  const data = makeTempDir('rc-e2e-hostdata-');
+  const hostProfile = makeTempDir('rc-e2e-host-');
+  const guestProfile = makeTempDir('rc-e2e-guest-');
+  const env = {
+    RECOLUMN_HOSTING: '1',
+    RECOLUMN_HOST_DIR: bundle,
+    RECOLUMN_HOST_DATA: data,
+    RECOLUMN_HOST_NODE: process.execPath,
+    RECOLUMN_HOST_PG_BIN: PG_BIN!,
+    RECOLUMN_HOST_ADDRESS: HOST,
+  };
+  let host: Awaited<ReturnType<typeof launch>> | null = null;
+  let guest: Awaited<ReturnType<typeof launch>> | null = null;
+  try {
+    await run(process.execPath, ['apps/desktop/scripts/build-host.mjs', `--out=${bundle}`], { cwd: ROOT, maxBuffer: 16 * 1024 * 1024 });
+
+    host = await launch(hostProfile, env);
+    let page = host.page;
+    await command(page, 'server.host');
+    let dialog = hosting(page);
+    await dialog.getByLabel('I agree to these terms for Microsoft’s files').check();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await dialog.getByLabel('Name of this computer').fill('Studio PC');
+    await dialog.getByLabel('Your name').fill('Alex Example');
+    await dialog.getByLabel('Your email').fill('alex@example.test');
+    await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await dialog.getByLabel('Password again').fill(PASSWORD);
+    await dialog.getByRole('button', { name: 'Set up hosting' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Hosting is ready' })).toBeVisible({ timeout: 300_000 });
+    await expect(dialog.getByRole('button', { name: 'Invite people' })).toBeVisible({ timeout: 60_000 });
+    await expect(dialog.getByRole('button', { name: 'Create a project' })).toBeVisible();
+    await shot(page, 'host-1-ready');
+
+    // The page reloads once to reach the new server, then goes on to the project form.
+    await dialog.getByRole('button', { name: 'Invite people' }).click();
+    await expect(page.getByText('Invitations are made for a project. Create one, then invite people to it.')).toBeVisible({ timeout: 60_000 });
+    await page.getByLabel('Project name').fill('Kestrel Road');
+    await shot(page, 'host-2-new-project');
+    await page.getByRole('button', { name: 'Create project' }).click();
+    const members = page.getByRole('dialog', { name: 'Members' });
+    await members.getByLabel('Email (optional for link-only invite)').fill('sam@example.test');
+    await members.getByRole('button', { name: 'Create invite link' }).click();
+    const field = members.getByLabel('Shareable single-use invite link');
+    await expect(field).toHaveValue(/^redcolumn:\/\/join\/\?v=1&k=[A-Za-z0-9_-]+&a=studio-pc:\d+&t=[A-Za-z0-9_-]+$/);
+    const link = await field.inputValue();
+    await members.getByRole('button', { name: 'Close' }).first().click();
+
+    // The host's own app is not counted among the people connected.
+    await command(page, 'server.host');
+    dialog = hosting(page);
+    await expect(dialog.getByRole('status')).toHaveText('Hosting. Nobody else is connected yet.');
+    await expect(dialog).not.toContainText('This app is not signed in to it.');
+    await shot(page, 'host-3-status');
+    await page.keyboard.press('Escape');
+
+    guest = await launch(guestProfile);
+    const join = guest.page.getByRole('dialog');
+    await guest.app.evaluate(({ app }, url) => void app.emit('open-url', { preventDefault: () => {} }, url), link);
+    await join.getByRole('button', { name: 'Join', exact: true }).click();
+    await join.getByLabel('Name').fill('Sam Example', { timeout: 60_000 });
+    await join.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await join.getByRole('button', { name: 'Create account and join' }).click();
+    await join.getByRole('button', { name: 'Reload to finish' }).click({ timeout: 60_000 });
+    await expect(guest.page.getByRole('region', { name: 'Documents in Kestrel Road' })).toBeVisible({ timeout: 60_000 });
+    await shot(guest.page, 'guest-1-joined');
+    await guest.close();
+
+    // A later run of the host's app: once hosting is started, the app is signed in without asking.
+    await host.close();
+    host = await launch(hostProfile, env);
+    page = host.page;
+    await command(page, 'server.host');
+    dialog = hosting(page);
+    await dialog.getByRole('button', { name: 'Start hosting' }).click();
+    await expect(dialog.getByRole('status').first()).toHaveText('Hosting. Nobody else is connected yet.', { timeout: 120_000 });
+    await expect(dialog.getByText('Signing this app in to it…')).toHaveCount(0, { timeout: 60_000 });
+    await expect(dialog).not.toContainText('This app is not signed in to it.');
+    await shot(page, 'host-4-started-again');
+    // The page opened before the server was up, on its saved copy, and catches up by itself.
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Signed in as Alex Example')).toBeVisible();
+    // Sooner than the page's own next try, which is 15 seconds after the last.
+    await expect(page.getByRole('button', { name: 'Reconnect' })).toHaveCount(0, { timeout: 5_000 });
+    await shot(page, 'host-5-reconnected');
+  } finally {
+    await guest?.close();
+    await host?.close();
+    // Only if quitting left this test's own database running.
+    const pgdata = join(data, 'redcolumn-host', 'instance', 'pgdata');
+    if (existsSync(join(pgdata, 'postmaster.pid'))) await run(join(PG_BIN!, 'pg_ctl.exe'), ['stop', '-D', pgdata, '-m', 'fast']).catch(() => {});
+    for (const dir of [bundle, data, hostProfile, guestProfile]) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
+      } catch (err) {
+        console.warn(`Could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+});

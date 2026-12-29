@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HostBridge, hostView, parseSetUpInput, REQUIRED_FREE_BYTES, type HostBridgeOptions } from './bridge';
+import { HostBridge, hostView, parseSetUpInput, REQUIRED_FREE_BYTES, type ConnectResult, type HostBridgeOptions } from './bridge';
 import { HostControlError, type HostState } from './controller';
 import type { FolderCheck } from './windows';
 
@@ -21,6 +21,8 @@ function fake(initial: HostState['phase'] = 'not-set-up') {
   };
   const controller = {
     calls,
+    reach: false,
+    reachable: () => controller.reach,
     saved: null as null | typeof config,
     setUpResult: { phase: 'stopped' } as HostState,
     set: (next: HostState) => void (state = next),
@@ -262,4 +264,124 @@ test('quitting waits for the controller, but only so long', async () => {
   const stuck = fake();
   stuck.shutdown = () => new Promise(() => {});
   assert.equal(await bridge(stuck).shutdown(20), 'timed_out');
+});
+
+test('a later start signs this app in again, with no password', async () => {
+  const controller = fake('stopped');
+  controller.saved = config;
+  const accounts: unknown[] = [];
+  const made = bridge(controller, {
+    connectOwnHost: async (_host, account) => {
+      accounts.push(account);
+      return 'connected';
+    },
+  });
+  await made.start();
+  await settle();
+  const view = await made.state();
+  assert.deepEqual(accounts, [null]);
+  assert.equal(view.ownHost, 'connected');
+  assert.equal(view.server, `host:${config.hostId}`);
+});
+
+test('what it says of this app’s own sign-in is what is so now, and nothing once stopped', async () => {
+  const controller = fake('stopped');
+  controller.saved = config;
+  let signedIn = false;
+  const made = bridge(controller, { connectOwnHost: async () => 'needs_sign_in', signedIn: () => signedIn });
+  await made.start();
+  await settle();
+  assert.equal((await made.state()).ownHost, 'needs_sign_in');
+  signedIn = true;
+  assert.equal((await made.state()).ownHost, 'connected');
+  signedIn = false;
+  assert.equal((await made.state()).ownHost, 'needs_sign_in');
+  await made.stop();
+  const stopped = await made.state();
+  assert.equal(stopped.ownHost, undefined);
+  assert.equal(stopped.server, undefined);
+});
+
+test('a start that does not end running signs nothing in', async () => {
+  const controller = fake('stopped');
+  controller.saved = config;
+  controller.start = async () => ({ phase: 'failed', failure: { code: 'disk_full', canRetry: true } });
+  let asked = 0;
+  const made = bridge(controller, { connectOwnHost: async () => (asked++, 'connected') });
+  await made.start();
+  await settle();
+  assert.equal(asked, 0);
+});
+
+/** A running host whose sign-ins are answered by hand. */
+async function signingIn(more: Partial<HostBridgeOptions> = {}) {
+  const controller = fake('stopped');
+  controller.saved = config;
+  const attempts: { account: unknown; signal: AbortSignal; answer: (result: ConnectResult) => void }[] = [];
+  const made = bridge(controller, {
+    connectOwnHost: (_host, account, signal) => new Promise((answer) => attempts.push({ account, signal, answer })),
+    ...more,
+  });
+  await made.start();
+  await settle();
+  return { controller, made, attempts };
+}
+
+test('stopping gives up a sign-in, and what it says later is not about the next start', async () => {
+  const { made, attempts } = await signingIn();
+  await made.stop();
+  assert.equal(attempts[0]!.signal.aborted, true);
+  await made.start();
+  await settle();
+  assert.equal(attempts.length, 2);
+  attempts[0]!.answer('failed');
+  await settle();
+  assert.equal((await made.state()).ownHost, 'connecting');
+  attempts[1]!.answer('connected');
+  await settle();
+  assert.equal((await made.state()).ownHost, 'connected');
+});
+
+test('only one sign-in is under way at a time', async () => {
+  const { made, attempts } = await signingIn();
+  await made.connect();
+  await settle();
+  assert.equal(attempts.length, 1);
+});
+
+test('a sign-in that could not be checked is not called connected, nor is a taken address', async () => {
+  for (const result of ['failed', 'address_in_use'] as const) {
+    const { made, attempts } = await signingIn({ signedIn: () => true });
+    attempts[0]!.answer(result);
+    await settle();
+    assert.equal((await made.state()).ownHost, result);
+  }
+});
+
+test('trying again signs this app in again, with no password', async () => {
+  const controller = fake('failed');
+  controller.saved = config;
+  const accounts: unknown[] = [];
+  const made = bridge(controller, { connectOwnHost: async (_host, account) => (accounts.push(account), 'connected') });
+  await made.retry();
+  await settle();
+  assert.deepEqual(accounts, [null]);
+});
+
+test('this app’s own sign-in is still told while a backup runs', async () => {
+  const { controller, made, attempts } = await signingIn();
+  attempts[0]!.answer('connected');
+  await settle();
+  controller.set({ phase: 'backing-up' });
+  assert.equal((await made.state()).ownHost, 'connected');
+});
+
+test('says whether other computers can reach it, only while it runs', async () => {
+  const controller = fake('stopped');
+  controller.saved = config;
+  const made = bridge(controller);
+  assert.equal((await made.state()).reachable, undefined);
+  assert.equal((await made.start()).reachable, false);
+  controller.reach = true;
+  assert.equal((await made.state()).reachable, true);
 });

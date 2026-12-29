@@ -210,6 +210,19 @@ describe('starting and stopping', () => {
     assert.deepEqual(h.world.server.identities.at(-1), { ...expected, addresses: ['192.168.1.20:47321', 'studio-pc:47321'] });
   });
 
+  test('says whether other computers are told where it is', async () => {
+    const h = host();
+    await h.controller.setUp(INPUT);
+    await h.controller.start();
+    assert.equal(h.controller.reachable(), false);
+    await h.controller.stop();
+    h.world.listen = true;
+    await h.controller.start();
+    assert.equal(h.controller.reachable(), true);
+    await h.controller.stop();
+    assert.equal(h.controller.reachable(), false);
+  });
+
   test('gives the addresses a test asks for while it still listens on this computer only', async () => {
     const h = host();
     h.world.reachable = true;

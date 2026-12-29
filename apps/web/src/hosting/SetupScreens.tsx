@@ -1,6 +1,8 @@
 import { msg } from '@nb/i18n';
 import { useRef, useState, type ReactNode } from 'react';
 import type { DesktopHostCheck, DesktopHostRefusal, DesktopHostState } from '../desktop/host';
+import type { HostNext } from './ownServer';
+import { signedOutText } from './StatusScreen';
 import { formatBytes } from '../offline/storage';
 import { MicrosoftTerms } from './microsoftTerms';
 import { canBegin, detailErrors, downloadPercent, notEnoughSpace, PROGRESS_STEPS, progressStep, shownFreeBytes, type DetailError, type DetailField, type Details } from './model';
@@ -195,7 +197,7 @@ export function Progress({ state, cancelling, onCancel, onClose }: { state: Desk
   );
 }
 
-/** Where signing this app in to its own server has got to; nothing tries it yet. */
+/** Where signing this app in to its own server has got to. */
 function ownHostText(ownHost: DesktopHostState['ownHost']): string {
   switch (ownHost) {
     case 'connected':
@@ -205,21 +207,57 @@ function ownHostText(ownHost: DesktopHostState['ownHost']): string {
     case 'needs_sign_in':
     case 'failed':
       return msg('It works on this computer only for now. This app is not signed in to it yet.');
+    case 'address_in_use':
+    case 'not_allowed':
+      return signedOutText(ownHost);
     default:
-      return msg('It works on this computer only for now. Signing in to it from this app, creating a project and inviting people come in a later update.');
+      return msg('It works on this computer only for now.');
   }
 }
 
-export function Done({ ownHost, onClose }: { ownHost: DesktopHostState['ownHost']; onClose: () => void }) {
+interface DoneProps {
+  ownHost: DesktopHostState['ownHost'];
+  /** False while no other computer could use an invitation. */
+  reachable?: boolean;
+  /** Goes to this computer's own server; absent where the app cannot. */
+  onGo?: (next: HostNext) => void;
+  onConnect: () => void;
+  onClose: () => void;
+}
+
+export function Done({ ownHost, reachable, onGo, onConnect, onClose }: DoneProps) {
+  const signedIn = ownHost === 'connected';
   return (
     <>
       <p>{msg('This computer is hosting.')}</p>
-      <p>{ownHostText(ownHost)}</p>
+      <p role="status">{ownHostText(ownHost)}</p>
       <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
       <div className="actions">
-        <button type="button" className="btn primary" onClick={onClose}>
+        <button type="button" className={signedIn && onGo ? 'btn' : 'btn primary'} onClick={onClose}>
           {msg('Close')}
         </button>
+        {ownHost === 'needs_sign_in' && onGo && (
+          <button type="button" className="btn" onClick={() => onGo('sign-in')}>
+            {msg('Sign in')}
+          </button>
+        )}
+        {(ownHost === 'failed' || ownHost === 'address_in_use') && (
+          <button type="button" className="btn" onClick={onConnect}>
+            {msg('Sign this app in')}
+          </button>
+        )}
+        {signedIn && onGo && (
+          <>
+            {reachable !== false && (
+              <button type="button" className="btn" onClick={() => onGo('invite')}>
+                {msg('Invite people')}
+              </button>
+            )}
+            <button type="button" className="btn primary" onClick={() => onGo('create-project')}>
+              {msg('Create a project')}
+            </button>
+          </>
+        )}
       </div>
     </>
   );

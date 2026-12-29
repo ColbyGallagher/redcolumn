@@ -179,3 +179,13 @@ test('the server log is kept and rotated', async () => {
     removeTempDir(dir);
   }
 });
+
+test('a status request names this computer’s own user, so that only others are counted', async () => {
+  const s = setup();
+  let user: string | null = null;
+  const server = startServerProcess({ ...s.options, settings: {}, tls: { key: 'k', cert: 'c' }, ownUser: () => user });
+  void server.status();
+  user = 'u1';
+  void server.status();
+  assert.deepEqual(s.child.sent.slice(1), [{ type: 'status' }, { type: 'status', except: 'u1' }]);
+});
