@@ -463,4 +463,5 @@ test('parseAngle accepts 0–180 degrees with optional degree symbol or suffix',
   assert.equal(parseAngle('181'), null);
   assert.equal(parseAngle(''), null);
   assert.equal(parseAngle('abc'), null);
+  assert.equal(parseAngle(`45${'\t'.repeat(200)}x`), null);
 });

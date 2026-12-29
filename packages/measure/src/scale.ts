@@ -433,11 +433,13 @@ export function parseLength(text: string, unit: LengthUnit): number | null {
  * the text is not a valid angle in [0, 180].
  */
 export function parseAngle(text: string): number | null {
-  const t = normalizeNumberText(text.trim())
-    .replace(/\s*(?:°|deg(?:rees?)?\.?)$/i, '')
-    .trim();
-  if (!t || !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(t)) return null;
-  const v = Number(t);
+  if (text.length > MAX_TYPED_LENGTH) return null;
+  const trimmed = normalizeNumberText(text.trim());
+  const match = /^(\d+(?:\.\d+)?|\.\d+)/.exec(trimmed);
+  if (!match) return null;
+  const unit = trimmed.slice(match[0].length).trim();
+  if (unit && !/^(?:°|deg(?:rees?)?\.?)$/i.test(unit)) return null;
+  const v = Number(match[1]);
   return Number.isFinite(v) && v >= 0 && v <= 180 ? v : null;
 }
 
