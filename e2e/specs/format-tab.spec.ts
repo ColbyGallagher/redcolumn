@@ -194,9 +194,10 @@ test.describe('markup format tab follows the selection', () => {
   });
 });
 
-// The Units & Scale group sits in the Markup Format tab while measuring: the units (Preferences ›
-// Units, one setting) and the page's scale, without going to the bottom of the window.
-test.describe('markup format tab: units and scale', () => {
+// The Units group sits in the Markup Format tab while measuring: overrides units and precision for
+// the selected measurement(s) only (or new measurements while a measure tool is active), without a
+// Scale dropdown or changing other measurements on the page.
+test.describe('markup format tab: units', () => {
   test.use({ toolbar: 'ribbon' });
 
   const pageScale = (app: App) =>
@@ -206,80 +207,88 @@ test.describe('markup format tab: units and scale', () => {
       return { unit: s.unit, label: s.label, metersPerPoint: s.metersPerPoint, precision: s.precision, feetInches: s.feetInches };
     });
 
+  const markupScale = (app: App, id: string) =>
+    app.page.evaluate((targetId: string) => {
+      const store = window.__nb.tools.store as unknown as {
+        get(id: string): { measureScale?: unknown } | undefined;
+        scaleOf(m: unknown): { unit: string; areaUnit?: string; volumeUnit?: string; metersPerPoint: number; precision: number; feetInches: boolean; areaPrecision?: number; volumePrecision?: number };
+      };
+      const m = store.get(targetId)!;
+      const s = store.scaleOf(m);
+      return {
+        overridden: !!m.measureScale,
+        unit: s.unit,
+        areaUnit: s.areaUnit,
+        volumeUnit: s.volumeUnit,
+        metersPerPoint: s.metersPerPoint,
+        precision: s.precision,
+        feetInches: s.feetInches,
+      };
+    }, id);
+
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
     await setScale(app);
   });
 
-  test('a measure tool shows the group with the page scale, a plain markup tool does not', async ({ app }) => {
+  test('a measure tool shows the Units group without a Scale dropdown, and a plain markup tool does not', async ({ app }) => {
     await app.tool('rect');
     await expect(ribbon(app).getByRole('tab', { name: 'Markup Format' })).toHaveAttribute('aria-selected', 'true');
-    await expect(ribbon(app).getByRole('group', { name: 'Units & Scale' })).toHaveCount(0);
+    await expect(ribbon(app).getByRole('group', { name: 'Units' })).toHaveCount(0);
     await app.tool('length');
-    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+    const group = ribbon(app).getByRole('group', { name: 'Units' });
     await expect(group).toBeVisible();
-    // The page's own (calibrated) scale is the one shown, by what it works out to: 100 pt is 10 ft,
-    // so 1" (72 pt) is 7.2 ft = 7 ft 2.4 in, which is 2 3/8 in to the nearest sixteenth.
-    await expect(group.getByLabel('Scale', { exact: true })).toContainText(`1" = 7'-2 3/8"`);
-    // The picker is wide enough to show that whole reading, not cut short (its text plus the arrow's room).
-    const room = await group.getByLabel('Scale', { exact: true }).evaluate((select: HTMLSelectElement) => {
-      const style = getComputedStyle(select);
-      const probe = document.createElement('span');
-      probe.style.font = style.font;
-      probe.style.whiteSpace = 'pre';
-      probe.textContent = select.selectedOptions[0]!.textContent;
-      document.body.append(probe);
-      const text = probe.getBoundingClientRect().width;
-      probe.remove();
-      return { needed: Math.ceil(text + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)), width: select.clientWidth, maxWidth: style.maxWidth, inRibbon: !!select.closest('.ribbon') };
-    });
-    expect(room.needed, JSON.stringify(room)).toBeLessThanOrEqual(room.width);
+    await expect(group.getByLabel('Scale', { exact: true })).toHaveCount(0);
+    await expect(group.getByLabel('Length unit')).toHaveValue('default');
   });
 
-  test('switching the units rewords the page scale and keeps its size', async ({ app }) => {
-    const line = await draw(app, 'length', [[r.x, r.y], [r.x + 100, r.y]]);
-    await select(app, [line.id]);
-    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+  test('changing units on a selected measurement impacts only that measurement and leaves others and the page scale untouched', async ({ app }) => {
+    const first = await draw(app, 'length', [[r.x, r.y], [r.x + 100, r.y]]);
+    const second = await draw(app, 'length', [[r.x, r.y + 40], [r.x + 100, r.y + 40]]);
+    await select(app, [first.id]);
+    const group = ribbon(app).getByRole('group', { name: 'Units' });
     await expect(group).toBeVisible();
     await expect(group.getByLabel('Units', { exact: true })).toHaveValue('imperial');
-    expect((await pageScale(app)).unit).toBe('ft');
+    await expect(group.getByLabel('Length unit')).toHaveValue('default');
 
     await group.getByLabel('Units', { exact: true }).selectOption('metric');
-    await expect.poll(async () => (await pageScale(app)).unit).toBe('m');
-    // Same size: 100 pt was 10 feet (3.048 m).
-    expect((await pageScale(app)).metersPerPoint).toBeCloseTo(3.048 / 100, 6);
-    await expect(group.getByLabel('Length unit')).toHaveValue('m');
+    await expect.poll(async () => (await markupScale(app, first.id)).unit).toBe('m');
+    expect((await markupScale(app, first.id)).metersPerPoint).toBeCloseTo(3.048 / 100, 6);
+    expect((await markupScale(app, second.id)).unit).toBe('ft');
+    expect((await pageScale(app)).unit).toBe('ft');
 
     await group.getByLabel('Length unit').selectOption('mm');
-    await expect.poll(async () => (await pageScale(app)).unit).toBe('mm');
+    await expect.poll(async () => (await markupScale(app, first.id)).unit).toBe('mm');
+    expect((await markupScale(app, second.id)).unit).toBe('ft');
 
-    await group.getByLabel('Units', { exact: true }).selectOption('imperial');
-    await expect.poll(async () => (await pageScale(app)).unit).toBe('ft');
+    // Resetting back to Page default clears the per-measurement override.
+    await group.getByLabel('Length unit').selectOption('default');
+    await expect.poll(async () => (await markupScale(app, first.id)).overridden).toBe(false);
+    expect((await markupScale(app, first.id)).unit).toBe('ft');
   });
 
-  test('changing precision below the scale dropdown updates the page scale precision', async ({ app }) => {
-    const line = await draw(app, 'length', [[r.x, r.y], [r.x + 100, r.y]]);
-    await select(app, [line.id]);
-    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
-    const scaleSelect = group.getByLabel('Scale', { exact: true });
+  test('changing precision on a selected measurement updates only that measurement', async ({ app }) => {
+    const first = await draw(app, 'length', [[r.x, r.y], [r.x + 100, r.y]]);
+    const second = await draw(app, 'length', [[r.x, r.y + 40], [r.x + 100, r.y + 40]]);
+    await select(app, [first.id]);
+    const group = ribbon(app).getByRole('group', { name: 'Units' });
     const precisionSelect = group.getByLabel('Precision', { exact: true });
     await expect(precisionSelect).toBeVisible();
-
-    const scaleBox = await scaleSelect.boundingBox();
-    const precisionBox = await precisionSelect.boundingBox();
-    expect(scaleBox && precisionBox && precisionBox.y > scaleBox.y).toBe(true);
 
     // Calibrated imperial scale starts at 1/2" (feetInches: true, precision: 2).
     await expect(precisionSelect).toHaveValue('f2');
     await precisionSelect.selectOption('d3');
     await expect.poll(async () => {
-      const s = await pageScale(app);
+      const s = await markupScale(app, first.id);
       return { precision: s.precision, feetInches: s.feetInches };
     }).toEqual({ precision: 3, feetInches: false });
+    // Second measurement and page scale remain unchanged.
+    expect((await markupScale(app, second.id)).feetInches).toBe(true);
+    expect((await pageScale(app)).feetInches).toBe(true);
 
     await precisionSelect.selectOption('f16');
     await expect.poll(async () => {
-      const s = await pageScale(app);
+      const s = await markupScale(app, first.id);
       return { precision: s.precision, feetInches: s.feetInches };
     }).toEqual({ precision: 16, feetInches: true });
 
@@ -288,55 +297,39 @@ test.describe('markup format tab: units and scale', () => {
     await expect(precisionSelect.locator('option[value="f16"]')).toHaveCount(0);
     await precisionSelect.selectOption('d2');
     await expect.poll(async () => {
-      const s = await pageScale(app);
+      const s = await markupScale(app, first.id);
       return { unit: s.unit, precision: s.precision, feetInches: s.feetInches };
     }).toEqual({ unit: 'm', precision: 2, feetInches: false });
+    expect((await pageScale(app)).unit).toBe('ft');
   });
 
-  test('areas show the Area unit in place of Length, and changing it sets the preference', async ({ app }) => {
-    await app.tool('area');
-    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+  test('areas show the Area unit in place of Length, and changing it overrides only the selected area', async ({ app }) => {
+    const area1 = await draw(app, 'area', [[r.x, r.y], [r.x + 100, r.y], [r.x + 100, r.y + 100]], 'dbl');
+    const area2 = await draw(app, 'area', [[r.x + 140, r.y], [r.x + 240, r.y], [r.x + 240, r.y + 100]], 'dbl');
+    await select(app, [area1.id]);
+    const group = ribbon(app).getByRole('group', { name: 'Units' });
     await expect(group).toBeVisible();
-    // Imperial by default: areas in square feet.
-    await expect(group.getByLabel('Area unit')).toHaveValue('ft');
+    await expect(group.getByLabel('Area unit')).toHaveValue('default');
     await expect(group.getByLabel('Length unit')).toHaveCount(0);
 
     await group.getByLabel('Units', { exact: true }).selectOption('metric');
-    await expect(group.getByLabel('Area unit')).toHaveValue('m');
     await group.getByLabel('Area unit').selectOption('mm');
-    const prefs = () => app.page.evaluate(() => JSON.parse(localStorage.getItem('nb.settings') ?? '{}').areaUnit);
-    await expect.poll(prefs).toBe('mm');
-    await expect.poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { scaleFor(p: number): { areaUnit?: string } }).scaleFor(0).areaUnit)).toBe('mm');
-
-    // A length measurement, and a mix of lengths and areas, keep the Length list.
-    const area = await draw(app, 'area', [[r.x, r.y], [r.x + 100, r.y], [r.x + 100, r.y + 100]], 'dbl');
-    const line = await draw(app, 'length', [[r.x, r.y + 150], [r.x + 100, r.y + 150]]);
-    await select(app, [line.id]);
-    await expect(group.getByLabel('Length unit')).toBeVisible();
-    await select(app, [line.id, area.id]);
-    await expect(group.getByLabel('Length unit')).toBeVisible();
-    await select(app, [area.id]);
-    await expect(group.getByLabel('Area unit')).toHaveValue('mm');
+    await expect.poll(async () => (await markupScale(app, area1.id)).areaUnit).toBe('mm');
+    expect((await markupScale(app, area2.id)).overridden).toBe(false);
   });
 
-  test('volumes show the Volume unit in place of Length, and changing it sets the preference', async ({ app }) => {
+  test('volumes show the Volume unit in place of Length, and changing it overrides only the selected volume', async ({ app }) => {
     await app.tool('volume');
-    const group = ribbon(app).getByRole('group', { name: 'Units & Scale' });
+    const group = ribbon(app).getByRole('group', { name: 'Units' });
     await expect(group).toBeVisible();
-    // Imperial by default: volumes in cubic feet.
-    await expect(group.getByLabel('Volume unit')).toHaveValue('ft');
+    await expect(group.getByLabel('Volume unit')).toHaveValue('default');
     await expect(group.getByLabel('Length unit')).toHaveCount(0);
     await expect(group.getByLabel('Area unit')).toHaveCount(0);
 
     await group.getByLabel('Units', { exact: true }).selectOption('metric');
-    await expect(group.getByLabel('Volume unit')).toHaveValue('m');
     await group.getByLabel('Volume unit').selectOption('cm');
-    const prefs = () => app.page.evaluate(() => JSON.parse(localStorage.getItem('nb.settings') ?? '{}').volumeUnit);
-    await expect.poll(prefs).toBe('cm');
-    await expect.poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { scaleFor(p: number): { volumeUnit?: string } }).scaleFor(0).volumeUnit)).toBe('cm');
-
-    // The area tool still shows Area.
-    await app.tool('area');
-    await expect(group.getByLabel('Area unit')).toBeVisible();
+    const vol = await draw(app, 'volume', [[r.x, r.y], [r.x + 100, r.y], [r.x + 100, r.y + 100]], 'dbl');
+    await expect.poll(async () => (await markupScale(app, vol.id)).volumeUnit).toBe('cm');
+    expect((await pageScale(app)).unit).toBe('ft');
   });
 });

@@ -33,12 +33,50 @@ The names are kept with the copy of your projects on this computer, so they are 
 
 ## Find your projects
 
-The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one. Open a project to see its sections:
+The Projects panel lists the projects and review sessions assigned to your account, with **New project** to start one, unless your server keeps that to server admins. Open a project to see its sections:
 
 - **Documents**: the drawings in the project. **Add PDF…** puts a new one in.
 - **Register** (comment register): every comment and markup in the project, which you can filter by document, discipline, status or tick, and export to Excel or PDF.
-- **Members**: who is on the project. Project admins invite people and set their role (**Admin**, **Reviewer** or **Viewer**). **Invite member** can send an email invitation or **Create invite link**, a single-use link to share.
+- **Members**: who is on the project. Project admins invite people and set their role (**Admin**, **Reviewer** or **Viewer**; see the table below). **Invite member** can send an email invitation or **Create invite link**, a single-use link to share. Removing someone also takes them off any check they were named on; the confirmation says which checks that leaves with nobody, so name another checker in the project's process settings.
 - **Review sessions**: the sessions in the project.
+
+## What each role may do
+
+A person's role is set for one project, in its **Members** dialog. Whoever creates a project is its first **Admin**.
+
+| What you can do | Admin | Reviewer | Viewer |
+|---|---|---|---|
+| Read documents, comments, history and the register, and export them | Yes | Yes | Yes |
+| Add markups and comments | Yes | Yes | No |
+| Change or delete your own comments | Yes | Yes | No |
+| Change or delete other people's comments | Yes | No | No |
+| Reply, change a status and tick | Yes | Yes | No |
+| Close an issue | Only where the Process settings allow it | Only where the Process settings allow it | No |
+| Add PDFs and new revisions | Yes | Yes | No |
+| Issue an edited copy of a revision as a new revision | Yes | No | No |
+| Confirm which sheets of a new revision match the old ones | Yes | No | No |
+| Add document revisions to a review session | Yes | No | No |
+| Approve or return other people's comments in a check | Only for their own group's comments, or as a named checker | Only as a named checker | Only as a named checker |
+| Send comments to another side | Only from a side that sends comments | Only from a side that sends comments | No |
+| Change the Process settings | Yes | No | No |
+| Invite people, set roles and remove members | Yes | No | No |
+| Create a new project (unless the server keeps that to server admins) | Yes | Yes | Yes |
+
+- **Yes** and **No** hold however the **Process** settings are set. **Only …** depends on them, and on which side a person is on.
+- **Who can close a comment?** in the Process settings decides who closes issues. A new project has one side, where Admins close issues. **Firm and client (2 sides)** gives closing to the Client side, any Reviewer there included, and **Certified review (3 sides)** gives closing to the Certifier side. Admins on other sides then cannot close, not even issues they raised. A list that names particular people stops everyone else, Admins included.
+- The Process settings can name anyone on a side, a Viewer included, as a checker of what that side sends, and can require a check before it is sent.
+- A side that only replies, with no route that carries comments, is not stopped from adding markups and raising issues, but those cannot be sent to the other side.
+- Where a project has more than one side, no role shows or changes another side's comments before they have been sent over.
+- A locked or closed review session takes no new comments, replies or status changes. Uploads and invitations still work.
+- A project always keeps at least one Admin.
+
+### Server admins
+
+A **server admin** looks after the server itself, and is not a project role. Server admins are made with the server's `create-admin` command or by the hosting setup. A server admin is listed every project that is not archived. On a project they are not on, a server admin cannot add documents or revisions, issue edited revisions or confirm sheet matches, and must be added to it to open its documents, register or members.
+
+If a project has no active Admin — for example, because its only Admin left or their account was deactivated — a server admin sees this in the **Projects** panel and can click **Assign admin** to choose an active account on the server (including themselves, an existing member, or someone not yet on the project) to become its Admin. Everyone active on the project is notified, and the change is recorded in the project's history. On a single-team project, someone not yet on the project is added to its team; on a project with more than one side, they are not put on any side automatically and still have to be added to a side in **Process** to see documents and comments. Assigning an admin gives a server admin no other access to the project, and as soon as the project has an active Admin, **Assign admin** is no longer available. Members of a project with no Admin are told whom to ask.
+
+Whoever runs the server chooses who may create projects: everyone with an account (the usual choice), or only server admins (`PROJECT_CREATION=admins`). Where only server admins may, others are not offered **New project**, and ask a project's admin to invite them, or a server admin to create the project. A project's admins manage its members either way.
 
 ## Review a document
 
@@ -49,6 +87,16 @@ Open a document from the list. Markups you draw are shared at once. Along the to
 - A message tells you when someone else is **also viewing this document**.
 
 To bring an existing PDF and its markups into a project, use **Import PDF with markups…**.
+
+## Edit a revision and issue it as a new one
+
+Sometimes a drawing needs a change before it goes out again: a page turned, something redacted or comments flattened into it. Project admins (and server admins) can do this without leaving redcolumn.
+
+1. In the project's **Documents**, choose **Edit as new revision…** beside a revision. redcolumn opens a copy of that revision as a draft. The revision itself is not changed.
+2. Change the draft. It is only on your device until you issue it.
+3. Choose **Issue as a new revision…**, give it a revision label and say what changed, then **Issue revision**.
+
+The new revision shows which revision it was made from and by whom. Markups you added to the draft are not part of the file unless you flatten them first, and a redaction must be applied before you can issue. A digitally signed drawing can only be issued unchanged. To throw the draft away, choose **Discard draft**.
 
 ## When the connection drops
 
