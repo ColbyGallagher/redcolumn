@@ -1342,7 +1342,8 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
   })();
 
   // The contextual tabs: Markup Format while there is anything to format; Markup Modify while markups are selected.
-  const contextual = !!(toolbar.styleType || toolbar.textType || toolbar.cloudBubble || toolbar.geometry || toolbar.selection);
+  // Smart Fill has no style of its own, but its options (what to fill as, the gap size) live on this tab.
+  const contextual = !!(toolbar.styleType || toolbar.textType || toolbar.cloudBubble || toolbar.geometry || toolbar.selection) || toolbar.state.tool === 'dynamicFill';
   const hasMarkupModify = markupModifyGroups.length > 0;
   const modelInFront = !!model3d;
   // Whether the 3D tab is the one showing: it comes forward with a model and gives way when the model goes.
@@ -1359,8 +1360,8 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
     ...(contextual ? [FORMAT_TAB] : []),
     ...(hasMarkupModify ? [MARKUP_MODIFY_TAB] : []),
     ...(modelInFront ? [MODEL_TAB] : []),
-  ].filter((t) => !hiddenTabs?.includes(t.id));
-  const tab: TabId = modelInFront && on3d ? '3d' : onMarkupModify && hasMarkupModify ? 'markupModify' : onFormat && contextual ? 'format' : hiddenTabs?.includes(baseTab) ? 'home' : baseTab;
+  ].filter((t) => !hiddenTabs?.includes(t.id) && !layout.hidden.includes(t.id));
+  const tab: TabId = modelInFront && on3d ? '3d' : onMarkupModify && hasMarkupModify ? 'markupModify' : onFormat && contextual ? 'format' : hiddenTabs?.includes(baseTab) || layout.hidden.includes(baseTab) ? 'home' : baseTab;
 
   const pick = (id: TabId) => {
     setOn3d(id === '3d');
@@ -2400,7 +2401,8 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
         </div>
       )}
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-      {customizeDialog?.(TABS.map((t) => ({ id: t.id, label: t.label, groups: groupNames(body(t.id)) })))}
+      {/* On the page itself, so full screen (which hides the ribbon) does not hide the dialog. */}
+      {customizeDialog && createPortal(customizeDialog(TABS.map((t) => ({ id: t.id, label: t.label, groups: groupNames(body(t.id)) }))), document.body)}
     </div>
     </CollapseCtx.Provider>
     </LayoutCtx.Provider>

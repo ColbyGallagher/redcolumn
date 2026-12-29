@@ -5,7 +5,7 @@ import { ConnectView } from './connect/ConnectView';
 import { LOCAL_MODE_CONFIG, loadAppConfig, parseInviteToken, type AppConfig } from './connect/config';
 import { desktopServerConnection, loadDesktopServerConfig, notifyDesktopServerChanged, onDesktopServerChanged, unlessServerChanged, type ServerSelection } from './connect/desktopServer';
 import { serverAddress } from './connect/serverAddress';
-import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
 import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
@@ -105,7 +105,7 @@ import { clearLayout, DEFAULT_LAYOUT, fitWidths, loadLayout, saveLayout, seriali
 import { LAYOUT_RESET_EVENT, SECTION_KEYS } from './workspace/layoutPrefs';
 import { addCountSymbol, addToToolSet, createToolSet, DEFAULT_TOOLBAR_TOOLS, dockOf, profiles, QUICK_KEYS, QUICK_TOOLS_ID, RECENT_TOOLS_ID, RIGHT_BY_DEFAULT, rememberRecentTool, stampLibrary, updateWorkspace, useProfiles, useWorkspace, withDock, type ToolChestItem, type ToolSet } from './workspace/profiles';
 import { belowStack, dockAllOn, findPanel, movePanel, resetDock, resetOrder, resizeStack, setActive, setCollapsed, STACK_SIZE, zonePanels, type DockLayout, type DockZone } from './workspace/dockLayout';
-import { quickLayout } from './workspace/quickSlots';
+import { quickLayout, quickPlace } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
@@ -173,11 +173,11 @@ import { HEAVY, isAbort, runJob, startJob, useJobRunning, useJobWaiting, type Jo
 import { VisualSearchPanel, type VisualSearchAction, type VisualSearchHit } from './components/VisualSearchPanel';
 import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore';
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
-import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
+import { Ribbon, RIBBON_ICONS, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
-import { commandForCombo, comboOf, formatCombo, keyMap } from './commands/keys';
+import { commandForCombo, comboOf, formatCombo, keyMap, removeKey } from './commands/keys';
 import { shortcutLabel } from './commands/shortcuts';
 import { ContextMenu, SEP, type ContextMenuState, type MenuEntry } from './components/ContextMenu';
 import { CommentDialog } from './components/CommentDialog';
@@ -192,7 +192,6 @@ import { MENU_ICONS } from './components/menuIcons';
 import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
-import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
@@ -271,11 +270,12 @@ import { PopOutWindow } from './components/PopOutWindow';
 import { isTypingTarget } from './viewer/hostWindow';
 import { commitOpenEditors } from './components/openEditors';
 import { clickFileInput, inputHost, inputWindow, noteInput, type InputHost } from './inputWindow';
-import type { RibbonTabGroups } from './components/CustomizeToolbarsDialog';
+import type { CustomizePage, RibbonTabGroups } from './components/CustomizeToolbarsDialog';
 import { QuickAccessBar } from './components/QuickAccessBar';
 import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
+import { hostBridge, OPEN_HOSTING_EVENT, openHosting } from './hosting/bridge';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { ServerViewArea } from './review/ServerViewArea';
@@ -315,6 +315,8 @@ import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation,
 import { nameApartFrom } from './storage/exportName';
 import { desktop, type DesktopJoinView, type UpdateState } from './desktop/host';
 import { joinChanged, onJoinRequested } from './connect/joinRequest';
+import { openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type HostNext } from './hosting/ownServer';
+import { requestNewProject } from './review/newProjectRequest';
 import { watchOnlyCopy } from './review/onlyCopy';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -333,6 +335,7 @@ import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelU
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
 import { SyncStatusBar } from './review/SyncStatusBar';
+import { useLiveCursors } from './review/cursorLayer';
 import { assistantCall, beginComparison, type AssistantDocument, type AssistantStitching } from './desktop/assistant';
 import type { AssistantStandards } from './desktop/assistantStandards';
 import { apply as applyAffine, compose as composeAffine, invert as invertStitch, scaleOf as affineScale, visiblePolygon, type Affine } from '@nb/stitch';
@@ -346,6 +349,7 @@ import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink
 
 /** Dialogs whose code loads the first time they open, keeping them out of the start-up bundle. */
 const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
+const HostDialog = lazyComponent(() => import('./hosting/HostDialog').then((m) => m.HostDialog));
 const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
 const JoinDialog = lazyComponent(() => import('./connect/JoinDialog').then((m) => m.JoinDialog));
 const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
@@ -1214,6 +1218,8 @@ export function App() {
   const [stats, setStats] = useState<ViewerStats | null>(null);
   const [statsB, setStatsB] = useState<ViewerStats | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Launched files that could not be read. Apart from `error`, which opening the next file clears.
+  const [unreadLaunches, setUnreadLaunches] = useState<string[]>([]);
   /** A passing confirmation (e.g. how many pages were labelled); clears itself. */
   const [notice, setNotice] = useState<string | null>(null);
   /** Convert Again for the PDF converted from a drawing with this id; and whether it is running. */
@@ -1408,7 +1414,8 @@ export function App() {
   const exportBusy = useJobRunning('export');
   const [profilesOpen, setProfilesOpen] = useState(false);
   /** Window › Customize Toolbars. */
-  const [toolbarsOpen, setToolbarsOpen] = useState(false);
+  /** The Customize dialog's page; `assignKey` is a Quick Tools key waiting for a command. */
+  const [customize, setCustomize] = useState<{ page: CustomizePage; assignKey?: string } | null>(null);
   /** The profile's Quick Access Toolbar and ribbon arrangement (workspace/toolbarLayout.ts). */
   const quickAccess = quickAccessOf(ws.quickAccess);
   const setQuickAccess = (list: string[]) => updateWorkspace((w) => ({ ...w, quickAccess: list }));
@@ -1618,7 +1625,6 @@ export function App() {
   };
   const [fullScreen, setFullScreen] = useState(false);
   const [activePane, setActivePane] = useState<'a' | 'b'>('a');
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   /** The tools Print's Select window is being dragged with; the Print window hides until it is done. */
   const [printPicking, setPrintPicking] = useState<MarkupTools | null>(null);
@@ -1742,6 +1748,30 @@ export function App() {
     window.addEventListener('nb-assistant-open', open);
     return () => window.removeEventListener('nb-assistant-open', open);
   }, []);
+  const [hostOpen, setHostOpen] = useState(false);
+  const hosting = hostBridge();
+  useEffect(() => {
+    const open = () => setHostOpen(true);
+    window.addEventListener(OPEN_HOSTING_EVENT, open);
+    return () => window.removeEventListener(OPEN_HOSTING_EVENT, open);
+  }, []);
+  /** Once signed in to this computer's own server, what was asked for in the hosting window. */
+  const showHostNext = useRef<(server: string, next: HostNext) => void>(() => {});
+  /** Gives up waiting for that sign-in. */
+  const stopHostNext = useRef<() => void>(() => {});
+  useEffect(() => {
+    const kept = takeHostNext(window.sessionStorage);
+    if (kept) showHostNext.current(kept.server, kept.next);
+    return () => stopHostNext.current();
+  }, []);
+  // Started hosting again: a page on this computer's own server need not wait to find it.
+  useEffect(() => {
+    const bridge = hostBridge();
+    if (!bridge) return;
+    const look = reconnectWhenOwnServerIsBack(serverWorkspace);
+    void bridge.state().then(look, () => {});
+    return bridge.onChange(look);
+  }, []);
   /** A library file or a tab waiting for the right pane to exist (Open in Split View, Move to Right Pane). */
   const pendingSplitStored = useRef<{ file: StoredFile; bytes: ArrayBuffer } | null>(null);
   const pendingMove = useRef<OpenTab | null>(null);
@@ -1862,6 +1892,24 @@ export function App() {
   /** Move Sheet slides a sheet only along its match line. */
   const [stitchLockAlong, setStitchLockAlong] = useState(true);
   const [searchFocus, setSearchFocus] = useState(0);
+  showHostNext.current = (server, next) => {
+    stopHostNext.current();
+    updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+    showPanel('projects');
+    // To sign in, the panel is where to be. A project needs someone signed in there first.
+    if (next === 'sign-in') return;
+    let off = () => {};
+    const look = () => {
+      if (serverWorkspace.storageKey !== server || !serverWorkspace.userId) return;
+      off();
+      requestNewProject(next === 'invite');
+      serverWorkspace.showView(OVERVIEW);
+    };
+    off = serverWorkspace.subscribe(look);
+    stopHostNext.current = () => off();
+    look();
+  };
+
   /** Opens a side panel on whichever side of the window it is docked. */
   const showPanel = (tab: LeftTab) => {
     if (panelZone(tab) === 'bottom') showBottomPanel(tab);
@@ -2402,7 +2450,9 @@ export function App() {
         focusTarget();
       } catch (err) {
         // How another person's request failed is not for whoever is signed in now.
-        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err));
+        const { unreachableNow } = await import('./review/useUnreachableText');
+        const unreachable = await unreachableNow(serverWorkspace, target.projectId);
+        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err, unreachable));
       }
     },
     [openStored, ctl, ctlB],
@@ -6501,7 +6551,13 @@ export function App() {
     if (!ctl) return;
     const launch = parseLaunch(window.location.search);
     if (launch.action) stripLaunchQuery();
-    consumeLaunchFiles((files) => void openNewFileRef.current(files, 'a'));
+    let launched: Promise<unknown> = Promise.resolve();
+    consumeLaunchFiles(
+      // One launch after another: a drawing's or a PDF's question would cancel the one still open. One that failed holds up none.
+      (files) => void (launched = launched.catch(() => undefined).then(() => openNewFileRef.current(files, 'a'))),
+      // Added to what is already shown: files picked together can arrive one at a time.
+      (sentences) => setUnreadLaunches((shown) => [...shown, ...sentences.filter((s) => !shown.includes(s))]),
+    );
     if (launch.action === 'new') setBlankPdf('new');
     else if (launch.action === 'open') setLaunchOpen(true);
     else if (launch.action === 'shared') {
@@ -7224,6 +7280,9 @@ export function App() {
   const v = paneB && ctlB ? ctlB.viewer : ctl?.viewer;
   // A model in front of the right pane makes it active too: PDF commands then have no document, rather than acting on the left pane's.
   const activeOpen = paneB && (openB || modelB) ? openB : open;
+  // Other people's pointers on a server document, in whichever pane shows one.
+  useLiveCursors(ctl?.viewer, !modelA && open && isReviewDocument(open.store) ? open.store : undefined);
+  useLiveCursors(ctlB?.viewer, !modelB && openB && isReviewDocument(openB.store) ? openB.store : undefined);
   /** The drawing the active PDF was converted from in this visit, if any. */
   const activeCad = useCadConversion(activeOpen?.file.id);
   // Review Sheet Scales rows: worked out only while the panel is open, and only when pages, sheets or scales change.
@@ -9835,7 +9894,7 @@ export function App() {
     { label: msg('Bottom Panel'), checked: bottomOpen, onClick: toggleBottom },
     { label: split ? msg('Unsplit') : msg('Split View'), shortcut: 'Ctrl+2', disabled: !split && !activeOpen, onClick: () => (split ? unsplit() : startSplit()) },
     SEP,
-    { label: msg('Keyboard Shortcuts'), onClick: () => setShortcutsOpen(true) },
+    { label: msg('Keyboard Shortcuts'), onClick: () => setCustomize({ page: 'keys' }) },
   ];
 
   /** Copies pages of the active document, with their markups, to the page clipboard. */
@@ -10368,6 +10427,7 @@ export function App() {
       setCombineForQueue(false);
       setCombineOpen(true);
     },
+    hostThisComputer: openHosting,
     stapler: () => {
       setCombineOpen(false);
       setStaplerOpen(true);
@@ -10422,7 +10482,7 @@ export function App() {
     joinWorkspace: openJoin,
     manageProfiles: () => setProfilesOpen(true),
     migrateRevu: () => setRevuMigrationOpen(true),
-    shortcuts: () => setShortcutsOpen(true),
+    shortcuts: () => setCustomize({ page: 'keys' }),
     about: () =>
       alert(
         [
@@ -10813,7 +10873,7 @@ export function App() {
     toggleToolbar,
     setToolbarStyle: (toolbarStyle, collapsed) => updateWorkspace((w) => ({ ...w, toolbarStyle, showToolbar: true, ribbonCollapsed: collapsed ?? w.ribbonCollapsed })),
     resetLayout,
-    customizeToolbars: () => setToolbarsOpen(true),
+    customizeToolbars: () => setCustomize({ page: 'ribbon' }),
     toggleQuickAccess: () => updateWorkspace((w) => ({ ...w, hideQuickAccess: !w.hideQuickAccess })),
     toggleLeft: () => setLeftOpen((s) => !s),
     toggleRight: () => {
@@ -11277,6 +11337,7 @@ export function App() {
     settings: prefs,
     openTabCount: tabPaneOf(pane) === 'b' ? tabsB.length : serverViews.tabs.length + tabsA.length,
     hasClosedTabs: closedTabs.length > 0,
+    hosting: !!hosting,
     leftTab: mainLeft,
     rightTab: mainRight,
     bottomTab: dockTab,
@@ -11299,6 +11360,14 @@ export function App() {
   /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
   const customizeToolbars = (tabs: RibbonTabGroups[] | null) => (
     <CustomizeToolbarsDialog
+      page={customize?.page ?? 'ribbon'}
+      onPage={(page) => setCustomize({ page })}
+      assignKey={customize?.assignKey}
+      onAssigned={(key) => {
+        freeQuickSlot(key);
+        setCustomize(null);
+      }}
+      onDownload={(name, text) => download(name, new Blob([text], { type: 'application/json' }))}
       commands={commandMap}
       quickAccess={quickAccess}
       showQuickAccess={!ws.hideQuickAccess}
@@ -11307,10 +11376,38 @@ export function App() {
       ribbon={tabs ? ribbonLayout : null}
       ribbonTabs={tabs}
       onRibbon={setRibbonLayout}
-      onClose={() => setToolbarsOpen(false)}
+      onClose={() => setCustomize(null)}
     />
   );
   commandsRef.current = commandMap;
+
+  /** The command a bare Quick Tools key runs, if a shortcut was put on it. */
+  const keyCommands = keyMap([...commandMap.keys()], ws.shortcuts);
+  const quickCommandId = (key: string) => keyCommands.get(key);
+  const quickCommand = (key: string) => {
+    const id = quickCommandId(key);
+    const c = id ? commandMap.get(id) : undefined;
+    return c ? { label: c.label.replace(/…$/, ''), icon: RIBBON_ICONS[c.id], enabled: c.enabled, run: c.run } : null;
+  };
+  /** A command took a slot's key: its tool moves to a slot whose key is still free, so it keeps a key. */
+  const freeQuickSlot = (key: string) =>
+    updateWorkspace((w) => ({
+      ...w,
+      toolChests: w.toolChests.map((t) => {
+        if (t.id !== QUICK_TOOLS_ID) return t;
+        const { slots } = quickLayout(t.items);
+        const item = slots[QUICK_KEYS.indexOf(key)];
+        const free = QUICK_KEYS.findIndex((k, i) => k !== key && !slots[i] && !quickCommandId(k));
+        return item && free >= 0 ? { ...t, items: quickPlace(t.items, item, free) } : t;
+      }),
+    }));
+  const quickSlotMenu = (e: ReactMouseEvent, key: string) => {
+    const id = quickCommandId(key);
+    showMenu(e, [
+      { label: msg('Set a Command to {key}…', { key }), onClick: () => setCustomize({ page: 'keys', assignKey: key }) },
+      ...(id ? [{ label: msg('Remove the Command from {key}', { key }), onClick: () => updateWorkspace((w) => ({ ...w, shortcuts: removeKey(w.shortcuts, id, key) })) }] : []),
+    ]);
+  };
 
   /** A side's panel rail: click a panel to show it; drag it along the rail, or onto the other side, to move it. */
   const panelRail = (side: DockSide, items: ReturnType<typeof RAIL>) => {
@@ -12498,7 +12595,7 @@ export function App() {
           showMenu(e, [
             { label: msg('Remove {command} from the Quick Access Toolbar', { command: label }), onClick: () => setQuickAccess(removeQuickCommand(quickAccess, qat)) },
             SEP,
-            { label: msg('Customize Toolbars…'), onClick: () => setToolbarsOpen(true) },
+            { label: msg('Customize Toolbars…'), onClick: () => setCustomize({ page: 'quickAccess' }) },
           ]);
           return;
         }
@@ -12551,7 +12648,7 @@ export function App() {
         }}
       />
       <MenuBar
-        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setToolbarsOpen(true)} />}
+        quickAccess={ws.hideQuickAccess ? null : <QuickAccessBar commands={commandMap} ids={quickAccess} onCustomize={() => setCustomize({ page: 'quickAccess' })} />}
         commands={commandMap}
         author={author}
         onAuthorChange={persistAuthor}
@@ -12723,8 +12820,8 @@ export function App() {
           <Ribbon
             layout={ribbonLayout}
             onLayout={setRibbonLayout}
-            onCustomize={() => setToolbarsOpen(true)}
-            customizeDialog={toolbarsOpen ? customizeToolbars : null}
+            onCustomize={() => setCustomize({ page: 'ribbon' })}
+            customizeDialog={customize ? customizeToolbars : null}
             quickAccess={quickAccess}
             onQuickAccess={setQuickAccess}
             commands={commandMap} hiddenTabs={hiddenRibbonTabs(activeOpen?.store)} toolbar={toolbarProps} collapsed={ws.ribbonCollapsed} onCollapsedChange={(ribbonCollapsed) => updateWorkspace((w) => ({ ...w, ribbonCollapsed }))} displayMenu={displayMenu} model3d={activeModel ? { views: model3dState?.views ?? [], openView: model3dState?.openView ?? null, run: (a) => activeModel.view.controls()?.run(a) } : null} />
@@ -12863,7 +12960,7 @@ export function App() {
                     doc={activeOpen.store}
                     pageIndex={pageIndex}
                     selectedMarkupId={toolsState.selected.size === 1 ? ([...toolsState.selected][0] ?? null) : null}
-                    fetchImpl={serverWorkspace.fetch}
+                    fetchImpl={(activeOpen.store as ReviewDocument).serverFetch ?? serverWorkspace.fetch}
                     onExportAnnotatedPdf={async () => {
                       try {
                         const { annotatedPdfExportFileName } = await import('./review/annotatedPdfExport');
@@ -12895,9 +12992,10 @@ export function App() {
                     {notice}
                   </div>
                 )}
-                {error && !paneB && (
-                  <div className="error" onClick={() => setError(null)}>
-                    {error}
+                {/* `error` waits for the first pane; launched files are named whichever pane is in use. */}
+                {((error && !paneB) || unreadLaunches.length > 0) && (
+                  <div className="error" onClick={() => { if (!paneB) setError(null); setUnreadLaunches([]); }}>
+                    {[!paneB && error, ...unreadLaunches].filter(Boolean).join(' ')}
                   </div>
                 )}
                 {import.meta.env.DEV && ctl && open && perfOverlayOn() && <TileDiagnostics viewer={ctl.viewer} />}
@@ -13163,7 +13261,7 @@ export function App() {
           )}
           {showBottom && (!isModelActive || bottomPanels.length > 0) && !dockFull && bottomDock}
         </div>
-        {prefs.quickToolsColumn && activeOpen && <QuickToolsColumn enabled={!activeReadOnly} presetId={toolsState.preset?.id ?? null} onUse={useToolItem} />}
+        {prefs.quickToolsColumn && activeOpen && <QuickToolsColumn enabled={!activeReadOnly} presetId={toolsState.preset?.id ?? null} onUse={useToolItem} commandFor={quickCommand} onSlotMenu={quickSlotMenu} />}
         {rightHas && !rightShown && (
           <button type="button" className="panel-edge right" aria-label={msg('Open the right side panel')} title={msg('Open the right side panel')} onClick={() => commandActions.toggleRight()} />
         )}
@@ -14207,13 +14305,6 @@ export function App() {
             />
           );
         })()}
-      {shortcutsOpen && (
-        <ShortcutsDialog
-          commands={commands}
-          onDownload={(name, text) => download(name, new Blob([text], { type: 'application/json' }))}
-          onClose={() => setShortcutsOpen(false)}
-        />
-      )}
       {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
       {lineStylesOpen && <LineStylesDialog onClose={() => setLineStylesOpen(false)} />}
       {countSymbolsOpen && (
@@ -14745,8 +14836,26 @@ export function App() {
           onClose={() => setLibraryOpen(false)}
         />
       )}
-      {toolbarsOpen && ws.toolbarStyle !== 'ribbon' && customizeToolbars(null)}
+      {/* Without the ribbon on screen there is nothing else to draw the dialog. */}
+      {customize && !(activeTools && showTools && ws.toolbarStyle === 'ribbon') && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
+      {/* After Preferences, so that it opens above it: closing Preferences would drop unsaved changes. */}
+      {hostOpen && hosting && (
+        <HostDialog
+          bridge={hosting}
+          onClose={() => setHostOpen(false)}
+          onGo={
+            desktop()?.servers &&
+            (async (server, next) => {
+              const app = desktop()!;
+              const outcome = await openOwnServer({ servers: app.servers!, join: app.join }, server, next, window.sessionStorage);
+              if (outcome === 'ready') showHostNext.current(server, next);
+              if (outcome === 'ready' || outcome === 'reloading') setHostOpen(false);
+              return outcome;
+            })
+          }
+        />
+      )}
       {joinView && desktop()?.join && (
         <JoinDialog
           bridge={desktop()!.join!}

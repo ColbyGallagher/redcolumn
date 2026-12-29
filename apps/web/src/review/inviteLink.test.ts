@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inviteLink, type HostedInvites } from './inviteLink.ts';
+import { givesNoAddress, inviteLink, type HostedInvites } from './inviteLink.ts';
 
 const ID = 'h'.repeat(43);
 const TOKEN = 't'.repeat(43);
@@ -43,4 +43,16 @@ test('no link rather than one that cannot work or names another computer', async
   ];
   for (const over of cases) assert.equal(await inviteLink(PATH, 'https://x', hosted(over)), null);
   assert.equal(await inviteLink('/#/elsewhere', 'https://x', hosted({})), null);
+});
+
+test('a server that answers with no address another computer could use is known before any invite is made', async () => {
+  assert.equal(await givesNoAddress(hosted({ fetch: answers({ mode: 'server' }) })), true);
+  assert.equal(await givesNoAddress(hosted({ fetch: answers({ host: block(['127.0.0.1:8443']) }) })), true);
+  assert.equal(await givesNoAddress(hosted({})), false);
+  // No answer says nothing either way.
+  assert.equal(await givesNoAddress(hosted({ fetch: answers({}, 503) })), false);
+  const fail = async () => {
+    throw new TypeError('offline');
+  };
+  assert.equal(await givesNoAddress(hosted({ fetch: fail })), false);
 });

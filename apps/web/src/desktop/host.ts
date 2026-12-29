@@ -99,6 +99,84 @@ export interface PrintJobSettings {
   duplex?: 'one-sided' | 'long-edge' | 'short-edge';
 }
 
+/** Hosting a server on this computer (apps/desktop/src/host/bridge.ts). Codes and numbers only. */
+export type DesktopHostPhase = 'not-set-up' | 'downloading' | 'setting-up' | 'stopped' | 'starting' | 'updating' | 'running' | 'backing-up' | 'stopping' | 'failed';
+
+export interface DesktopHostState {
+  phase: DesktopHostPhase;
+  /** While downloading. */
+  progress?: { phase: 'download' | 'verify' | 'unpack' | 'check' | 'install'; received?: number; total?: number };
+  /** `recovering`: after an unexpected stop. `waiting`: before trying again after a crash. */
+  step?: 'installing' | 'database' | 'account' | 'server' | 'recovering' | 'waiting';
+  people?: number;
+  connections?: number;
+  /** `code` is one of the codes in hosting/failures.ts. */
+  failure?: { code: string; canRetry: boolean };
+  /** Why the request this answers was not carried out. */
+  refused?: DesktopHostRefusal;
+  /** How signing this app in to its own server went. Absent where that was never tried. */
+  ownHost?: 'connecting' | 'connected' | 'needs_sign_in' | 'failed' | 'address_in_use' | 'not_allowed';
+  /** `host:<hostId>` of this computer's own server, once signing in to it has been tried. */
+  /** While running: whether other computers are told where it is. */
+  reachable?: boolean;
+  server?: string;
+  /** Once set up: who may create projects on this server. */
+  projectCreation?: 'everyone' | 'admins';
+  /** Only while the running server still does something else than the saved choice. */
+  activeProjectCreation?: 'everyone' | 'admins';
+}
+
+export type DesktopHostRefusal =
+  | 'busy'
+  | 'already_set_up'
+  | 'not_set_up'
+  | 'not_running'
+  | 'invalid_input'
+  | 'shut_down'
+  | 'not_saved'
+  | 'not_applied'
+  | 'synced_folder'
+  | 'network_drive'
+  | 'linked_folder'
+  | 'unsupported_path'
+  | 'check_failed'
+  | 'not_enough_space'
+  | 'unexpected';
+
+export interface DesktopHostCheck {
+  freeBytes: number | null;
+  requiredBytes: number;
+  downloadBytes: number;
+  blocked: 'synced_folder' | 'network_drive' | 'linked_folder' | 'unsupported_path' | 'check_failed' | null;
+  computerName: string;
+}
+
+export interface DesktopHostSetUpInput {
+  displayName: string;
+  name: string;
+  email: string;
+  password: string;
+  /** The person agreed to Microsoft's terms for the files that come with the database. */
+  termsAccepted: boolean;
+}
+
+export interface DesktopHostBridge {
+  state(): Promise<DesktopHostState>;
+  onChange(listener: (state: DesktopHostState) => void): () => void;
+  check(): Promise<DesktopHostCheck>;
+  /** First setup and the first start. A failure is in the state it resolves to. */
+  setUp(input: DesktopHostSetUpInput): Promise<DesktopHostState>;
+  start(): Promise<DesktopHostState>;
+  /** Also cancels a setup that is under way. */
+  stop(): Promise<DesktopHostState>;
+  retry(): Promise<DesktopHostState>;
+  openLogs(): Promise<void>;
+  /** Signing this app in to its own server, asked for again. */
+  connect(): Promise<DesktopHostState>;
+  /** Saved, and taken by a running server at once. */
+  setProjectCreation(value: 'everyone' | 'admins'): Promise<DesktopHostState>;
+}
+
 export interface RedcolumnDesktop {
   isDesktop: true;
   /** OS platform reported by Electron (`win32`, `darwin`, `linux`, …). */
@@ -207,6 +285,8 @@ export interface RedcolumnDesktop {
   excel?: DesktopExcel;
   /** Review servers configured in the desktop app (apps/desktop/src/servers.ts). */
   servers?: DesktopServersBridge;
+  /** Absent unless this computer can host and this build offers it. */
+  host?: DesktopHostBridge;
   join?: DesktopJoinBridge;
   /** Says that this window holds changes that are nowhere else, so it must not be loaded again. */
   setHoldsOnlyCopy?(on: boolean): void;

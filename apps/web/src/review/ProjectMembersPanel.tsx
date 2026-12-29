@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   ServerClientError,
   type PendingProjectInvite,
@@ -16,7 +16,7 @@ import {
   type AccessChangePreview,
   type MemberChangeAction,
 } from './accessPreview';
-import { inviteLink, type HostedInvites } from './inviteLink';
+import { givesNoAddress, inviteLink, type HostedInvites } from './inviteLink';
 import './review.css';
 
 export interface ProjectMembersPanelProps {
@@ -33,6 +33,9 @@ export interface ProjectMembersPanelProps {
   onProjectAccessLost?: (message?: string) => void;
 }
 
+const noInviteLinkText = () =>
+  msg('There is no invite link yet: the hosting computer gives no address that another computer could use. It may accept connections only from itself, or not be on a network.');
+
 export function projectRoleLabel(role: ProjectRole): string {
   switch (role) {
     case 'project_admin':
@@ -43,6 +46,20 @@ export function projectRoleLabel(role: ProjectRole): string {
       return msg('Viewer');
   }
 }
+
+/** What the role may and may not do, shown where one is chosen. The help page has the full table. */
+function projectRoleSummary(role: ProjectRole): string {
+  switch (role) {
+    case 'project_admin':
+      return msg('Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses.');
+    case 'reviewer':
+      return msg('Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members.');
+    case 'viewer':
+      return msg('Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker.');
+  }
+}
+
+const CHOOSABLE_ROLES: readonly ProjectRole[] = ['project_admin', 'reviewer', 'viewer'];
 
 function describeMemberError(err: unknown): string {
   if (err instanceof ServerClientError) {
@@ -80,6 +97,7 @@ export function ProjectMembersPanel({
   onClose,
   onProjectAccessLost,
 }: ProjectMembersPanelProps) {
+  const roleGuideId = useId();
   const [loading, setLoading] = useState(true);
   const [callerRole, setCallerRole] = useState<ProjectRole>(project.role ?? 'viewer');
   const [members, setMembers] = useState<ProjectMember[]>([]);
@@ -100,6 +118,22 @@ export function ProjectMembersPanel({
   const [generatedLink, setGeneratedLink] = useState<{ inviteId: string; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
+  /** For a hosted server: whether an invite link could work at all. Null until it has been asked. */
+  const [noAddress, setNoAddress] = useState<boolean | null>(hosted ? null : false);
+  // Asked once for each server, not each time the parent makes a new object.
+  const hostedRef = useRef(hosted);
+  useEffect(() => {
+    hostedRef.current = hosted;
+  });
+  useEffect(() => {
+    const now = hostedRef.current;
+    if (!now) return setNoAddress(false);
+    let live = true;
+    void givesNoAddress(now).then((none) => live && setNoAddress(none));
+    return () => {
+      live = false;
+    };
+  }, [hosted?.storageKey]);
 
   // Held in a ref so a parent passing a new callback on each render does not reload the panel.
   const accessLostRef = useRef(onProjectAccessLost);
@@ -225,7 +259,7 @@ export function ProjectMembersPanel({
       setGeneratedLink(url ? { inviteId: res.invite.id, url } : null);
       // The invitation is made either way, and is listed below to be revoked.
       if (url) setInviteEmail('');
-      else setError(msg('The hosting computer did not say where it can be reached, so there is no link to share. Ask the person hosting to update redcolumn.'));
+      else setError(noInviteLinkText());
     } catch (err) {
       setError(describeMemberError(err));
     } finally {
@@ -287,6 +321,21 @@ export function ProjectMembersPanel({
         <>
           <div className="review-subsection">
             <h4>{msg('Members ({count})', { count: String(members.length) })}</h4>
+            {isAdmin && (
+              <div className="review-role-guide">
+                <dl>
+                  {CHOOSABLE_ROLES.map((role) => (
+                    <div key={role}>
+                      <dt>{projectRoleLabel(role)}</dt>
+                      <dd id={`${roleGuideId}-${role}`}>{projectRoleSummary(role)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="connect-muted">
+                  {msg("The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close.")}
+                </p>
+              </div>
+            )}
             <ul className="connect-list">
               {members.map((m) => (
                 <li key={m.userId} className="connect-list-item">
@@ -303,6 +352,7 @@ export function ProjectMembersPanel({
                         <select
                           className="review-select"
                           aria-label={msg('Role for {name}', { name: m.name })}
+                          aria-describedby={`${roleGuideId}-${m.role}`}
                           value={m.role}
                           disabled={busyUserId === m.userId}
                           onChange={(e) => void handleRoleChange(m.userId, e.target.value as ProjectRole)}
@@ -332,32 +382,43 @@ export function ProjectMembersPanel({
           {isAdmin && (
             <div className="review-subsection">
               <h4>{msg('Invite member')}</h4>
-              <form className="review-invite-form" onSubmit={handleCreateInvite}>
-                <label className="connect-field review-invite-email">
-                  <span>{msg('Email (optional for link-only invite)')}</span>
-                  <input
-                    type="email"
-                    placeholder={msg('reviewer@example.com')}
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                  />
-                </label>
-                <label className="connect-field">
-                  <span>{msg('Role')}</span>
-                  <select
-                    className="review-select"
-                    value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value as ProjectRole)}
-                  >
-                    <option value="project_admin">{msg('Admin')}</option>
-                    <option value="reviewer">{msg('Reviewer')}</option>
-                    <option value="viewer">{msg('Viewer')}</option>
-                  </select>
-                </label>
-                <button type="submit" className="btn primary" disabled={inviting}>
-                  {inviting ? msg('Creating…') : msg('Create invite link')}
-                </button>
-              </form>
+              {noAddress ? (
+                <p className="connect-muted">{noInviteLinkText()}</p>
+              ) : (
+                <>
+                  <form className="review-invite-form" onSubmit={handleCreateInvite}>
+                    <label className="connect-field review-invite-email">
+                      <span>{msg('Email (optional for link-only invite)')}</span>
+                      <input
+                        type="email"
+                        placeholder={msg('reviewer@example.com')}
+                        value={inviteEmail}
+                        onChange={(e) => setInviteEmail(e.target.value)}
+                      />
+                    </label>
+                    <label className="connect-field">
+                      <span>{msg('Role')}</span>
+                      <select
+                        className="review-select"
+                        value={inviteRole}
+                        aria-describedby={`${roleGuideId}-${inviteRole}`}
+                        onChange={(e) => setInviteRole(e.target.value as ProjectRole)}
+                      >
+                        <option value="project_admin">{msg('Admin')}</option>
+                        <option value="reviewer">{msg('Reviewer')}</option>
+                        <option value="viewer">{msg('Viewer')}</option>
+                      </select>
+                    </label>
+                    <button type="submit" className="btn primary" disabled={inviting || noAddress === null}>
+                      {inviting ? msg('Creating…') : msg('Create invite link')}
+                    </button>
+                  </form>
+                  {/* The chosen role's description again, beside the choice; the select already reads it out. */}
+                  <p className="connect-muted" aria-hidden="true">
+                    {projectRoleSummary(inviteRole)}
+                  </p>
+                </>
+              )}
 
               {hosted && generatedLink && (
                 <p className="connect-muted">
