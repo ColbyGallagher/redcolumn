@@ -218,3 +218,50 @@ test.describe('once set up', () => {
     await expect(dialog(app).getByRole('button', { name: 'Open logs' })).toBeVisible();
   });
 });
+
+test('the status bar says that this computer is hosting, and opens the hosting window', async ({ app }) => {
+  const item = app.page.locator('.status-hosting');
+  await expect(item).toHaveCount(0);
+  await installFakeHost(app, { state: { phase: 'stopped' } });
+  await expect(item).toHaveCount(0);
+  await emitHost(app, { phase: 'running', people: 0, connections: 0 });
+  await expect(item).toHaveText('Hosting');
+  await emitHost(app, { phase: 'running', people: 2, connections: 3 });
+  await expect(item).toHaveText('Hosting · 2 connected');
+  await app.page.screenshot({ path: test.info().outputPath('host-who-1-status-bar.png') });
+  await item.getByRole('button').click();
+  await expect(dialog(app)).toBeVisible();
+  await app.page.keyboard.press('Escape');
+  await emitHost(app, { phase: 'starting', step: 'server' });
+  await expect(item).toHaveText('Hosting is starting…');
+  await emitHost(app, { phase: 'starting', step: 'waiting' });
+  await expect(item).toHaveText('Hosting stopped unexpectedly');
+  await emitHost(app, { phase: 'failed', failure: { code: 'crashed', canRetry: true } });
+  await expect(item).toHaveText('Hosting failed');
+  await app.page.screenshot({ path: test.info().outputPath('host-who-2-failed.png') });
+});
+
+test('the hosting note takes its room from itself on a narrow window', async ({ app }) => {
+  test.skip(test.info().project.name !== 'web', 'the window is sized in the browser');
+  await installFakeHost(app, { state: { phase: 'stopped' } });
+  const boxes = (selector: string) => app.page.locator(selector).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as { x: number; right: number; width: number }));
+  const item = app.page.locator('.status-hosting');
+  for (const width of [1100, 900, 500]) {
+    await app.page.setViewportSize({ width, height: 700 });
+    await emitHost(app, { phase: 'stopped' });
+    await expect(item).toHaveCount(0);
+    // The toggles, where they are without it.
+    const before = await boxes('.statusbar .status-group:not(.right) > *');
+    await emitHost(app, { phase: 'running', people: 12, connections: 12 });
+    await expect(item).toHaveCount(1);
+    expect(await boxes('.statusbar .status-group:not(.right) > *'), `at ${width}`).toEqual(before);
+    const [bar] = await boxes('.statusbar');
+    const [note] = await boxes('.status-hosting');
+    // At the end of the bar, inside it.
+    expect(note!.right, `at ${width}`).toBeLessThanOrEqual(bar!.right);
+    expect(note!.right, `at ${width}`).toBeGreaterThan(bar!.right - 10);
+    // With room for it, all of it shows.
+    if (width > 800) expect(await item.locator('button').evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientWidth > 80), `at ${width}`).toBe(true);
+    await app.page.screenshot({ path: test.info().outputPath(`host-who-3-narrow-${width}.png`) });
+  }
+});

@@ -575,7 +575,7 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       if (!session) {
         return reply.code(401).send({ error: 'unauthenticated' });
       }
-      const data = await listAccessibleSessions(db, session.user);
+      const data = await listAccessibleSessions(db, session.user, { hosted: !!options.hostIdentity });
       const canCreateProjects = mayCreateProjects(projectCreation, session.user);
       const needsAdminName =
         !canCreateProjects || (!session.user.isAdmin && data.projects.some((p) => !p.hasActiveAdmin));

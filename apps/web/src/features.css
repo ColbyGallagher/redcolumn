@@ -2805,6 +2805,8 @@
 
 .status-group.right {
   gap: 10px;
+  /* At the end of the bar also when something comes after it. */
+  margin-inline-start: auto;
 }
 
 .status-toggle-wrap {
@@ -2856,6 +2858,27 @@
   height: 12px;
   margin: 0 6px;
   background: var(--border);
+}
+
+/*
+ * Last in the bar. Where there is not room for everything it gives up its own first, down to
+ * nothing, so it pushes nothing else off a narrow window.
+ */
+.status-hosting {
+  display: flex;
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.status-hosting > button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-hosting > button.problem {
+  background: rgba(214, 140, 30, 0.3);
 }
 
 .status-coords {

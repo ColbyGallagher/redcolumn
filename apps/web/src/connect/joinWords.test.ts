@@ -21,10 +21,10 @@ test('every problem has words of its own, with and without a computer to name', 
 });
 
 test('the computer is named where it is the one to check', () => {
-  assert.match(joinProblemText('unreachable', 'Studio PC'), /^Could not reach Studio PC\./);
-  assert.match(joinProblemText('unreachable', null), /^Could not reach that computer\./);
+  assert.match(joinProblemText('unreachable', 'Studio PC'), /^Studio PC cannot be reached\./);
+  assert.match(joinProblemText('unreachable', null), /^That computer cannot be reached\./);
 });
 
 test('a name from the other computer is put in as it is, not read as a placeholder', () => {
-  assert.match(joinProblemText('unreachable', '{computer} $& <b>'), /Could not reach \{computer\} \$& <b>\./);
+  assert.match(joinProblemText('unreachable', '{computer} $& <b>'), /^\{computer\} \$& <b> cannot be reached\./);
 });

@@ -38,6 +38,6 @@ The window says what happened. **Try again** starts over from where it stopped, 
 
 ## Seeing what it is doing
 
-Choose {{File > Host on This Computer…}} again. The window says whether the computer is hosting and how many other people are connected. You are not counted.
+While this computer is hosting, the status bar at the foot of the window says **Hosting**, with the number of other people connected. It also says when hosting is starting, has stopped unexpectedly or has failed. Click it, or choose {{File > Host on This Computer…}} again, to open the hosting window. The window says whether the computer is hosting and how many other people are connected. You are not counted. On a very narrow window there is no room for the note in the status bar.
 
 **Stop hosting** asks first, and says how many other people are connected. They can keep working on documents they have opened; their changes stay on their computers and sync when you start again. **Start hosting** starts it again. After you quit and reopen redcolumn, hosting stays stopped until you start it. The app signs in to it again when it starts.
