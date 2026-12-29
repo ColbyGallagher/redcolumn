@@ -58,6 +58,12 @@ export interface ProjectAccess {
   scopeName: string;
   laneId: string;
   laneName: string;
+  /** The member's firm on the project, if they are given one. */
+  partyId: string | null;
+  /** Whether the side lets its firms see each other's work. */
+  partyVisibility: 'open' | 'separated' | 'custom';
+  /** Where it does not: the firms whose work this member's firm may see. */
+  visibleParties: readonly string[];
   draftVisibility: DraftVisibility;
   autoRelease: boolean;
   numberingMode: 'on_create' | 'on_first_crossing';
@@ -66,6 +72,28 @@ export interface ProjectAccess {
   sessionState: 'open' | 'locked' | 'closed' | null;
   /** Who may move an issue into a closed status. */
   closing: ClosingConfig;
+}
+
+/**
+ * Whether `viewer` may be shown that `other` is here, and where they point. Both are on the same
+ * side, and on a side that keeps its firms apart, `other`'s firm is one whose work `viewer` may see.
+ * Someone with no firm on such a side sees, and is seen by, only themself.
+ */
+export function maySee(viewer: ProjectAccess, other: ProjectAccess): boolean {
+  if (viewer.laneId !== other.laneId) return false;
+  if (viewer.userId === other.userId || viewer.partyVisibility === 'open') return true;
+  if (viewer.partyId === null || other.partyId === null) return false;
+  return viewer.partyId === other.partyId || viewer.visibleParties.includes(other.partyId);
+}
+
+/** Whether two readings of one member's access answer `maySee` alike. */
+export function sameSight(a: ProjectAccess, b: ProjectAccess): boolean {
+  return (
+    a.laneId === b.laneId &&
+    a.partyId === b.partyId &&
+    a.partyVisibility === b.partyVisibility &&
+    a.visibleParties.join() === b.visibleParties.join()
+  );
 }
 
 /** A project member's access, seen through one of its documents. */
@@ -158,6 +186,9 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
       'lanes.id as lane_id',
       'lanes.name as lane_name',
       'lanes.default_draft_visibility as lane_draft_visibility',
+      'lanes.party_visibility_mode as party_visibility_mode',
+      sql<string[]>`ARRAY(SELECT pv.owner_party_id FROM party_visibility pv
+        WHERE pv.lane_id = lanes.id AND pv.viewer_party_id = ${member.party_id} ORDER BY pv.owner_party_id)`.as('visible_parties'),
     ])
     .where('scopes.project_id', '=', member.project_id)
     .where((eb) =>
@@ -202,6 +233,9 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
     scopeName: lane.scope_name,
     laneId: lane.lane_id,
     laneName: lane.lane_name,
+    partyId: member.party_id,
+    partyVisibility: lane.party_visibility_mode,
+    visibleParties: lane.visible_parties,
     draftVisibility: lane.lane_draft_visibility ?? lane.scope_draft_visibility,
     autoRelease: lane.auto_release_on_create,
     numberingMode: lane.numbering_mode,
