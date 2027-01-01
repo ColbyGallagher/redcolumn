@@ -1,3 +1,5 @@
+@import './forms.css';
+
 .connect-screen {
   position: absolute;
   inset: 0;
@@ -60,25 +62,9 @@
   color: var(--muted);
 }
 
-.connect-field input {
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-}
-
-.connect-field input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .connect-submit {
   width: 100%;
   justify-content: center;
-  height: 34px;
 }
 
 .connect-error {
@@ -344,4 +330,67 @@
   border-radius: 6px;
   background: var(--surface-hover);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.projects-tab-none {
+  flex: none;
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Reconnect, Refresh and Try again (Retry.tsx). */
+.retry {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.retry .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.retry .btn[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+.retry-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-block-start-color: transparent;
+  border-radius: 50%;
+  animation: retry-turn 0.8s linear infinite;
+}
+
+@keyframes retry-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .retry-spinner {
+    animation: none;
+  }
+}
+
+.retry-failed {
+  font-size: 12px;
+  color: var(--danger-text);
+}
+
+.said {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
