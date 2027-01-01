@@ -62,7 +62,7 @@ test('project drawings open again at the next start, for the same account only',
   const openDrawing = async (name: string) => {
     await page.locator('.server-project-row', { hasText: project }).click();
     await page.getByRole('region', { name: /^Documents in / }).locator('tbody.server-document', { hasText: name }).getByRole('button', { name: 'Open', exact: true }).click({ timeout: 30_000 });
-    await expect(front(page)).toHaveText(new RegExp(name.slice(0, 3)), { timeout: 30_000 });
+    await expect(front(page)).toContainText(name.slice(0, 3), { timeout: 30_000 });
   };
 
   // Off, as it is until asked for: nothing is kept and nothing comes back.
