@@ -7,7 +7,7 @@ import { serverFileId, type FetchLike } from './documentsApi.ts';
 import { projectsTabSections } from './projectsTabSections.ts';
 import { leaveView, NO_SERVER_VIEWS, OVERVIEW, projectView, showView, viewKey } from './serverViews.ts';
 import { parseViews, serializeViews, type ViewStore } from './serverViewsStore.ts';
-import { mayAddDocuments, ServerWorkspace, type SessionChannel } from './serverWorkspace.ts';
+import { ANSWER_LIMIT_MS, mayAddDocuments, ServerWorkspace, type SessionChannel } from './serverWorkspace.ts';
 import type { uploadPdf, UploadOptions } from './upload.ts';
 
 const user = (id: string, name: string): ServerUser => ({
@@ -1514,6 +1514,23 @@ test('a handler that throws a TypeError on an answer shows the error, not an off
   const state = broken.getSnapshot();
   assert.equal(state.offline, null);
   assert.ok(state.listError instanceof TypeError);
+});
+
+test('a request nobody answers ends as unreachable, so it can be asked again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let asked = 0;
+  const workspace = new ServerWorkspace(() => {
+    asked++;
+    return new Promise<Response>(() => {});
+  });
+  const first = workspace.check();
+  t.mock.timers.tick(ANSWER_LIMIT_MS);
+  await first;
+  assert.equal(workspace.getSnapshot().phase, 'unreachable');
+  const again = workspace.check();
+  t.mock.timers.tick(ANSWER_LIMIT_MS);
+  await again;
+  assert.equal(asked, 2);
 });
 
 test('a request begun on one server is never sent to another, though the same person is signed in there', async () => {

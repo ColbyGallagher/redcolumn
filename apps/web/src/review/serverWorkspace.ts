@@ -11,6 +11,7 @@ import {
 import { listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
 import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, viewKey, type ServerView, type ServerViewTabs } from './serverViews.ts';
+import { forgetStoredSection } from './projectPlace.ts';
 import { holdsUnsaved, unlessUnsaved } from './unsavedProcess.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
@@ -106,6 +107,16 @@ const RETRY_MS = 15_000;
  * its sign-in. So no request module has a default of its own (serverRequests.test.ts).
  */
 const pageFetch: FetchLike = (input, init) => fetch(input, init);
+/** How long the server has to say who is signed in, or to send the list, before it counts as not answering. */
+export const ANSWER_LIMIT_MS = 15_000;
+
+function answered<T>(asked: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const limit = setTimeout(() => reject(new ServerUnreachable()), ANSWER_LIMIT_MS);
+    void asked.then(resolve, reject).finally(() => clearTimeout(limit));
+  });
+}
+
 /** How far ahead of now a saved time may be before it is taken as a clock set back rather than drift. */
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -512,8 +523,7 @@ export class ServerWorkspace {
     if (this.checking) return this.checking;
     const epoch = this.epoch;
     if (this.state.phase === 'unknown') this.set({ phase: 'checking' });
-    const asked: Promise<void> = this.client
-      .me()
+    const asked: Promise<void> = answered(this.client.me())
       .then(
         (user) => {
           if (epoch !== this.epoch) return;
@@ -709,7 +719,7 @@ export class ServerWorkspace {
     const stale = () => epoch !== this.epoch || request !== this.listRequest;
     this.set({ listing: true });
     try {
-      const list = await this.client.listSessions();
+      const list = await answered(this.client.listSessions());
       if (!stale()) {
         const userId = this.userId;
         this.lastContact = Date.now();
@@ -904,6 +914,8 @@ export class ServerWorkspace {
   }
 
   closeView(key: string): void {
+    const closed = this.state.views.tabs.find((v) => viewKey(v) === key);
+    if (closed?.kind === 'project' && this.userId !== null) forgetStoredSection({ server: this.storageKey, userId: this.userId, projectId: closed.projectId });
     const views = closeView(this.state.views, key);
     if (views !== this.state.views) this.setViews(views);
   }

@@ -282,8 +282,8 @@ test('an update with no backup folder waits for one, then finishes and signs in 
   let host: Awaited<ReturnType<typeof launch>> | null = null;
   try {
     await run(process.execPath, ['apps/desktop/scripts/build-host.mjs', `--out=${bundle}`], { cwd: ROOT, maxBuffer: 16 * 1024 * 1024 });
-    // The data is set up by the version before this one: its server lacks the newest migration.
-    const added = join(bundle, 'migrations', '0013_project_admin_notification.sql');
+    // The data is set up by the version before review sessions: its server has no migration 0014.
+    const added = join(bundle, 'migrations', '0014_review_sessions.sql');
     renameSync(added, join(drive, 'held.sql'));
 
     host = await launch(profile, env);
@@ -335,11 +335,13 @@ test('an update with no backup folder waits for one, then finishes and signs in 
     await expect(dialog.getByRole('status').first()).toHaveText('Hosting. Waiting for the first person to connect.', { timeout: 180_000 });
     await expect(dialog).not.toContainText('This app is not signed in to it.');
     await expect(dialog.getByLabel('Your email')).toHaveCount(0);
-    // What was there is still there.
+    // What was there is still there, and what the update added works on it.
     await dialog.getByRole('button', { name: 'Close' }).first().click();
     const panel = page.locator('.panel.side');
     if (!(await panel.locator('.server-project-list').isVisible())) await page.getByRole('button', { name: /^Projects/ }).first().click();
-    await expect(panel.locator('.server-project-list').getByText('Kestrel Road')).toBeVisible({ timeout: 60_000 });
+    await panel.locator('.server-project-list').getByText('Kestrel Road').click();
+    const sessions = page.getByRole('region', { name: 'Review sessions', exact: true });
+    await expect(sessions.getByText('No review sessions yet.')).toBeVisible({ timeout: 60_000 });
   } finally {
     await host?.close();
     const pgdata = join(data, 'redcolumn-host', 'instance', 'pgdata');

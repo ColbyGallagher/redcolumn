@@ -413,7 +413,7 @@ msgstr "Im Uhrzeigersinn"
 msgid "Clockwise 90°"
 msgstr "90° im Uhrzeigersinn"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Schließen"
 
@@ -749,7 +749,7 @@ msgstr "{panel} rechts andocken"
 msgid "Document"
 msgstr "Dokument"
 
-#: apps/web/src/App.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ReviewSessionDialog.tsx apps/web/src/review/notifications.ts
 msgid "Documents"
 msgstr "Dokumente"
 
@@ -1430,7 +1430,7 @@ msgstr "Offline: Ihre Kopie von {name} (Revision {rev}) wurde geöffnet; das Pro
 msgid "OneDrive, Apps/redcolumn/{folder}"
 msgstr "OneDrive, Apps/redcolumn/{folder}"
 
-#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/projectRegister.ts apps/web/src/review/serverText.ts
+#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/projectRegister.ts apps/web/src/review/serverText.ts
 msgid "Open"
 msgstr "Öffnen"
 
@@ -2587,7 +2587,7 @@ msgstr "Ihre Markierungen werden mit diesem Namen versehen. Sie können ihn spä
 msgid "Your name"
 msgstr "Ihr Name"
 
-#: apps/web/src/App.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/assignProjectAdmin.ts apps/web/src/review/checkerEditDelete.ts apps/web/src/review/openRevision.ts
+#: apps/web/src/App.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/assignProjectAdmin.ts apps/web/src/review/checkerEditDelete.ts apps/web/src/review/openRevision.ts
 msgid "Your session has expired. Please sign in again."
 msgstr ""
 
@@ -4463,7 +4463,7 @@ msgstr "Passt das ausgewählte Bild an. Rückgängig stellt es wieder her."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Gilt für die {count} ausgewählten Bilder; das erste wird angezeigt."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RemoveScreen.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RemoveScreen.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ReviewSessionDialog.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -5603,7 +5603,7 @@ msgstr ""
 msgid "Bookmark title"
 msgstr "Lesezeichentitel"
 
-#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StitchPanel.tsx
+#: apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SearchPanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StitchPanel.tsx apps/web/src/review/ReviewSessionDialog.tsx
 msgid "Clear"
 msgstr "Löschen"
 
@@ -6305,7 +6305,7 @@ msgstr "Abschluss"
 msgid "Close-out · {docName}"
 msgstr "Abschluss · {docName}"
 
-#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/serverText.ts
+#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/serverText.ts
 msgid "Closed"
 msgstr "Geschlossen"
 
@@ -7089,7 +7089,7 @@ msgstr "Unterschiede markieren mit"
 msgid "Markups from an earlier compare of the same pages are replaced."
 msgstr "Markierungen aus einem früheren Vergleich derselben Seiten werden ersetzt."
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/SemanticComparePanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/review/notifications.ts
 msgid "New revision"
 msgstr "Neue Revision"
 
@@ -9641,7 +9641,7 @@ msgstr "Noch keine Orte (fügen Sie sie im Bereich Lesezeichen hinzu)"
 msgid "No other documents in the library"
 msgstr "Keine anderen Dokumente in der Bibliothek"
 
-#: apps/web/src/components/HyperlinkDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
+#: apps/web/src/components/HyperlinkDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/notifications.ts
 msgid "Open document"
 msgstr "Dokument öffnen"
 
@@ -11835,7 +11835,7 @@ msgstr "Update wird heruntergeladen {percent} %"
 msgid "Draw Field"
 msgstr "Feld zeichnen"
 
-#: apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/syncText.ts
+#: apps/web/src/components/MenuBar.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/syncText.ts
 msgid "Edit"
 msgstr "Bearbeiten"
 
@@ -17328,7 +17328,7 @@ msgstr ""
 msgid "Pin the ribbon open"
 msgstr "Menüband geöffnet anheften"
 
-#: apps/web/src/components/Ribbon.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/components/Ribbon.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/notifications.ts
 msgid "Process"
 msgstr "Verarbeiten"
 
@@ -17972,7 +17972,7 @@ msgstr "Geschützte Kopie speichern…"
 msgid "Saves a protected copy of {name} (AES-256). The copy on this device is not changed."
 msgstr "Speichert eine geschützte Kopie von {name} (AES-256). Die Kopie auf diesem Gerät wird nicht geändert."
 
-#: apps/web/src/components/SecurityDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProcessSettingsPanel.tsx
+#: apps/web/src/components/SecurityDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ReviewSessionDialog.tsx
 msgid "Saving…"
 msgstr "Wird gespeichert…"
 
@@ -23642,7 +23642,7 @@ msgstr ""
 msgid "This name comes from the link, so it does not prove whose computer it is. Nothing has been sent to it yet. Join only if someone you know told you to expect this link."
 msgstr ""
 
-#: apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
+#: apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
 msgid "Try again"
 msgstr ""
 
@@ -23826,7 +23826,7 @@ msgstr ""
 msgid "Another computer answered at this address, so nothing was sent to it. Ask the person hosting for a new link."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/assignProjectAdmin.ts apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ReviewSessionDialog.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/assignProjectAdmin.ts apps/web/src/review/checkerEditDelete.ts apps/web/src/review/serverText.ts
 msgid "Could not reach the server. Check your connection and try again."
 msgstr ""
 
@@ -23850,7 +23850,7 @@ msgstr ""
 msgid "Please enter your display name."
 msgstr ""
 
-#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
+#: apps/web/src/connect/authErrors.ts apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/ScopeRevisionsPanel.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/checkerEditDelete.ts apps/web/src/review/processSettings.ts apps/web/src/review/serverText.ts
 msgid "Request failed ({code})."
 msgstr ""
 
@@ -25227,7 +25227,7 @@ msgstr "Umfahren Sie die zu verschiebende Kante mit einem Fenster und wählen Si
 msgid "Accounts on this server"
 msgstr ""
 
-#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/notifications.ts
 msgid "Admin"
 msgstr ""
 
@@ -28511,7 +28511,7 @@ msgstr ""
 msgid "Snapshot of {title}"
 msgstr ""
 
-#: apps/web/src/model3d/Issues.tsx
+#: apps/web/src/model3d/Issues.tsx apps/web/src/review/notifications.ts
 msgid "Someone"
 msgstr ""
 
@@ -29645,7 +29645,7 @@ msgstr ""
 msgid "Show less"
 msgstr ""
 
-#: apps/web/src/review/ClampedText.tsx
+#: apps/web/src/review/ClampedText.tsx apps/web/src/review/NotificationsPopover.tsx
 msgid "Show more"
 msgstr ""
 
@@ -29687,6 +29687,26 @@ msgstr ""
 
 #: apps/web/src/review/CreateProjectForm.tsx
 msgid "e.g. NB-104"
+msgstr ""
+
+#: apps/web/src/review/CreateSessionAction.tsx apps/web/src/review/ReviewSessionDialog.tsx
+msgid "A review session holds up to {max} documents."
+msgstr ""
+
+#: apps/web/src/review/CreateSessionAction.tsx apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Create review session…"
+msgstr ""
+
+#: apps/web/src/review/CreateSessionAction.tsx
+msgid "None of the selected documents has a ready revision yet."
+msgstr ""
+
+#: apps/web/src/review/CreateSessionAction.tsx apps/web/src/review/ReviewSessionsSection.tsx
+msgid "This server needs updating before it can manage review sessions."
+msgstr ""
+
+#: apps/web/src/review/CreateSessionAction.tsx apps/web/src/review/ReviewSessionsSection.tsx
+msgid "You are offline. Reconnect to create a review session."
 msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
@@ -29917,7 +29937,7 @@ msgstr ""
 msgid "Open revision {label}"
 msgstr ""
 
-#: apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
+#: apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx
 msgid "Opening…"
 msgstr ""
 
@@ -29999,6 +30019,30 @@ msgstr ""
 
 #: apps/web/src/review/InboxPanel.tsx
 msgid "To make it again, set it again on the markup."
+msgstr ""
+
+#: apps/web/src/review/NewProject.tsx
+msgid "A project cannot be created on {server} just now."
+msgstr ""
+
+#: apps/web/src/review/NewProject.tsx
+msgid "Create on:"
+msgstr ""
+
+#: apps/web/src/review/NewProject.tsx
+msgid "Create on: {server}"
+msgstr ""
+
+#: apps/web/src/review/NewProject.tsx
+msgid "Created on {server}"
+msgstr ""
+
+#: apps/web/src/review/NewProject.tsx
+msgid "{server}, this computer"
+msgstr ""
+
+#: apps/web/src/review/NotificationsPopover.tsx
+msgid "Could not load more notifications."
 msgstr ""
 
 #: apps/web/src/review/NotificationsPopover.tsx
@@ -30229,7 +30273,7 @@ msgstr ""
 msgid "Routes between sides"
 msgstr ""
 
-#: apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/UnsavedProcessGuard.tsx
+#: apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ReviewSessionDialog.tsx apps/web/src/review/UnsavedProcessGuard.tsx
 msgid "Save changes"
 msgstr ""
 
@@ -30441,7 +30485,7 @@ msgstr ""
 msgid "Open all"
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx
 msgid "Open documents"
 msgstr ""
 
@@ -30465,7 +30509,7 @@ msgstr ""
 msgid "Reading sheet numbers…"
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
+#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ReviewSessionsSection.tsx
 msgid "Refreshed from {server}."
 msgstr ""
 
@@ -30566,7 +30610,19 @@ msgid "Comment register"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
+msgid "Could not open this document right now."
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
 msgid "Dismiss notice"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
+msgid "Included revisions"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx
+msgid "Included revisions in {name}"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
@@ -30574,7 +30630,11 @@ msgid "Members"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
-msgid "No review sessions yet."
+msgid "Membership notices"
+msgstr ""
+
+#: apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx
+msgid "On {server}"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
@@ -30585,20 +30645,16 @@ msgstr ""
 msgid "Project sections"
 msgstr ""
 
+#: apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx
+msgid "Refreshing…"
+msgstr ""
+
 #: apps/web/src/review/ProjectHome.tsx
 msgid "Register"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
 msgid "Review process"
-msgstr ""
-
-#: apps/web/src/review/ProjectHome.tsx
-msgid "Review sessions"
-msgstr ""
-
-#: apps/web/src/review/ProjectHome.tsx
-msgid "Review sessions in {name}"
 msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx
@@ -30641,7 +30697,7 @@ msgstr ""
 msgid "Link-only invitation"
 msgstr ""
 
-#: apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ReviewSessionDialog.tsx
 msgid "Loading members…"
 msgstr ""
 
@@ -30669,7 +30725,7 @@ msgstr ""
 msgid "Project members"
 msgstr ""
 
-#: apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/notifications.ts
 msgid "Reviewer"
 msgstr ""
 
@@ -30717,7 +30773,7 @@ msgstr ""
 msgid "This member is no longer on the project."
 msgstr ""
 
-#: apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/notifications.ts
 msgid "Viewer"
 msgstr ""
 
@@ -31017,11 +31073,11 @@ msgstr ""
 msgid "No admin"
 msgstr ""
 
-#: apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
-msgid "Projects and sessions assigned to your account will appear here."
+#: apps/web/src/review/ProjectsOverview.tsx
+msgid "Projects assigned to your account will appear here."
 msgstr ""
 
-#: apps/web/src/review/ProjectsOverview.tsx
+#: apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ReviewSessionsSection.tsx
 msgid "{count, plural, one {# document} other {# documents}}"
 msgstr ""
 
@@ -31169,6 +31225,366 @@ msgstr ""
 msgid "You may not set that status here."
 msgstr ""
 
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Could not load project members."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Could not save review session ({code})."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Create review session"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Deselect all"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Documents ({selected} selected)"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Due date (optional)"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Due date cannot be in the past."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Edit review session"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Enter a name for this review session."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Enter a session name up to {max} characters."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Enter a valid calendar date."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Everyone on this project still sees the same documents and comments; a review session names who is asked to review which drawings."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Filter documents by file name or number…"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Filter project members by name or email…"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Invitation not accepted yet."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Keep the name under {max} characters."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Keep the note under {max} characters."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Newer revision available"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "No documents in this project yet."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "No documents match your filter."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "No project members match your filter."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "No ready revision yet"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Note (optional)"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "One of the selected documents does not have a ready revision yet."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Reload latest"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Rev {label}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Reviewers"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Reviewers ({selected} selected)"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Revision for {number}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Saving will mark {count, plural, one {# finished reviewer} other {# finished reviewers}} ({names}) as not finished and notify reviewers because documents were added or changed."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Select all"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Select at least one active reviewer on this project."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Select at least one document."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Select at least one reviewer."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Select at least one valid document from this project."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Session name"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Someone else updated this review session while you were editing. Reload the latest changes before saving again."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "This project or review session is no longer available."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "This review session was closed. Reopen it before making changes."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Viewers cannot be assigned as reviewers."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Viewers cannot comment or be assigned as reviewers."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "What reviewers should focus on"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "You are offline. Reconnect to create or edit review sessions."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "You do not have permission to save this review session."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "Your session has expired. Sign in again and retry."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "e.g. 50% Structural Check"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "{count, plural, one {# selected document has no ready revision yet and is not ticked.} other {# selected documents have no ready revision yet and are not ticked.}}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "{name} was taken off the reviewers: they are no longer on this project."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionDialog.tsx
+msgid "{name} was taken off the reviewers: they are now a viewer."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/ServerViewTabs.tsx
+msgid "Close {name}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Confirm opening documents"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Could not load review sessions."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Could not open {name}."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Could not open: {failed}."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Could not open: {failed}. Skipped while server is still reading: {skipped}."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Created by {name}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Due today"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/notifications.ts
+msgid "Due {date}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Edit {name}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Finished"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Loading review sessions…"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Mark my review as finished"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Mark my review as finished for {name}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Mark my review not finished"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Mark my review not finished for {name}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "No review sessions yet."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Open all {count}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Open documents in {name}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Open {count} documents from {name}?"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Open {file}, {number} (Rev {label})"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Opening documents…"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Overdue"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Reopen"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Reopen {name}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/notifications.ts
+msgid "Review finished"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Review session \"{name}\" created."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Review sessions"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Review sessions cannot be shown while offline. Reconnect to load them."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Review sessions in {name}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "Skipped because the server is still reading them: {skipped}."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "The server is still reading this document."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "This review session changed on the server. Refresh and try again."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "This review session is closed."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "This review session is no longer available."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "You are offline."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "You are offline. Showing the last loaded review sessions (read-only until you reconnect)."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "You are reviewing"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "You do not have permission to perform this action."
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "{count, plural, one {# reviewer} other {# reviewers}}"
+msgstr ""
+
+#: apps/web/src/review/ReviewSessionsSection.tsx
+msgid "{count, plural, one {Due in # day} other {Due in # days}}"
+msgstr ""
+
 #: apps/web/src/review/ScopeRevisionsPanel.tsx
 msgid "A newer revision has already been added."
 msgstr ""
@@ -31230,15 +31646,15 @@ msgid "No projects or review sessions yet."
 msgstr ""
 
 #: apps/web/src/review/ServerProjects.tsx
+msgid "Projects and sessions assigned to your account will appear here."
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx
 msgid "Server projects"
 msgstr ""
 
 #: apps/web/src/review/ServerSwitch.tsx
 msgid "Connect to {server}"
-msgstr ""
-
-#: apps/web/src/review/ServerViewTabs.tsx
-msgid "Close {name}"
 msgstr ""
 
 #: apps/web/src/review/ServerViewTabs.tsx
@@ -31762,7 +32178,51 @@ msgid "Edited by checker"
 msgstr ""
 
 #: apps/web/src/review/notifications.ts
+msgid "In {project}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "In {project} · Due {date}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Included revision"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Issued revision"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Member"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Member joined"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Member removed"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
 msgid "Notification"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Open members"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Open process"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Open project"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Open session"
 msgstr ""
 
 #: apps/web/src/review/notifications.ts
@@ -31778,11 +32238,211 @@ msgid "Returned"
 msgstr ""
 
 #: apps/web/src/review/notifications.ts
+msgid "Review closed"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Review documents updated"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Review due date"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Review reopened"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Review session"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Review updated"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Role changed"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "Sheets confirmed"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
 msgid "Side membership"
 msgstr ""
 
 #: apps/web/src/review/notifications.ts
 msgid "Submitted"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "This document could not be prepared and cannot be opened."
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "This document is no longer available."
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "This document is still being prepared. Try again in a moment."
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "This document revision is no longer available."
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "a member"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} added a document"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} added a new revision"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} added a revision to {document}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} added revision {revision} to {document}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} added {count, plural, one {# document} other {# documents}}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} added {document}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} changed your role to {role}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} changed {member} to {role}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} closed a review session"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} closed review session {session}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} confirmed sheet matches"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} confirmed sheet matches for {document}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} confirmed sheet matches for {document} (rev {revision})"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} created a review session"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} created review session {session}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} finished a review"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} finished reviewing {session}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} included a new revision"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} included a revision of {document}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} included revision {revision} of {document} in {scope}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} issued a new revision"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} issued a new revision of {document}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} issued revision {revision} of {document}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} joined the project"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} joined your side ({side})"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} joined {project}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} left the project"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} left {project}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} removed {member}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} reopened a review session"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} reopened review session {session}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} updated a review session"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} updated documents in {session}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} updated process settings"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} updated review session {session}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} updated reviewers in {session}"
+msgstr ""
+
+#: apps/web/src/review/notifications.ts
+msgid "{actor} updated the due date for {session}"
 msgstr ""
 
 #: apps/web/src/review/openRevision.ts
