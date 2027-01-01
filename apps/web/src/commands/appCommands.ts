@@ -476,7 +476,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     enabled,
     ...(checked === undefined ? {} : { checked }),
   });
-  const toggle = (key: 'showGrid' | 'snapToGrid' | 'snapToMarkup' | 'showRulers' | 'crosshair' | 'polarTracking' | 'objectSnapTracking') => () => a.setSettings({ [key]: !s.settings[key] });
+  const toggle = (key: 'showGrid' | 'snapToGrid' | 'snapToMarkup' | 'showRulers' | 'crosshair' | 'polarTracking' | 'objectSnapTracking' | 'showMeasureLabels') => () => a.setSettings({ [key]: !s.settings[key] });
   const tools = [...new Set([...MARKUP_TOOLS, ...MEASURE_TOOLS].map((t) => t.tool))].map((tool) => cmd(`tool.${tool}`, 'Tools', toolLabel(tool), () => a.setTool(tool), doc && (tool === 'select' || tool === 'lasso' || tool === 'snapshot' || s.editable), s.tool === tool));
 
   return [
@@ -617,6 +617,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('view.polarTracking', 'View', msg('Polar Tracking'), toggle('polarTracking'), true, s.settings.polarTracking),
     cmd('view.objectSnapTracking', 'View', msg('Object Snap Tracking'), toggle('objectSnapTracking'), true, s.settings.objectSnapTracking),
     cmd('view.showLinks', 'View', msg('Show Links'), () => a.showLinks(!s.showLinks), doc, s.showLinks),
+    cmd('view.measureLabels', 'View', msg('Show Measurement Labels'), toggle('showMeasureLabels'), true, s.settings.showMeasureLabels),
     cmd('view.darkPages', 'View', msg('Dark Mode (Pages)'), () => a.setSettings({ pageFilter: s.settings.pageFilter === 'dark' ? 'none' : 'dark' }), true, s.settings.pageFilter === 'dark'),
     cmd('view.dimmer', 'View', msg('Dimmer'), () => a.setSettings({ pageFilter: s.settings.pageFilter === 'dim' ? 'none' : 'dim' }), true, s.settings.pageFilter === 'dim'),
     cmd('view.thinLines', 'View', msg('Disable Line Weights'), () => a.setSettings({ thinLines: !s.settings.thinLines }), true, s.settings.thinLines),

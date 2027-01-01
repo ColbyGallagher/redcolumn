@@ -175,6 +175,7 @@ export const DEFAULT_KEYS: Readonly<Record<string, readonly string[]>> = {
   'view.polarTracking': ['Ctrl+Shift+F10'],
   'view.objectSnapTracking': ['Ctrl+Shift+F11'],
   'view.dimmer': ['Ctrl+F5'],
+  'view.measureLabels': ['Alt+Shift+M'],
   'view.back': ['Alt+Left'],
   'view.forward': ['Alt+Right'],
   'view.nextPage': ['PageDown', 'Ctrl+Right'],
