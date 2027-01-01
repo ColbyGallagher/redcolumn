@@ -12313,6 +12313,10 @@ msgstr "{input}Pages sans texte ({count})"
 msgid "{input}Pages{input2}"
 msgstr "{input}Pages{input2}"
 
+#: apps/web/src/components/OfflinePrefs.tsx
+msgid "All OCR languages come with the desktop app, so OCR works without a network."
+msgstr ""
+
 #: apps/web/src/components/OfflinePrefs.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Download"
 msgstr "Télécharger"
