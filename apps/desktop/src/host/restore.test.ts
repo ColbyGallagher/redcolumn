@@ -293,6 +293,21 @@ describe('restoring a backup', () => {
     await assertOneOrTheOther(c, source, true, 'new');
   });
 
+  for (const [whose, same, kept] of [['the same host', true, true], ['another host', false, undefined]] as const) {
+    test(`over ${whose} ${same ? 'keeps' : 'does not take over'} who may connect, and waits for a device anew`, async (t) => {
+      const source = await backedUpHost(t);
+      const c = await computer(t, source, { hosting: true });
+      const live = config('Old PC');
+      await writeHostConfig(c.paths, { ...live, ...(same && { hostId: source.hostId }), allowNetwork: true, deviceConnected: true, startWithWindows: true, keepAwake: false });
+      assert.ok((await restoreWorkspace(c.deps, c.input)).ok);
+      const restored = (await readHostConfig(c.paths))!;
+      assert.equal(restored.allowNetwork, kept);
+      // So are starting at sign-in and keeping the computer awake, which the backup does not carry.
+      assert.deepEqual([restored.startWithWindows, restored.keepAwake], same ? [true, false] : [false, true]);
+      assert.equal(restored.deviceConnected, undefined);
+    });
+  }
+
   test('restores with just the room it needs, and says how much that is when there is less', async (t) => {
     const source = await backedUpHost(t);
     const c = await computer(t, source, { hosting: true });
@@ -542,7 +557,10 @@ describe('restoring a backup', () => {
 
     await fs.rm(c.paths.instance);
     const service = open();
+    let told = 0;
+    service.onReplaced(() => void told++);
     await service.initialize();
+    assert.equal(told, 1);
     assert.equal((await service.status()).restoreUnfinished, false);
     await assertOneOrTheOther(c, source, true, 'new');
   });
@@ -564,8 +582,11 @@ describe('restoring a backup', () => {
     const listed = await service.restorable(source.drive, source.recoveryKey);
     assert.ok(listed.ok);
     assert.equal(listed.stores[0]!.backups[0]!.createdAt, source.madeAt);
+    const told: string[] = [];
+    service.onReplaced(() => told.push(service.controller.state().phase));
     const result = await service.restore(c.input);
     assert.ok(result.ok, JSON.stringify(result));
+    assert.deepEqual(told, ['stopped'], 'once, before the call answered');
     assert.equal(c.world.processes, 0, 'hosting was stopped');
     assert.equal(service.controller.state().phase, 'stopped');
     await assertNew(c.paths, source);

@@ -208,6 +208,55 @@ describe('choosing the folder and the recovery key', () => {
   });
 });
 
+describe('replacing a recovery key that was never confirmed', () => {
+  const replace = { newRecoveryKey: true };
+  async function backedUp(t: TestContext) {
+    const h = await host(t);
+    assert.deepEqual(await h.service.chooseFolder(h.drive), { ok: true });
+    const key = await h.shown();
+    await h.service.controller.start();
+    assert.deepEqual(await h.service.backUpNow(), { ok: true });
+    return { h, key };
+  }
+
+  test('asks nothing where no backup was made with it', async (t) => {
+    const h = await host(t);
+    assert.deepEqual(await h.service.chooseFolder(h.drive), { ok: true });
+    const key = await h.shown();
+    assert.deepEqual(await h.service.chooseFolder(h.drive, replace), { ok: true });
+    assert.notEqual(await h.shown(), key);
+  });
+
+  test('is refused where backups need it, until their loss is accepted', async (t) => {
+    const { h, key } = await backedUp(t);
+    assert.deepEqual(await h.service.chooseFolder(h.drive, replace), { ok: false, code: 'recovery_key_unconfirmed' });
+    assert.equal(await h.shown(), key);
+    assert.deepEqual(await h.service.chooseFolder(h.drive, { ...replace, loseKey: true }), { ok: true });
+    const next = await h.shown();
+    assert.notEqual(next, key);
+    // Nothing was made with the new one.
+    assert.deepEqual(await h.service.chooseFolder(h.drive, replace), { ok: true });
+  });
+
+  test('still counts the backups in a folder that was left', async (t) => {
+    const { h, key } = await backedUp(t);
+    const other = path.join(h.root, 'share');
+    await fs.mkdir(other);
+    assert.deepEqual(await h.service.chooseFolder(other), { ok: true });
+    assert.equal((await h.service.status()).lastSuccess, null);
+    assert.deepEqual(await h.service.chooseFolder(other, replace), { ok: false, code: 'recovery_key_unconfirmed' });
+    assert.equal(await h.shown(), key);
+  });
+
+  test('keeps the earlier key where the folder cannot be used', async (t) => {
+    const { h, key } = await backedUp(t);
+    const failed = await h.service.chooseFolder(path.join(h.root, 'not-there'), { ...replace, loseKey: true });
+    assert.equal(failed.ok, false);
+    assert.equal(await h.shown(), key);
+    assert.deepEqual(await h.service.chooseFolder(h.drive, replace), { ok: false, code: 'recovery_key_unconfirmed' });
+  });
+});
+
 describe('backing up', () => {
   test('now, only while hosting, and the status says when without any path', async (t) => {
     const h = await host(t);
@@ -238,6 +287,23 @@ describe('backing up', () => {
     await h.service.wake();
     assert.deepEqual((await h.backups(key)).map((b) => b.kind), ['scheduled']);
     assert.equal(h.service.controller.state().phase, 'running');
+  });
+
+  test('a stop cancels a running backup and leaves the service usable', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    await h.service.controller.start();
+    const endless = endlessDump();
+    h.dumping.instead = endless.dump;
+    const backup = h.service.backUpNow();
+    await endless.started;
+    assert.equal((await h.service.stop()).phase, 'stopped');
+    assert.equal(endless.ended(), true);
+    assert.deepEqual(await backup, { ok: false, code: 'cancelled' });
+    assert.equal(await h.service.mayStillRun(), false);
+    h.dumping.instead = undefined;
+    assert.equal((await h.service.controller.start()).phase, 'running');
+    assert.deepEqual(await h.service.backUpNow(), { ok: true });
   });
 
   test('stopping cancels a running backup, waits for it, and then stops the server', async (t) => {
@@ -359,6 +425,31 @@ describe('a check or a list that is under way', () => {
     return { ...h, mark };
   }
 
+  test('how a restore went is kept until the page has seen it', async (t) => {
+    const { service, drive, world } = await host(t);
+    assert.equal(await service.restoreOutcome(), null);
+    await service.restore({ folder: drive, store: 'none', name: 'none', recoveryKey: 'mistyped', confirmOldHostOff: true });
+    assert.deepEqual(await service.restoreOutcome(), { at: new Date(world.clock.now()).toISOString(), kind: 'result', result: { ok: false, code: 'recovery_key_typo' } });
+    await service.clearRestoreOutcome();
+    assert.equal(await service.restoreOutcome(), null);
+  });
+
+  for (const [left, phase, staging, outcome] of [
+    ['while the new copy was being made', 'building', 'instance.restoring-0011aabbccddeeff', 'interrupted'],
+    ['while the new copy was being put in place', 'switching', 'instance.restoring-0011aabbccddeeff', 'resumed'],
+    ['while a workspace was being put back', 'switching', ASIDE, null],
+  ] as const) {
+    test(`a start after the app ended ${left} says ${outcome ?? 'nothing'}`, async (t) => {
+      const h = await withAnother(t, staging);
+      await h.service.shutdown();
+      await fs.writeFile(path.join(h.paths.root, 'restore.json'), JSON.stringify({ version: 1, phase, staging, aside: 'instance.before-restore-20260103T030405Z-0011aabb', madeAt: null }));
+      const again = h.open();
+      await again.initialize();
+      assert.equal((await again.restoreOutcome())?.kind ?? null, outcome);
+      await again.shutdown();
+    });
+  }
+
   type Another = Awaited<ReturnType<typeof withAnother>>;
   const RESTORED = 'instance.restoring-0011aabbccddeeff';
   const moves: [string, string, (h: Another) => Promise<unknown>][] = [
@@ -383,6 +474,111 @@ describe('a check or a list that is under way', () => {
       });
     }
   }
+});
+
+describe('stopping the whole of hosting', () => {
+  /** A set up host with one backup, and a restore of it that is held in the backup process. */
+  async function restoring(t: TestContext, running = false) {
+    const made = await host(t);
+    const key = await made.chooseAndConfirm();
+    await made.service.controller.start();
+    assert.deepEqual(await made.service.backUpNow(), { ok: true });
+    await made.service.controller.stop();
+    const found = await made.service.restorable(made.drive, key);
+    assert.ok(found.ok);
+    const [store] = found.stores;
+    if (running) await made.service.controller.start();
+    const begun = made.store.hold('objects', 60_000);
+    const works: (string | null)[] = [];
+    made.service.onActivity(() => works.push(made.service.working()));
+    const done = made.service.restore({ folder: made.drive, store: store!.id, name: store!.backups[0]!.name, recoveryKey: key, confirmOldHostOff: true });
+    await begun;
+    return { ...made, done, works };
+  }
+
+  test('a stop calls a restore off, waits for it, and leaves the service usable', async (t) => {
+    const { service, done, works } = await restoring(t);
+    assert.equal(service.working(), 'restore');
+    assert.equal(await service.mayStillRun(), true);
+    const stopped = await service.stop();
+    assert.equal(stopped.phase, 'stopped');
+    assert.deepEqual(await done, { ok: false, code: 'cancelled' });
+    assert.equal(service.working(), null);
+    assert.equal(await service.mayStillRun(), false);
+    assert.equal(works.at(-1), null);
+    assert.equal((await service.controller.start()).phase, 'running');
+    assert.deepEqual(await service.backUpNow(), { ok: true });
+  });
+
+  test('a shutdown calls a restore off and waits for it, and is final', async (t) => {
+    const { service, done } = await restoring(t);
+    const state = await service.shutdown();
+    assert.equal(state.mayStillRun, false);
+    assert.equal(service.working(), null);
+    assert.deepEqual(await done, { ok: false, code: 'cancelled' });
+    await assert.rejects(service.controller.start(), { code: 'shut_down' });
+  });
+
+  for (const running of [true, false]) {
+    test(`a restore called off ${running ? 'on a running host starts hosting again' : 'on a stopped host leaves it stopped'}`, async (t) => {
+      const made = await restoring(t, running);
+      made.service.cancelRestore();
+      assert.deepEqual(await made.done, { ok: false, code: 'cancelled' });
+      for (let i = 0; running && i < 200 && made.service.controller.state().phase !== 'running'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(made.service.controller.state().phase, running ? 'running' : 'stopped');
+    });
+  }
+
+  test('nothing else is read or started while a restore runs', async (t) => {
+    const { service, done } = await restoring(t);
+    await assert.rejects(service.initialize(), { code: 'busy' });
+    await assert.rejects(service.controller.start(), { code: 'busy' });
+    service.cancelRestore();
+    await done;
+  });
+
+  for (const way of ['stop', 'shutdown'] as const) {
+    test(`a ${way} waits for a workspace that is being deleted`, async (t) => {
+      const { service, world } = await host(t);
+      const id = 'instance.before-restore-20260101T000000Z-0011aabb';
+      await fs.mkdir(path.join(world.parts.paths.root, id));
+      let letGo!: () => void;
+      const held = new Promise<void>((resolve) => (letGo = resolve));
+      let reached!: () => void;
+      const begun = new Promise<void>((resolve) => (reached = resolve));
+      const rm = fs.rm;
+      t.mock.method(fs, 'rm', async (...args: Parameters<typeof fs.rm>) => {
+        if (/instance.deleting-/.test(String(args[0]))) {
+          reached();
+          await held;
+        }
+        return rm(...args);
+      });
+      const deleted = service.deleteSetAside(id);
+      await begun;
+      assert.equal(service.working(), 'workspace');
+      assert.equal(await service.mayStillRun(), true);
+      let ended = false;
+      const stopping = service[way]().then(() => (ended = true));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(ended, false);
+      letGo();
+      await stopping;
+      assert.deepEqual(await deleted, { ok: true });
+      assert.equal(service.working(), null);
+    });
+  }
+
+  test('a backup due is made when the computer wakes', async (t) => {
+    const { service, world, chooseAndConfirm, backups } = await host(t);
+    const key = await chooseAndConfirm();
+    await service.controller.start();
+    await service.wake();
+    const before = (await backups(key)).length;
+    world.clock.time += 48 * 3600_000;
+    await service.wake();
+    assert.equal((await backups(key)).length, before + 1);
+  });
 });
 
 describe('the backup before an update', () => {
@@ -433,10 +629,31 @@ describe('the backup before an update', () => {
     });
   }
 
+  test('no longer says that no folder is chosen once one is, though the start still waits', async (t) => {
+    const h = await host(t);
+    h.world.behaviours = [pending];
+    await h.service.controller.start();
+    await h.chooseAndConfirm();
+    // The backup screens have nothing stale to say; the start step knows what it stopped for.
+    assert.equal((await h.service.status()).updateRefused, null);
+    assert.equal(h.service.updateRefused(), 'no_folder');
+  });
+
+  test('forgets why an earlier start was refused as soon as hosting starts again', async (t) => {
+    const h = await host(t);
+    h.world.behaviours = [pending];
+    await h.service.controller.start();
+    // This try ends before it gets to the update.
+    h.world.parts.startServer = async () => Promise.reject(new Error('no server'));
+    assert.notEqual((await h.service.controller.retry()).phase, 'running');
+    assert.equal(h.service.updateRefused(), null);
+    assert.equal((await h.service.status()).updateRefused, null);
+  });
+
   test('can be put right by choosing a folder and trying again', async (t) => {
     const h = await host(t);
     h.world.behaviours = [pending, pending];
-    assert.equal((await h.service.controller.start()).phase, 'failed');
+    assert.deepEqual((await h.service.controller.start()).failure, { code: 'update_backup_failed', canRetry: true });
     await h.chooseAndConfirm();
     assert.equal((await h.service.controller.retry()).phase, 'running');
     assert.equal((await h.service.status()).updateRefused, null);
@@ -529,6 +746,17 @@ describe('workspaces set aside', () => {
     assert.deepEqual(await service.setAside(), []);
   });
 
+  test('tell that the workspace was replaced when one is put back, and not for a deletion', async (t) => {
+    const { service } = await withOneAside(t);
+    let told = 0;
+    service.onReplaced(() => void told++);
+    assert.deepEqual(await service.putBack(ASIDE), { ok: true });
+    assert.equal(told, 1);
+    const [now] = await service.setAside();
+    assert.deepEqual(await service.deleteSetAside(now!.id), { ok: true });
+    assert.equal(told, 1);
+  });
+
   test('can be deleted while hosting goes on', async (t) => {
     const { service } = await withOneAside(t);
     await service.controller.start();
@@ -584,6 +812,17 @@ describe('workspaces set aside', () => {
     slow.go();
     assert.deepEqual(await putting, { ok: true });
     assert.equal(await labelOf('instance'), 'Old PC');
+  });
+
+  test('that hold the only copy of a recovery key are deleted only when that is said', async (t) => {
+    const { service, paths } = await withOneAside(t);
+    await fs.writeFile(path.join(paths.root, ASIDE, 'host.json'), JSON.stringify({ displayName: 'Old PC', backup: { folder: 'E:/Backups' } }));
+    await fs.writeFile(path.join(paths.root, ASIDE, 'recovery.bin'), 'enc:key');
+    assert.equal((await service.setAside())[0]!.unconfirmedKey, true);
+    assert.deepEqual(await service.deleteSetAside(ASIDE), { ok: false, code: 'recovery_key_unconfirmed' });
+    assert.equal((await service.setAside()).length, 1);
+    assert.deepEqual(await service.deleteSetAside(ASIDE, true), { ok: true });
+    assert.deepEqual(await service.setAside(), []);
   });
 
   test('are left alone when the name is not one of them, or a database is running', async (t) => {
@@ -746,4 +985,142 @@ test('a folder is named without its path', () => {
     assert.deepEqual(at('\\\\nas\\share'), { name: '', drive: null, network: true });
     assert.deepEqual(at('\\\\nas\\share\\Studio'), { name: 'Studio', drive: null, network: true });
   }
+});
+
+describe('what the backup screens are told of the folder', () => {
+  test('that it is on the drive the data is on, and when it is not there', async (t) => {
+    const h = await host(t);
+    let status = await h.service.status();
+    assert.deepEqual([status.sameDrive, status.folderAway, status.unknownBackups, status.goneBackups], [false, false, [], []]);
+    await h.chooseAndConfirm();
+    status = await h.service.status();
+    // The drive of this test is a folder beside the data.
+    assert.deepEqual([status.sameDrive, status.folderAway], [true, false]);
+    await fs.rename(h.drive, `${h.drive}-unplugged`);
+    assert.equal((await h.service.status()).folderAway, true);
+  });
+});
+
+describe('a folder on a share that does not answer', () => {
+  // A stat that hangs holds one of the few threads every file operation shares.
+  test('is looked at once however often the status is asked, and again once that look has ended', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    const folder = h.world.config!.backup.folder!;
+    const looked: string[] = [];
+    let answer: (() => void) | undefined;
+    const stat = fs.stat.bind(fs);
+    t.mock.method(fs, 'stat', ((file: string) => {
+      if (!file.startsWith(h.drive)) return stat(file);
+      looked.push(file);
+      return new Promise((_resolve, reject) => (answer = () => reject(new Error('gone'))));
+    }) as typeof fs.stat);
+
+    const several = await Promise.all([h.service.status(), h.service.status(), h.service.status()]);
+    assert.deepEqual(several.map((s) => s.folderAway), [true, true, true]);
+    assert.equal((await h.service.status()).folderAway, true);
+    assert.deepEqual(looked, [folder]);
+
+    // Another folder is not made to wait on that one.
+    const other = path.join(h.drive, 'other');
+    h.world.config!.backup.folder = other;
+    assert.equal((await h.service.status()).folderAway, true);
+    assert.deepEqual(looked, [folder, other]);
+
+    h.world.config!.backup.folder = folder;
+    answer = undefined;
+    assert.equal((await h.service.status()).folderAway, true);
+    assert.deepEqual(looked, [folder, other], 'still waiting on the first look');
+  });
+
+  test('is looked at again after its look came back', async (t) => {
+    const h = await host(t);
+    await h.chooseAndConfirm();
+    let looked = 0;
+    const answers: (() => void)[] = [];
+    const stat = fs.stat.bind(fs);
+    t.mock.method(fs, 'stat', ((file: string) => {
+      if (!file.startsWith(h.drive)) return stat(file);
+      looked++;
+      return new Promise((resolve) => answers.push(() => resolve({})));
+    }) as typeof fs.stat);
+
+    assert.equal((await h.service.status()).folderAway, true);
+    answers[0]!();
+    const again = h.service.status();
+    while (answers.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    answers[1]!();
+    assert.equal((await again).folderAway, false);
+    assert.equal(looked, 2);
+  });
+});
+
+describe('saving the recovery key to a file', () => {
+  const compose = (key: string) => `Keep this\n${key}\n`;
+
+  test('writes the key shown, and not among the backups it opens', async (t) => {
+    const h = await host(t);
+    assert.deepEqual(await h.service.saveRecoveryKey(path.join(h.root, 'key.txt'), compose), { ok: false, code: 'no_recovery_key' });
+    assert.deepEqual(await h.service.chooseFolder(h.drive), { ok: true });
+    const key = await h.shown();
+    for (const beside of [path.join(h.drive, 'key.txt'), path.join(h.world.config!.backup.folder!, 'key.txt')]) {
+      assert.deepEqual(await h.service.saveRecoveryKey(beside, compose), { ok: false, code: 'key_beside_backups' });
+      await assert.rejects(fs.stat(beside), { code: 'ENOENT' });
+    }
+    const file = path.join(h.root, 'key.txt');
+    assert.deepEqual(await h.service.saveRecoveryKey(file, compose), { ok: true });
+    assert.equal(await fs.readFile(file, 'utf8'), `Keep this\n${key}\n`);
+  });
+});
+
+describe('taking hosting off this computer', () => {
+  /** A running host with its files on disk, as removal reads them. */
+  async function hosted(t: TestContext) {
+    const h = await host(t);
+    await fs.mkdir(h.paths.pgdata, { recursive: true });
+    await fs.writeFile(h.paths.hostJson, JSON.stringify(h.world.config));
+    await fs.writeFile(path.join(h.paths.pgdata, 'PG_VERSION'), '17');
+    await h.service.controller.start();
+    const works: (string | null)[] = [];
+    h.service.onActivity(() => works.push(h.service.working()));
+    return { ...h, works };
+  }
+  const exists = (file: string) => fs.stat(file).then(() => true, () => false);
+
+  test('keeping the data stops hosting first and moves the workspace aside, to be taken up again', async (t) => {
+    const { service, world, paths, works } = await hosted(t);
+    let told = 0;
+    service.onReplaced(() => void told++);
+    assert.deepEqual(await service.removeHosting('keep'), { ok: true });
+    assert.equal(world.processes, 0);
+    assert.equal(await exists(paths.hostJson), false);
+    assert.deepEqual([works[0], works.at(-1), told], ['remove', null, 1]);
+    assert.equal((await service.kept())?.label, 'Studio PC');
+    assert.deepEqual(await service.takeUp(), { ok: true });
+    assert.equal(await exists(paths.hostJson), true);
+    assert.equal(await service.kept(), null);
+  });
+
+  test('deleting everything leaves the backup folder alone', async (t) => {
+    const { service, world, paths, drive } = await hosted(t);
+    await fs.writeFile(path.join(drive, 'a backup'), 'kept');
+    assert.deepEqual(await service.removeHosting('delete'), { ok: true });
+    assert.equal(world.processes, 0);
+    assert.equal(await exists(paths.root), false);
+    assert.equal(await fs.readFile(path.join(drive, 'a backup'), 'utf8'), 'kept');
+  });
+
+  test('taking up is refused, with hosting left as it is, where this computer hosts already', async (t) => {
+    const { service, world } = await hosted(t);
+    assert.deepEqual(await service.takeUp(), { ok: false, code: 'already_set_up' });
+    assert.deepEqual([service.controller.state().phase, world.processes > 0], ['running', true]);
+  });
+
+  test('is refused while a workspace is being changed', async (t) => {
+    const { service, paths } = await hosted(t);
+    const first = service.removeHosting('keep');
+    assert.deepEqual(await service.removeHosting('delete'), { ok: false, code: 'busy' });
+    assert.deepEqual(await first, { ok: true });
+    assert.equal(await exists(paths.root), true);
+  });
 });
