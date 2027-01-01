@@ -504,6 +504,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             <Sep />
             <Cmd id="view.darkPages" />
             <Cmd id="view.dimmer" />
+            <Cmd id="view.measureLabels" />
             <Cmd id="view.replyIndicators" />
             <Cmd id="view.thinLines" />
             <Cmd id="view.keepView" />

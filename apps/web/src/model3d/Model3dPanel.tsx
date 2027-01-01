@@ -11,6 +11,7 @@ import { Issues } from './Issues';
 import { Compare, prettyClass, Quantities } from './Review';
 import { sheetsAt, type SheetHit } from './links';
 import { sheetOverlay, type SheetSetting, type SheetSource } from './sheetOverlays';
+import { useSettings } from '../settings/settings';
 
 /** The profile made by Colour by Class (not kept in the library). */
 export const CLASS_PROFILE = '__classes';
@@ -835,6 +836,7 @@ const sheetSettings = new Map<string, Record<string, SheetSetting>>();
 function SheetsInModel({ controls, state, sheets, fileHash }: { controls: ModelControls; state: ModelState; sheets: readonly SheetSource[]; fileHash: string | null }) {
   const [settings, setSettings] = useState<Record<string, SheetSetting>>(() => (fileHash ? (sheetSettings.get(fileHash) ?? {}) : {}));
   const [edits, setEdits] = useState(0);
+  const { showMeasureLabels } = useSettings();
   const shownKeys = sheets.filter((s) => settings[s.key]?.show).map((s) => s.key);
   const shownStores = [...new Set(sheets.filter((s) => settings[s.key]?.show).map((s) => s.store))];
   // Markups changed on a shown sheet: draw it again, a moment after the last change.
@@ -864,7 +866,7 @@ function SheetsInModel({ controls, state, sheets, fileHash }: { controls: ModelC
     return () => abort.abort();
     // `sheets` is new each render; its keys say when it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [controls, settings, edits, shownKeys.join('|'), fileHash]);
+  }, [controls, settings, edits, shownKeys.join('|'), fileHash, showMeasureLabels]);
 
   const change = (key: string, patch: Partial<SheetSetting>) =>
     setSettings((all) => {

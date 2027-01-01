@@ -8,6 +8,8 @@ import { ScaleControl } from './ScaleControl';
 import { OverflowMenu } from './OverflowMenu';
 import { DeletePagesDialog } from './DeletePagesDialog';
 import { SetScaleDialog } from './SetScaleDialog';
+import { screenMarkup } from '../markup/measureLabels';
+import { useSettings } from '../settings/settings';
 import { hasFacet } from '../review/facets';
 import { isImageFile } from '../documents/imagePdf';
 import { isCadFile } from '../cad/files';
@@ -243,6 +245,7 @@ interface ThumbProps {
 
 function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, scale, yScale, editable, active, selected, dragging, dropBefore, dropAfter, slot, onClick, onPointerDown, onDragOver, onDrop, onRename, onContextMenu, renameTick }: ThumbProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { showMeasureLabels } = useSettings();
   const [editing, setEditing] = useState(false);
   /** The rendered page, kept so markup edits redraw without rendering the page again. */
   const [base, setBase] = useState<ImageBitmap | null>(null);
@@ -310,13 +313,13 @@ function Thumbnail({ doc, store, markups, page, thumbW, renderW, label, sheet, s
     ctx.scale(k, k);
     for (const m of markups) {
       try {
-        drawMarkup(ctx, m, k, store.scaleOf(m), legends);
+        drawMarkup(ctx, screenMarkup(m, showMeasureLabels), k, store.scaleOf(m), legends);
       } catch (err) {
         console.error('Thumbnail markup failed', err);
       }
     }
     ctx.restore();
-  }, [base, markups, store, size.width, imageTick]);
+  }, [base, markups, store, size.width, imageTick, showMeasureLabels]);
 
   useEffect(() => {
     if (renameTick && editable) setEditing(true);

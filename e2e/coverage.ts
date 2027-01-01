@@ -373,6 +373,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'view.polarTracking': { spec: 'view' },
   'view.prevDocument': { spec: 'view' },
   'view.prevPage': { spec: 'view' },
+  'view.measureLabels': { spec: 'measure-label-click' },
   'view.replyIndicators': { spec: 'view' },
   'view.reuse': { spec: 'view' },
   'view.rotateClockwise': { spec: 'view' },

@@ -3993,6 +3993,10 @@ msgid "Show Links"
 msgstr "Mostrar ligações"
 
 #: apps/web/src/commands/appCommands.ts
+msgid "Show Measurement Labels"
+msgstr ""
+
+#: apps/web/src/commands/appCommands.ts
 msgid "Sign with Digital ID…"
 msgstr "Assinar com identidade digital…"
 
@@ -17255,6 +17259,10 @@ msgstr "Formato da marcação"
 #: apps/web/src/components/Ribbon.tsx
 msgid "Markup Modify"
 msgstr "Modificar marcação"
+
+#: apps/web/src/components/Ribbon.tsx
+msgid "Measurement Labels"
+msgstr ""
 
 #: apps/web/src/components/Ribbon.tsx
 msgid "Navigate"

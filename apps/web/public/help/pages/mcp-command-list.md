@@ -166,6 +166,7 @@ Zoom, page layout, split, snapping, rulers and display aids. (47 commands)
 | `view.polarTracking` | Polar Tracking | on/off |
 | `view.objectSnapTracking` | Object Snap Tracking | on/off |
 | `view.showLinks` | Show Links | on/off |
+| `view.measureLabels` | Show Measurement Labels | on/off |
 | `view.darkPages` | Dark Mode (Pages) | on/off |
 | `view.dimmer` | Dimmer | on/off |
 | `view.thinLines` | Disable Line Weights | on/off |
