@@ -5,6 +5,8 @@ import { projectRoleLabel } from '../review/ProjectMembersPanel';
 import { serverWorkspace, type ServerWorkspace } from '../review/serverWorkspace';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
 import { useServerWorkspace } from '../review/useServerWorkspace';
+import { hostBridge } from '../hosting/bridge';
+import { ForgotPassword } from './ForgotPassword';
 import { AccountSecurityPanel } from './AccountSecurityPanel';
 import { normalizeMfaCode } from './accountSecurity';
 import { describeAuthError, describeNoAppSignIn, describeSignOutFailure } from './authErrors';
@@ -512,6 +514,8 @@ export function ConnectView({
               />
             )
           )}
+
+          {hostBridge() && config.auth.local && method !== 'unsupported' && <ForgotPassword key={`forgot:${workspace.storageKey}`} server={workspace.storageKey} />}
 
           <div className="connect-divider">
             <span>{msg('Local files')}</span>

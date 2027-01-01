@@ -17,4 +17,11 @@ export function hostBridge(): DesktopHostBridge | undefined {
 
 export const OPEN_HOSTING_EVENT = 'nb-host-open';
 
+/** Whether a restore is under way, or one has ended that no window has shown: the hosting window is opened for it. */
+export const restoreWaiting = async (bridge: DesktopHostBridge): Promise<boolean> =>
+  (await bridge.state()).busy === 'restore' || !!(await bridge.restoreOutcome());
+
 export const openHosting = (): void => void window.dispatchEvent(new Event(OPEN_HOSTING_EVENT));
+
+/** The hosting window, at resetting a password. */
+export const openHostingReset = (): void => void window.dispatchEvent(new CustomEvent(OPEN_HOSTING_EVENT, { detail: 'reset' }));

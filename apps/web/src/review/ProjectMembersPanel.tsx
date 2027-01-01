@@ -1,4 +1,6 @@
 import { msg } from '@nb/i18n';
+import { InviteNetworkWarning } from '../hosting/InviteNetworkWarning';
+import { setOnlyThisComputer } from '../hosting/onlyThisComputer';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   ServerClientError,
@@ -120,6 +122,9 @@ export function ProjectMembersPanel({
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   /** For a hosted server: whether an invite link could work at all. Null until it has been asked. */
   const [noAddress, setNoAddress] = useState<boolean | null>(hosted ? null : false);
+  /** Raised when this computer is opened to others, to ask again. */
+  const [asked, setAsked] = useState(0);
+  const askAgain = useCallback(() => setAsked((n) => n + 1), []);
   // Asked once for each server, not each time the parent makes a new object.
   const hostedRef = useRef(hosted);
   useEffect(() => {
@@ -133,7 +138,7 @@ export function ProjectMembersPanel({
     return () => {
       live = false;
     };
-  }, [hosted?.storageKey]);
+  }, [hosted?.storageKey, asked]);
 
   // Held in a ref so a parent passing a new callback on each render does not reload the panel.
   const accessLostRef = useRef(onProjectAccessLost);
@@ -255,6 +260,8 @@ export function ProjectMembersPanel({
         role: inviteRole,
       });
       setInvites((prev) => [res.invite, ...prev]);
+      // An invite needs the network: "only this computer for now" no longer holds.
+      if (hosted) setOnlyThisComputer(false);
       const url = await inviteLink(res.inviteUrl, serverOrigin, hosted);
       setGeneratedLink(url ? { inviteId: res.invite.id, url } : null);
       // The invitation is made either way, and is listed below to be revoked.
@@ -382,6 +389,7 @@ export function ProjectMembersPanel({
           {isAdmin && (
             <div className="review-subsection">
               <h4>{msg('Invite member')}</h4>
+              {hosted && <InviteNetworkWarning server={hosted.storageKey} onOpened={askAgain} />}
               {noAddress ? (
                 <p className="connect-muted">{noInviteLinkText()}</p>
               ) : (

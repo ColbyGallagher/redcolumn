@@ -1,3 +1,4 @@
+import { FormField } from '../connect/FormField';
 import { msg } from '@nb/i18n';
 import { useRef, useState, type ReactNode } from 'react';
 import type { DesktopHostCheck, DesktopHostRefusal, DesktopHostState } from '../desktop/host';
@@ -5,7 +6,9 @@ import type { HostNext } from './ownServer';
 import { signedOutText } from './StatusScreen';
 import { formatBytes } from '../offline/storage';
 import { MicrosoftTerms } from './microsoftTerms';
-import { canBegin, detailErrors, downloadPercent, notEnoughSpace, PROGRESS_STEPS, progressStep, shownFreeBytes, type DetailError, type DetailField, type Details } from './model';
+import { firewallText, removedText } from './removeText';
+import { canBegin, detailErrors, notEnoughSpace, shownFreeBytes, type DetailError, type DetailField, type Details } from './model';
+import { doneText } from './networkText';
 
 export function refusalText(refused: DesktopHostRefusal): string {
   switch (refused) {
@@ -29,6 +32,18 @@ export function refusalText(refused: DesktopHostRefusal): string {
       return msg('One of your details was not accepted. Check them and try again.');
     case 'not_saved':
       return msg('That choice could not be saved, so nothing has changed. Try again.');
+    case 'wrong_name':
+      return msg('That is not this computer’s name, so nothing has been deleted.');
+    case 'not_removed':
+      return msg('Hosting could not be removed. Wait a moment, then try again.');
+    case 'not_taken_up':
+      return msg('The data kept here could not be opened. It has not been changed. Try again.');
+    case 'take_up_blocked':
+      return msg('The hosting folder holds files that belong to no finished setup, so the kept data was not opened. Nothing was changed. Keep the folder as it is, and ask for help.');
+    case 'recovery_key_unconfirmed':
+      return msg('The only copy of a recovery key would be deleted, so nothing has been deleted. Close this window, open it again and try once more.');
+    case 'startup_refused':
+      return msg('Windows did not allow that change, so nothing has changed.');
     case 'not_applied':
       return msg('The choice is saved, but hosting did not take it. Stop hosting and start it again to apply it.');
     default:
@@ -36,11 +51,26 @@ export function refusalText(refused: DesktopHostRefusal): string {
   }
 }
 
-export function Intro({ check, agreed, onAgree, onContinue, onClose }: { check: DesktopHostCheck | null; agreed: boolean; onAgree: (agreed: boolean) => void; onContinue: () => void; onClose: () => void }) {
+export function Intro({ check, agreed, onAgree, onContinue, onRestore, onClose, removed, busy, onTakeUp }: { check: DesktopHostCheck | null; agreed: boolean; onAgree: (agreed: boolean) => void; onContinue: () => void; onRestore: () => void; onClose: () => void; removed: 'keep' | 'delete' | null; busy: boolean; onTakeUp: () => void }) {
   return (
     <>
+      {removed && (
+        <>
+          <p role="status">{removedText(removed)}</p>
+          <p className="host-hint">{firewallText()}</p>
+        </>
+      )}
+      {check?.kept && (
+        <div className="host-kept">
+          <p>{msg('The data from when this computer hosted before as “{name}” is still here.', { name: check.kept.name ?? msg('A workspace with no name') })}</p>
+          <button type="button" className="btn" disabled={busy} onClick={onTakeUp}>
+            {msg('Host that data again')}
+          </button>
+          <p className="host-hint">{msg('Setting up anew, below, leaves that data as it is.')}</p>
+        </div>
+      )}
       <p>{msg('This computer will hold your team’s projects, while it is on and redcolumn is running.')}</p>
-      <p>{msg('For now it works on this computer only. Letting others on your network connect, and backups, come in later updates.')}</p>
+      <p>{msg('After setup you choose a folder for backups, then whether others on your network can connect. Until you allow that, only this computer can use it.')}</p>
       <p>{msg('Whoever can use this computer can read everything hosted on it.')}</p>
       {check && (
         <ul className="host-facts">
@@ -63,6 +93,9 @@ export function Intro({ check, agreed, onAgree, onContinue, onClose }: { check: 
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>
           {msg('Cancel')}
+        </button>
+        <button type="button" className="btn" disabled={!canBegin(check, agreed)} onClick={onRestore}>
+          {msg('Restore from a backup')}
         </button>
         <button type="button" className="btn primary" disabled={!canBegin(check, agreed)} onClick={onContinue}>
           {msg('Continue')}
@@ -95,35 +128,20 @@ export function DetailsForm({ values, onChange, onBack, onSubmit }: { values: De
   const [tried, setTried] = useState(false);
   const inputs = useRef<Partial<Record<DetailField, HTMLInputElement | null>>>({});
   const errors = tried ? detailErrors(values) : {};
-  const field = (id: DetailField, label: string, type: string, autoComplete: string, hint?: ReactNode) => {
-    const error = errors[id];
-    const described = [error && `host-${id}-error`, hint && `host-${id}-hint`].filter(Boolean).join(' ');
-    return (
-      <div className="host-field">
-        <label htmlFor={`host-${id}`}>{label}</label>
-        <input
-          id={`host-${id}`}
-          ref={(el) => void (inputs.current[id] = el)}
-          type={type}
-          autoComplete={autoComplete}
-          value={values[id]}
-          aria-invalid={!!error}
-          aria-describedby={described || undefined}
-          onChange={(e) => onChange({ ...values, [id]: e.target.value })}
-        />
-        {hint && (
-          <span id={`host-${id}-hint`} className="host-hint">
-            {hint}
-          </span>
-        )}
-        {error && (
-          <span id={`host-${id}-error`} className="host-error">
-            {errorText(error)}
-          </span>
-        )}
-      </div>
-    );
-  };
+  const field = (id: DetailField, label: string, type: string, autoComplete: string, hint?: ReactNode) => (
+    <FormField
+      className="host-field"
+      id={`host-${id}`}
+      inputRef={(el) => void (inputs.current[id] = el)}
+      label={label}
+      type={type}
+      autoComplete={autoComplete}
+      value={values[id]}
+      onChange={(value) => onChange({ ...values, [id]: value })}
+      error={errors[id] && errorText(errors[id])}
+      hint={hint}
+    />
+  );
   return (
     <form
       noValidate
@@ -153,106 +171,59 @@ export function DetailsForm({ values, onChange, onBack, onSubmit }: { values: De
   );
 }
 
-function stepLabel(step: (typeof PROGRESS_STEPS)[number]): string {
-  switch (step) {
-    case 'program':
-      return msg('Get the database program');
-    case 'database':
-      return msg('Set up the database');
-    case 'account':
-      return msg('Create your account');
-    case 'start':
-      return msg('Start hosting');
-  }
-}
-
-export function Progress({ state, cancelling, onCancel, onClose }: { state: DesktopHostState; cancelling: boolean; onCancel: () => void; onClose: () => void }) {
-  const current = progressStep(state);
-  const percent = downloadPercent(state);
-  const starting = current === PROGRESS_STEPS.length - 1;
-  return (
-    <>
-      {/* Read out as each step begins; the percentage is not, which would never stop. */}
-      <p role="status" className="host-now">
-        {msg('Step {number} of {total}: {step}', { number: current + 1, total: PROGRESS_STEPS.length, step: stepLabel(PROGRESS_STEPS[current]!) })}
-      </p>
-      <ol className="host-steps">
-        {PROGRESS_STEPS.map((step, index) => (
-          <li key={step} className={index < current ? 'done' : index === current ? 'current' : undefined} aria-current={index === current ? 'step' : undefined}>
-            <span>{stepLabel(step)}</span>
-            {index < current && <span className="host-hint">{msg('Done')}</span>}
-          </li>
-        ))}
-      </ol>
-      {percent !== null && <progress className="host-progress" max={100} value={percent} aria-label={msg('Download')} />}
-      <p>{msg('You can close this message, but keep redcolumn open. Setup carries on while it is.')}</p>
-      <div className="actions">
-        <button type="button" className="btn" onClick={onClose}>
-          {msg('Close')}
-        </button>
-        {/* Once the server is starting, setup is finished and there is nothing to cancel. */}
-        {!starting && (
-          <button type="button" className="btn" disabled={cancelling} onClick={onCancel}>
-            {cancelling ? msg('Cancelling…') : msg('Cancel setup')}
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
 /** Where signing this app in to its own server has got to. */
 function ownHostText(ownHost: DesktopHostState['ownHost']): string {
   switch (ownHost) {
     case 'connected':
-      return msg('It works on this computer only for now, and this app is signed in to it.');
+      return msg('This app is signed in to it.');
     case 'connecting':
-      return msg('It works on this computer only for now. Signing this app in to it…');
-    case 'needs_sign_in':
-    case 'failed':
-      return msg('It works on this computer only for now. This app is not signed in to it yet.');
+      return msg('Signing this app in to it…');
     case 'address_in_use':
     case 'not_allowed':
       return signedOutText(ownHost);
+    case undefined:
+      return '';
     default:
-      return msg('It works on this computer only for now.');
+      return msg('This app is not signed in to it yet.');
   }
 }
 
 interface DoneProps {
+  /** Windows would not say how its firewall stands: said, and invitations are still offered. */
+  unsure?: boolean;
   ownHost: DesktopHostState['ownHost'];
   /** False while no other computer could use an invitation. */
   reachable?: boolean;
+  /** Windows may be keeping others out, so an invitation would not work either. */
+  shut?: boolean;
   /** Goes to this computer's own server; absent where the app cannot. */
   onGo?: (next: HostNext) => void;
   onConnect: () => void;
   onClose: () => void;
+  /** Whether backups are set up, or the warning that they are not. */
+  backups?: ReactNode;
 }
 
-export function Done({ ownHost, reachable, onGo, onConnect, onClose }: DoneProps) {
+export function Done({ ownHost, reachable, shut, unsure, onGo, onConnect, onClose, backups }: DoneProps) {
   const signedIn = ownHost === 'connected';
   return (
     <>
       <p>{msg('This computer is hosting.')}</p>
+      <p>{doneText({ reachable, shut: shut || unsure })}</p>
       <p role="status">{ownHostText(ownHost)}</p>
-      <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
+      {backups}
       <div className="actions">
         <button type="button" className={signedIn && onGo ? 'btn' : 'btn primary'} onClick={onClose}>
           {msg('Close')}
         </button>
-        {ownHost === 'needs_sign_in' && onGo && (
-          <button type="button" className="btn" onClick={() => onGo('sign-in')}>
-            {msg('Sign in')}
-          </button>
-        )}
-        {(ownHost === 'failed' || ownHost === 'address_in_use') && (
+        {ownHost && ownHost !== 'connected' && ownHost !== 'connecting' && ownHost !== 'not_allowed' && (
           <button type="button" className="btn" onClick={onConnect}>
             {msg('Sign this app in')}
           </button>
         )}
         {signedIn && onGo && (
           <>
-            {reachable !== false && (
+            {reachable !== false && !shut && (
               <button type="button" className="btn" onClick={() => onGo('invite')}>
                 {msg('Invite people')}
               </button>

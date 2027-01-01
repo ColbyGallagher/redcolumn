@@ -16,24 +16,71 @@
   margin-block-start: 16px;
 }
 
-.host-facts,
-.host-steps {
+.host-facts {
   margin: 0 0 12px;
   padding-inline-start: 20px;
   color: var(--muted);
 }
 
+.host-steps {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
 .host-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding-block: 3px;
+  color: var(--muted);
 }
 
-.host-steps li span + span {
-  margin-inline-start: 8px;
+.host-sign {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-weight: 700;
 }
 
-.host-steps li.current {
+.host-steps .spinner {
+  margin-inline: 1px;
+}
+
+.host-steps li[data-mark='done'] .host-sign {
+  color: var(--ok-text);
+}
+
+.host-steps li[data-mark='done'] .host-step {
+  text-decoration: line-through;
+}
+
+.host-steps li[data-mark='current'],
+.host-steps li[data-mark='attention'],
+.host-steps li[data-mark='failed'] {
   color: var(--text);
   font-weight: 600;
+}
+
+.host-steps li[data-mark='failed'] .host-sign,
+.host-steps li[data-mark='attention'] .host-sign {
+  color: var(--danger-text);
+}
+
+/* Said to a screen reader, where the tick and the line say it to the eye. */
+.host-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-steps .spinner {
+    animation: none;
+  }
 }
 
 .host-terms {
@@ -93,4 +140,114 @@
 
 .host-details {
   color: var(--muted);
+}
+
+.host-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 12px;
+}
+
+.host-problems,
+.host-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.host-problems li,
+.host-list li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-block-end: 8px;
+}
+
+.host-problems .host-row,
+.host-list .host-row {
+  margin: 0;
+}
+
+.host-dialog .host-problems li.host-warning {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--danger-text);
+  border-radius: 4px;
+}
+
+.host-list li {
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+/* A key is read a group at a time, and copied whole. */
+.host-dialog p.host-key {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.host-dates {
+  max-height: 220px;
+  overflow: auto;
+  margin: 12px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.host-dates .host-check {
+  padding-block: 3px;
+}
+
+.host-network-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 12px;
+}
+
+.host-choices {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.host-choices .host-hint {
+  margin-inline-start: 24px;
+}
+
+.host-remove,
+.host-kept {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border);
+}
+
+.host-kept {
+  margin-block: 0 12px;
+  padding-block: 0 12px;
+  border-block-start: 0;
+  border-block-end: 1px solid var(--border);
+}
+
+/* The step that waits after a run: others cannot connect yet. */
+.host-steps li[data-mark='more'] {
+  padding-inline: 6px;
+  border-radius: 4px;
+  background: var(--warn-bg);
+  color: var(--warn-on);
+  font-weight: 600;
+}
+
+.host-steps li[data-mark='more'] .host-hint {
+  color: inherit;
 }

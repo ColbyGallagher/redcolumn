@@ -413,7 +413,7 @@ msgstr "Sens horaire"
 msgid "Clockwise 90°"
 msgstr "Sens horaire 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fermer"
 
@@ -3619,7 +3619,7 @@ msgstr "Aide"
 msgid "Hip Length"
 msgstr "Longueur d’arêtier"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/hosting/HostEntry.tsx
+#: apps/web/src/commands/appCommands.ts
 msgid "Host on This Computer…"
 msgstr ""
 
@@ -7701,7 +7701,7 @@ msgstr ""
 msgid "Customize the ribbon"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -7853,7 +7853,7 @@ msgstr "Apparence"
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Demander à l’autorité de certification si ce certificat a été révoqué (OCSP, sinon sa liste de révocation)"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Back"
 msgstr "Retour"
 
@@ -12317,7 +12317,7 @@ msgstr "{input}Pages{input2}"
 msgid "All OCR languages come with the desktop app, so OCR works without a network."
 msgstr ""
 
-#: apps/web/src/components/OfflinePrefs.tsx apps/web/src/hosting/SetupScreens.tsx
+#: apps/web/src/components/OfflinePrefs.tsx apps/web/src/hosting/ProgressView.tsx
 msgid "Download"
 msgstr "Télécharger"
 
@@ -15104,7 +15104,7 @@ msgstr "Non chiffré : les PDF s’ouvrent aussi dans OneDrive lui-même"
 msgid "Not encrypted: the PDFs also open in other apps"
 msgstr "Non chiffré : les PDF s’ouvrent aussi dans d’autres applications"
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/hosting/AccountScreens.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/ProgressView.tsx
 msgid "Not now"
 msgstr "Pas maintenant"
 
@@ -22206,7 +22206,7 @@ msgstr "Nom de la session{input}"
 msgid "Start a New Session"
 msgstr "Démarrer une nouvelle session"
 
-#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx apps/web/src/jobs/jobQueue.ts
+#: apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/jobs/jobQueue.ts
 msgid "Starting…"
 msgstr "Démarrage…"
 
@@ -23522,6 +23522,14 @@ msgstr ""
 msgid "or"
 msgstr ""
 
+#: apps/web/src/connect/ForgotPassword.tsx
+msgid "Ask the person who hosts or runs this server to reset it."
+msgstr ""
+
+#: apps/web/src/connect/ForgotPassword.tsx apps/web/src/hosting/AccountScreens.tsx
+msgid "Forgot your password?"
+msgstr ""
+
 #: apps/web/src/connect/JoinDialog.tsx
 msgid "Could not join"
 msgstr ""
@@ -23738,7 +23746,7 @@ msgstr ""
 msgid "Server address"
 msgstr ""
 
-#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/SignInPrompt.tsx
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/review/SignInPrompt.tsx
 msgid "Sign in"
 msgstr ""
 
@@ -24126,11 +24134,11 @@ msgstr ""
 msgid "Hosting stopped because of a problem."
 msgstr ""
 
-#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/StatusScreen.tsx
 msgid "Hosting stopped unexpectedly. Trying again…"
 msgstr ""
 
-#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx apps/web/src/hosting/networkText.ts
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/networkText.ts
 msgid "Hosting. Nobody else is connected yet."
 msgstr ""
 
@@ -24267,7 +24275,7 @@ msgstr ""
 msgid "Recovery key for your redcolumn backups"
 msgstr ""
 
-#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/RemoveScreen.tsx
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/RemoveScreen.tsx
 msgid "Removing hosting…"
 msgstr ""
 
@@ -24291,7 +24299,7 @@ msgstr "Connexion terminée."
 msgid "Sign-in did not finish."
 msgstr "La connexion n’a pas abouti."
 
-#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/StatusScreen.tsx
 msgid "Stop hosting"
 msgstr ""
 
@@ -25200,10 +25208,6 @@ msgid "Create account"
 msgstr ""
 
 #: apps/web/src/hosting/AccountScreens.tsx
-msgid "Forgot your password?"
-msgstr ""
-
-#: apps/web/src/hosting/AccountScreens.tsx
 msgid "Hosting has to be running for this. Start it, then try again."
 msgstr ""
 
@@ -25247,7 +25251,7 @@ msgstr ""
 msgid "Reset the password for {email}"
 msgstr ""
 
-#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
 msgid "Sign this app in"
 msgstr ""
 
@@ -25331,7 +25335,7 @@ msgstr ""
 msgid "Two-factor on"
 msgstr ""
 
-#: apps/web/src/hosting/AccountScreens.tsx
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/HostDialog.tsx
 msgid "Your account on this computer"
 msgstr ""
 
@@ -25343,7 +25347,7 @@ msgstr ""
 msgid "redcolumn is still busy with the last request. Wait a moment, then try again."
 msgstr ""
 
-#: apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RestoreScreens.tsx
+#: apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "A workspace with no name"
 msgstr ""
 
@@ -25399,7 +25403,7 @@ msgstr ""
 msgid "Needs your attention"
 msgstr ""
 
-#: apps/web/src/hosting/AttentionNotice.tsx
+#: apps/web/src/hosting/AttentionNotice.tsx apps/web/src/hosting/HostDialog.tsx
 msgid "Only this computer for now"
 msgstr ""
 
@@ -25467,7 +25471,7 @@ msgstr ""
 msgid "Recovery key"
 msgstr ""
 
-#: apps/web/src/hosting/BackupDialog.tsx
+#: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Restore from a backup"
 msgstr ""
 
@@ -25479,7 +25483,7 @@ msgstr ""
 msgid "See which backups"
 msgstr ""
 
-#: apps/web/src/hosting/BackupDialog.tsx
+#: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx
 msgid "See which files"
 msgstr ""
 
@@ -25691,12 +25695,16 @@ msgstr ""
 msgid "Use this key"
 msgstr ""
 
-#: apps/web/src/hosting/BackupSummary.tsx
+#: apps/web/src/hosting/BackupSummary.tsx apps/web/src/hosting/Failed.tsx
 msgid "Backups…"
 msgstr ""
 
 #: apps/web/src/hosting/BackupSummary.tsx
 msgid "Set up backups…"
+msgstr ""
+
+#: apps/web/src/hosting/Failed.tsx apps/web/src/hosting/ProgressView.tsx
+msgid "Choose a backup folder…"
 msgstr ""
 
 #: apps/web/src/hosting/Failed.tsx
@@ -25707,6 +25715,18 @@ msgstr ""
 msgid "Open logs"
 msgstr ""
 
+#: apps/web/src/hosting/Failed.tsx
+msgid "Still on this computer:"
+msgstr ""
+
+#: apps/web/src/hosting/Failed.tsx
+msgid "This version of redcolumn has to update your data, and it could not back it up first, so nothing has been changed."
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Accounts"
+msgstr ""
+
 #: apps/web/src/hosting/HostDialog.tsx
 msgid "Host on This Computer"
 msgstr ""
@@ -25715,7 +25735,7 @@ msgstr ""
 msgid "Hosting could not continue"
 msgstr ""
 
-#: apps/web/src/hosting/HostDialog.tsx
+#: apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/ProgressView.tsx
 msgid "Hosting is ready"
 msgstr ""
 
@@ -25724,11 +25744,23 @@ msgid "Hosting on this computer"
 msgstr ""
 
 #: apps/web/src/hosting/HostDialog.tsx
+msgid "Let others connect"
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
 msgid "Setting up hosting"
 msgstr ""
 
 #: apps/web/src/hosting/HostDialog.tsx
 msgid "Setup was cancelled and nothing is running. Finished steps are kept, so setting up again is quicker."
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Starting hosting"
+msgstr ""
+
+#: apps/web/src/hosting/HostDialog.tsx
+msgid "Stop hosting on this computer"
 msgstr ""
 
 #: apps/web/src/hosting/HostDialog.tsx
@@ -25785,6 +25817,98 @@ msgstr ""
 
 #: apps/web/src/hosting/NetworkPanel.tsx
 msgid "{count, plural, one {# other person is connected.} other {# other people are connected.}} Stop letting others connect?"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Cancel setup"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/jobs/jobQueue.ts
+msgid "Cancelling…"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Check your data"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Check your data after an unexpected stop"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Create your account"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Downloaded {percent}%"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Get the database program"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Hosting is running, with one more thing to do: let others connect."
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "One more thing: let others connect"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Progress"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Set up the database"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Sign you in"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/StatusScreen.tsx
+msgid "Start hosting"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Start the database"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Start the server"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Step {number} of {total}: {step}"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/SetupScreens.tsx
+msgid "This computer is hosting."
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "This version of redcolumn has to update your data, and makes a backup first. Choose where backups go."
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "Update your data for this version of redcolumn"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "You can close this message, but keep redcolumn open. It carries on while it is."
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "done"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "failed"
+msgstr ""
+
+#: apps/web/src/hosting/ProgressView.tsx
+msgid "needs your attention"
 msgstr ""
 
 #: apps/web/src/hosting/RemoveScreen.tsx
@@ -25855,10 +25979,6 @@ msgstr ""
 msgid "Cancel the restore"
 msgstr ""
 
-#: apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/jobs/jobQueue.ts
-msgid "Cancelling…"
-msgstr ""
-
 #: apps/web/src/hosting/RestoreScreens.tsx
 msgid "Choose the folder that holds your backups, and type the recovery key you kept."
 msgstr ""
@@ -25913,10 +26033,6 @@ msgstr ""
 
 #: apps/web/src/hosting/RestoreScreens.tsx
 msgid "Some files were already lost when it was made."
-msgstr ""
-
-#: apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
-msgid "Start hosting"
 msgstr ""
 
 #: apps/web/src/hosting/RestoreScreens.tsx
@@ -26003,20 +26119,12 @@ msgstr ""
 msgid "{name}, {date}, {size}"
 msgstr ""
 
-#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/hosting/backupText.ts
-msgid "Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too."
-msgstr ""
-
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "Cancel setup"
+msgid "After setup you choose a folder for backups, then whether others on your network can connect. Until you allow that, only this computer can use it."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "Create a project"
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "Create your account"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -26032,10 +26140,6 @@ msgid "Fill this in."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "For now it works on this computer only. Letting others on your network connect, and backups, come in later updates."
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
 msgid "Free space needed: {size}"
 msgstr ""
 
@@ -26048,27 +26152,15 @@ msgid "Free up some space, then open this window again."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "Get the database program"
+msgid "Host that data again"
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "Hosting could not be removed. Wait a moment, then try again."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "Invite people"
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "It works on this computer only for now, and this app is signed in to it."
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "It works on this computer only for now."
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "It works on this computer only for now. Signing this app in to it…"
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "It works on this computer only for now. This app is not signed in to it yet."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -26088,11 +26180,11 @@ msgid "Set up hosting"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "Set up the database"
+msgid "Setting up anew, below, leaves that data as it is."
 msgstr ""
 
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "Step {number} of {total}: {step}"
+#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
+msgid "Signing this app in to it…"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -26100,7 +26192,19 @@ msgid "That choice could not be saved, so nothing has changed. Try again."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
+msgid "That is not this computer’s name, so nothing has been deleted."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
 msgid "The choice is saved, but hosting did not take it. Stop hosting and start it again to apply it."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The data from when this computer hosted before as “{name}” is still here."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The data kept here could not be opened. It has not been changed. Try again."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -26119,6 +26223,14 @@ msgstr ""
 msgid "The folder for hosted data is on a network drive, which would damage the database. Hosting cannot be set up there."
 msgstr ""
 
+#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/failures.ts
+msgid "The hosting folder holds files that belong to no finished setup, so the kept data was not opened. Nothing was changed. Keep the folder as it is, and ask for help."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "The only copy of a recovery key would be deleted, so nothing has been deleted. Close this window, open it again and try once more."
+msgstr ""
+
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "The two passwords are not the same."
 msgstr ""
@@ -26127,12 +26239,16 @@ msgstr ""
 msgid "There is not enough free space on this computer."
 msgstr ""
 
-#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/backupText.ts
-msgid "This computer is already set up to host."
+#: apps/web/src/hosting/SetupScreens.tsx
+msgid "This app is not signed in to it yet."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "This computer is hosting."
+msgid "This app is signed in to it."
+msgstr ""
+
+#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/backupText.ts
+msgid "This computer is already set up to host."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -26152,7 +26268,7 @@ msgid "Whoever can use this computer can read everything hosted on it."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "You can close this message, but keep redcolumn open. Setup carries on while it is."
+msgid "Windows did not allow that change, so nothing has changed."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/backupText.ts
@@ -26160,11 +26276,15 @@ msgid "redcolumn could not check the folder for hosted data. Close this window a
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
+msgid "Accounts…"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
 msgid "Checking your data after an unexpected stop…"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
-msgid "Hosting works on this computer only for now. Closing the last window keeps it going, with redcolumn in the notification area. Quitting redcolumn stops it."
+msgid "Closing the last window keeps hosting going, with redcolumn in the notification area. Quitting redcolumn stops it."
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
@@ -26188,7 +26308,7 @@ msgid "Others can keep working on documents they have opened. Their changes are 
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
-msgid "Signing this app in to it…"
+msgid "Stop hosting on this computer…"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
@@ -26212,11 +26332,19 @@ msgid "This app is not signed in to it: your organisation does not allow this se
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
+msgid "To stop using this computer for hosting at all:"
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
 msgid "Updating your data for this version of redcolumn…"
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
 msgid "When this is off, only you and other server admins can create projects. Everyone else works in the projects they are invited to."
+msgstr ""
+
+#: apps/web/src/hosting/StatusScreen.tsx
+msgid "You chose to use only this computer for now, so others cannot connect."
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
@@ -26325,6 +26453,10 @@ msgstr ""
 
 #: apps/web/src/hosting/backupText.ts
 msgid "Backups are made without some files that you chose to go on without."
+msgstr ""
+
+#: apps/web/src/hosting/backupText.ts
+msgid "Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too."
 msgstr ""
 
 #: apps/web/src/hosting/backupText.ts
@@ -26736,10 +26868,6 @@ msgid "The hosting folder could not be read."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "The hosting folder holds files that belong to no finished setup, so the kept data was not opened. Nothing was changed. Keep the folder as it is, and ask for help."
-msgstr ""
-
-#: apps/web/src/hosting/failures.ts
 msgid "The key that unlocks your hosted data is kept with redcolumn’s settings, and it has gone or changed. Do not delete anything. Restore redcolumn’s settings folder, or ask for help."
 msgstr ""
 
@@ -26800,7 +26928,7 @@ msgid "There is already hosted data on this computer that redcolumn cannot match
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
-msgid "This version of redcolumn has to change the database, and it cannot back it up first yet, so nothing has been changed. Do not delete anything. Use the earlier version of redcolumn for now."
+msgid "This version of redcolumn has to change the database, and it could not back it up first, so nothing has been changed. Do not delete anything. Check that the place for backups can be reached and has room, then try again. If it still fails, use the earlier version of redcolumn and ask for help."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
@@ -26970,6 +27098,10 @@ msgstr "Échec de l’hébergement"
 #: apps/web/src/hosting/statusItem.ts
 msgid "Hosting is starting…"
 msgstr "Démarrage de l’hébergement…"
+
+#: apps/web/src/hosting/statusItem.ts
+msgid "Hosting needs your attention"
+msgstr ""
 
 #: apps/web/src/hosting/statusItem.ts
 msgid "Hosting stopped unexpectedly"

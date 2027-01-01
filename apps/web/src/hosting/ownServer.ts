@@ -5,7 +5,7 @@ import { removeServer } from '../connect/signOutServer.ts';
 import { mayLeave } from '../review/switchServer.ts';
 import type { DesktopHostBridge, DesktopJoinBridge, DesktopServersBridge } from '../desktop/host.ts';
 
-export type HostNext = 'create-project' | 'invite' | 'sign-in';
+export type HostNext = 'create-project' | 'invite';
 
 export interface OwnServerApp {
   servers: Pick<DesktopServersBridge, 'list' | 'select' | 'reload'>;
@@ -114,7 +114,7 @@ export function takeHostNext(storage: Held): { server: string; next: HostNext } 
     const kept: unknown = JSON.parse(storage.getItem(KEY) ?? 'null');
     storage.removeItem(KEY);
     const { server, next } = (kept ?? {}) as { server?: unknown; next?: unknown };
-    const known = next === 'create-project' || next === 'invite' || next === 'sign-in';
+    const known = next === 'create-project' || next === 'invite';
     return typeof server === 'string' && known ? { server, next } : null;
   } catch {
     return null;
