@@ -168,6 +168,9 @@ export function extractSessionToken(
   return extractBearerToken(headers);
 }
 
+/** Sentinel stored in users.password_hash for OIDC-provisioned accounts; Argon2 never matches it. */
+export const OIDC_NO_PASSWORD_SENTINEL = '!oidc-no-password';
+
 export async function createLocalUser(
   db: Kysely<Database>,
   input: { email: string; name: string; password: string; role?: 'user' | 'admin' },

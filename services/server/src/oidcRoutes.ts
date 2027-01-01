@@ -8,6 +8,7 @@ import {
   formatSessionCookie,
   withSignInAccount,
   type UserProfile,
+  OIDC_NO_PASSWORD_SENTINEL,
 } from './auth.ts';
 import type { OidcConfig, ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
@@ -33,8 +34,7 @@ import { isTotpEnabled } from './totpStore.ts';
 
 const SAFE_INVITE_TOKEN_RE = /^[A-Za-z0-9_.-]{8,256}$/;
 
-/** Sentinel stored in users.password_hash for OIDC-provisioned accounts; Argon2 never matches it. */
-export const OIDC_NO_PASSWORD_SENTINEL = '!oidc-no-password';
+export { OIDC_NO_PASSWORD_SENTINEL };
 
 export interface RegisterOidcRoutesOptions {
   config: ServerConfig;

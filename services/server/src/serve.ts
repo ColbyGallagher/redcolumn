@@ -23,6 +23,8 @@ export interface StartOptions
   signal?: AbortSignal;
   /** Told of each connection as it is accepted, before any TLS handshake. */
   onConnection?: (socket: Socket) => void;
+  /** Once the migrations this start applies are in, before it listens. */
+  onMigrated?: () => unknown;
 }
 
 export async function startServer(
@@ -31,7 +33,7 @@ export async function startServer(
 ): Promise<
   { stop: () => Promise<void>; address: string } & Pick<ServerInstance, 'app' | 'ws' | 'setProjectCreation'>
 > {
-  const { Client, signal, onConnection, logger: givenLogger, ...overrides } = options;
+  const { Client, signal, onConnection, onMigrated, logger: givenLogger, ...overrides } = options;
   const config = loadConfig(env);
   // For a server with no `@nb/pdf-core` to find PDFium in. A file that cannot be used would fail every
   // upload for good, so it stops the server here.
@@ -52,6 +54,7 @@ export async function startServer(
     if (result.appliedNow.length > 0) {
       logger.info({ applied: result.appliedNow }, 'Applied database migrations');
     }
+    await onMigrated?.();
   }
   // Document content is read through this database role, under row-level security.
   await ensureReaderRole(pool);

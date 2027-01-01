@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
+import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { negotiateProtocol, SUPPORTED_PROTOCOL, type ProtocolRange } from '@nb/ops';
 import type { Kysely } from 'kysely';
@@ -8,6 +9,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { extractBearerToken, extractSessionToken, lookupSession, type SessionInfo } from './auth.ts';
 import { isOriginAllowed, type ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
+import { fromElsewhere } from './elsewhere.ts';
 import { DESKTOP_APP_ORIGIN } from './desktopAuth.ts';
 import type { ReviewEvent, ReviewStore } from './reviewStore.ts';
 import type { SyncHub } from './syncHub.ts';
@@ -32,7 +34,8 @@ export interface WsHandle {
   /** Fans out review events only to subscribed connections allowed by Postgres RLS. */
   publishReviewEvents: (events: readonly ReviewEvent[]) => Promise<void>;
   /** Open sockets, and how many different people they are signed in as; those of the user `except` are left out. */
-  counts: (except?: string) => { people: number; connections: number };
+  /** `elsewhere` covers every socket, those of `except` too: their other device is another device. */
+  counts: (except?: string) => { people: number; connections: number; elsewhere?: true };
   close: () => Promise<void>;
 }
 
@@ -47,6 +50,7 @@ interface Connection {
   session: SessionInfo;
   token: string;
   ended: boolean;
+  elsewhere: boolean;
   subscribedStreams: Set<string>;
 }
 
@@ -172,7 +176,8 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
     // A pong cannot overtake a large frame still arriving over a slow link, so bytes count too.
     socket.on('data', heard);
 
-    const conn: Connection = { session, token, ended: false, subscribedStreams: new Set() };
+    const { remoteAddress, localAddress } = socket as Socket;
+    const conn: Connection = { session, token, ended: false, elsewhere: fromElsewhere(remoteAddress, localAddress), subscribedStreams: new Set() };
     connections.set(ws, conn);
 
     const connectionId = randomUUID();
@@ -484,8 +489,9 @@ export function attachWebSocketServer(options: WsServerOptions): WsHandle {
     revalidateAccess: () => hub.revalidate(),
     publishReviewEvents,
     counts: (except) => {
-      const open = [...connections.values()].filter((conn) => !conn.ended && conn.session.user.id !== except);
-      return { people: new Set(open.map((conn) => conn.session.user.id)).size, connections: open.length };
+      const all = [...connections.values()].filter((conn) => !conn.ended);
+      const open = all.filter((conn) => conn.session.user.id !== except);
+      return { people: new Set(open.map((conn) => conn.session.user.id)).size, connections: open.length, ...(all.some((conn) => conn.elsewhere) ? { elsewhere: true as const } : {}) };
     },
     close: async () => {
       clearInterval(heartbeatTimer);

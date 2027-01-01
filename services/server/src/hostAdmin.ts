@@ -27,7 +27,7 @@ import {
   type PgRestoreExecutor,
   type VerifyReport,
 } from './admin.ts';
-import { createLocalUser, hashPassword } from './auth.ts';
+import { createLocalUser, hashPassword, OIDC_NO_PASSWORD_SENTINEL, resetLocalUserPassword } from './auth.ts';
 import { createDb, type DbHandle } from './db.ts';
 import type { Database } from './schema.ts';
 import { createLogger } from './logger.ts';
@@ -63,11 +63,29 @@ export type HostAdminRequest =
   | { task: 'backupInPlace'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string; badFiles?: 'list' }
   | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir: string }
   | { task: 'verify'; databaseUrl: string; blobDir: string }
-  | { task: 'migrationStatus'; databaseUrl: string };
+  | { task: 'migrationStatus'; databaseUrl: string }
+  // For whoever sits at the hosting computer, who can read all it holds anyway. Safe beside a running server.
+  | { task: 'listAccounts'; databaseUrl: string }
+  /** Signs that account out everywhere and ends a lockout. Two-factor stays. */
+  | { task: 'resetPassword'; databaseUrl: string; email: string; password: string }
+  /** A further server admin. It joins no project by itself. */
+  | { task: 'addAdmin'; databaseUrl: string; email: string; name: string; password: string };
 
 export type HostAdminTask = HostAdminRequest['task'];
 
 export type MigrationState = 'current' | 'pending' | 'newer' | 'mismatched';
+
+export interface HostAccount {
+  name: string;
+  email: string;
+  admin: boolean;
+  disabled: boolean;
+  /** Too many wrong passwords, for now. */
+  locked: boolean;
+  twoFactor: boolean;
+  /** Signs in through an identity provider only, and has no password here. */
+  provider: boolean;
+}
 
 const LEFT_OUT_FILENAME = 'left-out.json';
 
@@ -92,6 +110,9 @@ export type HostAdminSuccess =
    */
   | { ok: true; task: 'restore'; schemaVersion: string | null; blobCount: number; pendingMigrations: string[]; admins: { name: string; email: string }[]; adminCount?: number; missing?: FileUse[]; missingCount?: number; unreadable?: FileUse[]; unreadableCount?: number }
   | { ok: true; task: 'verify' }
+  /** Admins first. `count` says how long the list is, which may be cut short (`upTo`). */
+  | { ok: true; task: 'listAccounts'; accounts: HostAccount[]; count: number }
+  | { ok: true; task: 'resetPassword' | 'addAdmin' }
   | {
       ok: true;
       task: 'migrationStatus';
@@ -112,6 +133,12 @@ export type HostAdminErrorCode =
   | 'database_newer'
   | 'migration_mismatch'
   | 'user_exists'
+  /** `resetPassword`: nobody has that address. */
+  | 'no_account'
+  /** `resetPassword`: a disabled account is left as it is. */
+  | 'account_disabled'
+  /** `resetPassword`: the account signs in through its provider only, and is given no password. */
+  | 'account_provider'
   /** `createAdmin` with `setupUnfinished`: more is there than one account nobody has tried to sign in to. */
   | 'account_in_use'
   | 'folder_unusable'
@@ -211,6 +238,9 @@ const FIELDS: Record<HostAdminTask, Record<string, FieldCheck>> = {
   restore: { databaseUrl: isDatabaseUrl, blobDir: isPath, fromDir: isPath, pgBinDir: isPath },
   verify: { databaseUrl: isDatabaseUrl, blobDir: isPath },
   migrationStatus: { databaseUrl: isDatabaseUrl },
+  listAccounts: { databaseUrl: isDatabaseUrl },
+  resetPassword: { databaseUrl: isDatabaseUrl, email: isEmail, password: isPassword },
+  addAdmin: { databaseUrl: isDatabaseUrl, email: isEmail, name: isName, password: isPassword },
 };
 
 /** Fields that may be left out. */
@@ -287,7 +317,7 @@ function classify(task: HostAdminTask, err: unknown): HostAdminErrorCode {
   // A tool that fills the disk only says so in its output, and exits like after any other error.
   if (code === 'ENOSPC' || (typeof stderr === 'string' && stderr.includes('No space left on device'))) return 'disk_full';
   if (typeof code === 'string' && FOLDER_ERRORS.has(code)) return 'folder_unusable';
-  if (task === 'createAdmin' && code === '23505') return 'user_exists';
+  if ((task === 'createAdmin' || task === 'addAdmin') && code === '23505') return 'user_exists';
   if (task === 'backup' || task === 'backupInPlace') return 'backup_failed';
   if (task === 'restore') return 'restore_failed';
   return 'internal_error';
@@ -376,13 +406,23 @@ async function createSetupAccount(
   });
 }
 
+async function listAccounts(db: Kysely<Database>): Promise<HostAccount[]> {
+  const { rows } = await sql<HostAccount>`
+    SELECT u.name, u.email, u.is_admin AS admin, u.disabled_at IS NOT NULL AS disabled,
+      COALESCE(u.locked_until > now(), false) AS locked,
+      EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled_at IS NOT NULL) AS "twoFactor",
+      u.password_hash = ${OIDC_NO_PASSWORD_SENTINEL} AS provider
+    FROM users u ORDER BY u.is_admin DESC, u.email_lower`.execute(db);
+  return rows;
+}
+
 async function runTask(
   request: HostAdminRequest,
   { db, pool }: DbHandle,
   tools: HostAdminTools,
   onDatabaseReplaced: () => void,
 ): Promise<HostAdminResult> {
-  if (request.task !== 'createAdmin' && request.task !== 'migrationStatus') {
+  if ('blobDir' in request) {
     if (await isFileInPlaceOfFolder(request.blobDir)) return failure(request.task, 'folder_unusable');
   }
 
@@ -479,6 +519,27 @@ async function runTask(
     case 'verify': {
       const report = await runVerify({ pool, blobDir: request.blobDir });
       if (!report.ok) return failure(request.task, 'verification_failed', { problems: problemsIn(report) });
+      return { ok: true, task: request.task };
+    }
+    case 'listAccounts': {
+      const accounts = await listAccounts(db);
+      return { ok: true, task: request.task, accounts: upTo(accounts), count: accounts.length };
+    }
+    case 'resetPassword': {
+      const account = await db
+        .selectFrom('users')
+        .select(['disabled_at', 'password_hash'])
+        .where('email_lower', '=', request.email.trim().toLowerCase())
+        .executeTakeFirst();
+      if (!account) return failure(request.task, 'no_account');
+      if (account.disabled_at !== null) return failure(request.task, 'account_disabled');
+      if (account.password_hash === OIDC_NO_PASSWORD_SENTINEL) return failure(request.task, 'account_provider');
+      await resetLocalUserPassword(db, request.email, request.password);
+      return { ok: true, task: request.task };
+    }
+    case 'addAdmin': {
+      const { email, name, password } = request;
+      await createLocalUser(db, { email, name, password, role: 'admin' });
       return { ok: true, task: request.task };
     }
     case 'migrationStatus': {
