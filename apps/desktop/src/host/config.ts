@@ -30,6 +30,11 @@ export type HostErrorCode =
   | 'pgdata_exists'
   | 'pgdata_unknown'
   | 'instance_exists'
+  | 'removal_unfinished'
+  /** Files that no finished setup accounts for are where the kept data goes. */
+  | 'take_up_blocked'
+  /** A workspace holds the only copy of the recovery key for its backups. */
+  | 'recovery_key_unconfirmed'
   | 'not_initialized'
   | 'version_mismatch'
   | 'initdb_failed'
@@ -114,10 +119,14 @@ export interface HostConfig {
   postgres: { build: string; port: number };
   startWithWindows: boolean;
   keepAwake: boolean;
-  /** Set once the person has been told that closing the window leaves hosting on. */
-  saidStillHosting?: true;
   /** `admins`, the person hosting, unless they let others. */
   projectCreation: ProjectCreation;
+  /** Set once the person has been told that closing the window leaves hosting on. */
+  saidStillHosting?: true;
+  /** The person chose to let others on the network connect (network.ts). */
+  allowNetwork?: true;
+  /** Another device has signed in at some time. */
+  deviceConnected?: true;
   backup: {
     folder: string | null;
     time: string;
@@ -178,9 +187,11 @@ export function parseHostConfig(text: string): HostConfig {
     postgres: { build: field(postgres, 'build', matching(/^\d+\.\d+-\d+$/)), port: field(postgres, 'port', port) },
     startWithWindows: field(data, 'startWithWindows', isBoolean),
     keepAwake: field(data, 'keepAwake', isBoolean),
+    projectCreation: data.projectCreation === undefined ? 'admins' : field(data, 'projectCreation', isProjectCreation),
     // Absent in a file from before it, and anything else there is as good as absent.
     ...(data.saidStillHosting === true ? { saidStillHosting: true as const } : {}),
-    projectCreation: data.projectCreation === undefined ? 'admins' : field(data, 'projectCreation', isProjectCreation),
+    ...(data.allowNetwork === true ? { allowNetwork: true as const } : {}),
+    ...(data.deviceConnected === true ? { deviceConnected: true as const } : {}),
     backup: {
       folder: field(backup, 'folder', orNull(isText)),
       time: field(backup, 'time', matching(/^([01]\d|2[0-3]):[0-5]\d$/)),

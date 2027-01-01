@@ -29,6 +29,7 @@ import type { HostParts } from './controller';
 import { childEnv, choosePort, Postgres, readDatabasePort, writeDatabasePort } from './postgres';
 import { runProcess } from './run';
 import { runAdminTask, serverLogWriter, startServerProcess } from './server';
+import { finishRemoval, removalUnfinished } from './removal';
 import { finishRestore, lockAndFinish, restoreUnfinished, stopLeftStaging } from './restore-switch';
 import { isServerProcess } from './serverProcess';
 import { toolPath } from './toolPath';
@@ -139,21 +140,24 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     clock,
     paths,
     build: component.build,
-    // Whoever takes the instance first finishes, or clears away, what a restore was doing when the app ended.
+    // Whoever takes the instance first finishes a removal, or what a restore was doing, when the app ended.
     lock: () =>
       lockAndFinish(
         () => acquireInstanceLock(paths),
-        () =>
-          finishRestore(paths, {
+        async () => {
+          if (await removalUnfinished(paths)) return finishRemoval(paths);
+          await finishRestore(paths, {
             stopStaging: (at) =>
               stopLeftStaging(at, cipher, async (password, port) => {
                 const binDir = await parts.installed();
                 if (!binDir) throw new HostError('stop_failed');
                 await parts.database(binDir, password, port, at).stop();
               }),
-          }),
+          });
+        },
       ),
     restoreUnfinished: () => restoreUnfinished(paths),
+    removalUnfinished: () => removalUnfinished(paths),
     readConfig: () => readHostConfig(paths),
     writeConfig: (config) => writeHostConfig(paths, config),
     instanceExists: () => instanceExists(paths),
@@ -196,9 +200,10 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     runAdmin: async (binDir, request, { signal, timeoutMs }) =>
       runAdminTask({ ...(await program(binDir, 'host-admin.mjs')), request, signal, timeoutMs }),
     probe: probeReady,
-    network: async () => ({
+    network: async (starting) => ({
       candidates: options.testAddress ? [options.testAddress] : candidateAddresses(),
-      listen: (await options.listenOnNetwork?.()) ?? false,
+      // Looked at as the server starts only: nothing changes where it listens afterwards.
+      listen: starting ? ((await options.listenOnNetwork?.()) ?? false) : false,
       ...(options.testAddress ? { reachable: true } : {}),
     }),
   };

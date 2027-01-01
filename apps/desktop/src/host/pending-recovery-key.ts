@@ -43,7 +43,23 @@ export async function writePendingKey(paths: HostPaths, cipher: SecretCipher, ke
 }
 
 export async function removePendingKey(paths: HostPaths): Promise<void> {
-  await fs.rm(file(paths), { force: true }).catch(() => {
+  await Promise.all([file(paths), used(paths)].map((at) => fs.rm(at, { force: true }))).catch(() => {
     throw new HostError('secrets_write_failed');
   });
 }
+
+/** Beside the key: backups were made with it, in a folder that may since have been left. */
+const used = (paths: HostPaths) => path.join(paths.instance, 'recovery.used');
+
+export async function markPendingKeyUsed(paths: HostPaths): Promise<void> {
+  await fs.writeFile(used(paths), '', { flush: true }).catch(() => {
+    throw new HostError('secrets_write_failed');
+  });
+}
+
+/** What cannot be looked at is taken for used. */
+export const pendingKeyMarkedUsed = (paths: HostPaths): Promise<boolean> =>
+  fs.stat(used(paths)).then(
+    () => true,
+    (err: NodeJS.ErrnoException) => err.code !== 'ENOENT',
+  );

@@ -30,6 +30,8 @@ export interface HostIdentity {
 export interface ServerStatus {
   people: number;
   connections: number;
+  /** One of the connections is from another device. */
+  elsewhere?: true;
 }
 
 /** How the process ended. `exited`: it said nothing first. */
@@ -86,6 +88,8 @@ export const FAILED_LIMIT_MS = 10_000;
 const STATUS_LIMIT_MS = 5000;
 
 export interface ServerHandle {
+  /** Resolves once the server has looked at the data and found it as it needs it. */
+  checked?: Promise<void>;
   /** `false` if the process ended without ever listening. */
   ready: Promise<boolean>;
   /** Resolves once the process has gone, however it went. */
@@ -109,6 +113,8 @@ export function startServerProcess(
   const child = launch(options, true);
   let said: ServerEnd = { kind: 'exited' };
   let gone = false;
+  let looked!: () => void;
+  const checked = new Promise<void>((resolve) => (looked = resolve));
   let listening!: (value: boolean) => void;
   const ready = new Promise<boolean>((resolve) => (listening = resolve));
   let end!: (value: ServerEnd) => void;
@@ -139,8 +145,9 @@ export function startServerProcess(
   child.on('error', () => {
     if (!(child as { pid?: number }).pid) finish();
   });
-  child.on('message', (message: { type?: unknown; code?: unknown; count?: unknown; people?: unknown; connections?: unknown; value?: unknown } | null) => {
+  child.on('message', (message: { type?: unknown; code?: unknown; count?: unknown; people?: unknown; connections?: unknown; elsewhere?: unknown; value?: unknown } | null) => {
     if (message?.type === 'ready') listening(true);
+    else if (message?.type === 'checked') looked();
     else if (message?.type === 'project-creation') {
       const oldest = changes.findIndex((c) => c.value === message.value);
       if (oldest >= 0) changes.splice(oldest, 1)[0]!.answer(true);
@@ -154,7 +161,7 @@ export function startServerProcess(
       const people = count(message.people);
       const connections = count(message.connections);
       if (people === null || connections === null) return;
-      for (const answer of asked.splice(0)) answer({ people, connections });
+      for (const answer of asked.splice(0)) answer({ people, connections, ...(message.elsewhere === true ? { elsewhere: true as const } : {}) });
     }
   });
   send({ type: 'start', env: settings, tls, ...(identity ? { identity } : {}), ...(projectCreation ? { projectCreation } : {}) });
@@ -162,6 +169,7 @@ export function startServerProcess(
   let stopping: Promise<void> | undefined;
   return {
     ready,
+    checked,
     ended,
     status() {
       if (gone) return Promise.resolve(null);
@@ -218,7 +226,10 @@ export type AdminRequest =
   | { task: 'backup'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string }
   | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir: string }
   | { task: 'verify'; databaseUrl: string; blobDir: string }
-  | { task: 'migrationStatus'; databaseUrl: string };
+  | { task: 'migrationStatus'; databaseUrl: string }
+  | { task: 'listAccounts'; databaseUrl: string }
+  | { task: 'resetPassword'; databaseUrl: string; email: string; password: string }
+  | { task: 'addAdmin'; databaseUrl: string; email: string; name: string; password: string };
 
 /** The successful result carries more, by task: see hostAdmin.ts. */
 export type AdminResult = ({ ok: true } & Record<string, unknown>) | { ok: false; error: { code: string; [key: string]: unknown } };

@@ -150,6 +150,16 @@ describe('host.json', () => {
       assert.equal((await readHostConfig(paths))?.saidStillHosting, true);
     }));
 
+  test('keeps that others may connect, and that another device once did', () =>
+    within(async (paths) => {
+      await writeHostConfig(paths, config);
+      assert.equal((await readHostConfig(paths))?.allowNetwork, undefined);
+      assert.equal((await readHostConfig(paths))?.deviceConnected, undefined);
+      await writeHostConfig(paths, { ...config, allowNetwork: true, deviceConnected: true });
+      assert.equal((await readHostConfig(paths))?.allowNetwork, true);
+      assert.equal((await readHostConfig(paths))?.deviceConnected, true);
+    }));
+
   const bad: [string, unknown][] = [
     ['hostId', 'short'],
     ['hostId', `${'a'.repeat(42)}/`],

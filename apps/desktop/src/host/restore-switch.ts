@@ -40,7 +40,8 @@ export interface SwitchOptions {
 }
 
 const STAGING = /^instance\.restoring-[0-9a-f]{16}$/;
-const ASIDE = /^instance\.before-restore-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-[0-9a-f]{8}(-[0-9a-f]{8})?$/;
+/** What a restore set aside, or what was kept when hosting was taken off this computer (removal.ts). */
+const ASIDE = /^instance\.(?:before-restore|kept)-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-[0-9a-f]{8}(-[0-9a-f]{8})?$/;
 const LIVE = 'instance';
 /** What is left of a set-aside workspace that was being deleted. It is never listed or hosted. */
 const DELETING = /^instance\.deleting-[0-9a-f]{16}$/;
@@ -112,7 +113,7 @@ async function exists(file: string): Promise<boolean> {
 }
 
 /** Antivirus, or a file window, can hold a folder for a moment. */
-async function renameHeld(from: string, to: string, { rename = fs.rename, sleep }: Partial<SwitchOptions>) {
+export async function renameHeld(from: string, to: string, { rename = fs.rename, sleep }: Partial<SwitchOptions>) {
   const wait = sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   for (let attempt = 1; ; attempt++) {
     try {
@@ -275,6 +276,8 @@ export interface Workspace {
   bytes: number;
   /** host.json and a database are there: it can be hosted. */
   whole: boolean;
+  /** It holds the only copy of the recovery key for its backups, which was never confirmed. */
+  unconfirmedKey?: true;
 }
 
 export type RestoreChoice = Workspace & { kind: 'current' | 'restored' | 'previous' };
@@ -293,14 +296,17 @@ async function folderBytes(dir: string): Promise<number> {
 
 async function describeWorkspace(paths: HostPaths, id: string): Promise<Workspace> {
   const at = pathsOf(paths.root, id);
-  const label = await fs.readFile(at.hostJson, 'utf8').then(
-    (text) => (JSON.parse(text) as { displayName?: string }).displayName ?? null,
+  const saved = await fs.readFile(at.hostJson, 'utf8').then(
+    (text) => JSON.parse(text) as { displayName?: string; backup?: { folder?: string | null } },
   ).catch(() => null);
+  const label = saved?.displayName ?? null;
+  // The file pending-recovery-key.ts keeps.
+  const unconfirmed = !!saved?.backup?.folder && (await exists(path.join(at.instance, 'recovery.bin')));
   const stamp = ASIDE.exec(id);
   const date = stamp
     ? `${stamp[1]}-${stamp[2]}-${stamp[3]}T${stamp[4]}:${stamp[5]}:${stamp[6]}.000Z`
     : await fs.stat(at.hostJson).then((s) => s.mtime.toISOString(), () => null);
-  return { id, label, date, bytes: await folderBytes(at.instance), whole: await isWhole(at) };
+  return { id, label, date, bytes: await folderBytes(at.instance), whole: await isWhole(at), ...(unconfirmed && { unconfirmedKey: true as const }) };
 }
 
 async function folders(paths: HostPaths): Promise<string[]> {
