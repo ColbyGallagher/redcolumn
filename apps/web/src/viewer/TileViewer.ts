@@ -1,6 +1,7 @@
 import { RENDER_CANCELLED, type PdfDocument, type RenderResult } from '@nb/pdf-core';
 import { isMac } from '../commands/keys';
 import { settings, steppedZoom } from '../settings/settings';
+import { easeZoom } from './smoothZoom';
 import { deskColour } from '../theme/themes';
 import { applyAffine, composeAffine, IDENTITY, invertAffine, rotationAffine, type Affine } from './affine';
 import { fitWidthView } from './fitWidthView';
@@ -2089,10 +2090,51 @@ export class TileViewer {
       const prefs = settings.get();
       const notches = Math.max(1, Math.round(Math.abs(e.deltaY) / (e.deltaMode === 1 ? 3 : 100)));
       const dir = -Math.sign(e.deltaY) * (prefs.invertWheelZoom ? -1 : 1);
-      this.zoomSteps(e.ctrlKey ? prefs.ctrlWheelZoomStep : prefs.wheelZoomStep, dir * notches, x, y);
+      const step = e.ctrlKey ? prefs.ctrlWheelZoomStep : prefs.wheelZoomStep;
+      if (prefs.smoothWheelZoom) this.glideZoom(step, dir * notches, x, y);
+      else this.zoomSteps(step, dir * notches, x, y);
       return;
     }
     this.zoomBy(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015 * sensitivity)), x, y);
+  }
+
+  /** A smooth wheel zoom under way: where it is heading, and the zoom it last set. */
+  private glide: { target: number; zoom: number; x: number; y: number; t: number } | null = null;
+
+  /**
+   * As `zoomSteps`, but eased over a few frames. Notches arriving on the way add to the target, and
+   * the point under the pointer stays put. Anything else that sets the zoom ends it.
+   */
+  private glideZoom(stepPercent: number, notches: number, x: number, y: number) {
+    const running = this.glide && this.glide.zoom === this.zoom && this.fitMode === null ? this.glide : null;
+    const target = Math.max(MIN_ZOOM, Math.min(maxZoom(), steppedZoom(running?.target ?? this.zoom, stepPercent, notches)));
+    if (running) {
+      Object.assign(running, { target, x, y });
+      return;
+    }
+    this.fitMode = null;
+    const glide = { target, zoom: this.zoom, x, y, t: this.hostWindow.performance.now() };
+    this.glide = glide;
+    const frame = () => {
+      if (this.glide !== glide) return;
+      if (glide.zoom !== this.zoom || this.fitMode !== null) {
+        this.glide = null;
+        return;
+      }
+      const now = this.hostWindow.performance.now();
+      const { panX, panY } = this;
+      this.zoomBy(easeZoom(this.zoom, glide.target, now - glide.t) / this.zoom, glide.x, glide.y);
+      glide.t = now;
+      glide.zoom = this.zoom;
+      // A middle-button pan held meanwhile carries on from the zoomed view.
+      if (this.drag) this.drag = { ...this.drag, panX: this.drag.panX + this.panX - panX, panY: this.drag.panY + this.panY - panY };
+      // Drawn now rather than a frame later.
+      this.cancelFrame();
+      this.draw();
+      if (this.zoom === glide.target) this.glide = null;
+      else this.hostWindow.requestAnimationFrame(frame);
+    };
+    this.hostWindow.requestAnimationFrame(frame);
   }
 
   /** Last wheel event in single page view, and whether the trackpad gesture it belongs to has already scrolled or turned a page. */

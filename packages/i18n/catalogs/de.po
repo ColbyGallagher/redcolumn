@@ -13940,6 +13940,10 @@ msgid "Smooth Damping"
 msgstr "Sanfte Dämpfung"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Smooth Mouse Wheel Zoom"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Snap Colour"
 msgstr "Fangfarbe"
 
