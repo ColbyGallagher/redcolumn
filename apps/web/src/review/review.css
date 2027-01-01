@@ -1171,7 +1171,7 @@
 }
 
 .server-register-row.is-closed {
-  opacity: 0.78;
+  color: var(--text-muted);
 }
 
 .server-register-num,
@@ -1246,6 +1246,78 @@
 
 .server-register-more:hover {
   text-decoration: underline;
+}
+
+/* ---- Inline register editing ---- */
+
+/* Link-styled buttons inside the register (checker Edit/Delete, Dismiss, Replies, View changes). */
+.server-register button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.server-register button.link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.server-register button.link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.server-register-row {
+  cursor: default;
+}
+
+/* Keep the select box, number, and status columns pinned when scrolling sideways. */
+.server-register-table .release-select-col {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  min-width: 32px;
+  width: 32px;
+  background: var(--surface);
+}
+
+.server-register-table .server-register-num {
+  position: sticky;
+  inset-inline-start: 32px;
+  z-index: 2;
+  min-width: 96px;
+  background: var(--surface);
+}
+
+.server-register-table:not(:has(.release-select-col)) .server-register-num {
+  inset-inline-start: 0;
+}
+
+.server-register-table .server-register-status-cell {
+  position: sticky;
+  inset-inline-start: 128px;
+  z-index: 2;
+  background: var(--surface);
+  border-inline-end: 1px solid var(--border);
+}
+
+.server-register-table:not(:has(.release-select-col)) .server-register-status-cell {
+  inset-inline-start: 96px;
+}
+
+.server-register-table thead th.release-select-col,
+.server-register-table thead th.server-register-num,
+.server-register-table thead th.server-register-status-cell {
+  z-index: 4;
+  background: var(--surface-hover);
+}
+
+.server-register-row:hover td.release-select-col,
+.server-register-row:hover td.server-register-num,
+.server-register-row:hover td.server-register-status-cell {
+  background: var(--surface-hover);
 }
 
 .reg-num-actions {

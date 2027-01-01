@@ -5,6 +5,7 @@ import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
 import type { NamedRevision, RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
+import type { ReviewDocument } from './ReviewDocument';
 import { OfflineNotice } from './OfflineNotice';
 import { ProjectHome } from './ProjectHome';
 import { ProjectsOverview } from './ProjectsOverview';
@@ -26,6 +27,7 @@ export interface ServerViewAreaProps {
   openLocalDocuments?: readonly OpenLocalDocument[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
   onOpenSideBySide?: (left: NamedRevision, right: NamedRevision) => Promise<void>;
+  getOpenReviewDocument?: (documentId: string) => ReviewDocument | null;
   onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
   registerTemplates?: readonly RegisterTemplate[];
   workspace?: ServerWorkspace;
@@ -42,7 +44,7 @@ const keepPageKeys = (e: KeyboardEvent) => {
  * The overview or a project's view, where documents are otherwise shown. It takes the focus as it
  * appears, so the keyboard carries on from here.
  */
-export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onOpenSideBySide, onMakeDerivedRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
+export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onOpenSideBySide, getOpenReviewDocument, onMakeDerivedRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
   const { phase, user, list } = useServerWorkspace(workspace);
   const unreachable = useUnreachableText(workspace);
   const serverName = useServerName(workspace);
@@ -81,6 +83,7 @@ export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments
               openLocalDocuments={openLocalDocuments}
               onOpenRevision={onOpenRevision}
               onOpenSideBySide={onOpenSideBySide}
+              getOpenReviewDocument={getOpenReviewDocument}
               onMakeDerivedRevision={onMakeDerivedRevision}
               registerTemplates={registerTemplates}
               headingId={headingId}
