@@ -7,6 +7,7 @@ import { itemQuantities } from '../assemblies/quantities';
 import { approveProposals, takeoffProposals, type ApprovalEdit, type TakeoffProposal } from '../assemblies/proposals';
 import { approveCountProposal, countProposals } from '../assemblies/countProposals';
 import { CountMatches } from './CountReview';
+import { PopOutWindow } from './PopOutWindow';
 import { cellsFor, formatNumber, type CellContext } from '../columns/listColumns';
 import { GroupingReview, isWaitingGrouping } from './GroupingReview';
 import { ToolLibraryReview } from './ToolLibraryReview';
@@ -33,6 +34,11 @@ interface Props {
   onClose: () => void;
   /** The document's name, recorded against a grouping tool's use. */
   documentName: string;
+  /** Shown in its own window instead of over the sheet. */
+  popped: boolean;
+  onPoppedChange: (popped: boolean) => void;
+  /** Its own window while it has one. */
+  onWindow: (win: Window | null) => void;
 }
 
 type Tab = 'takeoff' | 'columns' | 'tools';
@@ -43,6 +49,8 @@ const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle:
 const pct = (c: number) => `${Math.round(c * 100)}%`;
 const KIND_LABEL = lazy((): Record<ReviewItem['kind'], string> => ({ draft: msg('Drawn'), assembly: msg('Assembly'), count: msg('Count') }));
 const STATE_LABEL = lazy((): Record<ReviewState, string> => ({ pending: msg('Waiting'), approved: msg('Approved'), rejected: msg('Rejected') }));
+// A new window starts with nothing focused, and the review's keys need the focus.
+const focusOnMount = (el: HTMLElement | null) => el?.focus();
 
 /**
  * Takeoff › Review AI Takeoff: every measurement an AI client drew, every assembly it proposed for
@@ -51,7 +59,7 @@ const STATE_LABEL = lazy((): Record<ReviewState, string> => ({ pending: msg('Wai
  * where it came from (click to see it on the drawing) and why, to approve, edit or reject on its
  * own or in bulk. Keys: A approve, R reject, E edit, N / P next and previous.
  */
-export function TakeoffReview({ store, me, ctx, pageLabel, onShow, onShowRect, onShowPage, onMessage, onClose, documentName }: Props) {
+export function TakeoffReview({ store, me, ctx, pageLabel, onShow, onShowRect, onShowPage, onMessage, onClose, documentName, popped, onPoppedChange, onWindow }: Props) {
   const [tab, setTab] = useState<Tab>('takeoff');
   const tools = useToolLibrary();
   const [, setTick] = useState(0);
@@ -67,6 +75,20 @@ export function TakeoffReview({ store, me, ctx, pageLabel, onShow, onShowRect, o
   const [off, setOff] = useState<Record<string, Set<number>>>({});
   const list = useRef<HTMLDivElement>(null);
   const editFocus = useRef<string | null>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  const setPanel = (el: HTMLElement | null) => {
+    panel.current = el;
+  };
+  const focusPanel = useRef((el: HTMLElement | null) => {
+    panel.current = el;
+    focusOnMount(el);
+  }).current;
+  // Deciding a row removes the button that had the focus. In its own window the keys would then go
+  // nowhere, so the review takes the focus back.
+  useEffect(() => {
+    const el = panel.current;
+    if (popped && el && el.ownerDocument.activeElement === el.ownerDocument.body) el.focus();
+  });
   const readOnly = store.readOnly;
 
   const { byItem, missed } = findingsByItem(store);
@@ -90,7 +112,8 @@ export function TakeoffReview({ store, me, ctx, pageLabel, onShow, onShowRect, o
   const pass = store.reviewPass();
   const copyPrompt = async () => {
     try {
-      await navigator.clipboard.writeText(reviewerInstructions(documentName));
+      // The clipboard only takes writes from the window that has the focus.
+      await (panel.current?.ownerDocument.defaultView ?? window).navigator.clipboard.writeText(reviewerInstructions(documentName));
       onMessage(msg('Copied. Paste it into a new conversation (or ask your AI client for a subagent) so the review starts fresh.'));
     } catch {
       onMessage(msg('Could not copy to the clipboard.'));
@@ -188,8 +211,8 @@ export function TakeoffReview({ store, me, ctx, pageLabel, onShow, onShowRect, o
     e.stopPropagation();
   };
 
-  return (
-    <aside className="takeoff-review" role="complementary" aria-label={msg('Review AI takeoff')} tabIndex={-1} onKeyDown={onKey}>
+  const review = (
+    <aside ref={popped ? focusPanel : setPanel} className="takeoff-review" role="complementary" aria-label={msg('Review AI takeoff')} tabIndex={-1} onKeyDown={onKey}>
       <header className="takeoff-review-head">
         <h3>{msg('Review AI Takeoff')}</h3>
         <span className="hint-text">{msg('{count} waiting', { count: waitingCount(store) + tools.filter((t) => t.status === 'proposed').length })}</span>
@@ -199,6 +222,17 @@ export function TakeoffReview({ store, me, ctx, pageLabel, onShow, onShowRect, o
           <option value="low">{msg('Waiting, low confidence')}</option>
           <option value="all">{msg('All, with decisions')}</option>
         </select>
+        {popped ? (
+          <button type="button" className="drawer-popout" title={msg('Put the review back in the app')} aria-label={msg('Put the takeoff review back in the app')} onClick={() => onPoppedChange(false)}>
+            ⇲
+          </button>
+        ) : (
+          <button type="button" className="drawer-popout" title={msg('Open in its own window')} aria-label={msg('Open the takeoff review in its own window')} onClick={() => onPoppedChange(true)}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path fill="none" stroke="currentColor" strokeWidth="1.5" d="M9 2h5v5M14 2 7.5 8.5M12 10v3.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5H6" />
+            </svg>
+          </button>
+        )}
         <button type="button" className="link-preview-btn" aria-label={msg('Close takeoff review')} onClick={onClose}>
           ×
         </button>
@@ -333,6 +367,23 @@ export function TakeoffReview({ store, me, ctx, pageLabel, onShow, onShowRect, o
         </>
       )}
     </aside>
+  );
+  // Only the frame changes between the two, so what was picked and edited stays.
+  if (!popped) return review;
+  return (
+    <PopOutWindow
+      name="redcolumn-takeoff-review"
+      title={msg('Review AI Takeoff')}
+      width={640}
+      height={800}
+      onWindow={onWindow}
+      onClose={(reason) => {
+        onPoppedChange(false);
+        if (reason === 'blocked') onMessage(msg('The browser blocked the new window. Allow pop-ups for this site and try again.'));
+      }}
+    >
+      <div className="app popout">{review}</div>
+    </PopOutWindow>
   );
 }
 

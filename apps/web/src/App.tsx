@@ -1390,6 +1390,9 @@ export function App() {
   } | null>(null);
   const [scriptsOpen, setScriptsOpen] = useState(false);
   const [takeoffReviewOpen, setTakeoffReviewOpen] = useState(false);
+  /** Review AI Takeoff is in its own window; `takeoffWindow` is that window once it is open. */
+  const [takeoffPopped, setTakeoffPopped] = useState(false);
+  const [takeoffWindow, setTakeoffWindow] = useState<Window | null>(null);
   const [scaleReviewOpen, setScaleReviewOpen] = useState(false);
   /** Scale bars, dimensions and view titles read for Review Sheet Scales, by page, for one file. */
   const [scaleReadings, setScaleReadings] = useState<{ file: string; pages: Record<number, PageScan>; done: boolean } | null>(null);
@@ -6684,6 +6687,19 @@ export function App() {
       }
     };
     window.addEventListener('paste', onPaste);
+    // Review AI Takeoff in its own window: its keys are the review's own, but undo, redo and save
+    // still work there, as they do while it is over the sheet.
+    const onReviewKey = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      const all = commandsRef.current;
+      const id = commandForCombo(keyMap([...all.keys()], profiles.active().state.shortcuts), comboOf(e));
+      if (id !== 'edit.undo' && id !== 'edit.redo' && id !== 'file.save') return;
+      e.preventDefault();
+      noteInput('app', window);
+      const command = all.get(id);
+      if (command?.enabled) command.run();
+    };
+    takeoffWindow?.addEventListener('keydown', onReviewKey);
     // The second pane in a window of its own (New Window for This Document): keys pressed there,
     // make it the active pane, and shortcuts work on it. The window merely coming to the front does
     // not: keys then pressed back in the app's window would act on a view not clicked in.
@@ -6744,12 +6760,13 @@ export function App() {
     return () => {
       window.removeEventListener('keydown', onAppKey);
       window.removeEventListener('paste', onPaste);
+      takeoffWindow?.removeEventListener('keydown', onReviewKey);
       paneWindow.removeEventListener('keydown', onPaneKey);
       paneWindow.removeEventListener('paste', onPaste);
       unA();
       unB();
     };
-  }, [ctl, ctlB, goBack, split, unsplit, exportPdf]);
+  }, [ctl, ctlB, goBack, split, unsplit, exportPdf, takeoffWindow]);
 
   const selectFromList = useCallback(
     (m: Markup, additive = false) => {
@@ -7711,6 +7728,12 @@ export function App() {
       seen = now;
     });
   }, []);
+
+  // With no document the review has nothing to show, so its window closes. A new one would need a
+  // click to open, so the review comes back over the sheet.
+  useEffect(() => {
+    if (!activeOpen) setTakeoffPopped(false);
+  }, [activeOpen]);
 
   // AI results (drafts, assembly and count proposals) open Review AI Takeoff, so a person sees them straight away.
   useEffect(() => {
@@ -10876,7 +10899,10 @@ export function App() {
     browseLibrary: () => setLibraryOpen(true),
     takeoffQuantities: () => setQuantitiesOpen(true),
     scripts: () => setScriptsOpen(true),
-    takeoffReview: () => setTakeoffReviewOpen(true),
+    takeoffReview: () => {
+      setTakeoffReviewOpen(true);
+      takeoffWindow?.focus();
+    },
     cutout: startCutoutFromSelection,
     syncExcel: () => setSyncOpen(true),
     portals: () => setPortalDialog({ pane: paneB ? 'b' : 'a' }),
@@ -14571,7 +14597,13 @@ export function App() {
           onShowPage={(pageIndex) => (activePaneRef.current === 'b' && ctlB ? ctlB.viewer : ctl?.viewer)?.goToPage(pageIndex)}
           documentName={activeOpen.file.name}
           onMessage={setNotice}
-          onClose={() => setTakeoffReviewOpen(false)}
+          onClose={() => {
+            setTakeoffReviewOpen(false);
+            setTakeoffPopped(false);
+          }}
+          popped={takeoffPopped}
+          onPoppedChange={setTakeoffPopped}
+          onWindow={setTakeoffWindow}
         />
       )}
       {quantitiesOpen && activeOpen && (
