@@ -4,14 +4,21 @@ import type { ProcessPerson, ProcessSettings } from './processApi.ts';
 import {
   addRoute,
   addSide,
+  allowEveryReviewerToClose,
+  allowsEveryReviewerToClose,
   blocksSaving,
   DEFAULT_CHECKER_POWERS,
+  detectPreset,
   hasCloser,
+  isFullyOpenRules,
+  isOpenProcess,
   issueText,
   movePerson,
+  openUpProjectRules,
   personSideMembership,
   powerOn,
   presetLabel,
+  presetSummary,
   removeRoute,
   removeSide,
   renameSide,
@@ -21,11 +28,13 @@ import {
   setCheckerPower,
   setCloser,
   setCloserNotResponder,
+  setReviewersMayEditAny,
   setRouteChecker,
   setRouteKind,
   setRouteRequiresCheck,
   setSideDraftVisibility,
   setSidePartyVisibility,
+  showsRegisterWorkflow,
   sideOfPerson,
   sidePartyVisibilityMode,
 } from './processSettings.ts';
@@ -61,10 +70,54 @@ function twoSides(): ProcessSettings {
 
 describe('the words for the presets', () => {
   it('names the three presets for people, not for the policy engine', () => {
-    assert.equal(presetLabel('one_side'), 'Internal check (1 side)');
+    assert.equal(presetLabel('one_side'), 'Everyone sees everything');
     assert.equal(presetLabel('two_sides'), 'Firm and client (2 sides)');
     assert.equal(presetLabel('three_sides'), 'Certified review (3 sides)');
     assert.equal(presetLabel('custom'), 'Custom');
+    assert.match(presetSummary('one_side'), /no checking or releasing/);
+  });
+
+  it('detects Everyone sees everything strictly and hides Register workflow controls only for it', () => {
+    const ada = person('ada', { role: 'project_admin' });
+    const rey = person('rey', { role: 'reviewer' });
+    const open: ProcessSettings = {
+      defaultDraftVisibility: 'lane',
+      tickClosesIssue: false,
+      allowAmendmentWhileOpen: true,
+      lanes: [{ id: 'team', name: 'Team', members: [{ kind: 'user', id: 'ada' }, { kind: 'user', id: 'rey' }] }],
+      gates: [],
+      closing: { allowedClosers: [{ kind: 'role', role: 'project_admin' }] },
+    };
+    assert.equal(isOpenProcess(open, [ada, rey]), true);
+    assert.equal(detectPreset(open, [ada, rey]), 'one_side');
+    assert.equal(detectPreset(twoSides(), [ada, rey]), 'two_sides');
+
+    // Separated firms, private drafts, or a missing active member must show as Custom.
+    assert.equal(
+      detectPreset({ ...open, lanes: [{ ...open.lanes[0]!, partyVisibility: { mode: 'separated', leadPartyId: 'p-1' } }] }, [ada, rey]),
+      'custom',
+    );
+    assert.equal(detectPreset({ ...open, defaultDraftVisibility: 'private' }, [ada, rey]), 'custom');
+    assert.equal(
+      detectPreset({ ...open, lanes: [{ ...open.lanes[0]!, members: [{ kind: 'user', id: 'ada' }] }] }, [ada, rey]),
+      'custom',
+    );
+
+    assert.equal(showsRegisterWorkflow({ preset: 'one_side', lanes: [{}], gates: [] }), false);
+    assert.equal(showsRegisterWorkflow({ preset: 'custom', lanes: [{}], gates: [] }), true);
+    assert.equal(showsRegisterWorkflow({ preset: 'two_sides', lanes: [{}, {}], gates: [{}, {}] }), true);
+    assert.equal(showsRegisterWorkflow({ lanes: [{}], gates: [] }), false);
+    assert.equal(showsRegisterWorkflow(null), false);
+
+    // One-click open-up helper opens both closing and editing others' comments and keeps preset === 'one_side'.
+    assert.equal(allowsEveryReviewerToClose(open), false);
+    assert.equal(isFullyOpenRules(open), false);
+    const widened = openUpProjectRules(open);
+    assert.equal(allowsEveryReviewerToClose(widened), true);
+    assert.equal(widened.reviewersMayEditAny, true);
+    assert.equal(isFullyOpenRules(widened), true);
+    assert.equal(detectPreset(widened, [ada, rey]), 'one_side');
+    assert.equal(detectPreset(setReviewersMayEditAny(widened, false), [ada, rey]), 'one_side');
   });
 });
 

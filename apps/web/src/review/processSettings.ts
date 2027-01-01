@@ -24,7 +24,7 @@ export const MAX_SIDES = 12;
 export function presetLabel(preset: ProcessPresetId | 'custom'): string {
   switch (preset) {
     case 'one_side':
-      return msg('Internal check (1 side)');
+      return msg('Everyone sees everything');
     case 'two_sides':
       return msg('Firm and client (2 sides)');
     case 'three_sides':
@@ -34,10 +34,12 @@ export function presetLabel(preset: ProcessPresetId | 'custom'): string {
   }
 }
 
-export function presetSummary(preset: ProcessPresetId): string {
+export function presetSummary(preset: ProcessPresetId, sides = true): string {
   switch (preset) {
     case 'one_side':
-      return msg('Everyone works together. Comments are shared with the whole team as they are made.');
+      // Releasing is between sides, so it is not spoken of where there are none to show.
+      if (!sides) return msg('Everyone on the project sees every comment, reply and status as soon as it is made, with no checking.');
+      return msg('Everyone on the project sees every comment, reply and status as soon as it is made, with no checking or releasing.');
     case 'two_sides':
       return msg('The client comments and the firm answers. Neither sees the other’s drafts.');
     case 'three_sides':
@@ -64,10 +66,10 @@ export function itemKindLabel(kind: RouteItemKind): string {
 
 export const ITEM_KINDS: readonly RouteItemKind[] = ['comment', 'response', 'status'];
 
-export function partyVisibilityLabel(mode: 'open' | 'separated' | 'custom'): string {
+export function partyVisibilityLabel(mode: 'open' | 'separated' | 'custom', sides = true): string {
   switch (mode) {
     case 'open':
-      return msg('Open: firms on this side see each other’s items');
+      return sides ? msg('Open: firms on this side see each other’s items') : msg('Open: firms see each other’s items');
     case 'separated':
       return msg('Separated: each firm sees only its own and the lead firm’s');
     case 'custom':
@@ -134,8 +136,21 @@ export function blocksSaving(report: Pick<ProcessReport, 'issues'> | null): bool
  * A problem in plain words. `nameOf` gives the name of the side, route or person a problem is about,
  * if it is one of them. A problem this editor does not know falls back to the server's own wording.
  */
-export function issueText(issue: ProcessIssue, nameOf: (id: string | undefined) => string | null): string {
+export function issueText(issue: ProcessIssue, nameOf: (id: string | undefined) => string | null, sides = true): string {
   const name = nameOf(issue.targetId) ?? msg('this');
+  // A project that is shown no sides is told the same without naming one.
+  if (!sides) {
+    switch (issue.code) {
+      case 'empty_lane':
+        return msg('Nobody has access to the project’s documents.');
+      case 'member_without_side':
+        return msg('{name} is on the project but has no access to its documents.', { name });
+      case 'unknown_member':
+      case 'unknown_group':
+      case 'unknown_party':
+        return msg('Someone given access is no longer on this project.');
+    }
+  }
   switch (issue.code) {
     case 'no_lanes':
       return msg('There must be at least one side.');
@@ -208,6 +223,14 @@ export function issueText(issue: ProcessIssue, nameOf: (id: string | undefined) 
       return msg('{name} is on the project but not on any side, so they see nothing.', { name });
     case 'widens_existing_shared_items':
       return msg('Existing items shared within “{name}” will become visible to the added people or firms.', { name });
+    case 'existing_private_drafts_stay_hidden':
+      return msg('Existing private drafts stay visible only to their author and checkers; new comments will be seen by everyone as they are made.');
+    case 'existing_items_waiting_for_check':
+      return msg('Existing items waiting for a check or returned to their author will have no route to check or release them.');
+    case 'lane_in_use':
+      return msg('You cannot remove “{name}”: there is already work on it.', { name });
+    case 'gate_in_use':
+      return msg('You cannot remove the route “{name}”: it has already been used to send items.', { name });
     default:
       return issue.message;
   }
@@ -284,6 +307,103 @@ export function sidePartyVisibilityMode(side: Side): 'open' | 'separated' | 'cus
   return side.partyVisibility?.mode ?? 'open';
 }
 
+/**
+ * True when everyone on the project sees every comment, reply and status as soon as it is made:
+ * one side, no routes, shared drafts, open firm visibility, and (when people are given) every
+ * active member on that side.
+ */
+export function isOpenProcess(settings: ProcessSettings, activePeople?: readonly ProcessPerson[]): boolean {
+  if (settings.lanes.length !== 1 || settings.gates.length !== 0) return false;
+  const lane = settings.lanes[0]!;
+  if (settings.defaultDraftVisibility !== 'lane') return false;
+  if ((lane.defaultDraftVisibility ?? 'lane') !== 'lane') return false;
+  if (sidePartyVisibilityMode(lane) !== 'open') return false;
+  if (activePeople) {
+    for (const person of activePeople) {
+      if (person.state !== 'active') continue;
+      if (!sideOfPerson(settings, person)) return false;
+    }
+  }
+  return true;
+}
+
+/** Which preset a draft of the settings matches, or `'custom'` if it does not match any of the three. */
+export function detectPreset(settings: ProcessSettings, activePeople?: readonly ProcessPerson[]): ProcessPresetId | 'custom' {
+  if (settings.lanes.length === 1 && settings.gates.length === 0) {
+    return isOpenProcess(settings, activePeople) ? 'one_side' : 'custom';
+  }
+  if (settings.lanes.length === 2 && settings.gates.length === 2) {
+    const [a, b] = settings.lanes;
+    const ab = settings.gates.some((g) => g.fromLaneId === a!.id && g.toLaneIds.length === 1 && g.toLaneIds[0] === b!.id);
+    const ba = settings.gates.some((g) => g.fromLaneId === b!.id && g.toLaneIds.length === 1 && g.toLaneIds[0] === a!.id);
+    if (ab && ba) return 'two_sides';
+  }
+  if (settings.lanes.length === 3 && settings.gates.length === 4) {
+    const hub = settings.lanes.find((l) => settings.gates.filter((g) => g.fromLaneId === l.id).length === 2);
+    if (hub) {
+      const spokes = settings.lanes.filter((l) => l.id !== hub.id);
+      const out = spokes.every((s) => settings.gates.some((g) => g.fromLaneId === hub.id && g.toLaneIds.length === 1 && g.toLaneIds[0] === s.id));
+      const back = spokes.every((s) => settings.gates.some((g) => g.fromLaneId === s.id && g.toLaneIds.length === 1 && g.toLaneIds[0] === hub.id));
+      if (out && back) return 'three_sides';
+    }
+  }
+  return 'custom';
+}
+
+/**
+ * Whether the Register should show checking/releasing controls (the checking bar, Checking column,
+ * selection checkboxes and Submit/Approve/Return/Release buttons). Hidden when the project uses
+ * "Everyone sees everything" (`one_side`).
+ */
+export function showsRegisterWorkflow(
+  workflow: { preset?: ProcessPresetId | 'custom'; lanes: readonly unknown[]; gates: readonly unknown[] } | null | undefined,
+): boolean {
+  if (!workflow) return false;
+  if (workflow.preset !== undefined) return workflow.preset !== 'one_side';
+  return !(workflow.lanes.length === 1 && workflow.gates.length === 0);
+}
+
+/** Relative URL inside the app's base path to the plain-English guide on how comments move from raised to closed. */
+export const COMMENT_LIFECYCLE_HELP_ANCHOR = 'how-a-comment-moves-from-raised-to-closed';
+export const COMMENT_LIFECYCLE_HELP_HASH = `help/index.html#review-projects/${COMMENT_LIFECYCLE_HELP_ANCHOR}`;
+
+/** Whether the project's closing rules allow every reviewer (and admin) to close issues. */
+export function allowsEveryReviewerToClose(settings: ProcessSettings): boolean {
+  const closers = settings.closing.allowedClosers;
+  if (closers.some((r) => r.kind === 'role' && r.role === 'reviewer')) return true;
+  if (settings.lanes.length === 1 && closers.some((r) => r.kind === 'lane' && r.id === settings.lanes[0]!.id)) return true;
+  return false;
+}
+
+/** Updates closing rules so every project admin and reviewer can close issues (viewers still cannot). */
+export function allowEveryReviewerToClose(settings: ProcessSettings): ProcessSettings {
+  let next = setCloser(settings, { kind: 'role', role: 'project_admin' }, true);
+  next = setCloser(next, { kind: 'role', role: 'reviewer' }, true);
+  return next;
+}
+
+/** Sets whether reviewers may change, move and delete other people's markups, comments and replies (single-side only). */
+export function setReviewersMayEditAny(settings: ProcessSettings, allow: boolean): ProcessSettings {
+  return { ...settings, reviewersMayEditAny: settings.lanes.length === 1 && allow };
+}
+
+/** Whether an open single-side project allows every reviewer both to close issues and to edit others' comments. */
+export function isFullyOpenRules(settings: ProcessSettings): boolean {
+  return allowsEveryReviewerToClose(settings) && settings.reviewersMayEditAny === true;
+}
+
+/** One-click helper for older single-side projects: opens up both closing and editing others' comments for reviewers. */
+export function openUpProjectRules(settings: ProcessSettings): ProcessSettings {
+  return setReviewersMayEditAny(allowEveryReviewerToClose(settings), true);
+}
+
+/** Toggles the plain "Any admin or reviewer" closer choice on an open single-side project while keeping stored non-role rules intact. */
+export function setAdminOrReviewerCloser(settings: ProcessSettings, allowReviewers: boolean): ProcessSettings {
+  let next = setCloser(settings, { kind: 'role', role: 'project_admin' }, true);
+  next = setCloser(next, { kind: 'role', role: 'reviewer' }, allowReviewers);
+  return next;
+}
+
 export function draftVisibilityOf(settings: ProcessSettings, side: Side): DraftVisibility {
   return side.defaultDraftVisibility ?? settings.defaultDraftVisibility;
 }
@@ -303,7 +423,11 @@ export function closerRuleLabel(rule: CloserRule, settings: ProcessSettings): st
     case 'designer':
       return msg('The designer');
     case 'role':
-      return rule.role === 'project_admin' ? msg('A project admin') : msg('Someone with the role {role}', { role: rule.role });
+      return rule.role === 'project_admin'
+        ? msg('A project admin')
+        : rule.role === 'reviewer'
+          ? msg('Any reviewer')
+          : msg('Someone with the role {role}', { role: rule.role });
     case 'lane':
       return msg('Anyone on {side}', { side: sideName(settings, rule.id) });
     case 'user':

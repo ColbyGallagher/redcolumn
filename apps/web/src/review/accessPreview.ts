@@ -53,6 +53,7 @@ export interface LaneJoinNotice {
   userId: string;
   displayName: string;
   createdAt: string;
+  singleSide?: boolean;
 }
 
 export type MemberChangeAction =
@@ -147,10 +148,14 @@ export function formatLossSummary(loss: AccessLoss): string {
   }
 }
 
-export function formatDraftVisibilityWidened(laneName: string): string {
+export function formatDraftVisibilityWidened(laneName: string, sides = true): string {
+  if (!sides) return msg('New drafts will be shared with everyone on the project by default');
   return msg('New drafts on {side} will be shared with the whole side by default', { side: laneName });
 }
 
-export function formatLaneJoinNotice(notice: Pick<LaneJoinNotice, 'displayName' | 'laneName'>): string {
+export function formatLaneJoinNotice(notice: Pick<LaneJoinNotice, 'displayName' | 'laneName' | 'singleSide'>): string {
+  if (notice.singleSide) {
+    return msg('{name} joined the project', { name: notice.displayName });
+  }
   return msg('{name} joined your side ({side})', { name: notice.displayName, side: notice.laneName });
 }

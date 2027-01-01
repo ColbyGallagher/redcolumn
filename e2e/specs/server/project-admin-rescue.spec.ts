@@ -3,6 +3,7 @@
 // services/server (projectAdminRescue.test.ts).
 // Skipped unless E2E_SERVER_URL names a server; see server-documents.spec.ts for how to run it.
 import { expect, test, type Page } from '@playwright/test';
+import { offerSides } from '../../support/sides';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -31,6 +32,8 @@ test.beforeEach(() => {
 test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 test('server admin sees no-admin notice, assigns an admin via the form, and the button disappears', async ({ page }) => {
+  // The confirmation read below speaks of sides.
+  await offerSides(page);
   let hasAdmin = false;
   await page.route('**/api/projects/proj-orphan/assign-admin', async (route) => {
     if (route.request().method() === 'GET') {

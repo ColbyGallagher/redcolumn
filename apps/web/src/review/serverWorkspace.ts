@@ -10,7 +10,8 @@ import {
 } from '../connect/client.ts';
 import { listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
 import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
-import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
+import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, viewKey, type ServerView, type ServerViewTabs } from './serverViews.ts';
+import { holdsUnsaved, unlessUnsaved } from './unsavedProcess.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
 import { readSheetsOfFile, uploadPdf, type NewRevision, type SheetReader, type SheetSuggestion, type UploadAttempt } from './upload.ts';
@@ -503,6 +504,9 @@ export class ServerWorkspace {
     if (was !== null && this.userId === was) await then();
   }
 
+  /** Why the server was not heard from when last asked who is signed in; null where it was. */
+  lastCheckError: unknown = null;
+
   /** Asks the server who is signed in. */
   check(): Promise<void> {
     if (this.checking) return this.checking;
@@ -513,6 +517,7 @@ export class ServerWorkspace {
       .then(
         (user) => {
           if (epoch !== this.epoch) return;
+          this.lastCheckError = null;
           if (this.state.needsServer) this.answered(user);
           if (!user) {
             this.signedOut();
@@ -534,6 +539,7 @@ export class ServerWorkspace {
         },
         (err: unknown) => {
           if (epoch !== this.epoch) return;
+          this.lastCheckError = err;
           const { phase } = this.state;
           // With no server to ask, the person last signed in here still has their projects, as saved.
           if (isUnreachable(err) && (phase === 'checking' || phase === 'unreachable')) return this.openOffline(epoch);
@@ -868,6 +874,8 @@ export class ServerWorkspace {
 
   /** Brings a view to the front, giving it a tab if it has none. */
   showView(view: ServerView, options: ViewShownOptions = { keepPanel: false }): void {
+    // Another view takes the place of the one in front, which may hold edits not saved.
+    if (holdsUnsaved() && this.state.views.front !== viewKey(view)) return unlessUnsaved(() => this.showView(view, options));
     const views = showView(this.state.views, view);
     if (views !== this.state.views) this.setViews(views);
     // Told even when it was in front already: a drawer may be covering it.

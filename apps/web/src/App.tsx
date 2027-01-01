@@ -277,6 +277,7 @@ import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type Ribb
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
 import { olderSharingHere } from './studio/olderSharingHere';
+import { onAnnounced } from './review/announce';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
@@ -329,6 +330,7 @@ import { confirmAssistant } from './desktop/assistantConfirm';
 import { installAssistant } from './desktop/installAssistant';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
+import { holdsUnsaved, mayLeave, unlessUnsaved, watchUnsaved } from './review/unsavedProcess';
 import { setAssistantOn } from './desktop/assistantFlag';
 import { releaseHoldMessage } from './review/releaseHold';
 import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
@@ -1755,6 +1757,7 @@ export function App() {
     return () => window.removeEventListener('nb-assistant-open', open);
   }, []);
   const [hostOpen, setHostOpen] = useState(false);
+  useEffect(() => onAnnounced((text) => setNotice(text)), []);
   /** The hosting window was opened to reset a password. */
   const [hostReset, setHostReset] = useState(false);
   const hosting = hostBridge();
@@ -2281,6 +2284,7 @@ export function App() {
       // A mirrored right pane's view is not what the left pane saved for the same document.
       const mirrored = pane === 'b' && mirrorRef.current;
       if ((cur ?? curModel) === tab) return;
+      if (pane === 'a' && tab && holdsUnsaved()) return unlessUnsaved(() => showInPane(pane, tab, follow));
       if (pane === 'a' && tab) {
         // A document takes the place of a server view.
         lastFrontA.current = tab.file.id;
@@ -5628,7 +5632,8 @@ export function App() {
    * cancels or a session could not be saved, and the app keeps running.
    */
   const settleBeforeLeaving = useCallback(
-    () =>
+    async () =>
+      (await mayLeave()) &&
       settleLeaving({
         unsaved: () =>
           (['a', 'b'] as const).flatMap((pane) =>
@@ -5668,14 +5673,14 @@ export function App() {
     const stores = pdfTabs([...tabsA, ...tabsB]);
     let last: boolean | null = null;
     const report = () => {
-      const on = stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) || sessions.some((s) => {
+      const on = holdsUnsaved() || stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) || sessions.some((s) => {
         const state = s.getSnapshot().localSave;
         return state === 'saving' || state === 'error';
       });
       if (on !== last) host.setUnsavedChanges!((last = on));
     };
     report();
-    const offs = [...stores.map((t) => t.store.subscribe(report)), ...sessions.map((s) => s.subscribe(report))];
+    const offs = [...stores.map((t) => t.store.subscribe(report)), ...sessions.map((s) => s.subscribe(report)), watchUnsaved(report)];
     return () => offs.forEach((off) => off());
   }, [tabsA, tabsB, savedTick, sessions]);
   // The desktop app can also load the window again, which would lose changes held only in it.
@@ -5693,7 +5698,7 @@ export function App() {
     const warn = (e: BeforeUnloadEvent) => {
       // Nor may whoever finds a signed-out server document reload away the only copy of its owner's changes.
       const onlyHere = stores.some((t) => isReviewDocument(t.store) && t.store.sessionEnded && t.store.holdsOnlyCopy);
-      if (!onlyHere && !stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) && !sessions.some((s) => ['saving', 'error'].includes(s.getSnapshot().localSave ?? ''))) return;
+      if (!holdsUnsaved() && !onlyHere && !stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) && !sessions.some((s) => ['saving', 'error'].includes(s.getSnapshot().localSave ?? ''))) return;
       e.preventDefault();
       // Older browsers show the prompt only when returnValue is set.
       e.returnValue = '';
@@ -5808,8 +5813,13 @@ export function App() {
     (key: string) => {
       const views = serverWorkspace.getSnapshot().views;
       const next = views.front === key ? tabAfterClosing(views, tabsARef.current.map((t) => t.file.id), key) : null;
-      serverWorkspace.closeView(key);
-      if (next) showPaneTab(next);
+      const close = () => {
+        serverWorkspace.closeView(key);
+        if (next) showPaneTab(next);
+      };
+      // Closing a view behind another takes nothing off the screen.
+      if (views.front === key) unlessUnsaved(close);
+      else close();
     },
     [showPaneTab],
   );

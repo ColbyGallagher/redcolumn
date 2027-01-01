@@ -1,7 +1,13 @@
 import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ServerClientError } from '../connect/client';
+import type { Outcome } from '../connect/attempt';
+import { Retry, useUnreachedTry } from '../connect/Retry';
+import { outcomeOf } from './tryServer';
+import { isUnreachable, serverWorkspace } from './serverWorkspace';
+import { useServerName } from './useUnreachableText';
 import { AccessChangeConfirmDialog } from './AccessChangeConfirmDialog';
+import { UnsavedProcessGuard } from './UnsavedProcessGuard';
 import type { FetchLike } from './documentsApi';
 import { needsAccessConfirmation, previewProcessAccess, type AccessChangePreview } from './accessPreview';
 import {
@@ -21,6 +27,8 @@ import {
   type ViewAsPreview,
 } from './processApi';
 import {
+  COMMENT_LIFECYCLE_HELP_ANCHOR,
+  COMMENT_LIFECYCLE_HELP_HASH,
   ITEM_KINDS,
   MAX_SIDES,
   POWER_KEYS,
@@ -29,12 +37,15 @@ import {
   addSide,
   blocksSaving,
   closerRuleLabel,
+  detectPreset,
   draftVisibilityLabel,
   draftVisibilityOf,
   hasCloser,
+  isFullyOpenRules,
   issueText,
   itemKindLabel,
   movePerson,
+  openUpProjectRules,
   partyVisibilityLabel,
   personSideMembership,
   powerLabel,
@@ -47,11 +58,13 @@ import {
   routeTitle,
   sameSettings,
   saveFailureText,
+  setAdminOrReviewerCloser,
   setCheckerPower,
   setCloser,
   setCloserNotResponder,
   setDefaultDraftVisibility,
   setFlag,
+  setReviewersMayEditAny,
   setRouteChecker,
   setRouteKind,
   setRouteRequiresCheck,
@@ -62,6 +75,7 @@ import {
   sideOfPerson,
   sidePartyVisibilityMode,
 } from './processSettings';
+import { offeredPresets, showsSides, sidesOffered } from './sides';
 import './review.css';
 
 export interface ProcessSettingsPanelProps {
@@ -70,9 +84,16 @@ export interface ProcessSettingsPanelProps {
   scopeId?: string;
   /** The signed-in person's `fetch`, asked for when a call is made: in the desktop app it goes to the chosen server. */
   getFetch: () => FetchLike;
+  /** Opens the in-project Help tab at the named heading anchor. */
+  onOpenHelp?: (anchor: string) => void;
 }
 
-const PLAIN_CLOSERS: readonly CloserRule[] = [{ kind: 'author' }, { kind: 'assignee' }, { kind: 'role', role: 'project_admin' }];
+const PLAIN_CLOSERS: readonly CloserRule[] = [
+  { kind: 'author' },
+  { kind: 'assignee' },
+  { kind: 'role', role: 'project_admin' },
+  { kind: 'role', role: 'reviewer' },
+];
 
 /** Why a read or a save did not go through, in words. */
 function failureText(err: unknown, settings?: ProcessSettings): string {
@@ -87,13 +108,15 @@ function failureText(err: unknown, settings?: ProcessSettings): string {
  * the project can read it. What is changed here is kept as a draft until it is saved, and the
  * server checks every draft as it is edited, so a problem shows before it can be saved.
  */
-export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSettingsPanelProps) {
+export function ProcessSettingsPanel({ projectId, scopeId, getFetch, onOpenHelp }: ProcessSettingsPanelProps) {
+  const serverName = useServerName(serverWorkspace);
   const fetchRef = useRef(getFetch);
   fetchRef.current = getFetch;
   const [view, setView] = useState<ProcessView | null>(null);
   const [draft, setDraft] = useState<ProcessSettings | null>(null);
   const [report, setReport] = useState<ProcessReport | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const unreached = useUnreachedTry(`process:${projectId}`);
   const [saveError, setSaveError] = useState<{ text: string; stale: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -111,16 +134,18 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
     return `new-${kind}-${newIds.current}`;
   }, []);
 
-  const load = useCallback(async () => {
-    setLoadError(null);
+  const load = useCallback(async (): Promise<Outcome> => {
     try {
       const next = await getProcess(projectId, scopeId, fetchRef.current());
+      setLoadError(null);
       setView(next);
       setDraft(next.settings);
       setReport(next.validation);
       setSaveError(null);
+      return 'connected';
     } catch (err) {
       setLoadError(failureText(err));
+      return outcomeOf(err);
     }
   }, [projectId, scopeId]);
 
@@ -129,6 +154,7 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
     setDraft(null);
     setSaved(false);
     setPendingConfirm(null);
+    setLoadError(null);
     void load();
   }, [load]);
 
@@ -161,6 +187,8 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
 
   const nameOf = useMemo(() => {
     const names = new Map<string, string>();
+    for (const side of view?.settings.lanes ?? []) names.set(side.id, side.name);
+    for (const route of view?.settings.gates ?? []) names.set(route.id, route.name);
     for (const side of draft?.lanes ?? []) names.set(side.id, side.name);
     for (const route of draft?.gates ?? []) names.set(route.id, route.name);
     for (const person of view?.directory.people ?? []) names.set(person.userId, person.name);
@@ -170,10 +198,8 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
   if (loadError) {
     return (
       <div className="connect-error" role="alert">
-        {loadError}{' '}
-        <button type="button" className="link" onClick={() => void load()}>
-          {msg('Try again')}
-        </button>
+        {!unreached && loadError}{' '}
+        <Retry attemptKey={`process:${projectId}`} server={serverName} label={msg('Try again')} className="link" work={load} />
       </div>
     );
   }
@@ -240,30 +266,91 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
   const errors = problems.filter((i) => i.severity === 'error');
   const warnings = problems.filter((i) => i.severity === 'warning');
   const blocked = blocksSaving(report);
-  const detectedPreset: ProcessPresetId | 'custom' = changed ? 'custom' : view.preset;
   const people = view.directory.people.filter((p) => p.state === 'active');
+  const detectedPreset: ProcessPresetId | 'custom' = detectPreset(draft, people);
+  const openProcess = detectedPreset === 'one_side';
+  // By what is saved as much as by the draft, so that removing a side does not hide the rest before saving.
+  const offered = sidesOffered();
+  const sides = showsSides(offered, Math.max(draft.lanes.length, view.settings.lanes.length));
+  const savedPreset = detectPreset(view.settings, people);
+  const presets = offeredPresets(PRESET_IDS, savedPreset, offered);
+  const oneTeam = draft.lanes[0];
+  const withoutAccess = sides ? [] : people.filter((p) => !sideOfPerson(draft, p));
+  const helpHref = `${import.meta.env.BASE_URL}${COMMENT_LIFECYCLE_HELP_HASH}`;
 
   return (
     <div className="process-panel">
+      <UnsavedProcessGuard changed={canEdit && changed} refused={blocked ? errors.map((i) => issueText(i, nameOf, sides)).join(' ') : null} busy={saving || !!pendingConfirm} save={() => void save()} />
       {view.insideReview && <p className="connect-muted">{msg('This session sits inside a review. It can narrow the review’s process but never widen it.')}</p>}
       {!canEdit && <p className="connect-muted">{msg('Only project admins can change the review process. You can see how it is set up.')}</p>}
 
       <fieldset className="process-fieldset" disabled={!canEdit || saving}>
         <section className="process-section" aria-labelledby="process-preset-heading">
-          <h3 id="process-preset-heading">{msg('How is this project reviewed?')}</h3>
+          <div className="process-section-head">
+            <h3 id="process-preset-heading">{msg('How is this project reviewed?')}</h3>
+            {onOpenHelp ? (
+              <button type="button" className="link process-help-link" onClick={() => onOpenHelp(COMMENT_LIFECYCLE_HELP_ANCHOR)}>
+                {msg('How this works')}
+              </button>
+            ) : (
+              <a className="link process-help-link" href={helpHref} target="_blank" rel="noopener">
+                {msg('How this works')}
+              </a>
+            )}
+          </div>
           <div className="process-presets" role="radiogroup" aria-labelledby="process-preset-heading">
-            {PRESET_IDS.map((preset) => (
+            {presets.map((preset) => (
               <label key={preset} className={detectedPreset === preset ? 'process-preset is-active' : 'process-preset'}>
-                <input type="radio" name="process-preset" checked={detectedPreset === preset} onChange={() => void choosePreset(preset)} />
+                <input type="radio" name="process-preset" checked={detectedPreset === preset} onChange={() => (!offered && preset === savedPreset && preset !== 'one_side' ? setDraft(view.settings) : void choosePreset(preset))} />
                 <span className="process-preset-title">{presetLabel(preset)}</span>
-                <span className="connect-muted">{presetSummary(preset)}</span>
+                <span className="connect-muted">{presetSummary(preset, sides)}</span>
               </label>
             ))}
           </div>
-          {detectedPreset === 'custom' && <p className="connect-muted">{msg('Your changes no longer match one of the three starting points.')}</p>}
+          {detectedPreset === 'custom' && (
+            <p className="connect-muted">
+              {presets.length > 1 ? msg('Your changes no longer match one of the three starting points.') : msg('Your changes no longer match the starting point.')}
+            </p>
+          )}
         </section>
 
-        <section className="process-section" aria-labelledby="process-sides-heading">
+        {!openProcess && !sides && oneTeam && (
+          <section className="process-section" aria-labelledby="process-drafts-heading">
+            <h3 id="process-drafts-heading">{msg('Drafts')}</h3>
+            <label className="connect-field">
+              <span>{msg('Drafts are')}</span>
+              <select
+                className="review-select"
+                value={draftVisibilityOf(draft, oneTeam)}
+                onChange={(e) => {
+                  const next = e.target.value === 'lane' ? 'lane' : 'private';
+                  edit((s) => setDefaultDraftVisibility(setSideDraftVisibility(s, oneTeam.id, next), next));
+                }}
+              >
+                <option value="private">{draftVisibilityLabel('private')}</option>
+                <option value="lane">{msg('Shared with everyone on the project')}</option>
+              </select>
+            </label>
+            {withoutAccess.length > 0 && (
+              <ul className="process-list">
+                {withoutAccess.map((person) => (
+                  <li key={person.userId} className="process-person">
+                    <span>
+                      <strong>{person.name}</strong> <span className="connect-muted">{person.email}</span>
+                    </span>
+                    <button type="button" className="btn" onClick={() => edit((s) => movePerson(s, person.userId, oneTeam.id))}>
+                      {msg('Give access')}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {!openProcess && sides && (
+          <>
+            <section className="process-section" aria-labelledby="process-sides-heading">
           <h3 id="process-sides-heading">{msg('Sides')}</h3>
           <p className="connect-muted">{msg('A side is a group of people who see each other’s drafts. Nobody sees another side’s drafts.')}</p>
           <ul className="process-list">
@@ -292,16 +379,18 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
               </li>
             ))}
           </ul>
-          <div>
-            <button
-              type="button"
-              className="btn"
-              disabled={draft.lanes.length >= MAX_SIDES}
-              onClick={() => edit((s) => addSide(s, nextId('side'), msg('New side')))}
-            >
-              {msg('Add a side')}
-            </button>
-          </div>
+          {offered && (
+            <div>
+              <button
+                type="button"
+                className="btn"
+                disabled={draft.lanes.length >= MAX_SIDES}
+                onClick={() => edit((s) => addSide(s, nextId('side'), msg('New side')))}
+              >
+                {msg('Add a side')}
+              </button>
+            </div>
+          )}
 
           {people.length > 0 && (
             <>
@@ -374,36 +463,125 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
           )}
           {draft.lanes.length > 1 && <NewRoute settings={draft} onAdd={(from, to) => edit((s) => addRoute(s, nextId('route'), from, to))} />}
         </section>
+          </>
+        )}
 
         <section className="process-section" aria-labelledby="process-closing-heading">
           <h3 id="process-closing-heading">{msg('Who can close a comment?')}</h3>
+          {openProcess && !isFullyOpenRules(draft) && (
+            <div className="process-closer-hint" role="status">
+              <span>{msg('Closing or changing other people’s comments is currently limited on this project. Viewers still cannot change or close anything.')}</span>
+              {canEdit && (
+                <button type="button" className="btn small" onClick={() => edit(openUpProjectRules)}>
+                  {msg('Let every reviewer close and edit comments')}
+                </button>
+              )}
+            </div>
+          )}
           <div className="process-checks" role="group" aria-labelledby="process-closing-heading">
-            {PLAIN_CLOSERS.map((closer) => (
-              <label key={closer.kind === 'role' ? closer.role : closer.kind} className="process-check">
-                <input type="checkbox" checked={hasCloser(draft, closer)} onChange={(e) => edit((s) => setCloser(s, closer, e.target.checked))} />
-                <span>{closerRuleLabel(closer, draft)}</span>
-              </label>
-            ))}
-            {draft.lanes.map((side) => (
-              <label key={side.id} className="process-check">
-                <input
-                  type="checkbox"
-                  checked={hasCloser(draft, { kind: 'lane', id: side.id })}
-                  onChange={(e) => edit((s) => setCloser(s, { kind: 'lane', id: side.id }, e.target.checked))}
-                />
-                <span>{closerRuleLabel({ kind: 'lane', id: side.id }, draft)}</span>
-              </label>
-            ))}
+            {openProcess ? (
+              <>
+                <label className="process-check">
+                  <input
+                    type="checkbox"
+                    checked={hasCloser(draft, { kind: 'role', role: 'reviewer' })}
+                    onChange={(e) => edit((s) => setAdminOrReviewerCloser(s, e.target.checked))}
+                  />
+                  <span>{msg('Any admin or reviewer')}</span>
+                </label>
+                <label className="process-check">
+                  <input
+                    type="checkbox"
+                    checked={hasCloser(draft, { kind: 'role', role: 'project_admin' })}
+                    onChange={(e) => edit((s) => setCloser(s, { kind: 'role', role: 'project_admin' }, e.target.checked))}
+                  />
+                  <span>{closerRuleLabel({ kind: 'role', role: 'project_admin' }, draft)}</span>
+                </label>
+                <label className="process-check">
+                  <input
+                    type="checkbox"
+                    checked={hasCloser(draft, { kind: 'author' })}
+                    onChange={(e) => edit((s) => setCloser(s, { kind: 'author' }, e.target.checked))}
+                  />
+                  <span>{closerRuleLabel({ kind: 'author' }, draft)}</span>
+                </label>
+                <label className="process-check">
+                  <input
+                    type="checkbox"
+                    checked={hasCloser(draft, { kind: 'assignee' })}
+                    onChange={(e) => edit((s) => setCloser(s, { kind: 'assignee' }, e.target.checked))}
+                  />
+                  <span>{closerRuleLabel({ kind: 'assignee' }, draft)}</span>
+                </label>
+              </>
+            ) : (
+              <>
+                {PLAIN_CLOSERS.map((closer) => (
+                  <label key={closer.kind === 'role' ? closer.role : closer.kind} className="process-check">
+                    <input type="checkbox" checked={hasCloser(draft, closer)} onChange={(e) => edit((s) => setCloser(s, closer, e.target.checked))} />
+                    <span>{closerRuleLabel(closer, draft)}</span>
+                  </label>
+                ))}
+                {draft.lanes
+                  // With no sides to show, a rule naming the one there is appears only where it is already set.
+                  .filter((side) => sides || hasCloser(view.settings, { kind: 'lane', id: side.id }))
+                  .map((side) => (
+                    <label key={side.id} className="process-check">
+                      <input
+                        type="checkbox"
+                        checked={hasCloser(draft, { kind: 'lane', id: side.id })}
+                        onChange={(e) => edit((s) => setCloser(s, { kind: 'lane', id: side.id }, e.target.checked))}
+                      />
+                      <span>{sides ? closerRuleLabel({ kind: 'lane', id: side.id }, draft) : msg('Anyone on the project')}</span>
+                    </label>
+                  ))}
+              </>
+            )}
           </div>
           <label className="process-check">
             <input type="checkbox" checked={draft.closing.closerNotResponder === true} onChange={(e) => edit((s) => setCloserNotResponder(s, e.target.checked))} />
             <span>{msg('Someone who replied to a comment cannot close it')}</span>
           </label>
+          {openProcess && (
+            <label className="process-check">
+              <input type="checkbox" checked={draft.tickClosesIssue} onChange={(e) => edit((s) => setFlag(s, 'tickClosesIssue', e.target.checked))} />
+              <span>{msg('Ticking a comment off closes it')}</span>
+            </label>
+          )}
         </section>
 
+        {draft.lanes.length === 1 && (
+          <section className="process-section" aria-labelledby="process-edit-others-heading">
+            <h3 id="process-edit-others-heading">{msg('Who can change other people’s comments?')}</h3>
+            <p className="connect-muted">{msg('Applies to changing wording, moving markups, and deleting comments or replies. Viewers are always read-only.')}</p>
+            <div className="process-checks" role="radiogroup" aria-labelledby="process-edit-others-heading">
+              <label className="process-check">
+                <input
+                  type="radio"
+                  name="process-edit-others"
+                  checked={draft.reviewersMayEditAny === true}
+                  onChange={() => edit((s) => setReviewersMayEditAny(s, true))}
+                />
+                <span>{msg('Anyone who can comment')}</span>
+              </label>
+              <label className="process-check">
+                <input
+                  type="radio"
+                  name="process-edit-others"
+                  checked={draft.reviewersMayEditAny !== true}
+                  onChange={() => edit((s) => setReviewersMayEditAny(s, false))}
+                />
+                <span>{msg('Only project admins')}</span>
+              </label>
+            </div>
+          </section>
+        )}
+
+        {!openProcess && (
         <details className="process-section process-advanced">
           <summary>{msg('Advanced')}</summary>
           <div className="process-advanced-body">
+            {sides && (
             <label className="connect-field">
               <span>{msg('Drafts are, unless a side says otherwise')}</span>
               <select
@@ -415,14 +593,17 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
                 <option value="lane">{draftVisibilityLabel('lane')}</option>
               </select>
             </label>
+            )}
             <label className="process-check">
               <input type="checkbox" checked={draft.tickClosesIssue} onChange={(e) => edit((s) => setFlag(s, 'tickClosesIssue', e.target.checked))} />
               <span>{msg('Ticking a comment off closes it')}</span>
             </label>
-            <label className="process-check">
-              <input type="checkbox" checked={draft.allowAmendmentWhileOpen} onChange={(e) => edit((s) => setFlag(s, 'allowAmendmentWhileOpen', e.target.checked))} />
-              <span>{msg('A comment can be reworded and sent again while it is open')}</span>
-            </label>
+            {sides && (
+              <label className="process-check">
+                <input type="checkbox" checked={draft.allowAmendmentWhileOpen} onChange={(e) => edit((s) => setFlag(s, 'allowAmendmentWhileOpen', e.target.checked))} />
+                <span>{msg('A comment can be reworded and sent again while it is open')}</span>
+              </label>
+            )}
 
             {view.directory.parties.length > 0 &&
               draft.lanes.map((side) => {
@@ -430,7 +611,7 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
                 const lead = side.partyVisibility?.leadPartyId ?? view.directory.parties[0]!.id;
                 return (
                   <div key={side.id} className="process-card">
-                    <strong>{msg('Firms on {name}', { name: side.name })}</strong>
+                    <strong>{sides ? msg('Firms on {name}', { name: side.name }) : msg('Firms')}</strong>
                     <label className="connect-field">
                       <span>{msg('Firms see')}</span>
                       <select
@@ -443,13 +624,17 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
                           }
                         }}
                       >
-                        <option value="open">{partyVisibilityLabel('open')}</option>
+                        <option value="open">{partyVisibilityLabel('open', sides)}</option>
                         <option value="separated">{partyVisibilityLabel('separated')}</option>
                         {mode === 'custom' && <option value="custom">{partyVisibilityLabel('custom')}</option>}
                       </select>
                     </label>
                     {mode === 'custom' && (
-                      <p className="connect-muted">{msg('This side uses custom firm visibility rules. Choosing Open or Separated will replace them.')}</p>
+                      <p className="connect-muted">
+                        {sides
+                          ? msg('This side uses custom firm visibility rules. Choosing Open or Separated will replace them.')
+                          : msg('This project uses custom firm visibility rules. Choosing Open or Separated will replace them.')}
+                      </p>
                     )}
                     {mode === 'separated' && (
                       <label className="connect-field">
@@ -500,10 +685,11 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
             ))}
           </div>
         </details>
+        )}
       </fieldset>
 
       {canEdit && (
-        <section className="process-status" aria-live="polite">
+        <section className={changed || saveError ? 'process-status is-pinned' : 'process-status'} aria-live="polite">
           {errors.length === 0 && warnings.length === 0 ? (
             <p className="process-ok">{checking ? msg('Checking…') : msg('No problems found.')}</p>
           ) : (
@@ -511,13 +697,13 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
               {errors.length > 0 && (
                 <div className="process-banner is-error" role="alert">
                   <strong>{msg('{count, plural, one {# problem to fix before saving} other {# problems to fix before saving}}', { count: errors.length })}</strong>
-                  <IssueList issues={errors} nameOf={nameOf} />
+                  <IssueList issues={errors} nameOf={nameOf} sides={sides} />
                 </div>
               )}
               {warnings.length > 0 && (
                 <div className="process-banner is-warning">
                   <strong>{msg('{count, plural, one {# thing to look at} other {# things to look at}}', { count: warnings.length })}</strong>
-                  <IssueList issues={warnings} nameOf={nameOf} />
+                  <IssueList issues={warnings} nameOf={nameOf} sides={sides} />
                 </div>
               )}
             </>
@@ -534,7 +720,9 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
           )}
           {saved && !changed && (
             <p className="process-ok">
-              {msg('Saved. Default draft visibility applies to new work; side membership and firm visibility also apply to items shared within a side.')}
+              {sides
+                ? msg('Saved. Default draft visibility applies to new work; side membership and firm visibility also apply to items shared within a side.')
+                : msg('Saved. Default draft visibility applies to new work; firm visibility also applies to items already shared.')}
             </p>
           )}
           <div className="process-actions">
@@ -557,10 +745,13 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
         </section>
       )}
 
-      {canEdit && <ViewAs getFetch={getFetch} projectId={projectId} scopeId={scopeId} settings={draft} savedSettings={view.settings} people={people} />}
+      {canEdit && !openProcess && sides && (
+        <ViewAs getFetch={getFetch} projectId={projectId} scopeId={scopeId} settings={draft} savedSettings={view.settings} people={people} />
+      )}
       {pendingConfirm && (
         <AccessChangeConfirmDialog
           preview={pendingConfirm.preview}
+          sides={sides}
           busy={saving}
           onCancel={() => setPendingConfirm(null)}
           onConfirm={() => void executeSave(pendingConfirm.settings, pendingConfirm.version)}
@@ -570,11 +761,11 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch }: ProcessSe
   );
 }
 
-function IssueList({ issues, nameOf }: { issues: readonly ProcessIssue[]; nameOf: (id: string | undefined) => string | null }) {
+function IssueList({ issues, nameOf, sides }: { issues: readonly ProcessIssue[]; nameOf: (id: string | undefined) => string | null; sides: boolean }) {
   return (
     <ul>
       {issues.map((issue, i) => (
-        <li key={`${issue.code}-${issue.targetId ?? ''}-${i}`}>{issueText(issue, nameOf)}</li>
+        <li key={`${issue.code}-${issue.targetId ?? ''}-${i}`}>{issueText(issue, nameOf, sides)}</li>
       ))}
     </ul>
   );

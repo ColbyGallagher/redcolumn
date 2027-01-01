@@ -16,6 +16,8 @@ export interface AccessChangeConfirmDialogProps {
   title?: string;
   confirmLabel?: string;
   busy?: boolean;
+  /** False for a project that is shown no sides. */
+  sides?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -44,6 +46,7 @@ export function AccessChangeConfirmDialog({
   title,
   confirmLabel,
   busy = false,
+  sides = true,
   onConfirm,
   onCancel,
 }: AccessChangeConfirmDialogProps) {
@@ -66,7 +69,7 @@ export function AccessChangeConfirmDialog({
                 </li>
               ))}
               {widenedDrafts.map((lane) => (
-                <li key={`draft-${lane.laneId}`}>{formatDraftVisibilityWidened(lane.laneName)}</li>
+                <li key={`draft-${lane.laneId}`}>{formatDraftVisibilityWidened(lane.laneName, sides)}</li>
               ))}
             </ul>
           </section>
