@@ -70,6 +70,7 @@ export function ProjectsTab({ config, desktop, projects, unsentChanges }: Props)
       {/* With no server chosen, this computer can become one. */}
       {!server && <HostEntry />}
       {!server && join && <div className="projects-tab-join">{join}</div>}
+      {!server && local === null && <p className="projects-tab-none">{msg('Projects are made on a server. Start hosting on this computer, or join a shared workspace.')}</p>}
       {server ?? local}
       {server && desktop && (
         <div className="projects-tab-more">

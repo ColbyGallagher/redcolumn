@@ -23250,6 +23250,14 @@ msgstr "Sitzungen"
 msgid "{value} only work in the redcolumn desktop app, and they work locally only."
 msgstr "{value} funktionieren nur in der redcolumn-Desktop-App, und zwar nur lokal."
 
+#: apps/web/src/components/studio/OlderSharingNote.tsx
+msgid "The older way of sharing"
+msgstr ""
+
+#: apps/web/src/components/studio/OlderSharingNote.tsx
+msgid "This will be removed. What you have here still opens, but nothing new can be started."
+msgstr ""
+
 #: apps/web/src/components/studio/chrome.tsx
 msgid "Sort"
 msgstr "Sortieren"
@@ -30707,6 +30715,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectsOverview.tsx
 msgid "{count, plural, one {# document} other {# documents}}"
+msgstr ""
+
+#: apps/web/src/review/ProjectsTab.tsx
+msgid "Projects are made on a server. Start hosting on this computer, or join a shared workspace."
 msgstr ""
 
 #: apps/web/src/review/ReleasePreviewDialog.tsx
