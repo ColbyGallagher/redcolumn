@@ -420,6 +420,27 @@ test('with “Only the author”, an admin can no longer change or delete a revi
     });
   await expect.poll(() => mayEdit(admin), { timeout: 15_000 }).toBe(true);
 
+  // Resting on a markup someone else made says who made it; on one's own, nothing.
+  const note = admin.locator('.markup-note');
+  /** Rests the pointer on the rectangle's left edge. */
+  const hover = async (page: typeof admin) => {
+    const [x, y] = await page.evaluate(() => {
+      const m = window.__nb.tools.store.all()[0] as unknown as { points: [number, number][]; pageIndex: number };
+      const xs = m.points.map((p) => p[0]);
+      const ys = m.points.map((p) => p[1]);
+      const viewer = window.__nb.viewer as unknown as { pageToClient(p: [number, number], page: number): [number, number] };
+      return viewer.pageToClient([Math.min(...xs), (Math.min(...ys) + Math.max(...ys)) / 2], m.pageIndex);
+    });
+    await page.mouse.move(x - 60, y);
+    await page.mouse.move(x, y, { steps: 3 });
+  };
+  await hover(admin);
+  await expect(note).toHaveText('Rey Reviewer');
+  await rey.evaluate(() => window.__nb.tools.setTool('select'));
+  await hover(rey);
+  await rey.waitForTimeout(800);
+  await expect(rey.locator('.markup-note')).toHaveCount(0);
+
   await admin.locator('.server-project-row', { hasText: project }).click();
   const view = admin.locator('.server-view');
   await view.getByRole('tab', { name: 'Process' }).click();
@@ -449,6 +470,22 @@ test('with “Only the author”, an admin can no longer change or delete a revi
     window.__nb.tools.setTool('select');
     window.__nb.tools.select([window.__nb.tools.store.all()[0]!.id]);
   });
+  // Without the right to edit it, a second line says so, and the note takes no clicks.
+  await hover(admin);
+  await expect(note).toHaveText('Rey ReviewerYou don’t have permission to edit this markup.');
+  await expect(note).toHaveCSS('pointer-events', 'none');
+  if (SHOT_DIR) {
+    for (const theme of ['light', 'navy']) {
+      await admin.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      await hover(admin);
+      await expect(note).toBeVisible();
+      await admin.screenshot({ path: join(SHOT_DIR, `hover-note-${theme}.png`) });
+    }
+  }
+  await admin.mouse.down();
+  await expect(note).toHaveCount(0);
+  await admin.mouse.up();
+
   await admin.keyboard.press('Delete');
   await admin.waitForTimeout(500);
   expect(await admin.evaluate(() => window.__nb.tools.store.all().length)).toBe(1);

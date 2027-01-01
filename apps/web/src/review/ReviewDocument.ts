@@ -1,4 +1,5 @@
 import { msg } from '@nb/i18n';
+import { markupNote, type MarkupNote } from './markupNote.ts';
 import { releaseHoldMessage } from './releaseHold.ts';
 import {
   EMPTY_AI_REVIEW,
@@ -397,6 +398,14 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
 
   get(id: string): Markup | undefined {
     return this.inner.get(id);
+  }
+
+  /** What hovering over a markup says of it: {@link markupNote}. */
+  hoverNote(id: string): MarkupNote | null {
+    const m = this.get(id);
+    const records = this.inner.viewState().markups;
+    const ownerUserId = Object.hasOwn(records, id) ? records[id]!.owner.userId : undefined;
+    return m ? markupNote({ ownerUserId, userId: this.info.userId, author: m.author, mayEdit: this.mayEdit(m) }) : null;
   }
 
   add(markup: Markup): void {
