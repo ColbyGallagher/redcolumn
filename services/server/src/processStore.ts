@@ -7,6 +7,14 @@ import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import type { Database, ProjectRole } from './db.ts';
 import { DEFAULT_CLOSING, loadProjectStatuses } from './documentAccess.ts';
 import type { NotificationSink } from './notifications.ts';
+import {
+  dispatchNotificationChannels,
+  insertUserNotificationsInTx,
+  loadActiveProjectRecipients,
+  runNotificationInSavepoint,
+  type NotificationRecipient,
+  type RecordNotificationInput,
+} from './notificationStore.ts';
 import type { EmailTransport } from './smtpMailer.ts';
 import {
   dispatchLaneJoinNotifications,
@@ -14,6 +22,7 @@ import {
   type PendingLaneJoinNotification,
 } from './accessPreview.ts';
 import { lockProject } from './projectLock.ts';
+import { buildProcessUpdatedNotification } from './projectNotifications.ts';
 import { retryTransient } from './txRetry.ts';
 import {
   assignIds,
@@ -612,9 +621,11 @@ export async function saveProcess(
   }
   const now = new Date();
   let pendingNotifications: PendingLaneJoinNotification[] = [];
+  let pendingProcessNotif: { recipients: NotificationRecipient[]; input: RecordNotificationInput } | null = null;
   let appended: StreamEvent | null = null;
   const result = await retryTransient(() => db.transaction().execute(async (trx): Promise<{ ok: true; view: ProcessView } | ProcessError> => {
     pendingNotifications = [];
+    pendingProcessNotif = null;
     appended = null;
     const project = await lockProject(trx, request.projectId);
     if (!project || project.archived_at !== null) return { ok: false, status: 404, code: 'not_found' };
@@ -650,9 +661,38 @@ export async function saveProcess(
     const knownLanes = new Set(loaded.settings.lanes.map((l) => l.id));
     const knownGates = new Set(loaded.settings.gates.map((g) => g.id));
     const next = assignIds(candidate, knownLanes, knownGates, newId);
+    const settingsChanged = settingsVersion(loaded.settings) !== settingsVersion(next);
     const written = await writeProcess(trx, loaded, next, request.actorId, now, newId);
     pendingNotifications = written.notifications;
     appended = written.event;
+
+    if (settingsChanged) {
+      pendingProcessNotif = await runNotificationInSavepoint(trx, request.logger, async () => {
+        const excluded = new Set<string>([request.actorId]);
+        for (const n of written.notifications) {
+          for (const r of n.recipientUsers) excluded.add(r.userId);
+        }
+        const recipients = await loadActiveProjectRecipients(trx, request.projectId, {
+          excludeUserIds: [...excluded],
+          scopeId: loaded.scope.id,
+        });
+        if (recipients.length === 0) return null;
+        const [projectRow, actorRow] = await Promise.all([
+          trx.selectFrom('projects').select('name').where('id', '=', request.projectId).executeTakeFirst(),
+          trx.selectFrom('users').select('name').where('id', '=', request.actorId).executeTakeFirst(),
+        ]);
+        const input = buildProcessUpdatedNotification({
+          projectId: request.projectId,
+          projectName: projectRow?.name ?? '',
+          scopeId: loaded.scope.id,
+          scopeName: loaded.scope.name,
+          actorUserId: request.actorId,
+          actorName: actorRow?.name ?? '',
+        });
+        const persisted = await insertUserNotificationsInTx(trx, recipients, input, now);
+        return persisted.length > 0 ? { recipients: persisted, input } : null;
+      });
+    }
 
     const after = await loadProcess(trx, request.projectId, loaded.scope.id);
     if (!after) return { ok: false, status: 404, code: 'not_found' };
@@ -665,6 +705,15 @@ export async function saveProcess(
       emailTransport: request.emailTransport,
       logger: request.logger,
     });
+    if (pendingProcessNotif) {
+      const { recipients, input } = pendingProcessNotif as { recipients: NotificationRecipient[]; input: RecordNotificationInput };
+      await dispatchNotificationChannels(
+        recipients,
+        input,
+        { sink: request.notifications, emailTransport: request.emailTransport, logger: request.logger },
+        now,
+      );
+    }
   }
   return result;
 }

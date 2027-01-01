@@ -98,6 +98,7 @@ export interface LaneJoinNotice {
   userId: string;
   displayName: string;
   createdAt: string;
+  singleSide?: boolean;
 }
 
 export interface InternalItemCountRow {
@@ -767,6 +768,7 @@ export interface PendingLaneJoinNotification {
   joinedUserId: string;
   joinedDisplayName: string;
   recipientUsers: { userId: string; email: string }[];
+  singleSide?: boolean;
 }
 
 /**
@@ -856,6 +858,7 @@ export async function recordProcessAccessEvents(
         joinedUserId: gain.userId,
         joinedDisplayName: gain.displayName,
         recipientUsers: recipients,
+        singleSide: next.lanes.length === 1,
       });
     }
   }
@@ -872,6 +875,7 @@ export async function dispatchLaneJoinNotifications(
   if (notifications.length === 0) return;
   if (!sink && !options.db && !options.emailTransport) return;
   for (const item of notifications) {
+    const singleSide = item.singleSide === true;
     await recordAndDispatchNotifications(
       options.db,
       item.recipientUsers,
@@ -879,9 +883,19 @@ export async function dispatchLaneJoinNotifications(
         projectId: item.projectId,
         scopeId: item.scopeId,
         laneId: item.laneId,
+        actorUserId: item.joinedUserId,
         kind: 'lane_join',
-        title: `${item.joinedDisplayName} joined your side`,
-        body: `${item.joinedDisplayName} joined your side (${item.laneName}).`,
+        title: singleSide
+          ? `${item.joinedDisplayName} joined the project`
+          : `${item.joinedDisplayName} joined your side`,
+        body: singleSide
+          ? `${item.joinedDisplayName} joined the project.`
+          : `${item.joinedDisplayName} joined your side (${item.laneName}).`,
+        payload: {
+          actorName: item.joinedDisplayName,
+          laneName: item.laneName,
+          singleSide,
+        },
       },
       {
         sink,
@@ -921,18 +935,28 @@ export async function listLaneNoticesForMember(
     .limit(50)
     .execute();
 
+  const laneCountRows = await db
+    .selectFrom('lanes')
+    .select(['scope_id', sql<number>`COUNT(*)::int`.as('count')])
+    .where('project_id', '=', projectId)
+    .groupBy('scope_id')
+    .execute();
+  const scopeLaneCounts = new Map(laneCountRows.map((r) => [r.scope_id, Number(r.count)]));
+
   const notices: LaneJoinNotice[] = [];
   for (const row of rows) {
     if (!row.lane_id) continue;
     const payload = (row.payload_json ?? {}) as Record<string, unknown>;
+    const scopeId = typeof payload.scopeId === 'string' ? payload.scopeId : '';
     notices.push({
       id: row.op_id,
-      scopeId: typeof payload.scopeId === 'string' ? payload.scopeId : '',
+      scopeId,
       laneId: row.lane_id,
       laneName: currentLaneName.get(row.lane_id) ?? (typeof payload.laneName === 'string' ? payload.laneName : ''),
       userId: typeof payload.userId === 'string' ? payload.userId : row.entity_id,
       displayName: typeof payload.displayName === 'string' ? payload.displayName : row.entity_id,
       createdAt: row.received_at.toISOString(),
+      singleSide: scopeId ? (scopeLaneCounts.get(scopeId) ?? 0) === 1 : false,
     });
   }
 
