@@ -98,6 +98,8 @@ export interface AccessibleProject {
   hasActiveAdmin: boolean;
   canAssignAdmin?: boolean;
   needsSide?: boolean;
+  /** With `needsSide`: the project has only one side. */
+  oneSide?: boolean;
   createdAt: string;
   /** Who to ask when the server cannot be reached. Absent for a project the person is not on. */
   admins?: Contact[];
@@ -731,6 +733,17 @@ export async function listAccessibleSessions(
     for (const r of laneProjectRows) memberProjectsWithLane.add(r.project_id);
   }
 
+  const withoutLane = memberProjectIds.filter((id) => !memberProjectsWithLane.has(id));
+  const laneCounts = withoutLane.length
+    ? await db
+        .selectFrom('lanes')
+        .select(['project_id', (eb) => eb.fn.count<string>('id').as('count')])
+        .where('project_id', 'in', withoutLane)
+        .groupBy(['project_id', 'scope_id'])
+        .execute()
+    : [];
+  const manySided = new Set(laneCounts.filter((row) => Number(row.count) > 1).map((row) => row.project_id));
+
   const projects: AccessibleProject[] = projectRows.map((row) => {
     const hasActiveAdmin = projectsWithActiveAdmin.has(row.id);
     const needsSide = row.role !== null && !memberProjectsWithLane.has(row.id);
@@ -743,6 +756,7 @@ export async function listAccessibleSessions(
       hasActiveAdmin,
       ...(user.isAdmin && !hasActiveAdmin ? { canAssignAdmin: true } : {}),
       ...(needsSide ? { needsSide: true } : {}),
+      ...(needsSide && !manySided.has(row.id) ? { oneSide: true } : {}),
       createdAt: row.created_at.toISOString(),
     };
   });

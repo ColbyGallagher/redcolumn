@@ -65,7 +65,7 @@ export function AccessChangeConfirmDialog({
             <ul className="access-confirm-list">
               {preview.gains.map((gain, i) => (
                 <li key={`gain-${gain.userId ?? gain.partyId ?? gain.groupId ?? ''}-${gain.laneId}-${gain.reason}-${i}`}>
-                  {formatGainSummary(gain)}
+                  {formatGainSummary(gain, sides)}
                 </li>
               ))}
               {widenedDrafts.map((lane) => (
@@ -81,7 +81,7 @@ export function AccessChangeConfirmDialog({
             <ul className="access-confirm-list">
               {preview.losses.map((loss, i) => (
                 <li key={`loss-${loss.userId ?? loss.partyId ?? loss.groupId ?? ''}-${loss.laneId}-${loss.reason}-${i}`}>
-                  {formatLossSummary(loss)}
+                  {formatLossSummary(loss, sides)}
                 </li>
               ))}
             </ul>

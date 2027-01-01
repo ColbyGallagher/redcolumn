@@ -732,7 +732,7 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch, onOpenHelp 
             <p className="process-ok">
               {sides
                 ? msg('Saved. Default draft visibility applies to new work; side membership and firm visibility also apply to items shared within a side.')
-                : msg('Saved. Default draft visibility applies to new work; firm visibility also applies to items already shared.')}
+                : msg('Saved.')}
             </p>
           )}
           <div className="process-actions">

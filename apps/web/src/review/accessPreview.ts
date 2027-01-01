@@ -114,9 +114,18 @@ export function needsAccessConfirmation(preview: AccessChangePreview): boolean {
   return preview.hasAccessChanges;
 }
 
-export function formatGainSummary(gain: AccessGain): string {
+/** `sides` is false for a project that is shown none: no side or firm is named. */
+export function formatGainSummary(gain: AccessGain, sides = true): string {
   switch (gain.reason) {
     case 'added_to_lane':
+      if (!sides) {
+        return gain.existingSharedItemCount > 0
+          ? msg(
+              '{name} joins the project ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
+              { name: gain.displayName, count: gain.existingSharedItemCount },
+            )
+          : msg('{name} joins the project', { name: gain.displayName });
+      }
       if (gain.existingSharedItemCount > 0) {
         return msg(
           '{name} joins {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
@@ -125,6 +134,14 @@ export function formatGainSummary(gain: AccessGain): string {
       }
       return msg('{name} joins {side}', { name: gain.displayName, side: gain.laneName });
     case 'party_visibility_widened':
+      if (!sides) {
+        return gain.existingSharedItemCount > 0
+          ? msg(
+              '{name} sees more comments ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
+              { name: gain.displayName, count: gain.existingSharedItemCount },
+            )
+          : msg('{name} sees more comments', { name: gain.displayName });
+      }
       if (gain.existingSharedItemCount > 0) {
         return msg(
           '{name} sees more firms on {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
@@ -137,11 +154,13 @@ export function formatGainSummary(gain: AccessGain): string {
   }
 }
 
-export function formatLossSummary(loss: AccessLoss): string {
+export function formatLossSummary(loss: AccessLoss, sides = true): string {
   switch (loss.reason) {
     case 'removed_from_lane':
+      if (!sides) return msg('{name} loses access to the project', { name: loss.displayName });
       return msg('{name} loses access to {side}', { name: loss.displayName, side: loss.laneName });
     case 'party_visibility_narrowed':
+      if (!sides) return msg('{name} sees fewer comments', { name: loss.displayName });
       return msg('{name} sees fewer firms on {side}', { name: loss.displayName, side: loss.laneName });
     case 'role_downgraded':
       return msg('{name} loses {capability}', { name: loss.displayName, capability: loss.laneName });

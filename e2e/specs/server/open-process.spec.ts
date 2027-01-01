@@ -447,6 +447,10 @@ test('with “Only the author”, an admin can no longer change or delete a revi
   await view.getByRole('radio', { name: 'Only the author' }).click();
   await view.getByRole('button', { name: 'Save changes' }).click();
   await expect(view.getByText(/Saved\./)).toBeVisible({ timeout: 15_000 });
+  // A project with one side is not told of firms or sides.
+  const NO_SIDES = /\b(sides?|firms?)\b/i;
+  await expect(view.locator('.process-ok', { hasText: 'Saved' })).not.toHaveText(NO_SIDES);
+  await expect(view).not.toContainText(NO_SIDES, { useInnerText: true });
   if (SHOT_DIR) {
     const section = view.locator('section[aria-labelledby="process-edit-others-heading"]');
     for (const theme of ['light', 'navy']) {
@@ -459,6 +463,7 @@ test('with “Only the author”, an admin can no longer change or delete a revi
   await view.getByRole('button', { name: 'Members', exact: true }).click();
   const members = admin.getByRole('dialog', { name: 'Members' });
   await expect(members).toContainText('Cannot change or delete the comments of other people.');
+  await expect(members).not.toContainText(NO_SIDES, { useInnerText: true });
   await members.getByRole('button', { name: 'Close' }).click();
 
   // Back on the drawing that was already open: the change has reached it without a reload.
@@ -519,6 +524,7 @@ test('with “Only the author”, an admin can no longer change or delete a revi
   await expect(view.getByRole('table').getByRole('row')).toHaveCount(2, { timeout: 30_000 });
   await expect(view.getByTitle('Only the author can edit this.')).not.toHaveCount(0);
   await expect(view.getByTitle(/project admin can edit/)).toHaveCount(0);
+  await expect(view).not.toContainText(NO_SIDES, { useInnerText: true });
 
   await adminCtx.close();
   await reyCtx.close();
