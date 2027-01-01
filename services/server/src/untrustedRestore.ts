@@ -186,7 +186,14 @@ export const ENDED_BY_RESTORE: Record<string, string> = {
 };
 
 /** Looked at and kept: what a person signs in with, and what opens nothing by itself. */
-export const KEPT_BY_RESTORE: readonly string[] = ['app_secret', 'user_totp', 'user_recovery_codes'];
+export const KEPT_BY_RESTORE: readonly string[] = [
+  'app_secret',
+  'user_totp',
+  'user_recovery_codes',
+  'review_sessions',
+  'review_session_documents',
+  'review_session_reviewers',
+];
 
 export async function endSignIns(pool: pg.Pool): Promise<void> {
   for (const [table, rows] of Object.entries(ENDED_BY_RESTORE)) {

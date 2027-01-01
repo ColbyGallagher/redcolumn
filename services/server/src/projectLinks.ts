@@ -2,6 +2,12 @@ import type { DraftAccessRef, ItemMeta, PolicyState, ProcessConfig } from '@nb/p
 import { CompiledQuery, type Transaction } from 'kysely';
 import type { Database } from './db.ts';
 
+// Open review sessions drop members who leave or lose commenting rights; closed sessions keep their record.
+export const REMOVE_OPEN_REVIEW_SESSION_REVIEWER_SQL = `DELETE FROM review_session_reviewers
+  WHERE user_id = $2 AND session_id IN (
+    SELECT id FROM review_sessions WHERE project_id = $1 AND state = 'open'
+  )`;
+
 // Approval steps of a closed session are what it was, so their checkers are left as they are.
 const CHECKER_SQL = `DELETE FROM gate_checkers
   WHERE subject_kind = 'user' AND subject_id = $2 AND gate_id IN (
@@ -22,6 +28,7 @@ export const CLEAR_PROJECT_LINKS_SQL: readonly string[] = [
   `DELETE FROM lane_members
     WHERE subject_kind = 'user' AND subject_id = $2 AND lane_id IN (SELECT id FROM lanes WHERE project_id = $1)`,
   CHECKER_SQL,
+  REMOVE_OPEN_REVIEW_SESSION_REVIEWER_SQL,
   `DELETE FROM document_set_members
     WHERE subject_kind = 'user' AND subject_id = $2 AND document_set_id IN (SELECT id FROM document_sets WHERE project_id = $1)`,
   // Whose item it is: whoever made its first version.

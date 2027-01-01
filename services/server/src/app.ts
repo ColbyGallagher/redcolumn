@@ -38,7 +38,7 @@ import { beginPasswordSignIn } from './loginFlow.ts';
 import { createLogger } from './logger.ts';
 import { registerNotificationRoutes } from './notificationRoutes.ts';
 import type { NotificationSink } from './notifications.ts';
-import type { NotificationDispatchDeps } from './notificationStore.ts';
+import { pruneOldReadNotifications, type NotificationDispatchDeps } from './notificationStore.ts';
 import { deriveOidcStateKey } from './oidc.ts';
 import { registerOidcRoutes } from './oidcRoutes.ts';
 import { InProcessJobRunner, registerPdfJobs, type JobRunner, type PdfReading } from './pdfJob.ts';
@@ -49,6 +49,7 @@ import { PdfAttemptLog } from './recovery.ts';
 import { registerReleaseRoutes } from './releaseRoutes.ts';
 import { registerReleaseJobs } from './releaseStore.ts';
 import { registerReviewRoutes } from './reviewRoutes.ts';
+import { registerReviewSessionRoutes } from './reviewSessionRoutes.ts';
 import { registerScopeRevisionRoutes } from './scopeRevisionRoutes.ts';
 import { registerSheetMatchRoutes } from './sheetMatchRoutes.ts';
 import { ReviewStore } from './reviewStore.ts';
@@ -636,8 +637,9 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       logger.info({ origin: new URL(aiPlacement.url).origin }, 'AI placement is on: drawing content is sent to this service when someone asks');
       registerAiPlacementRoute(auth, { config, aiPlacement, db, provider: options.placementProvider ?? httpPlacementProvider(aiPlacement) });
     }
-    registerSheetMatchRoutes(auth, { config, db });
-    registerScopeRevisionRoutes(auth, { config, db, broadcaster });
+    registerSheetMatchRoutes(auth, { config, db, notifications: notificationDeps });
+    registerScopeRevisionRoutes(auth, { config, db, broadcaster, notifications: notificationDeps });
+    registerReviewSessionRoutes(auth, { config, db, notifications: notificationDeps });
   });
 
   if (config.webDistDir) {
@@ -647,12 +649,21 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     }
   }
   app.register(async (uploads) => {
-    await registerUploadRoutes(uploads, { config, db, blobStore, jobRunner });
+    await registerUploadRoutes(uploads, { config, db, blobStore, jobRunner, notifications: notificationDeps });
   });
+
+  // Modest periodic retention: remove read notifications older than 90 days.
+  const pruneTimer = setInterval(() => {
+    void pruneOldReadNotifications(db).catch((err: unknown) => {
+      logger.warn({ err }, 'Failed to prune old read notifications');
+    });
+  }, 6 * 60 * 60 * 1000);
+  pruneTimer.unref();
 
   // Before the server waits for requests and sockets still open, which a stopper may not sit out:
   // no further PDF is started, and browsers are disconnected.
   app.addHook('preClose', async () => {
+    clearInterval(pruneTimer);
     // A connection still answering a request would otherwise be kept open long after its answer.
     app.server.keepAliveTimeout = 1;
     jobRunner.stop?.();

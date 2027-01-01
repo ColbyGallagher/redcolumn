@@ -17,9 +17,18 @@ import {
 } from './accessPreview.ts';
 import type { Logger } from 'pino';
 import type { NotificationSink } from './notifications.ts';
+import {
+  dispatchNotificationChannels,
+  insertUserNotificationsInTx,
+  loadActiveProjectRecipients,
+  runNotificationInSavepoint,
+  type NotificationRecipient,
+  type RecordNotificationInput,
+} from './notificationStore.ts';
 import type { EmailTransport } from './smtpMailer.ts';
 import { clearProjectLinks } from './projectLinks.ts';
 import { lockProject } from './projectLock.ts';
+import { buildMemberJoinedNotification } from './projectNotifications.ts';
 
 export interface CreateInviteInput {
   email?: string | null;
@@ -354,6 +363,7 @@ export async function acceptInvite(
 
   const now = new Date();
   let pendingNotifications: PendingLaneJoinNotification[] = [];
+  let pendingJoinedNotif: { recipients: NotificationRecipient[]; input: RecordNotificationInput; now: Date } | null = null;
   const txResult = await db.transaction().execute(async (trx): Promise<
     | Extract<AcceptInviteResult, { ok: true }>
     | { ok: false; status: number; code: Extract<AcceptInviteResult, { ok: false }>['code'] }
@@ -507,6 +517,7 @@ export async function acceptInvite(
         )
         .execute();
 
+      const laneJoinUserIds = new Set<string>([user.id]);
       for (const lane of targetLanes) {
         const inserted = await trx
           .insertInto('lane_members')
@@ -537,6 +548,7 @@ export async function acceptInvite(
           });
           const recipients = await loadActiveLaneRecipients(trx, invite.project_id, lane.id, user.id);
           if (recipients.length > 0) {
+            for (const r of recipients) laneJoinUserIds.add(r.userId);
             pendingNotifications.push({
               projectId: invite.project_id,
               scopeId: lane.scopeId,
@@ -545,10 +557,32 @@ export async function acceptInvite(
               joinedUserId: user.id,
               joinedDisplayName: user.name,
               recipientUsers: recipients,
+              singleSide: targetLanes.length === 1,
             });
           }
         }
       }
+
+      pendingJoinedNotif = await runNotificationInSavepoint(trx, options.logger, async () => {
+        const otherMembers = await loadActiveProjectRecipients(trx, invite.project_id!, {
+          excludeUserIds: [...laneJoinUserIds],
+        });
+        if (otherMembers.length === 0) return null;
+        const projectRow = await trx
+          .selectFrom('projects')
+          .select('name')
+          .where('id', '=', invite.project_id!)
+          .executeTakeFirst();
+        const input = buildMemberJoinedNotification({
+          projectId: invite.project_id!,
+          projectName: projectRow?.name ?? '',
+          actorUserId: user.id,
+          actorName: user.name,
+          role: projectRole,
+        });
+        const written = await insertUserNotificationsInTx(trx, otherMembers, input, now);
+        return written.length > 0 ? { recipients: written, input, now } : null;
+      });
     }
 
     await trx
@@ -582,6 +616,19 @@ export async function acceptInvite(
     emailTransport: options.emailTransport,
     logger: options.logger,
   });
+  if (pendingJoinedNotif) {
+    const { recipients, input, now: joinedAt } = pendingJoinedNotif as {
+      recipients: NotificationRecipient[];
+      input: RecordNotificationInput;
+      now: Date;
+    };
+    await dispatchNotificationChannels(
+      recipients,
+      input,
+      { sink: options.notifications, emailTransport: options.emailTransport, logger: options.logger },
+      joinedAt,
+    );
+  }
 
   return txResult;
 }

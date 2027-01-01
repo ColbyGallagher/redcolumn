@@ -1,13 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_STATUSES } from '@nb/policy';
-import type { Kysely, Transaction } from 'kysely';
+import { CompiledQuery, type Kysely, type Transaction } from 'kysely';
 import type { UserProfile } from './auth.ts';
 import type { Database, ProjectRole } from './db.ts';
 import { appendProjectAuditEvent, loadUserLanesInProject } from './accessPreview.ts';
 import { DEFAULT_CLOSING } from './documentAccess.ts';
 import { createInvite, isValidEmail } from './invites.ts';
-import { clearProjectLinks } from './projectLinks.ts';
+import {
+  dispatchNotificationChannels,
+  insertUserNotificationsInTx,
+  loadActiveProjectRecipients,
+  runNotificationInSavepoint,
+  type NotificationDispatchDeps,
+  type NotificationRecipient,
+  type RecordNotificationInput,
+} from './notificationStore.ts';
+import { clearProjectLinks, REMOVE_OPEN_REVIEW_SESSION_REVIEWER_SQL } from './projectLinks.ts';
 import { lockProject } from './projectLock.ts';
+import {
+  buildMemberRemovedNotification,
+  buildMemberRoleChangedNotification,
+} from './projectNotifications.ts';
 
 export const PROJECT_ROLES: readonly ProjectRole[] = ['project_admin', 'reviewer', 'viewer'] as const;
 
@@ -550,14 +563,17 @@ export async function updateProjectMemberRole(
   actorId: string,
   targetUserId: string,
   roleInput: unknown,
+  notifications?: NotificationDispatchDeps,
 ): Promise<UpdateMemberRoleResult> {
   if (!isProjectRole(roleInput)) {
     return { ok: false, status: 400, code: 'invalid_role' };
   }
   const nextRole: ProjectRole = roleInput;
   const now = new Date();
+  let pendingNotif: { recipients: NotificationRecipient[]; input: RecordNotificationInput } | null = null;
 
-  return db.transaction().execute(async (trx): Promise<UpdateMemberRoleResult> => {
+  const result = await db.transaction().execute(async (trx): Promise<UpdateMemberRoleResult> => {
+    pendingNotif = null;
     // The project lock keeps concurrent changes from racing past the last-active-admin invariant.
     const admin = await lockProjectForAdmin(trx, projectId, actorId);
     if (!admin.ok) return admin;
@@ -581,6 +597,10 @@ export async function updateProjectMemberRole(
       .where('user_id', '=', targetUserId)
       .execute();
 
+    if (nextRole === 'viewer') {
+      await trx.executeQuery(CompiledQuery.raw(REMOVE_OPEN_REVIEW_SESSION_REVIEWER_SQL, [projectId, targetUserId]));
+    }
+
     const userRow = await trx
       .selectFrom('users')
       .select(['email', 'name'])
@@ -603,6 +623,27 @@ export async function updateProjectMemberRole(
         },
         now,
       });
+
+      pendingNotif = await runNotificationInSavepoint(trx, notifications?.logger, async () => {
+        const recipients = await loadActiveProjectRecipients(trx, projectId, { excludeUserIds: [actorId] });
+        if (recipients.length === 0) return null;
+        const [projectRow, actorRow] = await Promise.all([
+          trx.selectFrom('projects').select('name').where('id', '=', projectId).executeTakeFirst(),
+          trx.selectFrom('users').select('name').where('id', '=', actorId).executeTakeFirst(),
+        ]);
+        const input = buildMemberRoleChangedNotification({
+          projectId,
+          projectName: projectRow?.name ?? '',
+          actorUserId: actorId,
+          actorName: actorRow?.name ?? '',
+          targetUserId,
+          targetName: userRow.name,
+          previousRole: target.role,
+          nextRole,
+        });
+        const written = await insertUserNotificationsInTx(trx, recipients, input, now);
+        return written.length > 0 ? { recipients: written, input } : null;
+      });
     }
 
     return {
@@ -617,6 +658,12 @@ export async function updateProjectMemberRole(
       },
     };
   });
+
+  if (result.ok && pendingNotif) {
+    const { recipients, input } = pendingNotif as { recipients: NotificationRecipient[]; input: RecordNotificationInput };
+    await dispatchNotificationChannels(recipients, input, notifications, now);
+  }
+  return result;
 }
 
 export async function removeProjectMember(
@@ -624,10 +671,13 @@ export async function removeProjectMember(
   projectId: string,
   actorId: string,
   targetUserId: string,
+  notifications?: NotificationDispatchDeps,
 ): Promise<RemoveMemberResult> {
   const now = new Date();
+  let pendingNotif: { recipients: NotificationRecipient[]; input: RecordNotificationInput } | null = null;
 
-  return db.transaction().execute(async (trx): Promise<RemoveMemberResult> => {
+  const result = await db.transaction().execute(async (trx): Promise<RemoveMemberResult> => {
+    pendingNotif = null;
     const admin = await lockProjectForAdmin(trx, projectId, actorId);
     if (!admin.ok) return admin;
 
@@ -674,6 +724,34 @@ export async function removeProjectMember(
       now,
     });
 
+    pendingNotif = await runNotificationInSavepoint(trx, notifications?.logger, async () => {
+      const recipients = await loadActiveProjectRecipients(trx, projectId, {
+        excludeUserIds: [actorId, targetUserId],
+      });
+      if (recipients.length === 0) return null;
+      const [projectRow, actorRow] = await Promise.all([
+        trx.selectFrom('projects').select('name').where('id', '=', projectId).executeTakeFirst(),
+        trx.selectFrom('users').select('name').where('id', '=', actorId).executeTakeFirst(),
+      ]);
+      const input = buildMemberRemovedNotification({
+        projectId,
+        projectName: projectRow?.name ?? '',
+        actorUserId: actorId,
+        actorName: actorRow?.name ?? '',
+        targetUserId,
+        targetName,
+        selfRemoved: actorId === targetUserId,
+      });
+      const written = await insertUserNotificationsInTx(trx, recipients, input, now);
+      return written.length > 0 ? { recipients: written, input } : null;
+    });
+
     return { ok: true, userId: targetUserId };
   });
+
+  if (result.ok && pendingNotif) {
+    const { recipients, input } = pendingNotif as { recipients: NotificationRecipient[]; input: RecordNotificationInput };
+    await dispatchNotificationChannels(recipients, input, notifications, now);
+  }
+  return result;
 }

@@ -17,7 +17,25 @@ export type UserNotificationKind =
   | 'checker_edited'
   | 'checker_deleted'
   | 'lane_join'
-  | 'project_admin_assigned';
+  | 'project_admin_assigned'
+  | 'review_session_assigned'
+  | 'review_session_due_date_changed'
+  | 'review_session_documents_changed'
+  | 'document_added'
+  | 'revision_added'
+  | 'derived_revision_issued'
+  | 'sheet_match_confirmed'
+  | 'scope_revision_added'
+  | 'review_session_created'
+  | 'review_session_updated'
+  | 'review_session_closed'
+  | 'review_session_reopened'
+  | 'review_session_reviewer_finished'
+  | 'member_joined'
+  | 'member_removed'
+  | 'member_role_changed'
+  | 'process_updated';
+export type ReviewSessionState = 'open' | 'closed';
 export type ProjectRole = 'project_admin' | 'reviewer' | 'viewer';
 export type ReviewItemKind = 'markup' | 'placement' | 'issue' | 'response' | 'statusEvent';
 export type TakeoffItemKind = 'scale' | 'viewport' | 'assembly' | 'catalogItem' | 'productList' | 'takeoffTemplate';
@@ -703,6 +721,11 @@ export interface UserNotificationsTable {
   body: string;
   read_at: Date | null;
   created_at: Generated<Date>;
+  actor_user_id: string | null;
+  payload_json: Generated<unknown>;
+  group_key: string | null;
+  group_count: Generated<number>;
+  updated_at: Generated<Date>;
 }
 
 export interface InvitesTable {
@@ -721,6 +744,36 @@ export interface InvitesTable {
   accepted_at: Date | null;
   accepted_by: string | null;
   created_at: Generated<Date>;
+}
+
+export interface ReviewSessionsTable {
+  id: string;
+  project_id: string;
+  name: string;
+  note: string | null;
+  due_date: string | null;
+  state: Generated<ReviewSessionState>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  closed_at: Date | null;
+  closed_by: string | null;
+  version: Generated<number>;
+}
+
+export interface ReviewSessionDocumentsTable {
+  session_id: string;
+  document_id: string;
+  revision_id: string;
+  position: Generated<number>;
+  added_at: Generated<Date>;
+}
+
+export interface ReviewSessionReviewersTable {
+  session_id: string;
+  user_id: string;
+  added_at: Generated<Date>;
+  finished_at: Date | null;
 }
 
 export interface Database {
@@ -786,6 +839,9 @@ export interface Database {
   catalog_items: CatalogItemsTable;
   product_lists: ProductListsTable;
   takeoff_templates: TakeoffTemplatesTable;
+  review_sessions: ReviewSessionsTable;
+  review_session_documents: ReviewSessionDocumentsTable;
+  review_session_reviewers: ReviewSessionReviewersTable;
 }
 
 /** Tables that have row-level security enabled and forced. */
@@ -809,4 +865,7 @@ export const RLS_TABLES = [
   'catalog_items',
   'product_lists',
   'takeoff_templates',
+  'review_sessions',
+  'review_session_documents',
+  'review_session_reviewers',
 ] as const satisfies readonly (keyof Database)[];

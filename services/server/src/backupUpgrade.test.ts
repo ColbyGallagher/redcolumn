@@ -570,7 +570,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         outDir: backupDir,
         execPgDump: tools.dump,
       });
-      assert.equal(manifest.schemaVersion, '0013');
+      assert.equal(manifest.schemaVersion, '0015');
       const backedUpAssets = manifest.rowCounts?.assets ?? 0;
       assert.ok(backedUpAssets >= 1);
       assert.ok(manifest.blobs.length >= 1);
@@ -848,9 +848,11 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         '0011_revision_sheet_matches.sql',
         '0012_derived_revisions.sql',
         '0013_project_admin_notification.sql',
+        '0014_review_sessions.sql',
+        '0015_project_notifications.sql',
       ]);
 
-      // Upgrade restored DB to latest schema (0013) and refresh reader role grants
+      // Upgrade restored DB to latest schema (0015) and refresh reader role grants
       const migrated = await runMigrations(handle.pool);
       assert.deepEqual(migrated.appliedNow, [
         '0006_access_checks_once_per_query.sql',
@@ -861,6 +863,8 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         '0011_revision_sheet_matches.sql',
         '0012_derived_revisions.sql',
         '0013_project_admin_notification.sql',
+        '0014_review_sessions.sql',
+        '0015_project_notifications.sql',
       ]);
       await ensureReaderRole(handle.pool);
 
@@ -1073,7 +1077,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         [pageId, revisionId],
       );
 
-      // Upgrade in-place from 0005 to 0013
+      // Upgrade in-place from 0005 to 0015
       const res = await runMigrations(handle.pool);
       assert.deepEqual(res.appliedNow, [
         '0006_access_checks_once_per_query.sql',
@@ -1084,6 +1088,8 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         '0011_revision_sheet_matches.sql',
         '0012_derived_revisions.sql',
         '0013_project_admin_notification.sql',
+        '0014_review_sessions.sql',
+        '0015_project_notifications.sql',
       ]);
       await ensureReaderRole(handle.pool);
 
