@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 import type { ManagedPolicy } from './policy';
 
-const info = ipcRenderer.sendSync('desktop:info') as { nativeFiles: boolean; printMode: 'viewer' | 'verb' | 'images'; policy: ManagedPolicy; systemLocale: string };
+const info = ipcRenderer.sendSync('desktop:info') as { nativeFiles: boolean; printMode: 'viewer' | 'verb' | 'images'; policy: ManagedPolicy; systemLocale: string; hosting: boolean };
 
 function unsubscribe(channel: string, listener: (...args: unknown[]) => void) {
   ipcRenderer.removeListener(channel, listener);
@@ -144,6 +144,36 @@ contextBridge.exposeInMainWorld('redcolumn', {
     accessToken: (server: string, forceRefresh?: boolean) => call('servers:access-token', server, forceRefresh === true),
     reload: () => call('servers:reload'),
   },
+  // Hosting a server on this computer (host/bridge.ts). Absent unless this run offers it.
+  ...(info.hosting
+    ? {
+        host: {
+          state: () => call('host:state'),
+          onChange(cb: (state: unknown) => void) {
+            const listener = (_event: unknown, state: unknown) => cb(state);
+            ipcRenderer.on('host:changed', listener);
+            return () => unsubscribe('host:changed', listener as (...args: unknown[]) => void);
+          },
+          check: () => call('host:check'),
+          setUp: (input: unknown) => call('host:set-up', input),
+          start: () => call('host:start'),
+          stop: () => call('host:stop'),
+          retry: () => call('host:retry'),
+          openLogs: () => call('host:open-logs'),
+          connect: () => call('host:connect'),
+          settings: () => call('host:settings'),
+          setKeepAwake: (on: boolean) => call('host:set-keep-awake', on),
+          setStartAtSignIn: (on: boolean) => call('host:set-start-at-sign-in', on),
+          takeRequest: () => call('host:take-request'),
+          onRequest(cb: () => void) {
+            const listener = () => cb();
+            ipcRenderer.on('host:request', listener);
+            return () => unsubscribe('host:request', listener as (...args: unknown[]) => void);
+          },
+          setProjectCreation: (value: unknown) => call('host:set-project-creation', value),
+        },
+      }
+    : {}),
   join: {
     state: () => call('join:state'),
     read: (text: string) => call('join:read', text),

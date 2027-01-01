@@ -1,10 +1,10 @@
 // HostParts in memory: the files, the programs and the clock, with what each was asked in `log`.
 // A test makes a step fail with `failing`, or holds it with `holding`.
 import { createHostKey } from '../src/host/certificate';
-import { HostError, type HostConfig, type HostSecrets } from '../src/host/config';
+import { HostError, type HostConfig, type HostSecrets, type ProjectCreation } from '../src/host/config';
 import type { HostParts } from '../src/host/controller';
 import type { ServerCheck } from '../src/host/serverProcess';
-import type { AdminRequest, AdminResult, HostTls, ServerEnd, ServerHandle, ServerStatus } from '../src/host/server';
+import type { AdminRequest, AdminResult, HostTls, HostIdentity, ServerEnd, ServerHandle, ServerStatus } from '../src/host/server';
 import { FakeClock } from './fake-clock';
 
 export const SECRETS: HostSecrets = {
@@ -20,7 +20,13 @@ export type ServerBehaviour = 'ready' | 'hang' | ServerEnd;
 export class FakeServer implements ServerHandle {
   alive = true;
   tls: HostTls;
+  /** What the start message said it is, and what it was told since. */
+  identity: HostIdentity | undefined;
+  identities: HostIdentity[] = [];
   people: ServerStatus = { people: 0, connections: 0 };
+  /** Who the server lets create projects, and whether it takes a change. */
+  projectCreation: ProjectCreation | undefined;
+  takes = true;
   readonly settings: Record<string, string>;
   private readonly world: FakeHost;
   private listening!: (value: boolean) => void;
@@ -45,6 +51,14 @@ export class FakeServer implements ServerHandle {
   }
   setTls(tls: HostTls) {
     this.tls = tls;
+  }
+  setIdentity(identity: HostIdentity) {
+    this.identities.push(identity);
+  }
+  async setProjectCreation(value: ProjectCreation) {
+    if (!this.alive || !this.takes) return false;
+    this.projectCreation = value;
+    return true;
   }
   async stop() {
     if (!this.alive) return;
@@ -80,11 +94,15 @@ export class FakeHost {
   /** The processes. */
   postgresRunning = false;
   lockHeld = false;
+  /** A restore cut off in its switch. Taking the lock finishes it if it `canFinish`, with this config. */
+  restoring: { canFinish: boolean; config: HostConfig } | null = null;
   servers: FakeServer[] = [];
   /** What the next servers do; `ready` when it runs out. */
   behaviours: ServerBehaviour[] = [];
   candidates = ['studio-pc', '192.168.1.20'];
   listen = false;
+  /** A test's addresses are given out while it listens on this computer only. */
+  reachable = false;
   busyPorts = new Set<number>();
   databasePortTaken = false;
   private readonly fails = new Map<string, { error: unknown; times: number }>();
@@ -126,12 +144,17 @@ export class FakeHost {
       await this.step('lock');
       if (this.lockHeld) throw new HostError('instance_locked');
       this.lockHeld = true;
+      if (this.restoring?.canFinish) {
+        this.config = this.restoring.config;
+        this.restoring = null;
+      }
       return {
         release: async () => {
           this.lockHeld = false;
         },
       };
     },
+    restoreUnfinished: async () => this.restoring !== null,
     readConfig: async () => {
       await this.step('readConfig');
       return this.config && structuredClone(this.config);
@@ -209,9 +232,11 @@ export class FakeHost {
     },
     processAlive: () => this.stranger !== null || this.postgresRunning,
     checkPostmaster: async () => this.stranger ?? 'yes',
-    startServer: async (_binDir, settings, tls) => {
+    startServer: async (_binDir, settings, tls, identity, projectCreation) => {
       await this.step('startServer');
       const server = new FakeServer(this, settings, tls, this.behaviours.shift() ?? 'ready');
+      server.identity = identity;
+      server.projectCreation = projectCreation;
       this.servers.push(server);
       return server;
     },
@@ -224,6 +249,6 @@ export class FakeHost {
       return { ok: true };
     },
     probe: (_port, _certificate, signal) => this.step('probe', signal),
-    network: async () => ({ candidates: this.candidates, listen: this.listen }),
+    network: async () => ({ candidates: this.candidates, listen: this.listen, ...(this.reachable ? { reachable: true } : {}) }),
   };
 }

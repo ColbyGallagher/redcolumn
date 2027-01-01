@@ -298,3 +298,86 @@ test('with releasePageOnError a download that fails offers the release page', as
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(states.at(-1), { status: 'available', current: '0.1.8', latest: '0.2.0', url: release.url });
 });
+
+/** A native updater with a downloaded update, and a record of the order things happen in. */
+function hosted(opts: { stops?: boolean; unsavedAfter?: boolean; declined?: boolean; noInstaller?: boolean } = {}) {
+  const log: string[] = [];
+  const native = new FakeNative();
+  // Where electron-updater has nothing to run, it says why at once and does not quit.
+  native.quitAndInstall = () => void (opts.noInstaller ? native.emit('error', new Error('No update filepath provided')) : log.push('installer started'));
+  let unsaved = false;
+  let release!: () => void;
+  const svc = new UpdateService({
+    current: '0.1.8',
+    native: native as unknown as NativeUpdater,
+    fetchLatest: async () => release as never,
+    hasUnsavedChanges: () => unsaved,
+    beforeInstall: () => {
+      log.push('stopping hosting');
+      return new Promise((resolve) => {
+        release = () => {
+          log.push('hosting stopped');
+          unsaved = opts.unsavedAfter ?? false;
+          resolve(opts.declined ? 'declined' : opts.stops === false ? null : () => log.push('hosting started again'));
+        };
+      });
+    },
+  });
+  native.emit('update-downloaded', { version: '0.2.0' });
+  return { svc, log, stopped: () => release() };
+}
+
+test('restarting into an update starts the installer only once hosting has stopped', async () => {
+  const h = hosted();
+  const first = h.svc.install();
+  const second = h.svc.install();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(h.log, ['stopping hosting']);
+  h.stopped();
+  assert.deepEqual(await first, { ok: true });
+  assert.deepEqual(await second, { ok: true });
+  assert.deepEqual(h.log, ['stopping hosting', 'hosting stopped', 'installer started']);
+});
+
+test('no installer runs where hosting would not stop', async () => {
+  const h = hosted({ stops: false });
+  const result = h.svc.install();
+  h.stopped();
+  assert.equal((await result).ok, false);
+  assert.ok(!h.log.includes('installer started'));
+});
+
+test('changes made while hosting stopped call the install off, and hosting starts again', async () => {
+  const h = hosted({ unsavedAfter: true });
+  const result = h.svc.install();
+  h.stopped();
+  assert.deepEqual(await result, { ok: false, reason: 'Save or close the documents with unsaved changes first.' });
+  assert.deepEqual(h.log, ['stopping hosting', 'hosting stopped', 'hosting started again']);
+});
+
+test('an update waiting for the quit can be left for another time', () => {
+  const native = Object.assign(new FakeNative(), { autoInstallOnAppQuit: true });
+  const { svc } = service({ native });
+  assert.equal(svc.installsOnQuit(), false);
+  native.emit('update-downloaded', { version: '0.2.0' });
+  assert.equal(svc.installsOnQuit(), true);
+  svc.holdInstallOnQuit();
+  assert.equal(native.autoInstallOnAppQuit, false);
+  assert.equal(svc.installsOnQuit(), false);
+});
+
+test('an installer that will not start brings hosting back and says so', async () => {
+  const h = hosted({ noInstaller: true });
+  const result = h.svc.install();
+  h.stopped();
+  assert.deepEqual(await result, { ok: false, reason: 'The update could not be installed.' });
+  assert.deepEqual(h.log, ['stopping hosting', 'hosting stopped', 'hosting started again']);
+});
+
+test('saying no to stopping hosting leaves the update for later, with nothing to tell', async () => {
+  const h = hosted({ declined: true });
+  const result = h.svc.install();
+  h.stopped();
+  assert.deepEqual(await result, { ok: false, reason: '' });
+  assert.ok(!h.log.includes('installer started'));
+});

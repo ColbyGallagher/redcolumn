@@ -90,6 +90,13 @@ export interface AccessibleProject {
   canAssignAdmin?: boolean;
   needsSide?: boolean;
   createdAt: string;
+  /** Who to ask when the server cannot be reached. Absent for a project the person is not on. */
+  admins?: Contact[];
+}
+
+export interface Contact {
+  name: string;
+  email: string;
 }
 
 export interface AccessibleSession {
@@ -582,7 +589,9 @@ export async function acceptInvite(
 export async function listAccessibleSessions(
   db: Kysely<Database>,
   user: UserProfile,
-): Promise<{ projects: AccessibleProject[]; sessions: AccessibleSession[] }> {
+  /** Set for a server the desktop app runs on someone's computer. */
+  { hosted = false }: { hosted?: boolean } = {},
+): Promise<{ projects: AccessibleProject[]; sessions: AccessibleSession[]; hostedBy?: Contact }> {
   const projectRows = user.isAdmin
     ? await db
         .selectFrom('projects')
@@ -691,6 +700,10 @@ export async function listAccessibleSessions(
     };
   });
 
+  // Only people the person is shown already, among the members of their own projects.
+  const own = projects.filter((p) => p.role !== null);
+  const hostedBy = await addContacts(db, own, hosted);
+
   const projectNames = new Map(projects.map((p) => [p.id, p.name]));
 
   const scopeRows = await db
@@ -710,5 +723,37 @@ export async function listAccessibleSessions(
     createdAt: row.created_at.toISOString(),
   }));
 
-  return { projects, sessions };
+  return { projects, sessions, ...(hostedBy ? { hostedBy } : {}) };
+}
+
+/**
+ * Gives each of these projects its admins, and on a hosted server returns the person hosting it (the
+ * first server admin, made at setup) if they are on one of them. Somebody sharing no project with
+ * them is not told here. Somebody who may not create projects is still told a server admin's name,
+ * with or without a project (serverAdminName, projectCreation.ts), which is usually this person.
+ */
+async function addContacts(db: Kysely<Database>, projects: AccessibleProject[], hosted: boolean): Promise<Contact | undefined> {
+  if (!projects.length) return undefined;
+  const ids = projects.map((p) => p.id);
+  const members = () =>
+    db
+      .selectFrom('project_members')
+      .innerJoin('users', 'users.id', 'project_members.user_id')
+      .where('project_members.project_id', 'in', ids)
+      .where('project_members.state', '=', 'active')
+      .where('users.disabled_at', 'is', null);
+
+  const admins = await members()
+    .select(['project_members.project_id as project_id', 'users.name as name', 'users.email as email'])
+    .where('project_members.role', '=', 'project_admin')
+    .orderBy('project_members.created_at', 'asc')
+    .execute();
+  for (const project of projects) {
+    project.admins = admins.filter((a) => a.project_id === project.id).map(({ name, email }) => ({ name, email }));
+  }
+
+  if (!hosted) return undefined;
+  const host = await db.selectFrom('users').select('id').where('is_admin', '=', true).orderBy('created_at', 'asc').limit(1).executeTakeFirst();
+  if (!host) return undefined;
+  return members().select(['users.name as name', 'users.email as email']).where('users.id', '=', host.id).limit(1).executeTakeFirst();
 }

@@ -29,6 +29,7 @@ import type { HostParts } from './controller';
 import { childEnv, choosePort, Postgres, readDatabasePort, writeDatabasePort } from './postgres';
 import { runProcess } from './run';
 import { runAdminTask, serverLogWriter, startServerProcess } from './server';
+import { finishRestore, lockAndFinish, restoreUnfinished, stopLeftStaging } from './restore-switch';
 import { isServerProcess } from './serverProcess';
 import { toolPath } from './toolPath';
 
@@ -44,6 +45,12 @@ export interface HostPartsOptions {
   fetch: DownloadFetch;
   /** Whether the firewall lets the server listen on the network (plan 4.8). Not until it says so. */
   listenOnNetwork?: () => Promise<boolean>;
+  /** Development only (offer.ts): the one address to give out, whether or not the server listens on the network. */
+  testAddress?: string | null;
+  /** Development only (offer.ts): the first port the server tries. */
+  serverPort?: number;
+  /** Who this app is signed in to the server as, left out of the people it counts. */
+  ownUserId?: () => string | null;
   component?: PostgresComponent;
   allowUrl?: (url: URL) => boolean;
 }
@@ -128,11 +135,25 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     return Number.isSafeInteger(pid) && pid > 0 ? { pid, startedAt: Number(lines[2]) } : null;
   }
 
-  return {
+  const parts: HostParts = {
     clock,
     paths,
     build: component.build,
-    lock: () => acquireInstanceLock(paths),
+    // Whoever takes the instance first finishes, or clears away, what a restore was doing when the app ended.
+    lock: () =>
+      lockAndFinish(
+        () => acquireInstanceLock(paths),
+        () =>
+          finishRestore(paths, {
+            stopStaging: (at) =>
+              stopLeftStaging(at, cipher, async (password, port) => {
+                const binDir = await parts.installed();
+                if (!binDir) throw new HostError('stop_failed');
+                await parts.database(binDir, password, port, at).stop();
+              }),
+          }),
+      ),
+    restoreUnfinished: () => restoreUnfinished(paths),
     readConfig: () => readHostConfig(paths),
     writeConfig: (config) => writeHostConfig(paths, config),
     instanceExists: () => instanceExists(paths),
@@ -150,11 +171,12 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     install: ({ full, signal, onProgress }) =>
       installPostgres({ installDir, stagingDir: paths.staging, fetch: options.fetch, allowUrl: options.allowUrl, component, full, signal, onProgress }),
     installed: () => checkPostgres(installDir, { component }).catch(() => null),
-    database: (binDir, password, port) => new Postgres({ binDir, paths, password, port }),
+    database: (binDir, password, port, at = paths) => new Postgres({ binDir, paths: at, password, port }),
     readDatabasePort: () => readDatabasePort(paths),
     writeDatabasePort: (port) => writeDatabasePort(paths, port),
     chooseDatabasePort: choosePort,
     serverPortFree,
+    firstServerPort: options.serverPort,
     postmasterPid: async () => (await postmaster())?.pid ?? null,
     async checkPostmaster(pid) {
       const server = await postmaster();
@@ -169,10 +191,16 @@ export function createHostParts(options: HostPartsOptions): HostParts {
         return (err as NodeJS.ErrnoException).code === 'EPERM';
       }
     },
-    startServer: async (binDir, settings, tls) => startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls }),
+    startServer: async (binDir, settings, tls, identity, projectCreation) =>
+      startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls, identity, projectCreation, ownUser: options.ownUserId }),
     runAdmin: async (binDir, request, { signal, timeoutMs }) =>
       runAdminTask({ ...(await program(binDir, 'host-admin.mjs')), request, signal, timeoutMs }),
     probe: probeReady,
-    network: async () => ({ candidates: candidateAddresses(), listen: (await options.listenOnNetwork?.()) ?? false }),
+    network: async () => ({
+      candidates: options.testAddress ? [options.testAddress] : candidateAddresses(),
+      listen: (await options.listenOnNetwork?.()) ?? false,
+      ...(options.testAddress ? { reachable: true } : {}),
+    }),
   };
+  return parts;
 }

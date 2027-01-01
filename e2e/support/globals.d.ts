@@ -42,6 +42,7 @@ interface Window {
       getView(): { pageIndex: number; zoom: number; mode: string; panX: number; panY: number };
       pageSize(pageIndex: number): { width: number; height: number } | null;
       zoomBy(factor: number, x?: number, y?: number): void;
+      rotateView(quarterTurns: number): void;
       pageView(): { pageIndex: number; centre: [number, number]; zoom: number; rotation: number };
       setPageView(view: { pageIndex: number; centre: [number, number]; zoom: number; rotation: number }): void;
       readonly currentZoom: number;
@@ -52,6 +53,7 @@ interface Window {
       setTool(tool: string): void;
       getState(): { tool: string; selected: Set<string>; measuring: unknown; textSelection: { text: string; pageIndex: number } | null };
       select(ids: string[]): void;
+      selectOnly(ids: string[]): void;
       setRouteOf(id: string, route: 'elbow' | 'straight' | 'reset'): void;
       copySelected(): unknown[];
       paste(markups: unknown[], pageIndex: number, at: [number, number] | 'inPlace' | null): void;

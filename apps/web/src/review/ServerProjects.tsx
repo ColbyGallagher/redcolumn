@@ -25,6 +25,7 @@ import { OVERVIEW, projectView, viewKey } from './serverViews';
 import { serverWorkspace, type ServerWorkspace } from './serverWorkspace';
 import { SignInPrompt } from './SignInPrompt';
 import { useServerWorkspace } from './useServerWorkspace';
+import { useUnreachableText } from './useUnreachableText';
 import './review.css';
 
 export interface ServerProjectsProps {
@@ -49,6 +50,7 @@ function GridIcon() {
  */
 export function ServerProjects({ config, workspace = serverWorkspace, unsentChanges }: ServerProjectsProps) {
   const { phase, user, list, listing, listError, views, offline } = useServerWorkspace(workspace);
+  const unreachable = useUnreachableText(workspace);
   const [creating, setCreating] = useState(false);
   const [assigningProject, setAssigningProject] = useState<ServerProjectSummary | null>(null);
   /** The form was open when the list came to say no: whom to ask is said in its place. */
@@ -127,7 +129,7 @@ export function ServerProjects({ config, workspace = serverWorkspace, unsentChan
         ) : phase === 'unreachable' ? (
           <div className="server-projects-prompt">
             <div className="connect-error" role="alert">
-              {msg('Could not reach the server. Check your connection and try again.')}
+              {unreachable}
             </div>
             <button type="button" className="btn" onClick={() => void workspace.refreshAll()}>
               {msg('Try again')}

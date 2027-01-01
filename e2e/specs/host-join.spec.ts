@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createHostKey, issueCertificate } from '../../apps/desktop/src/host/certificate.ts';
+import { createDb } from '../../services/server/src/db.ts';
 import { buildJoinLink } from '../../apps/web/src/connect/joinLink.ts';
 import { escapeRegExp, makeTempDir } from '../../scripts/lib/safe-node.mjs';
 
@@ -45,7 +46,7 @@ async function freePort(): Promise<number> {
  * TLS with `key` on `port`, passed on to the server at `to`. With no `to`, another computer: it
  * keeps whatever anyone sends it, which must be nothing.
  */
-async function listenAs(key: string, port: number, to: number | null) {
+async function listenAs(key: string, port: number, to: number | null, name = HOST) {
   const sockets = new Set<Socket>();
   const received: Buffer[] = [];
   const seen = { connections: 0 };
@@ -54,7 +55,7 @@ async function listenAs(key: string, port: number, to: number | null) {
   /** A request with this in it waits until released. */
   let holding: string | null = null;
   const held: (() => void)[] = [];
-  const cert = issueCertificate({ privateKey: key, names: [HOST], addresses: ['127.0.0.1'], now: new Date() });
+  const cert = issueCertificate({ privateKey: key, names: [name], addresses: ['127.0.0.1'], now: new Date() });
   const server = createTlsServer({ key, cert }, (socket) => {
     socket.on('error', () => {});
     if (to === null) return void socket.on('data', (data: Buffer) => received.push(data));
@@ -98,11 +99,11 @@ async function listenAs(key: string, port: number, to: number | null) {
 }
 
 /** A hosted redcolumn server on a plain port of its own, with an administrator. */
-async function startHosted(blobDir: string, email: string, identity: object): Promise<{ port: number; child: ChildProcess }> {
+async function startHosted(blobDir: string, email: string, identity: object, database = DATABASE_URL!): Promise<{ port: number; child: ChildProcess }> {
   const port = await freePort();
   const env = {
     ...process.env,
-    DATABASE_URL: DATABASE_URL!,
+    DATABASE_URL: database,
     HOST: '127.0.0.1',
     PORT: String(port),
     BLOB_DIR: blobDir,
@@ -146,18 +147,18 @@ async function invite(port: number, admin: string, project: string, emails: stri
 }
 
 /** The app on this profile folder, told where `studio-pc` is. */
-async function launch(profile: string) {
+async function launch(profile: string, hosts = [HOST]) {
   const app = await electron.launch({
     cwd: join(ROOT, 'apps/desktop'),
-    args: ['.', `--user-data-dir=${profile}`, `--host-resolver-rules=MAP ${HOST} 127.0.0.1`],
+    args: ['.', `--user-data-dir=${profile}`, `--host-resolver-rules=${hosts.map((h) => `MAP ${h} 127.0.0.1`).join(', ')}`],
     env: { ...process.env, RECOLUMN_E2E: '1', ELECTRON_DEV: '', APPDATA: profile, XDG_CONFIG_HOME: profile, RECOLUMN_POLICY_FILE: '' },
   });
   // The main process asks which key the computer has through Node, which has its own name lookup.
-  await app.evaluate((_electron, host) => {
+  await app.evaluate((_electron, known) => {
     const dns = process.getBuiltinModule('node:dns');
     const lookup = dns.lookup;
-    dns.lookup = ((name: string, ...rest: unknown[]) => (lookup as (...args: unknown[]) => void)(name === host ? '127.0.0.1' : name, ...rest)) as typeof dns.lookup;
-  }, HOST);
+    dns.lookup = ((name: string, ...rest: unknown[]) => (lookup as (...args: unknown[]) => void)(known.includes(name) ? '127.0.0.1' : name, ...rest)) as typeof dns.lookup;
+  }, hosts);
   const page = await app.firstWindow();
   await page.waitForSelector('.menubar', { timeout: 30_000 });
   // Follows the system's colours, so that each screenshot can be taken in both.
@@ -471,5 +472,114 @@ test('a link to a computer that has another key: no way past, and nothing is sen
     await running?.close();
     await other.close();
     remove([profile]);
+  }
+});
+
+test('from a server that cannot be reached, the panel joins another, and what was not sent is kept', async () => {
+  test.skip(test.info().project.name !== 'desktop', 'joining belongs to the desktop app');
+  test.skip(!DATABASE_URL, 'E2E_DATABASE_URL is not set');
+  test.setTimeout(300_000);
+  const id = randomUUID().slice(0, 8);
+  const profile = makeTempDir('rc-e2e-join-');
+  const blobDir = makeTempDir('rc-e2e-blobs-');
+  const made: { child: ChildProcess }[] = [];
+  const relays: Awaited<ReturnType<typeof listenAs>>[] = [];
+  let running: Awaited<ReturnType<typeof launch>> | null = null;
+  // A hosted server's database is its own, and who hosts it is read there as its first administrator.
+  const database = `rc_e2e_join_${id}`;
+  const admin = createDb(DATABASE_URL!);
+  await admin.pool.query(`CREATE DATABASE ${database}`);
+  const ownDatabase = Object.assign(new URL(DATABASE_URL!), { pathname: `/${database}` }).href;
+  /** A hosted workspace called `computer`, reached as `name`, with an invite of Sam's to a project. */
+  const workspace = async (name: string, computer: string, project: string, databaseUrl?: string) => {
+    const key = createHostKey();
+    const email = `alex-${name}-${id}@example.test`;
+    const person = `sam-${name}-${id}@example.test`;
+    const port = await freePort();
+    const server = await startHosted(blobDir, email, { id: hostIdOf(key), name: computer, addresses: [`${name}:${port}`] }, databaseUrl);
+    made.push(server);
+    const [token] = await invite(server.port, email, project, [person], 'project_admin');
+    const link = buildJoinLink({ hostId: hostIdOf(key), addresses: [`${name}:${port}`], token: token! })!;
+    const relay = await listenAs(key, port, server.port, name);
+    relays.push(relay);
+    return { key, port, server, relay, link };
+  };
+  try {
+    const first = await workspace(HOST, 'Studio PC', `Kestrel Road ${id}`, ownDatabase);
+    const second = await workspace('site-pc', 'Site PC', `Quay Offices ${id}`);
+    running = await launch(profile, [HOST, 'site-pc']);
+    const { app, page } = running;
+    const dialog = page.getByRole('dialog');
+    const join = async (project: string) => {
+      await dialog.getByRole('button', { name: 'Join', exact: true }).click();
+      await dialog.getByLabel('Name').fill('Sam Example', { timeout: 60_000 });
+      await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD);
+      await dialog.getByRole('button', { name: 'Create account and join' }).click();
+      await dialog.getByRole('button', { name: 'Reload to finish' }).click({ timeout: 60_000 });
+      await expect(page.getByRole('region', { name: `Documents in ${project}` })).toBeVisible({ timeout: 60_000 });
+    };
+    const documents = page.getByRole('region', { name: /^Documents in / });
+    const markupCount = () => page.evaluate(() => window.__nb.tools.store.all().length);
+    const drag = async (from: number) => {
+      await page.evaluate(() => window.__nb.tools.setTool('rect'));
+      const box = (await page.locator('.pane canvas').first().boundingBox())!;
+      await page.mouse.move(box.x + box.width * from, box.y + box.height * from);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * (from + 0.15), box.y + box.height * (from + 0.1), { steps: 6 });
+      await page.mouse.up();
+    };
+
+    await openLink(app, first.link);
+    await join(`Kestrel Road ${id}`);
+    await page.getByTestId('add-pdf-input').setInputFiles({ name: 'S-101 roof.pdf', mimeType: 'application/pdf', buffer: await drawingPdf() });
+    await documents.getByRole('button', { name: 'Open' }).click({ timeout: 60_000 });
+    await expect(page.locator('.sync-status[data-sync-state="synced"]')).toBeVisible({ timeout: 60_000 });
+
+    // The computer goes, and a markup is drawn that it never gets.
+    await first.relay.close();
+    await expect(page.locator('.sync-status[data-sync-state="synced"]')).toHaveCount(0, { timeout: 60_000 });
+    await drag(0.3);
+    await expect.poll(markupCount).toBe(1);
+    await expect(page.locator('.sync-status-main')).toContainText('pending');
+    await page.waitForTimeout(1000);
+
+    // The panel still has the way in, without the File menu.
+    const panel = page.locator('.panel.side');
+    if (!(await panel.getByRole('button', { name: 'Join a Shared Workspace…' }).isVisible())) await page.getByRole('button', { name: /^Projects/ }).first().click();
+    // The panel learns of it when it next asks, as after a restart.
+    await panel.getByRole('button', { name: 'Refresh' }).click();
+    await expect(panel.getByRole('button', { name: 'Disconnect' })).toBeVisible({ timeout: 60_000 });
+    // Who to ask, from the copy kept while the computer answered: in the panel and at the document.
+    const help = `Studio PC cannot be reached. It is hosted by Alex Example (alex-${HOST}-${id}@example.test). Ask them whether that computer is on, awake and hosting, and that you are on the same network.`;
+    await expect(panel.getByTestId('offline-notice')).toContainText(help);
+    await expect(page.locator('.sync-status')).toContainText(help);
+    await shot(page, 'join-12-unreachable');
+    await panel.getByRole('button', { name: 'Join a Shared Workspace…' }).click();
+    await dialog.getByLabel('Join link').fill(second.link);
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await join(`Quay Offices ${id}`);
+    expect((await servers(page)).map((s) => s.name).sort()).toEqual(['Site PC', 'Studio PC']);
+    // Reachable: the way in stays, and there is nothing to get away from.
+    await expect(panel.getByRole('button', { name: 'Join a Shared Workspace…' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Disconnect' })).toHaveCount(0);
+    await shot(page, 'join-13-on-the-other');
+
+    // The other goes too, and the panel leads back to the first, which is up again.
+    await second.relay.close();
+    const back = await listenAs(first.key, first.port, first.server.port);
+    relays.push(back);
+    await panel.getByRole('button', { name: 'Refresh' }).click();
+    await panel.getByRole('button', { name: 'Connect to Studio PC' }).click({ timeout: 60_000 });
+    await page.locator('.server-project-row', { hasText: `Kestrel Road ${id}` }).click({ timeout: 60_000 });
+    await documents.getByRole('button', { name: 'Open' }).click({ timeout: 60_000 });
+    await expect(page.locator('.sync-status[data-sync-state="synced"]')).toBeVisible({ timeout: 60_000 });
+    await expect.poll(markupCount).toBe(1);
+  } finally {
+    await running?.close();
+    for (const relay of relays) await relay.close().catch(() => {});
+    for (const server of made) server.child.kill();
+    await admin.pool.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await admin.close();
+    remove([profile, blobDir]);
   }
 });

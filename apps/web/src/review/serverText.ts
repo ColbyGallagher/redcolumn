@@ -14,6 +14,12 @@ export function mayCreateProjects(list: ServerSessionsResponse | null): boolean 
   return !!list && list.canCreateProjects !== false;
 }
 
+/** What to do about a new project asked for from elsewhere, once the server's list says. */
+export function answerNewProject(list: ServerSessionsResponse | null): 'wait' | 'form' | 'ask' {
+  if (!list) return 'wait';
+  return mayCreateProjects(list) ? 'form' : 'ask';
+}
+
 /** For somebody with no project who may not create one: whom to ask. */
 export function askForProject(list: ServerSessionsResponse): string {
   return list.serverAdminName

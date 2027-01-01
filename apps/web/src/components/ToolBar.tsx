@@ -1311,6 +1311,34 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           </PropLine>
         </Cluster>
       )}
+      {style && styleType === 'perimeter' && !mixedTypes && (
+        <Cluster id="Perimeter" label={msg('Perimeter')}>
+          <PropLine>
+            <label className="field" title={msg('Show each edge\'s length on the edge')}>
+              <input
+                type="checkbox"
+                disabled={!enabled || style.showLabel === false}
+                checked={!mixedOf('showSegmentLabels', (v) => v === true) && style.showSegmentLabels === true}
+                ref={(el) => { if (el) el.indeterminate = mixedOf('showSegmentLabels', (v) => v === true); }}
+                onChange={(e) => apply('perimeter', { showSegmentLabels: e.target.checked ? true : undefined })}
+              />
+              {msg('Segment lengths')}
+            </label>
+          </PropLine>
+          <PropLine>
+            <label className="field" title={msg('Show the total length (turn off to show only the segment lengths)')}>
+              <input
+                type="checkbox"
+                disabled={!enabled || style.showLabel === false}
+                checked={!mixedOf('showTotalLabel', (v) => v ?? true) && style.showTotalLabel !== false}
+                ref={(el) => { if (el) el.indeterminate = mixedOf('showTotalLabel', (v) => v ?? true); }}
+                onChange={(e) => apply('perimeter', { showTotalLabel: e.target.checked ? undefined : false })}
+              />
+              {msg('Total length')}
+            </label>
+          </PropLine>
+        </Cluster>
+      )}
       <Cluster id="Text" label={msg('Text')} kind="text" show={!!textStyle && !!textType && textCaps!.font}>
       <PropLine>
       {textStyle && textType && textCaps!.font && (

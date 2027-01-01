@@ -15,6 +15,9 @@ import {
   matchSize,
   boundsOf,
   canOffset,
+  canResizeAngle,
+  canResizeLength,
+  canResizeSegment,
   canExplode,
   canJoin,
   canReverse,
@@ -101,6 +104,7 @@ import {
   labelMoveKnob,
   labelHit,
   segmentCount,
+  segmentLabelHit,
   segmentLabels,
   markupSnapPoints,
   rotateHandle,
@@ -651,6 +655,8 @@ export interface MarkupToolsOptions {
   onOpenAttachment?: (m: Markup) => void;
   /** A dimension's text or a Replace Text markup's new wording needs entering or editing. */
   onEditLabel?: (id: string) => void;
+  /** A length or angle measurement was double-clicked: edit it in place (`segment` is set when a segment label was clicked). */
+  onEditMeasure?: (id: string, segment?: number) => void;
   /** The user drew the area to cut from the PDF (copied as a picture, then erased). */
   onCutContent?: (pageIndex: number, rect: PageRect, points?: Point[]) => void;
   /** The user drew the area to copy as a picture (the `snapshot` tool). */
@@ -4926,6 +4932,12 @@ export class MarkupTools implements ViewerOverlay {
         this.setState({ selected: new Set([hit.id]), tableCells: { id: hit.id, anchor: cell, focus: cell } });
         this.options.onEditTableCell?.(hit.id, cell.row, cell.col);
       }
+    } else if (hit && (canResizeLength(hit) || canResizeAngle(hit)) && !this.frozen(hit)) {
+      const p = toPoint(pt);
+      const tol = this.hitPx / this.viewer.zoomFor(pageIndex) / 2;
+      const seg = this.store ? segmentLabelHit(hit, p, this.store.scaleOf(hit), tol) : -1;
+      const canSeg = seg >= 0 && canResizeSegment(hit, seg);
+      this.options.onEditMeasure?.(hit.id, canSeg ? seg : undefined);
     }
   }
 

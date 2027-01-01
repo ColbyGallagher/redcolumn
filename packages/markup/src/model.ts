@@ -884,9 +884,9 @@ export function mapGeometry(m: Geometry, f: (p: Point) => Point): Geometry {
   };
 }
 
-/** How many segments a measurement's path has: an area's or volume's closes back to its start. */
+/** How many segments a measurement's path has: a closed shape's (area, volume, perimeter) closes back to its start. */
 export function segmentCount(m: Pick<Markup, 'type' | 'points'>): number {
-  return m.type === 'area' || m.type === 'volume' ? m.points.length : m.points.length - 1;
+  return m.type === 'area' || m.type === 'volume' || m.type === 'perimeter' ? m.points.length : m.points.length - 1;
 }
 
 /** What a markup's measurement depends on besides its points. */

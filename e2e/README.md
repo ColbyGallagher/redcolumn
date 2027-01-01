@@ -18,6 +18,8 @@ pnpm install
 pnpm --filter @nb/e2e exec playwright install chromium
 ```
 
+`host-own.spec.ts` sets hosting up for real and is skipped unless `RC_PG_BIN` names the `bin` folder of the PostgreSQL 17 programs (64-bit Windows, desktop project).
+
 ## When something fails
 
 `pnpm e2e:report` opens the HTML report. Failed tests include a screenshot and a trace (`playwright show-trace <trace.zip>`): every step, the DOM, the console and the network.

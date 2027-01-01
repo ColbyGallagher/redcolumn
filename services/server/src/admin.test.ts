@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
+  moveFile,
   BACKUP_MANIFEST_VERSION,
   DATABASE_DUMP_FILENAME,
   MANIFEST_FILENAME,
@@ -20,6 +21,7 @@ import {
   runVerify,
   safeResolveUnder,
   validateBackupManifest,
+  collectBlobFiles,
   verifyBackupDirectory,
   type BackupManifest,
 } from './admin.ts';
@@ -27,7 +29,7 @@ import { authenticateLocalUser, createLocalUser, createSession, lookupSession } 
 import { runCli } from './cli.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
-import { makeTempDir, escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
+import { makeTempDir, removeTempDir, escapeRegExp } from '../../../scripts/lib/safe-node.mjs';
 
 const execFileAsync = promisify(execFile);
 const DEPLOY_DIR = fileURLToPath(new URL('../deploy', import.meta.url));
@@ -166,7 +168,7 @@ describe('backup manifest and checksum verification', () => {
 
   it('rejects malformed manifests', () => {
     assert.throws(() => validateBackupManifest(null), /JSON object/);
-    assert.throws(() => validateBackupManifest({ version: 2 }), /Unsupported backup manifest version/);
+    assert.throws(() => validateBackupManifest({ version: 3 }), /Unsupported backup manifest version/);
     assert.throws(
       () =>
         validateBackupManifest({
@@ -192,6 +194,15 @@ describe('backup manifest and checksum verification', () => {
         }),
       /rowCounts\.projects/,
     );
+    const entry = { path: 'projects/a/b', sha256: 'a'.repeat(64), sizeBytes: 1 };
+    const short = {
+      version: 2, createdAt: new Date().toISOString(), schemaVersion: null, appliedMigrations: [],
+      database: { file: 'database.dump', sha256: 'b'.repeat(64), sizeBytes: 1 }, blobs: [],
+    };
+    assert.deepEqual(validateBackupManifest({ ...short, unreadable: [entry] }).unreadable, [entry]);
+    assert.throws(() => validateBackupManifest(short), /names no file/);
+    assert.throws(() => validateBackupManifest({ ...short, lost: [entry], unreadable: [entry] }), /Duplicate/);
+
     const withCounts = validateBackupManifest({
       version: 1,
       createdAt: new Date().toISOString(),
@@ -238,6 +249,97 @@ describe('backup manifest and checksum verification', () => {
     assert.equal(env.pgservice, undefined);
     assert.equal(env.PGSSLROOTCERT, '/fictional/root.crt');
     assert.equal(env.PGHOST, 'db.internal');
+  });
+});
+
+/** As antivirus does while it reads a new file: the rename is refused. */
+describe('listing the stored files', () => {
+  it('goes past a folder it cannot list only when asked, and never past the folder of them all', async (t) => {
+    const root = makeTempDir('rc-list-');
+    t.after(() => removeTempDir(root));
+    for (const name of ['open/one', 'shut/two']) {
+      await mkdir(dirname(join(root, name)), { recursive: true });
+      await writeFile(join(root, name), name);
+    }
+    const shutting = (shut: string) => async (dir: string) => {
+      if (dir === shut) throw Object.assign(new Error('not allowed'), { code: 'EACCES' });
+      return readdir(dir, { withFileTypes: true });
+    };
+    const listFolder = shutting(join(root, 'shut'));
+    assert.deepEqual(await collectBlobFiles(root, { skipUnlistable: true, listFolder }), ['open/one']);
+    await assert.rejects(collectBlobFiles(root, { listFolder }), { code: 'EACCES' });
+    await assert.rejects(collectBlobFiles(root, { skipUnlistable: true, listFolder: shutting(root) }), { code: 'EACCES' });
+  });
+});
+
+describe('moving a restored file into place', () => {
+  const content = Buffer.from('a fictional restored sheet');
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  const refused = (code: string) => Object.assign(new Error(code), { code });
+
+  async function files() {
+    const dir = makeTempDir('rc-move-');
+    const from = join(dir, 'from');
+    const to = join(dir, 'to');
+    await writeFile(from, content);
+    return { dir, from, to };
+  }
+
+  for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
+    it(`tries again after ${code}`, async () => {
+      const { dir, from, to } = await files();
+      try {
+        let tries = 0;
+        await moveFile(from, to, sha256, async (a, b) => {
+          if (++tries < 3) throw refused(code);
+          await rename(a, b);
+        });
+        assert.equal(tries, 3);
+        assert.deepEqual(await readFile(to), content);
+        await assert.rejects(readFile(from), { code: 'ENOENT' });
+      } finally {
+        removeTempDir(dir);
+      }
+    });
+  }
+
+  it('copies the file, and checks the copy, where it cannot be moved at all', async () => {
+    const { dir, from, to } = await files();
+    try {
+      await moveFile(from, to, sha256, async () => Promise.reject(refused('EPERM')));
+      assert.deepEqual(await readFile(to), content);
+      // A copy that is not the file is not taken for it.
+      await assert.rejects(moveFile(from, join(dir, 'other'), '0'.repeat(64), async () => Promise.reject(refused('EXDEV'))), /not the file/);
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it('tries a rename once for each file after one that had to be copied', async () => {
+    const { dir, from, to } = await files();
+    try {
+      const seen = { copied: false };
+      let tries = 0;
+      const held = async () => (tries++, Promise.reject(refused('EPERM')));
+      await moveFile(from, to, sha256, held, seen);
+      const first = tries;
+      await moveFile(from, join(dir, 'next'), sha256, held, seen);
+      assert.equal(tries - first, 1);
+      assert.deepEqual(await readFile(join(dir, 'next')), content);
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it('fails at once for any other reason', async () => {
+    const { dir, from, to } = await files();
+    try {
+      let tries = 0;
+      await assert.rejects(moveFile(from, to, sha256, async () => (tries++, Promise.reject(refused('ENOSPC')))), { code: 'ENOSPC' });
+      assert.equal(tries, 1);
+    } finally {
+      removeTempDir(dir);
+    }
   });
 });
 
@@ -598,6 +700,40 @@ describe('admin lifecycle integration (Postgres)', { skip: !DATABASE_URL }, () =
     const ghostReport = await runVerify({ pool: handle.pool, blobDir });
     assert.equal(ghostReport.ok, false);
     assert.deepEqual(ghostReport.nonMonotonicStreams, [ghostStreamId]);
+  });
+
+  it('lists the files in a folder it cannot list as bad, where they stay in place, in place of failing', async () => {
+    const blobDir = join(tempRoot, `blobs-shut-${randomUUID()}`);
+    const data = Buffer.from('%PDF-1.7 fictional sheet in a folder that is shut\n');
+    const wsId = randomUUID();
+    const projId = randomUUID();
+    const storageKey = `projects/${projId}/${sha256Hex(data)}`;
+    await handle.pool.query('INSERT INTO workspaces (id, name) VALUES ($1, $2)', [wsId, 'Northbridge']);
+    await handle.pool.query('INSERT INTO projects (id, workspace_id, name) VALUES ($1, $2, $3)', [projId, wsId, 'Plover Lane']);
+    await handle.pool.query(
+      'INSERT INTO assets (project_id, sha256, size_bytes, media_type, storage_key) VALUES ($1, $2, $3, $4, $5)',
+      [projId, sha256Hex(data), data.length, 'application/pdf', storageKey],
+    );
+    await mkdir(dirname(join(blobDir, storageKey)), { recursive: true });
+    await writeFile(join(blobDir, storageKey), data);
+    const shut = join(blobDir, 'projects', projId);
+    const options = () => ({
+      databaseUrl: DATABASE_URL!,
+      pool: handle.pool,
+      blobDir,
+      outDir: join(tempRoot, `out-${randomUUID()}`),
+      listFolder: async (dir: string) => {
+        if (dir === shut) throw Object.assign(new Error('not allowed'), { code: 'EPERM' });
+        return readdir(dir, { withFileTypes: true });
+      },
+      execPgDump: async (_url: string, outFile: string) => void (await writeFile(outFile, 'PGDMP-fictional')),
+    });
+    const inPlace = { ...options(), copyBlobs: false, listBadFiles: true };
+    await runBackup(inPlace);
+    const bad = JSON.parse(await readFile(join(inPlace.outDir, 'bad-files.json'), 'utf8')) as { path: string }[];
+    assert.ok(bad.some((file) => file.path === storageKey));
+    // A copy of everything cannot be made without it.
+    await assert.rejects(runBackup(options()), { code: 'EPERM' });
   });
 
   it('marks a bad file whose content is stored, good, under another path', async () => {

@@ -1,4 +1,4 @@
-import { boundsOf, type Markup, type Point } from './model';
+import { boundsOf, rotatePoint, rotationCentre, type Markup, type Point } from './model';
 import { markupSegments, pointInPolygon } from './geometry';
 import { applyTransform, canClip, clipMarkup, composeTransforms, invertTransform, isIdentity, transformMarkup, transformScale, twoPointTransform, usableTransform, IDENTITY_TRANSFORM, MIN_TRANSFORM_SCALE, type PortalTransform } from './portalGeometry';
 
@@ -118,14 +118,18 @@ function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
  */
 export function markupInside(m: Markup, outline: readonly Point[]): boolean {
   if (outline.length < 3) return false;
-  const pts: Point[] = [...m.points, ...(m.holes ?? []).flat()];
-  if (!PATH_TYPES.has(m.type) && m.points.length >= 2) {
+  // A turned callout keeps its points (and is outlined) in the frame of its box: judged where it is seen.
+  const turned = m.type === 'callout' && !!m.rotation;
+  const seen = (p: Point): Point => (turned ? rotatePoint(p, rotationCentre(m), m.rotation!) : p);
+  const pts: Point[] = [...m.points.map(seen), ...(m.holes ?? []).flat()];
+  if (!turned && !PATH_TYPES.has(m.type) && m.points.length >= 2) {
     const b = boundsOf(m.points);
     pts.push([b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]);
   }
   let segs: number[] = [];
   try {
     segs = markupSegments(m);
+    for (let i = 0; turned && i + 1 < segs.length; i += 2) [segs[i], segs[i + 1]] = seen([segs[i]!, segs[i + 1]!]);
   } catch {
     // A shape that cannot be outlined is judged by its points.
   }

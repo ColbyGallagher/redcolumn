@@ -1,6 +1,7 @@
 import { msg } from '@nb/i18n';
 import { ColorMenu } from './ColorMenu';
 import { useCommitOnRequest } from './openEditors';
+import { editorBackground } from './editorBackground';
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTextStyle, contentBox, continueList, cssFont, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, shiftList, shiftSpans, styleRuns, textBlockShift, textLineHeight, textMeasurer, textPadding, textColor, toggleList, toggleSpanFlag, type ListKind, type Markup, type MarkupDocument, type Point, type SpanFlag, type StyledMeasure, type TextEdit, type TextSpan } from '@nb/markup';
 import { isMarkupClip } from '../markupClipboard';
@@ -74,21 +75,6 @@ const LIST_BUTTONS: { kind: ListKind; label: string; title: string }[] = [
   { kind: 'roman', get label() { return msg('i.'); }, get title() { return msg('Roman numeral list'); } },
   { kind: 'check', get label() { return msg('☐'); }, get title() { return msg('Checklist (Ctrl+Shift+9)'); } },
 ];
-
-/** Whether a #rrggbb color is light enough that it cannot be read on white. */
-function isLight(color: string): boolean {
-  const n = parseInt(color.replace('#', '').padEnd(6, '0').slice(0, 6), 16);
-  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6;
-}
-
-/**
- * The editor is white, unless the text is light (a flag label's white on its dark flag): then it sits
- * on the markup's own fill, so what is typed can be read.
- */
-function editorBackground(m: Markup): string | undefined {
-  if (!isLight(textColor(m.style))) return undefined;
-  return m.style.fill ?? m.style.stroke;
-}
 
 /** In-place editor positioned over a text box markup. Commits on blur, Esc or Ctrl+Enter. */
 export function TextEditor({ markup, store, viewer, onDone }: Props) {
@@ -444,7 +430,7 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
           padding: textPadding(style) * scale,
           ...(valigned ? { paddingTop: padTop, paddingBottom: 0 } : {}),
           color: textColor(style),
-          background: editorBackground({ ...markup, style }),
+          background: editorBackground(style, typed.spans),
         }}
         onBlur={() => {
           if (picking.current) return;

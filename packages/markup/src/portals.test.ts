@@ -518,3 +518,38 @@ test('store: rotating every linked page turns the outline with them', async () =
   assert.equal(store.all().length, 4);
   await store.destroy();
 });
+
+test('a callout mirrored onto a turned page turns once, and an edit there turns back (#873)', () => {
+  // Page 1's drawing is a quarter turn about (200, 200): (x, y) → (400 − y, x).
+  const portal: Portal = { ...PORTAL, pages: [0, 1], align: { '1': [0, 1, -1, 0, 400, 0] } };
+  const callout: Markup = { id: 'c', type: 'callout', pageIndex: 0, points: [[110, 150], [140, 150], [160, 140], [240, 160]], style: { ...DEFAULT_STYLES.callout }, status: 'none', author: '', createdAt: 1, modifiedAt: 1 };
+  const added = planPortalSync({ changes: [{ now: callout }], markups: [callout], portals: [portal], newId: ids });
+  const source = added.set.find((m) => m.pageIndex === 0)!;
+  const copy = added.set.find((m) => m.pageIndex === 1)!;
+  assert.equal(copy.rotation, 90);
+  // The 80 × 20 box about (200, 150) → (250, 200).
+  assert.deepEqual(copy.points.slice(2), [[210, 190], [290, 210]]);
+  // Text edited and box moved 10 right on the turned page: that is 10 up on the portal's page.
+  const moved: Markup = { ...copy, points: copy.points.map(([x, y]) => [x + 10, y] as Point) };
+  const edit = planPortalSync({ changes: [{ was: copy, now: moved }], markups: [source, moved], portals: [portal], newId: ids });
+  const followed = edit.set.find((m) => m.id === source.id)!;
+  assert.equal(followed.rotation, undefined);
+  assert.deepEqual(followed.points, callout.points.map(([x, y]) => [x, y - 10]));
+  // A duplicate of the turned copy is still inside the portal, so it is mirrored too.
+  const dup: Markup = { ...copy, id: 'dup' };
+  const again = planPortalSync({ changes: [{ now: dup }], markups: [source, copy, dup], portals: [portal], newId: ids });
+  assert.deepEqual(again.set.map((m) => m.pageIndex).sort(), [0, 1]);
+});
+
+test('a turned callout is inside the outline by where it is seen, not by its stored leader points (#873)', () => {
+  // A 30 × 20 box about (275, 200) with its tip at (110, 200), on a page turned (x, y) → (400 − y, x):
+  // seen there the tip is (200, 110), inside; stored in the box's frame it is (35, 275), left of the square.
+  const portal: Portal = { ...PORTAL, pages: [0, 1], align: { '1': [0, 1, -1, 0, 400, 0] } };
+  const callout: Markup = { id: 'c', type: 'callout', pageIndex: 0, points: [[110, 200], [200, 200], [260, 190], [290, 210]], style: { ...DEFAULT_STYLES.callout }, status: 'none', author: '', createdAt: 1, modifiedAt: 1 };
+  const added = planPortalSync({ changes: [{ now: callout }], markups: [callout], portals: [portal], newId: ids });
+  const copy = added.set.find((m) => m.pageIndex === 1)!;
+  assert.deepEqual(copy.points[0], [35, 275]);
+  const dup: Markup = { ...copy, id: 'dup' };
+  const again = planPortalSync({ changes: [{ now: dup }], markups: [copy, dup], portals: [portal], newId: ids });
+  assert.deepEqual(again.set.map((m) => m.pageIndex).sort(), [0, 1]);
+});

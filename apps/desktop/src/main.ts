@@ -1,4 +1,4 @@
-import { setStrings, t } from './i18n';
+import { loadStrings, saveStrings, setStrings, t } from './i18n';
 import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
@@ -12,6 +12,10 @@ import { askPage, cancelAssistantCalls, takeAssistantResult } from './assistant/
 import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { GraphBroker, type GraphRequest } from './graph';
+import { registerHostIpc } from './host/ipc';
+import { installerHooks, questionPending } from './host/lifecycle';
+import { hostLifecycle } from './host/lifecycleGlue';
+import { createLoginItem, HOSTING_ARG, startPlan } from './host/startup';
 import { FolderStore } from './folderDrive';
 import { checkCells, checkFill, checkLive, checkSheets, checkTable, EXCEL_NEEDS, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
@@ -129,13 +133,28 @@ interface WindowState {
   holdsOnlyCopy: boolean;
   /** The page dealt with its unsaved changes, so the next close goes ahead. */
   confirmed: boolean;
+  /** The page stopped answering, so it is not asked about anything. */
+  hung: boolean;
+  /** The last close of the window was part of a quit, which confirming it goes on with. */
+  closeQuits: boolean;
   launches: LaunchQueue;
 }
 const windows = new Map<Electron.WebContents, WindowState>();
 const anyUnsaved = () => [...windows.values()].some((w) => w.unsaved);
-/** A quit is under way, so confirming the close quits rather than only closing the window. */
+/** A quit is under way, so a window that closes now closes as part of it. */
 let quitting = false;
 let windowStateStore: WindowStateStore | null = null;
+/** Set where hosting is offered (host/lifecycleGlue.ts); everywhere else closing and quitting are untouched. */
+let lifecycle: ReturnType<typeof hostLifecycle> | null = null;
+/** The app was asked for again while it was still starting at sign-in, so it opens a window after all. */
+let askedForWindow = false;
+/** Made once the app is ready, unless policy turns updates off. */
+let updater: ReturnType<typeof createUpdater> | null = null;
+/** A start at sign-in came before hosting was made ready here. */
+let askedToHost = false;
+/** The app is ending: nothing opens a window any more. */
+let leaving = false;
+app.on('will-quit', () => (leaving = true));
 
 // Certificate pinning (pins.ts) depends on these two, so they stay, and they must come before the app
 // is ready. Over HTTP/2 Chromium reuses an open connection for another host name with the same address
@@ -158,13 +177,23 @@ if (!app.requestSingleInstanceLock()) {
   // The start command line's join link first: one a listener below brings is newer and replaces it.
   joinLinks.receive(process.argv);
   app.on('second-instance', (_event, argv) => {
+    // Held while hosting stops, the app opens and converts nothing more: what this launch named is
+    // kept (host/ipc.ts) for the start that follows.
+    if (leaving) return;
     joinLinks.receive(argv);
-    noteArgv(argv);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
+    // The start at sign-in, come to an app opened by hand just before it: hosting is started, as
+    // the person asked, and no window is raised. Where hosting is not offered it is any other start.
+    if (argv.includes(HOSTING_ARG) && !(appStarted && !lifecycle)) {
+      if (lifecycle) void lifecycle.startIfStopped();
+      else askedToHost = true;
+      return;
     }
+    // Hosting with no window: what was asked for gets one, made before the files named are noted.
+    const reopen = appStarted && !leaving && !windows.size && !!lifecycle?.background();
+    if (reopen) createWindow();
+    else if (!appStarted) askedForWindow = true;
+    noteArgv(argv);
+    if (!reopen) focusWindow();
   });
   // macOS hands a clicked comment link to the running app (or the starting one) as an event.
   app.on('open-url', (event, url) => {
@@ -176,6 +205,14 @@ if (!app.requestSingleInstanceLock()) {
   // The e2e suite adds a policy file of its own; a further file can only restrict more.
   const policyLoad = loadPolicy({ extraFile: process.env.RECOLUMN_E2E === '1' ? process.env.RECOLUMN_POLICY_FILE : undefined }).catch(failedPolicy);
   void app.whenReady().then(() => start(policyLoad));
+}
+
+/** The window last in front, brought up. */
+function focusWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
 }
 
 async function start(policyLoad: Promise<ManagedPolicy>) {
@@ -225,8 +262,45 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   };
   const auth = new DesktopAuth(app.getPath('userData'));
 
+  // Hosting a server on this computer (host/ipc.ts). Off in released builds.
+  const hosting = registerHostIpc({
+    smoke,
+    servers,
+    windows: () => windows.keys(),
+    updates: installerHooks(() => updater),
+  });
+  // Started by the login item (host/startup.ts). Where hosting is no longer offered, nothing stays behind.
+  const plan = startPlan(process.argv, !!hosting);
+  const loginItem = createLoginItem(app, app.isPackaged && !smoke);
+  const forgetLoginItem = () => {
+    if (process.platform === 'win32') loginItem.write(false);
+  };
+  if (plan === 'nothing') {
+    forgetLoginItem();
+    app.quit();
+    return;
+  }
+  // For text shown with no window yet, the language of the last one.
+  const stringsFile = path.join(app.getPath('userData'), 'ui-strings.json');
+  if (hosting) {
+    await loadStrings(stringsFile);
+    lifecycle = hostLifecycle(hosting, {
+      pending: () => questionPending(windows.values()),
+      windows: () => windows.size,
+      front: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+      open: () => (windows.size ? focusWindow() : void createWindow()),
+      cancelled: () => {
+        quitting = false;
+        // The next close asks about unsaved changes again.
+        for (const state of windows.values()) state.confirmed = false;
+      },
+      ending: () => updater?.holdInstallOnQuit(),
+    });
+    if (askedToHost) void lifecycle.startIfStopped();
+    void lifecycle.resumeAfterUpdate().catch(() => undefined);
+  }
   ipcMain.on('desktop:info', (event) => {
-    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale() };
+    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });
   await restoreLastDir(path.join(app.getPath('userData'), 'last-dir.json'));
   windowStateStore = new WindowStateStore(path.join(app.getPath('userData'), 'window-state.json'));
@@ -274,7 +348,9 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   });
   // Updates: checked at every launch, and the page shows the state in its header bar. Under a
   // policy that turns them off nothing is checked or downloaded: the updater is never made.
-  const updater = policy.disableAutoUpdate ? null : createUpdater(anyUnsaved);
+  // While hosting, an update starts its installer only after the server has stopped. It installs at a
+  // quit, which asks first, or when the person chooses to restart: never by itself.
+  updater = policy.disableAutoUpdate ? null : createUpdater(anyUnsaved, lifecycle?.beforeInstall);
   if (updater)
     updater.onChange = (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:state', state);
@@ -637,6 +713,11 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   });
   app.on('before-quit', () => {
     quitting = true;
+    // The windows are asked to close before this runs. A quit one of them held off is over, and must
+    // not turn a later close into a quit. (A window remembers in closeQuits that it was part of one.)
+    setImmediate(() => {
+      if (!leaving) quitting = false;
+    });
   });
 
   // Print to redcolumn (the print dialog's PDF menu), for the installed Mac app only.
@@ -684,6 +765,11 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   ipcMain.on('ui:strings', (event, strings) => {
     if (!windows.get(event.sender) || !fromApp(event)) return;
     if (!setStrings(strings)) return;
+    if (lifecycle) {
+      // The words are taken at once, before the file is written.
+      void saveStrings(stringsFile, strings).catch(() => undefined);
+      lifecycle.redraw();
+    }
     writePdfService();
     if (finderApp) void refreshQuickActions(app.getPath('home'), finderApp, t).catch((err) => console.warn('Finder Quick Actions:', err));
   });
@@ -709,7 +795,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     const state = windows.get(event.sender);
     if (!state || !fromApp(event)) return;
     state.confirmed = true;
-    if (quitting) app.quit();
+    if (state.closeQuits) app.quit();
     else state.win.close();
   });
   // A tab dragged out of a window (or "Move to New Window"): the document opens in a window of its own,
@@ -739,7 +825,8 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   });
 
   app.on('web-contents-created', (_event, contents) => harden(contents));
-  createWindow();
+  if (plan === 'background') void lifecycle!.startAtSignIn(forgetLoginItem);
+  if (plan !== 'background' || askedForWindow) createWindow();
   appStarted = true;
   // Invite links, the one the app was started with included. The window asks what to show as it loads.
   joinLinks.listen((result) => {
@@ -759,7 +846,7 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   noteArgv(process.argv);
   for (const argv of waitingArgv.splice(0)) focusedLaunches()?.noteArgv(argv);
   // A moment after launch, so the check never competes with the page loading.
-  if (updater && app.isPackaged && !smoke) setTimeout(() => void updater.check(), 5000);
+  if (updater && app.isPackaged && !smoke) setTimeout(() => void updater?.check(), 5000);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -810,9 +897,10 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
     },
   });
   mainWindow = win;
+  lifecycle?.watch(win);
   // Each window has its own queue; files opened from outside go to the one in front.
   const queue = new LaunchQueue(allowlist);
-  const state: WindowState = { win, unsaved: false, holdsOnlyCopy: false, confirmed: false, launches: queue };
+  const state: WindowState = { win, unsaved: false, holdsOnlyCopy: false, confirmed: false, hung: false, closeQuits: false, launches: queue };
   const contents = win.webContents;
   windows.set(contents, state);
   queue.attach(win);
@@ -860,16 +948,16 @@ function createWindow(child?: { x: number; y: number; open: LaunchItem }) {
   });
   // With unsaved changes the page asks Save, Don't Save or Cancel for each document, and closes the
   // window itself when done. A page that crashed or hung cannot answer, so it does not hold the window open.
-  let hung = false;
-  win.on('unresponsive', () => (hung = true));
-  win.on('responsive', () => (hung = false));
+  win.on('unresponsive', () => (state.hung = true));
+  win.on('responsive', () => (state.hung = false));
   win.webContents.on('render-process-gone', () => (state.unsaved = state.holdsOnlyCopy = false));
   win.on('close', (event) => {
+    state.closeQuits = quitting;
     if (!background && shown && windowStateStore) {
       const next = win.isMinimized() ? undefined : captureBounds() ?? undefined;
       windowStateStore.flushSync(next);
     }
-    if (state.confirmed || !state.unsaved || hung || win.webContents.isCrashed()) return;
+    if (state.confirmed || !state.unsaved || state.hung || win.webContents.isCrashed()) return;
     event.preventDefault();
     win.webContents.send('window:close-request');
   });
@@ -915,5 +1003,6 @@ function smokeTest(win: BrowserWindow) {
 }
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // While hosting, the app stays on in the notification area (host/residency.ts).
+  if (process.platform !== 'darwin' && !lifecycle?.lastWindowClosed()) app.quit();
 });

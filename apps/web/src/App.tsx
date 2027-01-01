@@ -8,7 +8,7 @@ import { serverAddress } from './connect/serverAddress';
 import { useMemo, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { NEEDS_PASSWORD, PdfEngine, type OutlineItem, type PageOp, type PageRegion, type PdfDocument } from '@nb/pdf-core';
-import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
+import { IMPORT_VERSION, arrangeUnits, existingMarkupFor, bytesToBase64, markupBounds, type VectorPicture, autoSizedPoints, pointInPolygon, canBeCountSymbol, canConnect, canOffset, bluebeamColumnId, markupDigest, canAutoSize, canResizeAngle, canResizeLength, cropOf, canRoundCorners, MAX_PHOTOS, photoName, withoutPhoto, withPhotoMarks, type MarkupPhoto, defaultCornerRadius, markupColours, recolouredStyle, shapeBounds, symbolFromMarkups, textMeasurer } from '@nb/markup';
 import { deleteTableColumn, deleteTableRow, insertTableColumn, insertTableRow, MAX_TABLE_LINES, tableCellAt, tableOf, type PageClip, type Point, type TableEdit, viewportRectFromCorners } from '@nb/markup';
 import { actionTarget, turnedTo, boundsOf, isAiDraft, measureKindOf, cloudRadius, DEFAULT_STATUSES, DEFAULT_STYLES, drawMarkup, ROTATABLE, canCloud, canExplode, canJoin, canReverse, flattenBookmarks, insertBookmark, nameBookmarksByPage, formStamp, refillStamp, resolveStamp, stampAspect, stampColor, withFieldValues, type Bookmark, type LinkAction, type PagePlan, type StampDef, isImageType, isMeasureKind, isTextType, MARKUP_LABELS, MarkupStore, measureProps, moved, pageAfter, planPageOps, scaleOfMarkup, translated, viewportAt, type ColumnSet, type Markup, type StoredLink, type StoredMatchLine, type StoredStitchGroup } from '@nb/markup';
 import { DEFAULT_SCALE, formatLatLon, formatMeasure, geoAt, measureValue, METERS_PER_UNIT, parseScaleText, quantityOf, regionCrs, SnapIndex, type LengthUnit, type MeasureKind, type Scale } from '@nb/measure';
@@ -108,6 +108,7 @@ import { belowStack, dockAllOn, findPanel, movePanel, resetDock, resetOrder, res
 import { quickLayout, quickPlace } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
+import { MeasureLengthEditor } from './components/MeasureLengthEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
 import { recentFiles } from './storage/recents';
 import { attachmentBlob, fileToAttachment, imageToDataUrl, pickAttachment, pickImage } from './markup/pickImage';
@@ -275,6 +276,7 @@ import { QuickAccessBar } from './components/QuickAccessBar';
 import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
+import { hostBridge, OPEN_HOSTING_EVENT, openHosting } from './hosting/bridge';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { ServerViewArea } from './review/ServerViewArea';
@@ -314,6 +316,8 @@ import { copyFileLocation, droppedPdfs, forgetHandle, handleOf, hasFileLocation,
 import { nameApartFrom } from './storage/exportName';
 import { desktop, type DesktopJoinView, type UpdateState } from './desktop/host';
 import { joinChanged, onJoinRequested } from './connect/joinRequest';
+import { answerTrayInvite, openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type HostNext } from './hosting/ownServer';
+import { requestNewProject } from './review/newProjectRequest';
 import { watchOnlyCopy } from './review/onlyCopy';
 import { managedPolicy } from './desktop/policy';
 import { hostDocumentId } from './desktop/embedHost';
@@ -332,6 +336,7 @@ import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelU
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
 import { SyncStatusBar } from './review/SyncStatusBar';
+import { useLiveCursors } from './review/cursorLayer';
 import { assistantCall, beginComparison, type AssistantDocument, type AssistantStitching } from './desktop/assistant';
 import type { AssistantStandards } from './desktop/assistantStandards';
 import { apply as applyAffine, compose as composeAffine, invert as invertStitch, scaleOf as affineScale, visiblePolygon, type Affine } from '@nb/stitch';
@@ -345,6 +350,7 @@ import { fontExport, markupsUseNamedFonts, missingFontsNotice, setFontNoticeSink
 
 /** Dialogs whose code loads the first time they open, keeping them out of the start-up bundle. */
 const CustomizeToolbarsDialog = lazyComponent(() => import('./components/CustomizeToolbarsDialog').then((m) => m.CustomizeToolbarsDialog));
+const HostDialog = lazyComponent(() => import('./hosting/HostDialog').then((m) => m.HostDialog));
 const PreferencesDialog = lazyComponent(() => import('./components/PreferencesDialog').then((m) => m.PreferencesDialog));
 const JoinDialog = lazyComponent(() => import('./connect/JoinDialog').then((m) => m.JoinDialog));
 const ApplyStitchingDialog = lazyComponent(() => import('./components/ApplyStitchingDialog').then((m) => m.ApplyStitchingDialog));
@@ -1743,6 +1749,47 @@ export function App() {
     window.addEventListener('nb-assistant-open', open);
     return () => window.removeEventListener('nb-assistant-open', open);
   }, []);
+  const [hostOpen, setHostOpen] = useState(false);
+  const hosting = hostBridge();
+  useEffect(() => {
+    const open = () => setHostOpen(true);
+    window.addEventListener(OPEN_HOSTING_EVENT, open);
+    return () => window.removeEventListener(OPEN_HOSTING_EVENT, open);
+  }, []);
+  /** Once signed in to this computer's own server, what was asked for in the hosting window. */
+  const showHostNext = useRef<(server: string, next: HostNext) => void>(() => {});
+  /** Gives up waiting for that sign-in. */
+  const stopHostNext = useRef<() => void>(() => {});
+  useEffect(() => {
+    const kept = takeHostNext(window.sessionStorage);
+    if (kept) showHostNext.current(kept.server, kept.next);
+    return () => stopHostNext.current();
+  }, []);
+  // Asked for from the notification area, also before this page was there.
+  useEffect(() => {
+    const bridge = hostBridge();
+    if (!bridge?.onRequest) return;
+    const answer = () => {
+      const app = desktop();
+      void answerTrayInvite({
+        bridge,
+        app: app?.servers ? { servers: app.servers, join: app.join } : null,
+        storage: window.sessionStorage,
+        show: (server) => showHostNext.current(server, 'invite'),
+        explain: () => setHostOpen(true),
+      }).catch(() => setHostOpen(true));
+    };
+    answer();
+    return bridge.onRequest(answer);
+  }, []);
+  // Started hosting again: a page on this computer's own server need not wait to find it.
+  useEffect(() => {
+    const bridge = hostBridge();
+    if (!bridge) return;
+    const look = reconnectWhenOwnServerIsBack(serverWorkspace);
+    void bridge.state().then(look, () => {});
+    return bridge.onChange(look);
+  }, []);
   /** A library file or a tab waiting for the right pane to exist (Open in Split View, Move to Right Pane). */
   const pendingSplitStored = useRef<{ file: StoredFile; bytes: ArrayBuffer } | null>(null);
   const pendingMove = useRef<OpenTab | null>(null);
@@ -1778,6 +1825,7 @@ export function App() {
   // A table just drawn, waiting for its rows and columns; and the table cell being typed in.
   const [tableDraft, setTableDraft] = useState<{ pane: Pane; draft: TableDraft } | null>(null);
   const [editingCell, setEditingCell] = useState<{ id: string; row: number; col: number; text?: string } | null>(null);
+  const [editingMeasure, setEditingMeasure] = useState<{ pane: Pane; id: string; segment?: number } | null>(null);
   /** Symbol Search: the symbol box the user drew, and in which pane. */
   const [visualSearchBox, setVisualSearchBox] = useState<{ pane: Pane; pageIndex: number; rect: { x: number; y: number; w: number; h: number } } | null>(null);
   const followHyperlinkRef = useRef<(m: Markup) => void>(() => {});
@@ -1785,6 +1833,7 @@ export function App() {
   const editTextRef = useRef<(pageIndex: number, at: [number, number]) => void>(() => {});
   const formFieldRef = useRef<(pane: Pane, w: FormWidgetHit) => void>(() => {});
   const editLabelRef = useRef<(pane: Pane, id: string) => void>(() => {});
+  const editMeasureRef = useRef<(pane: Pane, id: string, segment?: number) => void>(() => {});
   /** The last Snapshot taken: its picture's pixel size and the image markup it pastes as. */
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
   const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
@@ -1863,6 +1912,24 @@ export function App() {
   /** Move Sheet slides a sheet only along its match line. */
   const [stitchLockAlong, setStitchLockAlong] = useState(true);
   const [searchFocus, setSearchFocus] = useState(0);
+  showHostNext.current = (server, next) => {
+    stopHostNext.current();
+    updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+    showPanel('projects');
+    // To sign in, the panel is where to be. A project needs someone signed in there first.
+    if (next === 'sign-in') return;
+    let off = () => {};
+    const look = () => {
+      if (serverWorkspace.storageKey !== server || !serverWorkspace.userId) return;
+      off();
+      requestNewProject(next === 'invite');
+      serverWorkspace.showView(OVERVIEW);
+    };
+    off = serverWorkspace.subscribe(look);
+    stopHostNext.current = () => off();
+    look();
+  };
+
   /** Opens a side panel on whichever side of the window it is docked. */
   const showPanel = (tab: LeftTab) => {
     if (panelZone(tab) === 'bottom') showBottomPanel(tab);
@@ -2060,6 +2127,7 @@ export function App() {
       requestAttachment: pickAttachment,
       onOpenAttachment: openAttachment,
       onEditLabel: (id) => editLabelRef.current(pane, id),
+      onEditMeasure: (id, segment) => editMeasureRef.current(pane, id, segment),
       onSnapshot: (pageIndex, rect) => snapshotRef.current(pane, pageIndex, rect),
       onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
@@ -2224,6 +2292,7 @@ export function App() {
         // Per-document state of the front document.
         indexAbort.current?.abort();
         setEditingText(null);
+        setEditingMeasure(null);
         setCalibration(null);
         history.current = [];
         setCanGoBack(false);
@@ -2403,7 +2472,9 @@ export function App() {
         focusTarget();
       } catch (err) {
         // How another person's request failed is not for whoever is signed in now.
-        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err));
+        const { unreachableNow } = await import('./review/useUnreachableText');
+        const unreachable = await unreachableNow(serverWorkspace, target.projectId);
+        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err, unreachable));
       }
     },
     [openStored, ctl, ctlB],
@@ -6895,6 +6966,13 @@ export function App() {
       }
     });
   };
+  // Double-clicking a length or angle measurement (or a polylength/perimeter segment label) edits it inline over the drawing.
+  editMeasureRef.current = (pane, id, segment) => {
+    const store = paneParts(pane).o?.store;
+    const m = store?.get(id);
+    if (!store || !m || !isMeasureKind(m.type) || !(canResizeLength(m) || canResizeAngle(m))) return;
+    setEditingMeasure({ pane, id, ...(segment !== undefined ? { segment } : {}) });
+  };
   /**
    * Part of a page as a picture, with its markups unless `withMarkups` is false. `pixels(w, h)`
    * gives the scale (pixels per point) for the area's size. Null when the area is off the page.
@@ -7231,6 +7309,9 @@ export function App() {
   const v = paneB && ctlB ? ctlB.viewer : ctl?.viewer;
   // A model in front of the right pane makes it active too: PDF commands then have no document, rather than acting on the left pane's.
   const activeOpen = paneB && (openB || modelB) ? openB : open;
+  // Other people's pointers on a server document, in whichever pane shows one.
+  useLiveCursors(ctl?.viewer, !modelA && open && isReviewDocument(open.store) ? open.store : undefined);
+  useLiveCursors(ctlB?.viewer, !modelB && openB && isReviewDocument(openB.store) ? openB.store : undefined);
   /** The drawing the active PDF was converted from in this visit, if any. */
   const activeCad = useCadConversion(activeOpen?.file.id);
   // Review Sheet Scales rows: worked out only while the panel is open, and only when pages, sheets or scales change.
@@ -10375,6 +10456,7 @@ export function App() {
       setCombineForQueue(false);
       setCombineOpen(true);
     },
+    hostThisComputer: openHosting,
     stapler: () => {
       setCombineOpen(false);
       setStaplerOpen(true);
@@ -11284,6 +11366,7 @@ export function App() {
     settings: prefs,
     openTabCount: tabPaneOf(pane) === 'b' ? tabsB.length : serverViews.tabs.length + tabsA.length,
     hasClosedTabs: closedTabs.length > 0,
+    hosting: !!hosting,
     leftTab: mainLeft,
     rightTab: mainRight,
     bottomTab: dockTab,
@@ -12480,6 +12563,26 @@ export function App() {
     </>
   );
 
+  /** The measurement length being edited in place, over its pane's page. */
+  const measureEditor = () =>
+    editingMeasure &&
+    (() => {
+      const o = editingMeasure.pane === 'b' ? openB : open;
+      const c = editingMeasure.pane === 'b' ? ctlB : ctl;
+      const m = o?.store.get(editingMeasure.id);
+      if (!o || !c || !m || !isMeasureKind(m.type) || !(canResizeLength(m) || canResizeAngle(m))) return null;
+      return (
+        <MeasureLengthEditor
+          key={`${o.file.id}:${m.id}:${editingMeasure.segment ?? 'total'}`}
+          markup={m}
+          segment={editingMeasure.segment}
+          store={o.store}
+          viewer={c.viewer}
+          onDone={() => setEditingMeasure(null)}
+        />
+      );
+    })();
+
   /** The form field being filled in, over its pane's page. */
   const fieldEditor = () =>
     formFieldEdit &&
@@ -12521,6 +12624,7 @@ export function App() {
         {ctxMenu?.host === 'document' && <ContextMenu menu={ctxMenu} onClose={closeCtxMenu} />}
         {paneB && inlineEditors()}
         {formFieldEdit?.pane === 'b' && fieldEditor()}
+        {editingMeasure?.pane === 'b' && measureEditor()}
       </div>
     </PopOutWindow>
   );
@@ -13896,6 +14000,7 @@ export function App() {
           );
         })()}
       {!(formFieldEdit?.pane === 'b' && splitWindow) && fieldEditor()}
+      {!(editingMeasure?.pane === 'b' && splitWindow) && measureEditor()}
       {compareResults && (
         <CompareResultsPanel
           results={compareResults}
@@ -14785,6 +14890,23 @@ export function App() {
       {/* Without the ribbon on screen there is nothing else to draw the dialog. */}
       {customize && !(activeTools && showTools && ws.toolbarStyle === 'ribbon') && customizeToolbars(null)}
       {prefsOpen && <PreferencesDialog author={author} onAuthor={persistAuthor} onRestart={restartApp} initialCategory={prefsCategory?.category} initialTab={prefsCategory?.tab} initialQuery={prefsCategory?.query} onClose={() => setPrefsOpen(false)} />}
+      {/* After Preferences, so that it opens above it: closing Preferences would drop unsaved changes. */}
+      {hostOpen && hosting && (
+        <HostDialog
+          bridge={hosting}
+          onClose={() => setHostOpen(false)}
+          onGo={
+            desktop()?.servers &&
+            (async (server, next) => {
+              const app = desktop()!;
+              const outcome = await openOwnServer({ servers: app.servers!, join: app.join }, server, next, window.sessionStorage);
+              if (outcome === 'ready') showHostNext.current(server, next);
+              if (outcome === 'ready' || outcome === 'reloading') setHostOpen(false);
+              return outcome;
+            })
+          }
+        />
+      )}
       {joinView && desktop()?.join && (
         <JoinDialog
           bridge={desktop()!.join!}
