@@ -72,7 +72,7 @@ export function Intro({ check, agreed, onAgree, onContinue, onClose }: { check: 
   );
 }
 
-function errorText(error: DetailError): string {
+export function errorText(error: DetailError): string {
   switch (error) {
     case 'missing':
       return msg('Fill this in.');

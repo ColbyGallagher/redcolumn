@@ -1554,7 +1554,7 @@ msgstr ""
 msgid "Parent"
 msgstr "Principal"
 
-#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/hosting/SetupScreens.tsx
+#: apps/web/src/App.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Password"
 msgstr "Palavra-passe"
 
@@ -2571,7 +2571,7 @@ msgstr "Os seus documentos ficam {value}; não existe servidor nem conta redcolu
 msgid "Your markups are signed with this name. You can change it later in Preferences."
 msgstr "As suas marcações são assinadas com este nome. Pode alterá-lo mais tarde nas Preferências."
 
-#: apps/web/src/App.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/hosting/SetupScreens.tsx
+#: apps/web/src/App.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Your name"
 msgstr "O seu nome"
 
@@ -7057,7 +7057,7 @@ msgstr "Alinhar"
 msgid "Lines that moved less than this are not a change"
 msgstr "As linhas que se moveram menos do que isto não são uma alteração"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "A carregar…"
 
@@ -7853,7 +7853,7 @@ msgstr "Aspeto"
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Perguntar à autoridade de certificação se este certificado foi revogado (OCSP, ou então a respetiva lista de revogação)"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Back"
 msgstr "Voltar"
 
@@ -15104,7 +15104,7 @@ msgstr "Não encriptado: os PDF também abrem no próprio OneDrive"
 msgid "Not encrypted: the PDFs also open in other apps"
 msgstr "Não encriptado: os PDF também abrem noutras aplicações"
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/hosting/AccountScreens.tsx
 msgid "Not now"
 msgstr "Agora não"
 
@@ -23266,7 +23266,7 @@ msgstr ""
 msgid "Confirm and turn on"
 msgstr ""
 
-#: apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx
+#: apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Continue"
 msgstr ""
 
@@ -23506,7 +23506,7 @@ msgstr "Sessão iniciada como {name} ({email})"
 msgid "Signed in as {name} ({email})."
 msgstr "Sessão iniciada como {name} ({email})."
 
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/SignInForm.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/hosting/AccountScreens.tsx
 msgid "Two-factor authentication is on for this account."
 msgstr ""
 
@@ -25167,6 +25167,182 @@ msgstr "Escreva um ângulo e clique no ponto base."
 msgid "Window the edge to move, then pick a base point and a target."
 msgstr "Selecione a aresta a mover com uma janela, depois escolha um ponto base e um destino."
 
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Accounts on this server"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/review/ProjectMembersPanel.tsx
+msgid "Admin"
+msgstr "Administração"
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "At least 8 characters."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx
+msgid "At least 8 characters. You will use it to sign in."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Choose the account to reset"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Code from your authenticator app, or a recovery code"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Create a new account"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Create account"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Forgot your password?"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Hosting has to be running for this. Start it, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/review/releaseWorkflow.ts apps/web/src/review/serverText.ts
+msgid "Locked"
+msgstr "Bloqueado"
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "New password"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "New password again"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx
+msgid "One of your details was not accepted. Check them and try again."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Only the first {count} accounts are listed."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx
+msgid "Password again"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Reset password"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Reset password for {email}"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Reset password…"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Reset the password for {email}"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
+msgid "Sign this app in"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Signing in did not work. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Signs in through another provider"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "That account is no longer there."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "That address already has an account. Sign in with it, or reset its password."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "That code was not accepted."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/SetupScreens.tsx
+msgid "That could not be done. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "That email and password were not accepted."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "The new account is an admin of this server. It does not become a member of existing projects by itself."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "The password for {email} was changed."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "This account has been turned off, so it cannot be used to sign in. Use another account, or create a new one."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "This account has been turned off, so its password was not changed."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "This account is locked after too many wrong passwords. Wait a while, or reset its password."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "This account signs in through another provider and has no password here. Use another account, or create a new one."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "This account signs in through another provider, so it has no password to reset."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "This signs that account out on every computer."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Too many tries. Wait a few minutes, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Turned off"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Two-factor authentication stays on, so its code is still asked for."
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Two-factor code"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Two-factor on"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx
+msgid "Your account on this computer"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx
+msgid "Your email"
+msgstr ""
+
+#: apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/backupText.ts apps/web/src/hosting/networkText.ts
+msgid "redcolumn is still busy with the last request. Wait a moment, then try again."
+msgstr ""
+
 #: apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "A workspace with no name"
 msgstr ""
@@ -25603,10 +25779,6 @@ msgstr ""
 msgid "Stop letting others connect"
 msgstr ""
 
-#: apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/SetupScreens.tsx
-msgid "That could not be done. Try again."
-msgstr ""
-
 #: apps/web/src/hosting/NetworkPanel.tsx
 msgid "They can keep working on documents they have opened. Their changes are kept on their computers and sync when you let them connect again."
 msgstr ""
@@ -25775,10 +25947,6 @@ msgstr ""
 msgid "{name}, {date}, {size}"
 msgstr ""
 
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "At least 8 characters. You will use it to sign in."
-msgstr ""
-
 #: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/hosting/backupText.ts
 msgid "Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too."
 msgstr ""
@@ -25852,15 +26020,7 @@ msgid "Name of this computer"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "One of your details was not accepted. Check them and try again."
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
 msgid "Others see this name when you invite them."
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "Password again"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -25873,10 +26033,6 @@ msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "Set up the database"
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
-msgid "Sign this app in"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -25943,16 +26099,8 @@ msgstr ""
 msgid "You can close this message, but keep redcolumn open. Setup carries on while it is."
 msgstr ""
 
-#: apps/web/src/hosting/SetupScreens.tsx
-msgid "Your email"
-msgstr ""
-
 #: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/backupText.ts
 msgid "redcolumn could not check the folder for hosted data. Close this window and open it again. If it happens again, ask for help."
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/backupText.ts apps/web/src/hosting/networkText.ts
-msgid "redcolumn is still busy with the last request. Wait a moment, then try again."
 msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
@@ -29954,10 +30102,6 @@ msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses
 msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Admin"
-msgstr "Administração"
-
-#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Cannot demote or remove the last active project admin."
 msgstr "Não é possível despromover nem remover o último administrador ativo do projeto."
 
@@ -31404,10 +31548,6 @@ msgstr ""
 #: apps/web/src/review/releaseWorkflow.ts
 msgid "Item changed since preview; refresh and try again"
 msgstr ""
-
-#: apps/web/src/review/releaseWorkflow.ts apps/web/src/review/serverText.ts
-msgid "Locked"
-msgstr "Bloqueado"
 
 #: apps/web/src/review/releaseWorkflow.ts
 msgid "Not found or not visible"
