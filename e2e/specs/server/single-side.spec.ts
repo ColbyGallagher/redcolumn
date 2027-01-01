@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { PDFDocument } from 'pdf-lib';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -130,5 +131,72 @@ test('a project that already has two sides shows them, offers no more, and keeps
     return settings.lanes.map((l) => l.name);
   }, id);
   expect(lanes).toEqual(['Client', 'Firm']);
+  await page.context().close();
+});
+
+test('a checker on the only side edits and deletes without a word of release', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(150_000);
+  const name = `Checked Team ${randomUUID().slice(0, 6)}`;
+  const { page, id } = await newProject(browser, name);
+  // Checking is shown once a project is no longer "Everyone sees everything".
+  await saveProcess(page, id, { defaultDraftVisibility: 'private' });
+  await page.reload();
+  const view = await open(page, name);
+
+  const pdf = await PDFDocument.create();
+  pdf.addPage([842, 595]);
+  await page.getByTestId('add-pdf-input').setInputFiles({ name: 'S-7 slab.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+  await view.getByRole('button', { name: 'Open', exact: true }).click({ timeout: 30_000 });
+  const synced = page.locator('.sync-status[data-sync-state="synced"]');
+  await expect(synced).toBeVisible({ timeout: 30_000 });
+  await page.waitForFunction(() => !!window.__nb.tools.store);
+  // Two comments: one to reword and one to delete.
+  for (const at of [0.25, 0.5]) {
+    await page.evaluate(() => window.__nb.tools.setTool('rect'));
+    const box = (await page.locator('.pane canvas').first().boundingBox())!;
+    await page.mouse.move(box.x + box.width * at, box.y + box.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * (at + 0.1), box.y + box.height * 0.45, { steps: 5 });
+    await page.mouse.up();
+  }
+  await expect.poll(() => page.evaluate(() => window.__nb.tools.store.all().length)).toBe(2);
+  await page.evaluate(() => {
+    window.__nb.tools.store.all().forEach((m, i) => window.__nb.tools.store.update(m.id, { comment: `Lap ${i + 1}` }));
+    window.__nb.tools.setTool('select');
+  });
+  await expect(synced).toBeVisible();
+
+  await open(page, name);
+  await view.getByRole('tab', { name: 'Register' }).click();
+  const rows = view.locator('tbody tr', { hasText: /Lap \d/ });
+  await expect(rows).toHaveCount(2, { timeout: 30_000 });
+  const bar = view.getByRole('region', { name: 'Checking actions' });
+  for (const row of await rows.all()) await row.getByRole('checkbox').first().check();
+  // One side shares everything as it is made: a returned item is what a checker may still change.
+  await bar.getByRole('button', { name: 'Return to author' }).click();
+  await view.getByRole('button', { name: 'Confirm return' }).click();
+
+  const RELEASE = /releas/i;
+  await rows.filter({ hasText: 'Lap 1' }).locator('.checker-row-actions').getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit as checker' });
+  await expect(edit).not.toContainText(RELEASE);
+  await edit.getByRole('textbox').first().fill('Lap 900');
+  await edit.getByRole('button', { name: 'Save change' }).click();
+  await expect(view.locator('.release-workflow-notice')).toHaveText('Wording changed. Its author can still see the original.');
+
+  await view.locator('tbody tr', { hasText: 'Lap 900' }).getByRole('button', { name: 'View changes' }).click();
+  const changes = page.getByRole('dialog', { name: 'Changes by checkers' });
+  await expect(changes).toContainText('Reworded by Admin as checker');
+  await expect(changes).not.toContainText(RELEASE);
+  await changes.getByRole('button', { name: 'Close' }).last().click();
+
+  await view.locator('tbody tr', { hasText: 'Lap 2' }).locator('.checker-row-actions').getByRole('button', { name: 'Delete' }).click();
+  const remove = page.getByRole('dialog', { name: 'Delete as checker' });
+  await expect(remove).not.toContainText(RELEASE);
+  await remove.getByRole('button', { name: 'Delete as checker' }).click();
+  await expect(view.locator('.release-workflow-notice')).toHaveText('Item deleted. Its author can still see what happened.');
+  await expect(view.getByRole('region', { name: 'Removed by checkers' })).toContainText('Removed by Admin as checker');
+  await expect(view).not.toContainText(/before release/i);
   await page.context().close();
 });
