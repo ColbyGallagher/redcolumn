@@ -230,6 +230,14 @@
   margin: 0;
 }
 
+.projects-tab-none {
+  flex: none;
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .projects-tab-join {
   flex: none;
   padding: 8px;

@@ -1,5 +1,7 @@
 # Projects
 
+> **Note:** Where the desktop app offers hosting on this computer, this is the older way of sharing and will be removed. It is shown only if you already have a Project, and no new one can be started. See [Host on this computer](#hosting).
+
 A **Project** is a shared folder of PDFs in OneDrive. Everyone on the Project opens the files from redcolumn, checks them out to work on them, and checks them back in. Every check-in keeps a revision, and a **Project Record** logs who did what.
 
 > **Note:** Projects are **experimental**, and need a Microsoft account (personal, work or school) and a site set up for OneDrive.

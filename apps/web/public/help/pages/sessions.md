@@ -1,5 +1,7 @@
 # Live Sessions
 
+> **Note:** Where the desktop app offers hosting on this computer, this is the older way of sharing and will be removed. It is shown only if you already have a session, and no new one can be started. See [Host on this computer](#hosting).
+
 A **Live Session** lets several people mark up the same drawings at the same time, from anywhere. Everyone sees each other's markups appear as they are made, can chat, and can send markup alerts. Every action is kept in the session's **Record**.
 
 > **Note:** Live Sessions are **experimental** and may change.

@@ -276,6 +276,7 @@ import { QuickAccessBar } from './components/QuickAccessBar';
 import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
+import { olderSharingHere } from './studio/olderSharingHere';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
@@ -9576,7 +9577,7 @@ export function App() {
         onClick: () => void readFile(t.file.hash).then((bytes) => download(t.file.name, new Blob([bytes], { type: 'application/pdf' }))),
       },
       SEP,
-      sessionDoc
+      ...(olderSharingHere().sessions === 'hidden' ? [] : [sessionDoc
         ? { label: msg('Show in Session'), onClick: () => { showPanel('sessions'); setFocusedSession(sessionDoc.sessionId); } }
         : !desktop()
         ? { label: msg('Add to Session (desktop app only)'), disabled: true, onClick: () => {} }
@@ -9588,9 +9589,9 @@ export function App() {
                 onClick: () => void runStudio(() => addToStudio(s.id, [{ kind: 'file', fileId: t.file.id, name: t.file.name }])),
               })),
               ...(addable.length ? [SEP] : []),
-              { label: msg('Start New Session…'), onClick: () => { showPanel('sessions'); setStartSession({ token: Date.now(), fileIds: [t.file.id] }); } },
+              ...(olderSharingHere().sessions === 'older' ? [] : [{ label: msg('Start New Session…'), onClick: () => { showPanel('sessions'); setStartSession({ token: Date.now(), fileIds: [t.file.id] }); } }]),
             ],
-          },
+          }]),
       sessionDoc
         ? snap?.backend === 'folder'
           ? { label: msg('Show Session Folder'), onClick: () => void desktop()?.folder.show(sessionDoc.sessionId) }
@@ -9707,7 +9708,7 @@ export function App() {
   const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive))
     .sort((a, b) => dockOrder.indexOf(a.id) - dockOrder.indexOf(b.id))
     // A server's projects are not experimental, as Projects in shared folders still are.
-    .map((item) => (item.id === 'projects' && projectsTabSections({ serverMode: appConfig.mode === 'server', desktop: !!desktop() }).server ? { ...item, experimental: false } : item));
+    .map((item) => (item.id === 'projects' && (olderSharingHere().projects === 'hidden' || projectsTabSections({ serverMode: appConfig.mode === 'server', desktop: !!desktop() }).server) ? { ...item, experimental: false } : item));
 
   const visibleRail = orderedRail.filter(({ id }) => !ws.hiddenPanels.includes(id) && !panelUnavailable(id, activeOpen?.store));
   const leftRail = visibleRail.filter(({ id }) => onSide(id, 'left'));
@@ -10089,13 +10090,13 @@ export function App() {
           setSplit(true);
         } else await openStored(f, bytes, 'b');
       }) },
-    {
+    ...(olderSharingHere().sessions === 'hidden' ? [] : [{
       label: msg('Add to Session'),
       disabled: !desktop() || !sessions.some((s) => s.canAddDocuments),
       items: sessions
         .filter((s) => s.canAddDocuments)
         .map((s) => ({ label: s.meta.name, onClick: () => void runStudio(() => addToStudio(s.id, [{ kind: 'file', fileId: f.id, name: f.name }])) })),
-    },
+    }]),
     SEP,
     { label: msg('Save a Copy…'), onClick: () => void readFile(f.hash).then((bytes) => download(f.name, new Blob([bytes], { type: 'application/pdf' }))) },
     { label: msg('Use as Template'), checked: !!f.template, onClick: () => void setTemplate(f.id, !f.template).then(refreshLibrary) },
@@ -11418,7 +11419,7 @@ export function App() {
     cutoutHint: cutoutBlocker(selectedMarkups, mayEditMarkup) ?? undefined,
   });
   // Leaves out what the document in front cannot do (a server document has fewer facets).
-  const commands = applyFacetPolicy(everyCommand, activeOpen?.store);
+  const commands = applyFacetPolicy(everyCommand, activeOpen?.store).filter((c) => c.id !== 'window.sessions' || olderSharingHere().sessions !== 'hidden');
   const commandMap = new Map(commands.map((c) => [c.id, c]));
 
   /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
@@ -12001,8 +12002,9 @@ export function App() {
             config={appConfig}
             desktop={!!desktop()}
             unsentChanges={unsentServerChanges}
-            projects={
+            projects={olderSharingHere().projects === 'hidden' ? null :
               <ProjectsPanel
+                older={olderSharingHere().projects === 'older'}
                 me={author}
                 oneDriveAvailable={oneDriveSharingEnabled}
                 invite={projectInvite}
@@ -12047,6 +12049,7 @@ export function App() {
             onDismissInvite={() => setStudioInvite(null)}
             onStart={startStudio}
             startRequest={startSession}
+            older={olderSharingHere().sessions === 'older'}
             onJoin={(ref) => joinStudio(ref)}
             onLeave={leaveStudio}
             onAddCurrent={(id) => void addOpenToStudio(id)}
@@ -15022,7 +15025,7 @@ export function App() {
   );
 }
 
-const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimental?: boolean; scope?: 'pdf' | '3d' | 'shared' }[] => [
+const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimental?: boolean; scope?: 'pdf' | '3d' | 'shared' }[] => ([
   {
     id: 'model3d',
     title: msg('Model Tree'),
@@ -15293,5 +15296,5 @@ const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimenta
       </svg>
     ),
   },
-]);
+] satisfies { id: LeftTab; title: string; icon: ReactNode; experimental?: boolean; scope?: 'pdf' | '3d' | 'shared' }[]).filter((item) => item.id !== 'sessions' || olderSharingHere().sessions !== 'hidden'));
 
