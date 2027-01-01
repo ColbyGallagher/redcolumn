@@ -31394,6 +31394,14 @@ msgid "The issue was numbered {number}"
 msgstr ""
 
 #: apps/web/src/review/historyText.ts
+msgid "Was: “{before}”"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
+msgid "Was: “{before}” → “{after}”"
+msgstr ""
+
+#: apps/web/src/review/historyText.ts
 msgid "{name} added a markup"
 msgstr ""
 

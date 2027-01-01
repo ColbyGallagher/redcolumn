@@ -50,6 +50,7 @@ import {
   type NotificationDispatchDeps,
   type NotificationRecipient,
 } from './notificationStore.ts';
+import { sharedTicks } from './received.ts';
 import type { JobRunner } from './pdfJob.ts';
 import { approvedPlacementRev, PLACEMENT_APPROVAL_KEY, withoutPlacementApproval } from './placementApproval.ts';
 import { detectPreset, processConfigFor, projectConfigFor, type ProcessPresetId } from './processSettings.ts';
@@ -634,6 +635,7 @@ export async function buildPolicyStateForItems(
   // Load releases and draft access rows for all loaded items.
   const allIds = [...new Set([...loadedItems.values()].map((i) => i.id))];
   const releasesByKey = new Map<string, Record<string, ReleasedVersionRecord[]>>();
+  const ticks = await sharedTicks(db, Object.keys(issues));
   const draftAccessByKey = new Map<string, DraftAccessRef[]>();
 
   if (allIds.length > 0) {
@@ -722,6 +724,7 @@ export async function buildPolicyStateForItems(
       assignedCheckers,
       releasesByLane,
       latestRev: item.rev,
+      ...(ticks.has(item.id) ? { markedRevs: ticks.get(item.id)!.map((tick) => tick.rev) } : {}),
       history: [],
     };
     meta[key] = itemMeta;

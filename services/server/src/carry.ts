@@ -2,6 +2,7 @@ import type { Issue, MarkupGeometry, MarkupRecord, Placement, PlacementMethod, P
 import { sql, type Kysely } from 'kysely';
 import type { Database, ProjectRole } from './db.ts';
 import { loadProjectStatuses, policyConfig, resolveDocumentAccess } from './documentAccess.ts';
+import { findReceived, lastReleased } from './received.ts';
 import { readAsUser } from './syncFeed.ts';
 
 /*
@@ -283,17 +284,26 @@ export async function readCarryList(
         .where('placements.revision_id', '=', params.revisionId)
         .execute();
 
+      const received = await findReceived(trx, params.projectId, access.laneId, [params.documentId]);
       // Review content is read as the person asking, so walls and drafts hold.
       await readAsUser(trx, userId);
-      const markups = await trx
+      const currentMarkups = await trx
         .selectFrom('markups')
         .select(['id', 'origin_lane_id', 'record_json'])
         .where('stream_id', '=', params.documentId)
         .where('deleted', '=', false)
         .execute();
+      const markups = [
+        ...currentMarkups,
+        ...(await lastReleased(trx, 'markup', received.markup, currentMarkups)).map((r) => ({ id: r.id, origin_lane_id: r.originLaneId, record_json: r.record })),
+      ];
       const markupIds = markups.map((m) => m.id);
       const anyMarkup = sql<boolean>`markup_id = ANY(${markupIds}::text[])`;
-      const placements = await trx.selectFrom('placements').select('record_json').where(anyMarkup).where('deleted', '=', false).execute();
+      const currentPlacements = await trx.selectFrom('placements').select(['id', 'record_json']).where(anyMarkup).where('deleted', '=', false).execute();
+      const placements = [
+        ...currentPlacements,
+        ...(await lastReleased(trx, 'placement', received.placement, currentPlacements)).map((r) => ({ id: r.id, record_json: r.record })),
+      ];
       const links = await trx
         .selectFrom('issue_links')
         .select(['issue_id', 'markup_id'])
@@ -303,7 +313,9 @@ export async function readCarryList(
         .execute();
       const issueIds = [...new Set(links.map((l) => l.issue_id))];
       const anyIssue = sql<boolean>`id = ANY(${issueIds}::text[])`;
-      const issues = await trx.selectFrom('issues').select(['id', 'number', 'record_json']).where(anyIssue).where('deleted', '=', false).execute();
+      const currentIssues = await trx.selectFrom('issues').select(['id', 'number', 'record_json']).where(anyIssue).where('deleted', '=', false).execute();
+      const sentIssues = await lastReleased(trx, 'issue', received.issue.filter((ref) => issueIds.includes(ref.id)), currentIssues);
+      const issues = [...currentIssues, ...sentIssues.map((r) => ({ id: r.id, number: (r.record as Issue).number, record_json: r.record }))];
       const lanes = await trx
         .selectFrom('issue_lane_state')
         .select(['issue_id', 'status'])

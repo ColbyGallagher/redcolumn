@@ -40,12 +40,21 @@ export function historyLines(entries: readonly HistoryEntry[], statuses: readonl
       case 'markup.create':
         text = msg('{name} added a markup', { name });
         break;
-      case 'markup.patch':
+      case 'markup.patch': {
         text = msg('{name} changed a markup', { name });
+        const before = str(detail.before);
+        const after = str(detail.after);
+        if (before && after) quote = msg('Was: “{before}” → “{after}”', { before, after });
+        else if (before) quote = msg('Was: “{before}”', { before });
+        else if (after) quote = after;
         break;
-      case 'markup.delete':
+      }
+      case 'markup.delete': {
         text = msg('{name} deleted a markup', { name });
+        const before = str(detail.before);
+        if (before) quote = msg('Was: “{before}”', { before });
         break;
+      }
       case 'markup.restore':
         text = msg('{name} restored a markup', { name });
         break;

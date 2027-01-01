@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveProjectAccess } from './documentAccess.ts';
+import { findReceived, lastReleased } from './received.ts';
 import { readAsUser } from './syncFeed.ts';
 
 /** How many comments a document holds, as one person may see them. */
@@ -37,15 +38,39 @@ export async function readCommentCounts(
         .filter((s) => s.category === 'closed' || s.category === 'void')
         .map((s) => s.id);
 
+      const received = await findReceived(trx, projectId, access.laneId, documentIds);
       await readAsUser(trx, userId);
+      const current = await trx
+        .selectFrom('markups')
+        .select('id')
+        .where(sql<boolean>`stream_id = ANY(${[...documentIds]}::text[])`)
+        .execute();
+      // What has been released to this side and amended since counts as it did.
+      // Not what was sent as removed, which stays so here until a later release says otherwise.
+      const still = <T extends { record: unknown }>(sent: T[]) => sent.filter((item) => !(item.record as { deleted?: boolean }).deleted);
+      const sentMarkups = still(await lastReleased(trx, 'markup', received.markup, current));
+      const linked = [...received.markup.map((ref) => ref.id), ...current.map((row) => row.id)];
+      const currentIssues = await trx
+        .selectFrom('issues')
+        .select('issues.id')
+        .innerJoin('issue_links', 'issue_links.issue_id', 'issues.id')
+        .where(sql<boolean>`issue_links.markup_id = ANY(${linked}::text[])`)
+        .execute();
+      const sentIssues = still(await lastReleased(trx, 'issue', received.issue, currentIssues));
       // A markup linked to several issues goes by the first, as the register does.
       const { rows } = await sql<{ document_id: string; open: number; total: number }>`
         WITH shown AS (
           SELECT id, stream_id FROM markups WHERE stream_id = ANY(${documentIds}::text[]) AND NOT deleted
+          UNION ALL
+          SELECT * FROM unnest(${sentMarkups.map((m) => m.id)}::text[], ${sentMarkups.map((m) => m.streamId)}::text[]) AS sent(id, stream_id)
+        ), there AS (
+          SELECT id FROM issues WHERE NOT deleted
+          UNION
+          SELECT unnest(${sentIssues.map((i) => i.id)}::text[])
         ), raised AS (
           SELECT DISTINCT ON (l.markup_id) l.markup_id, i.id AS issue_id
           FROM issue_links l
-          JOIN issues i ON i.id = l.issue_id AND NOT i.deleted
+          JOIN there i ON i.id = l.issue_id
           WHERE l.markup_id IN (SELECT id FROM shown)
           ORDER BY l.markup_id, l.created_at, l.issue_id
         )
