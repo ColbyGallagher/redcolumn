@@ -157,8 +157,20 @@ export interface ReplyFacet {
   editReply(markupId: string, replyId: string, text: string): void;
   /** Deletes a reply. The replies under it stay, shown under the nearest reply still there. */
   deleteReply(markupId: string, replyId: string): void;
-  /** Whether this person may change or delete the reply. A hint for the interface. */
+  /** Whether this person may change the reply. A hint for the interface. */
   mayChangeReply(markupId: string, replyId: string): boolean;
+  /** Whether this person may delete the reply. */
+  mayDeleteReply(markupId: string, replyId: string): boolean;
+  /**
+   * For a markup or reply already released to another side: `edit` when it can be neither changed
+   * nor deleted, `delete` when only deleting is stopped, otherwise null.
+   */
+  releaseHold(id: string): 'edit' | 'delete' | null;
+  /**
+   * Whether the markup may be deleted from what is on screen. A position carried here can be, even
+   * where its comment can no longer be changed. A hint for the interface.
+   */
+  mayRemove(id: string): boolean;
 }
 
 /** Portals: regions of pages kept in step with each other. */

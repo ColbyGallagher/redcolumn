@@ -351,7 +351,11 @@ describe('carrying open comments to a new revision (Postgres 17)', { skip: !DATA
         markupId, revisionId, pageId: newPage, geometry: { points: [[34, 11], [104, 61]] }, method: 'aligned', confidence: 0.91, state: 'suggested', ...over,
       });
 
-    // Someone else's comment is not Ben's to place, and a viewer places nothing.
+    // Under the default open process, Ben (reviewer) CAN place Ada's comment; once locked down, Ben cannot.
+    assert.deepEqual((await carryList(ben)).items.map((i) => i.canPlace), open.map(() => true));
+    await dbHandle.db.updateTable('scopes').set({ reviewers_may_edit_any: false }).where('id', '=', fixture.scopeId).execute();
+
+    // Someone else's comment is not Ben's to place when locked down, and a viewer places nothing.
     assert.deepEqual((await carryList(ben)).items.map((i) => i.canPlace), open.map(() => false));
     assert.equal(await send(ben, carried(moves.markupId, {})), 403);
     assert.equal(await send(vic, carried(moves.markupId, {})), 403);

@@ -301,7 +301,21 @@ test('a one-team internal check: statuses, ticks, closing and numbers', async ({
   await tickBox(designer, c1).check();
   await expect(tickBox(manager, c1)).toBeChecked();
 
-  // 4. The designer may not close: no control offers it, and the server refuses it from any client.
+  // 4. By default everyone on an open project may close; once restricted to project admins only,
+  // the designer may not close: no control offers it, and the server refuses it from any client.
+  await expect(statusSelect(designer, c1).locator('option[value="closed"]')).toBeEnabled();
+  const asDesignerIds = await documentIds(designer, c1);
+  const procRes = await manager.request.get(`${SERVER}/api/projects/${asDesignerIds.projectStreamId}/process`);
+  expect(procRes.status()).toBe(200);
+  const proc = (await procRes.json()) as { version: string; settings: Record<string, unknown> };
+  const restrictRes = await manager.request.put(`${SERVER}/api/projects/${asDesignerIds.projectStreamId}/process`, {
+    headers: { Origin: SERVER! },
+    data: {
+      settings: { ...proc.settings, closing: { allowedClosers: [{ kind: 'role', role: 'project_admin' }] } },
+      baseVersion: proc.version,
+    },
+  });
+  expect(restrictRes.status()).toBe(200);
   await expect(statusSelect(designer, c1).locator('option[value="closed"]')).toBeDisabled();
   await expect(statusSelect(designer, c1).locator('option[value="actioned"]')).toBeEnabled();
   await rowMenu(designer, c1);

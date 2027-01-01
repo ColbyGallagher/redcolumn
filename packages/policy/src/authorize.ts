@@ -528,11 +528,13 @@ export function authorizeOp(op: AnyOperation, ctx: PolicyContext): PolicyDecisio
       }
 
       // Closing transitions are governed by the closer list (and optional `closerNotResponder`).
+      // A viewer (anyone without a status.change grant) may never close an issue, even if their
+      // side or user id appears in the closer list.
       if (targetStatus.category === 'closed') {
+        const hasStatusChangeGrant = grants.some((g) => g.action === 'status.change');
+        if (!hasStatusChangeGrant) return forbidden('status.change');
         const closeCheck = canMemberCloseIssue(member, lanes, ctx.project, ctx.process, issue.meta);
         if (!closeCheck.allowed) return forbidden('status.change', closeCheck.reason);
-        // Also require a status.change grant covering this transition if any status.change grants exist,
-        // or allow closers explicitly named in the closing list.
         return allow();
       }
 

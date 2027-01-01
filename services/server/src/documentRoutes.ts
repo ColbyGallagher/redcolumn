@@ -9,6 +9,7 @@ import {
 import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts';
 import type { BlobStore } from './blobStore.ts';
 import { readCarryList } from './carry.ts';
+import { readCommentCounts } from './commentCounts.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, resolveProjectAccess, statusRules } from './documentAccess.ts';
@@ -111,6 +112,7 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         join.onRef('source.id', '=', 'revisions.derived_from_revision_id').onRef('source.document_id', '=', 'documents.id'),
       )
       .leftJoin('users as issuer', 'issuer.id', 'revisions.issued_by')
+      .leftJoin('document_uploads as upload', 'upload.revision_id', 'revisions.id')
       .select([
         'documents.id as document_id',
         'documents.number as number',
@@ -127,6 +129,7 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         'source.label as source_label',
         'revisions.derived_summary as derived_summary',
         'issuer.name as issuer_name',
+        'upload.filename as file_name',
       ])
       .where('documents.project_id', '=', request.params.projectId)
       .orderBy('documents.number', 'asc')
@@ -144,6 +147,8 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         document.revisions.push({
           id: row.revision_id,
           label: row.label,
+          // Null for a revision that did not come in as an upload.
+          fileName: row.file_name ?? null,
           fileSize: Number(row.file_size),
           pageCount: row.page_count,
           processingStatus: row.processing_status,
@@ -158,7 +163,11 @@ export function registerDocumentRoutes(app: FastifyInstance, options: DocumentRo
         });
       }
     }
-    return reply.code(200).send({ role: membership.role, documents: [...documents.values()] });
+    const counts = await readCommentCounts(db, user.id, request.params.projectId, [...documents.keys()]);
+    return reply.code(200).send({
+      role: membership.role,
+      documents: [...documents.values()].map((d) => ({ ...d, comments: counts?.get(d.id) ?? null })),
+    });
   });
 
   // Live register across all documents of the project, filtered by row-level security and

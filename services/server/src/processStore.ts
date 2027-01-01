@@ -100,6 +100,7 @@ interface ScopeRow {
   default_draft_visibility: 'private' | 'lane';
   tick_closes_issue: boolean;
   allow_amendment_while_open: boolean;
+  reviewers_may_edit_any: boolean;
   closing_json: unknown;
 }
 
@@ -113,6 +114,7 @@ const SCOPE_COLUMNS = [
   'default_draft_visibility',
   'tick_closes_issue',
   'allow_amendment_while_open',
+  'reviewers_may_edit_any',
   'closing_json',
 ] as const;
 
@@ -276,6 +278,7 @@ export async function loadSettings(db: Db, scope: ScopeRow): Promise<ProcessSett
     defaultDraftVisibility: scope.default_draft_visibility,
     tickClosesIssue: scope.tick_closes_issue,
     allowAmendmentWhileOpen: scope.allow_amendment_while_open,
+    reviewersMayEditAny: scope.reviewers_may_edit_any === true,
     lanes,
     gates,
     closing: closingFrom(scope.closing_json),
@@ -432,6 +435,84 @@ async function wideningWarnings(db: Db, loaded: LoadedProcess, candidate: Proces
   return warnings;
 }
 
+/**
+ * Warns before saving when switching away from private drafts or removing checking routes while
+ * existing private drafts or items waiting for a check exist in this scope.
+ * Settings apply going forward: existing private drafts stay hidden, and items waiting for a check
+ * lose their checking route.
+ */
+async function existingItemsTransitionWarnings(
+  db: Db,
+  loaded: LoadedProcess,
+  candidate: ProcessSettings,
+): Promise<ProcessIssue[]> {
+  const warnings: ProcessIssue[] = [];
+  const scopeId = loaded.scope.id;
+
+  const beforeHadPrivate =
+    loaded.settings.defaultDraftVisibility === 'private' ||
+    loaded.settings.lanes.some((l) => (l.defaultDraftVisibility ?? loaded.settings.defaultDraftVisibility) === 'private');
+  const candidateAllShared =
+    candidate.defaultDraftVisibility === 'lane' &&
+    candidate.lanes.every((l) => (l.defaultDraftVisibility ?? candidate.defaultDraftVisibility) === 'lane');
+
+  if (beforeHadPrivate && candidateAllShared) {
+    const privateRes = await sql<{ n: string }>`
+      SELECT (
+        (SELECT count(*) FROM markups m WHERE m.scope_id = ${scopeId} AND NOT m.deleted AND m.draft_visibility = 'private'
+          AND NOT EXISTS (SELECT 1 FROM item_access a WHERE a.item_kind = 'markup' AND a.item_id = m.id AND a.version_rev = m.rev))
+        + (SELECT count(*) FROM issues i WHERE i.scope_id = ${scopeId} AND NOT i.deleted AND i.draft_visibility = 'private'
+          AND NOT EXISTS (SELECT 1 FROM item_access a WHERE a.item_kind = 'issue' AND a.item_id = i.id AND a.version_rev = i.rev))
+        + (SELECT count(*) FROM responses r WHERE r.scope_id = ${scopeId} AND NOT r.deleted AND r.draft_visibility = 'private'
+          AND NOT EXISTS (SELECT 1 FROM item_access a WHERE a.item_kind = 'response' AND a.item_id = r.id AND a.version_rev = r.rev))
+      )::text AS n
+    `.execute(db);
+    const privateCount = Number(privateRes.rows[0]?.n ?? 0);
+    if (privateCount > 0) {
+      warnings.push({
+        severity: 'warning',
+        code: 'existing_private_drafts_stay_hidden',
+        message: `${privateCount} existing private ${privateCount === 1 ? 'draft' : 'drafts'} will stay visible only to ${privateCount === 1 ? 'its' : 'their'} author and existing checkers; new settings apply going forward.`,
+      });
+    }
+  }
+
+  const candidateGateIds = new Set(candidate.gates.map((g) => g.id));
+  const candidateCheckingGateIds = new Set(candidate.gates.filter((g) => g.requiresCheck).map((g) => g.id));
+  const removedOrUncheckedGates = loaded.settings.gates
+    .filter((g) => !candidateGateIds.has(g.id) || (g.requiresCheck && !candidateCheckingGateIds.has(g.id)))
+    .map((g) => g.id);
+
+  if (removedOrUncheckedGates.length > 0 || (loaded.settings.gates.length > 0 && candidate.gates.length === 0)) {
+    const checkAllInScope = candidate.gates.length === 0;
+    const checkingRes = checkAllInScope
+      ? await sql<{ n: string }>`
+          SELECT (
+            (SELECT count(*) FROM markups WHERE scope_id = ${scopeId} AND NOT deleted AND checking_state IN ('submitted', 'returned'))
+            + (SELECT count(*) FROM issues WHERE scope_id = ${scopeId} AND NOT deleted AND checking_state IN ('submitted', 'returned'))
+            + (SELECT count(*) FROM responses WHERE scope_id = ${scopeId} AND NOT deleted AND checking_state IN ('submitted', 'returned'))
+          )::text AS n
+        `.execute(db)
+      : await sql<{ n: string }>`
+          SELECT (
+            (SELECT count(*) FROM markups WHERE scope_id = ${scopeId} AND NOT deleted AND checking_state IN ('submitted', 'returned') AND checked_by_gate_id = ANY(${removedOrUncheckedGates}::text[]))
+            + (SELECT count(*) FROM issues WHERE scope_id = ${scopeId} AND NOT deleted AND checking_state IN ('submitted', 'returned') AND checked_by_gate_id = ANY(${removedOrUncheckedGates}::text[]))
+            + (SELECT count(*) FROM responses WHERE scope_id = ${scopeId} AND NOT deleted AND checking_state IN ('submitted', 'returned') AND checked_by_gate_id = ANY(${removedOrUncheckedGates}::text[]))
+          )::text AS n
+        `.execute(db);
+    const checkingCount = Number(checkingRes.rows[0]?.n ?? 0);
+    if (checkingCount > 0) {
+      warnings.push({
+        severity: 'warning',
+        code: 'existing_items_waiting_for_check',
+        message: `${checkingCount} existing ${checkingCount === 1 ? 'item' : 'items'} waiting for a check or returned will have no checking route after this change and may stay stuck until handled first.`,
+      });
+    }
+  }
+
+  return warnings;
+}
+
 export interface ProcessView {
   projectId: string;
   scopeId: string;
@@ -478,7 +559,7 @@ export function presentProcess(loaded: LoadedProcess, caller: Caller): ProcessVi
     scopeName: loaded.scope.name,
     insideReview: loaded.scope.parentReviewId !== null,
     canEdit,
-    preset: detectPreset(loaded.settings),
+    preset: detectPreset(loaded.settings, loaded.directory),
     version,
     settings,
     derived: derivedSettings(loaded.settings),
@@ -511,17 +592,58 @@ export async function checkCandidate(
   caller: Caller,
   scopeId: string | undefined,
   input: CandidateInput,
-): Promise<{ ok: true; settings: ProcessSettings; report: ProcessReport } | ProcessError> {
+): Promise<{ ok: true; settings: ProcessSettings; preset: ProcessPresetId | 'custom'; report: ProcessReport } | ProcessError> {
   const loaded = await loadProcess(db, projectId, scopeId);
   if (!loaded) return { ok: false, status: 404, code: 'not_found' };
   if (!canManageProcess(caller.role)) return { ok: false, status: 403, code: 'forbidden' };
   const settings = candidateSettings(loaded, input);
   const base = validateLoaded(loaded, settings);
-  const [childIssues, widening] = await Promise.all([
+  const [childIssues, widening, existingWarnings, removalIssues] = await Promise.all([
     childSessionIssues(db, loaded, settings),
     wideningWarnings(db, loaded, settings),
+    existingItemsTransitionWarnings(db, loaded, settings),
+    removedInUseIssues(db, loaded, settings),
   ]);
-  return { ok: true, settings, report: mergeReport(base, [...childIssues, ...widening]) };
+  return {
+    ok: true,
+    settings,
+    preset: detectPreset(settings, loaded.directory),
+    report: mergeReport(base, [...removalIssues, ...childIssues, ...widening, ...existingWarnings]),
+  };
+}
+
+/**
+ * Checks whether the candidate removes any side that already has work on it or any route that has
+ * release history, so the editor explains why before the user clicks Save.
+ */
+async function removedInUseIssues(
+  db: Kysely<Database>,
+  loaded: LoadedProcess,
+  candidate: ProcessSettings,
+): Promise<ProcessIssue[]> {
+  const issues: ProcessIssue[] = [];
+  const keptLaneIds = new Set(candidate.lanes.map((l) => l.id));
+  const removedLaneIds = loaded.settings.lanes.map((l) => l.id).filter((id) => !keptLaneIds.has(id));
+  for (const laneId of await lanesInUse(db, removedLaneIds)) {
+    const name = loaded.settings.lanes.find((l) => l.id === laneId)?.name ?? laneId;
+    issues.push({
+      severity: 'error',
+      code: 'lane_in_use',
+      targetId: laneId,
+      message: `You cannot remove "${name}": there is already work on it.`,
+    });
+  }
+  const keptGateIds = new Set(candidate.gates.map((g) => g.id));
+  const removedGateIds = loaded.settings.gates.map((g) => g.id).filter((id) => !keptGateIds.has(id));
+  for (const gateId of await gatesInUse(db, removedGateIds)) {
+    issues.push({
+      severity: 'error',
+      code: 'gate_in_use',
+      targetId: gateId,
+      message: 'You cannot remove a route that has already been used to send items.',
+    });
+  }
+  return issues;
 }
 
 /** The "view as" preview of a candidate (or the stored settings), for people who may edit the process. */
@@ -547,7 +669,7 @@ export async function previewViewAs(
 }
 
 /** The sides among `laneIds` that have work on them: items, releases, access rows or takeoff records. */
-async function lanesInUse(trx: Transaction<Database>, laneIds: readonly string[]): Promise<string[]> {
+async function lanesInUse(trx: Db, laneIds: readonly string[]): Promise<string[]> {
   if (laneIds.length === 0) return [];
   const ids = [...laneIds].sort();
   // Lock the lane rows FOR UPDATE so concurrent inserts holding FOR KEY SHARE commit first.
@@ -577,7 +699,7 @@ async function lanesInUse(trx: Transaction<Database>, laneIds: readonly string[]
 }
 
 /** The routes among `gateIds` that have release history recorded against them. */
-async function gatesInUse(trx: Transaction<Database>, gateIds: readonly string[]): Promise<string[]> {
+async function gatesInUse(trx: Db, gateIds: readonly string[]): Promise<string[]> {
   if (gateIds.length === 0) return [];
   const ids = [...gateIds].sort();
   await trx.selectFrom('gates').select('id').where('id', 'in', ids).orderBy('id', 'asc').forUpdate().execute();
@@ -736,6 +858,7 @@ async function writeProcess(
       numbering_mode: derived.numberingMode,
       tick_closes_issue: next.tickClosesIssue,
       allow_amendment_while_open: next.allowAmendmentWhileOpen,
+      reviewers_may_edit_any: next.lanes.length === 1 && next.reviewersMayEditAny === true,
       closing_json: JSON.stringify(next.closing),
     })
     .where('id', '=', scopeId)
@@ -884,7 +1007,7 @@ async function recordProcessUpdated(
   const payload = {
     type: 'process.updated',
     scopeId: loaded.scope.id,
-    preset: detectPreset(next),
+    preset: detectPreset(next, loaded.directory),
     sides: next.lanes.length,
     routes: next.gates.length,
     before: settingsVersion(loaded.settings),

@@ -201,7 +201,7 @@ describe('project notifications (PostgreSQL integration)', { skip: !DATABASE_URL
     removeTempDir(blobDir);
   });
 
-  it('upgrades a database at 0014 with data through 0015', async () => {
+  it('upgrades a database at 0014 with data through 0015 and 0016', async () => {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 8);
     const dbName = `rc_mig0015_${suffix}`;
     const adminPool = createPool(DATABASE_URL!);
@@ -235,7 +235,12 @@ describe('project notifications (PostgreSQL integration)', { skip: !DATABASE_URL
 
       // Run the migrations after 0014.
       const res = await runMigrations(tempPool);
-      assert.deepEqual(res.appliedNow, ['0015_project_notifications.sql']);
+      assert.deepEqual(res.appliedNow, ['0015_project_notifications.sql', '0016_open_edit_any.sql']);
+      // A project that was there before is not opened up to reviewers on its own.
+      assert.deepEqual((await tempPool.query(`SELECT name, reviewers_may_edit_any FROM scopes`)).rows, [
+        { name: 'Legacy review', reviewers_may_edit_any: false },
+      ]);
+
       const row = (
         await tempPool.query<{
           group_count: number;
@@ -534,6 +539,27 @@ describe('project notifications (PostgreSQL integration)', { skip: !DATABASE_URL
       },
     });
     assert.equal(procPut.statusCode, 200, procPut.body);
+
+    // 8b. A save that changes only who can close, or only who can change other people's comments.
+    const processNotices = async () =>
+      (await getNotifications(samCookie, 'limit=100')).notifications.filter((n) => n.kind === 'process_updated').length;
+    const saveOnly = async (change: (settings: Record<string, unknown>) => Record<string, unknown>) => {
+      const get = await server.app.inject({ method: 'GET', url: `/api/projects/${projectId}/process`, headers: { cookie: alexCookie } });
+      const view = get.json() as { version: string; settings: Record<string, unknown> };
+      const before = await processNotices();
+      const put = await server.app.inject({
+        method: 'PUT',
+        url: `/api/projects/${projectId}/process`,
+        headers: { cookie: alexCookie, 'content-type': 'application/json' },
+        payload: { baseVersion: view.version, settings: change(view.settings) },
+      });
+      assert.equal(put.statusCode, 200, put.body);
+      const saved = put.json() as { version: string };
+      assert.notEqual(saved.version, view.version, 'the save must change the settings for this check to mean anything');
+      assert.equal((await processNotices()) - before, 1);
+    };
+    await saveOnly((s) => ({ ...s, closing: { allowedClosers: [{ kind: 'role', role: 'project_admin' }] } }));
+    await saveOnly((s) => ({ ...s, reviewersMayEditAny: !s.reviewersMayEditAny }));
 
     // 9. Role changed -> member_role_changed.
     const roleChanged = await updateProjectMemberRole(handle.db, projectId, alex.id, pat.id, 'viewer');

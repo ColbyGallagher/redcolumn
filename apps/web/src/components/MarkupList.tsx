@@ -1,7 +1,7 @@
 import { msg, msgParts } from '@nb/i18n';
 import { markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { isAiDraft, isMeasureKind, measureKindOf, isTextType, labelPatch, markupLabel, MARKUP_LABELS, measureProps, threadReplies, withoutReply, type Assembly, type ColumnSet, type CustomColumn, type Markup, type MarkupDocument, type Reply } from '@nb/markup';
 import { DEFAULT_SCALE, formatMeasure, measureValue, type MeasureKind, type Scale } from '@nb/measure';
 import type { SheetInfo } from '@nb/sheets';
@@ -29,7 +29,8 @@ import { FilterBuilderDialog } from './FilterBuilderDialog';
 import { MENU_ICONS } from './menuIcons';
 import { markupTypeIcon } from './ToolBar';
 import { hasReplyFacet } from '../review/facets';
-import { isTicked, mayChooseStatus, mayTick, temporaryId } from '../review/statusUi';
+import { releaseHoldMessage } from '../review/releaseHold';
+import { editedBy, isTicked, mayChooseStatus, mayTick, statusDisabledReason, temporaryId, tickDisabledReason } from '../review/statusUi';
 import { foldsAround } from './markupListReveal';
 import { selectedRowScroll } from './markupListScroll';
 import { takeoffRows, type TakeoffRow } from '../assemblies/takeoffRows';
@@ -200,6 +201,11 @@ const editList = (fn: (l: MarkupListSettings) => MarkupListSettings) => updateWo
  */
 export const MarkupList = memo(function MarkupList(props: Props) {
   const { markups: allMarkups, store, scaleOf, sheets, columnSet, assemblies, readOnly, selected, onSelect, onReply, onRowMenu, onManageColumns, onExport, onSync, syncing, syncError, allHidden, onToggleAllHidden, onOpenPhotos } = props;
+  // Re-render when the store's live access/status rules change even if `allMarkups` did not.
+  useSyncExternalStore(
+    useCallback((l: () => void) => (store ? store.subscribe(l) : () => {}), [store]),
+    () => store?.editCount ?? 0,
+  );
   const prefs = useSettings();
   const ws = useWorkspace();
   const settings = ws.list;
@@ -648,7 +654,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
       if (prefs.confirmDelete && !confirm(hasKids ? msg('Delete this reply and the replies under it?') : msg('Delete this reply?'))) return;
       if (hasReplyFacet(store)) {
         // A server keeps replies as records of their own, and changes only what this person may.
-        if (store.mayChangeReply(m.id, activeReply.replyId)) store.deleteReply(m.id, activeReply.replyId);
+        if (store.releaseHold(activeReply.replyId) || store.mayChangeReply(m.id, activeReply.replyId)) store.deleteReply(m.id, activeReply.replyId);
       } else store?.update(m.id, { replies: withoutReply(replies, activeReply.replyId) });
       setActiveReply(null);
     };
@@ -665,12 +671,13 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     const c = col.custom;
     if (col.key === 'status') {
       const def = columnSet.statuses.find((s) => s.id === m.status);
+      const disabledReason = columnSet.statuses.map((s) => statusDisabledReason(store, [m.id], s.id)).find((r): r is string => !!r);
       return (
         <span className="status-cell">
           <span className="status-dot" style={{ background: m.status === 'none' ? 'transparent' : (def?.color ?? '#9aa1a9') }} />
-          <select value={m.status} disabled={readOnly} onClick={stop} onChange={(e) => patchAll(m, { status: e.target.value })}>
+          <select value={m.status} disabled={readOnly} title={disabledReason} onClick={stop} onChange={(e) => patchAll(m, { status: e.target.value })}>
             {columnSet.statuses.map((s) => (
-              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, [m.id], s.id)}>
+              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, [m.id], s.id)} title={statusDisabledReason(store, [m.id], s.id) ?? undefined}>
                 {s.id === 'none' ? '—' : s.name}
               </option>
             ))}
@@ -701,18 +708,30 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     }
     if (col.key === 'checked') {
       // Like the status, a review mark anyone who can markup may set.
-      return <input type="checkbox" checked={isTicked(store, m)} disabled={readOnly || !mayTick(store)} onClick={stop} title={msg('Checkmark')} onChange={(e) => patchAll(m, { checked: e.target.checked || undefined })} />;
+      return <input type="checkbox" checked={isTicked(store, m)} disabled={readOnly || !mayTick(store, [m.id])} onClick={stop} title={tickDisabledReason(store, [m.id]) ?? msg('Checkmark')} onChange={(e) => patchAll(m, { checked: e.target.checked || undefined })} />;
     }
     if (col.key === 'comment') {
+      const ed = editedBy(store, m.id);
       return (
-        <CommentCell
-          // Keyed by value so remote/undo changes replace the draft.
-          key={`${m.comment ?? ''}|${m.text ?? ''}`}
-          value={(isTextType(m.type) ? m.text : m.comment) ?? ''}
-          disabled={isTextType(m.type) || fixed}
-          wrap={wrap}
-          onSave={(comment) => store?.update(m.id, { comment })}
-        />
+        <>
+          <CommentCell
+            // Keyed by value so remote/undo changes replace the draft.
+            key={`${m.comment ?? ''}|${m.text ?? ''}`}
+            value={(isTextType(m.type) ? m.text : m.comment) ?? ''}
+            disabled={isTextType(m.type) || fixed}
+            wrap={wrap}
+            onSave={(comment) => store?.update(m.id, { comment })}
+          />
+          {ed && (
+            <span className="connect-muted" title={new Date(ed.at).toLocaleString()}>
+              {' '}
+              {msg('Edited by {name} · {time}', {
+                name: ed.name,
+                time: new Date(ed.at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }),
+              })}
+            </span>
+          )}
+        </>
       );
     }
     if (col.key === 'subject') {
@@ -1153,6 +1172,8 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                   const threadKey = `r:${r.id}`;
                   // On a server a reply is changed on its own, and only by whoever may change it.
                   const mayChange = !readOnly && (!hasReplyFacet(store) || store.mayChangeReply(m.id, r.id));
+                  const hold = hasReplyFacet(store) ? store.releaseHold(r.id) : null;
+                  const mayDelete = mayChange && !hold;
                   const saveText = (text: string) =>
                     hasReplyFacet(store)
                       ? store.editReply(m.id, r.id, text)
@@ -1182,7 +1203,8 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                             {
                               label: msg('Delete'),
                               icon: MENU_ICONS.delete,
-                              disabled: !mayChange,
+                              disabled: !mayDelete,
+                              title: hold ? releaseHoldMessage(hold) : undefined,
                               onClick: () => {
                                 if (hasReplyFacet(store)) store.deleteReply(m.id, r.id);
                                 else store?.update(m.id, { replies: withoutReply(m.replies ?? [], r.id) });

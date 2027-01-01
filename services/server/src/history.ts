@@ -44,6 +44,7 @@ interface Row {
   actorId: string;
   receivedAt: Date;
   clientTime: Date | null;
+  versionRev: number | null;
   op: AnyOperation;
 }
 
@@ -52,12 +53,29 @@ interface Row {
  * a reply said is left out, not just hidden, when the reply is now deleted: a person deletes a
  * reply to take it back, and its wording (and every earlier wording) must not stay readable.
  */
-function detailOf(op: AnyOperation, replyDeleted: boolean): Record<string, unknown> {
+function wordingOfContent(content: { comment?: unknown; text?: unknown } | undefined): string | null {
+  if (!content) return null;
+  const c = typeof content.comment === 'string' && content.comment.trim() ? content.comment.trim() : null;
+  const t = typeof content.text === 'string' && content.text.trim() ? content.text.trim() : null;
+  return c ?? t;
+}
+
+function detailOf(
+  op: AnyOperation,
+  replyDeleted: boolean,
+  wording?: { before?: string | null; after?: string | null },
+): Record<string, unknown> {
   switch (op.type) {
     case 'markup.create':
       return { markupType: op.payload.type };
     case 'markup.patch':
-      return { changed: [...Object.keys(op.payload.set ?? {}), ...(op.payload.fields ? ['fields'] : [])] };
+      return {
+        changed: [...Object.keys(op.payload.set ?? {}), ...(op.payload.fields ? ['fields'] : [])],
+        ...(wording?.before ? { before: wording.before } : {}),
+        ...(wording?.after ? { after: wording.after } : {}),
+      };
+    case 'markup.delete':
+      return wording?.before ? { before: wording.before } : {};
     case 'placement.patch':
       return { changed: [...Object.keys(op.payload.geometry ?? {}), ...(op.payload.placed ? ['placed'] : [])] };
     case 'issue.create':
@@ -130,7 +148,7 @@ export async function readHistory(
         if (!placed) return null;
       }
 
-      const columns = ['seq', 'actor_id', 'payload_json', 'received_at', 'client_time'] as const;
+      const columns = ['seq', 'actor_id', 'payload_json', 'received_at', 'client_time', 'version_rev'] as const;
       let ofDocument = trx.selectFrom('events').select(columns).where('stream_id', '=', documentId).where('seq', '<', String(bounds.document));
       if (markupId !== null) {
         const placements = trx.selectFrom('placements').select('id').where('markup_id', '=', markupId);
@@ -193,7 +211,51 @@ export async function readHistory(
           if (!r.deleted) liveResponses.add(r.id);
         }
       }
-      return { kept, next, markupOfPlacement, issueOfResponse, liveResponses };
+      const wordingByOp = new Map<string, { before?: string | null; after?: string | null }>();
+      const wordingMarkupIds = [
+        ...new Set(kept.filter((r) => r.op.type === 'markup.patch' || r.op.type === 'markup.delete').map((r) => r.op.entityId)),
+      ];
+      if (wordingMarkupIds.length) {
+        // Read item_versions under the reader's RLS session: only versions the reader actually
+        // has access to are returned, so wording from hidden drafts, other sides, separated firms,
+        // or hidden checker edits can never leak into `before` or `after`.
+        const visibleVersions = await trx
+          .selectFrom('item_versions')
+          .select(['item_id', 'version_rev', 'record_json'])
+          .where('project_id', '=', projectId)
+          .where('item_kind', '=', 'markup')
+          .where('item_id', 'in', wordingMarkupIds)
+          .execute();
+        const byMarkupRev = new Map<string, Map<number, { comment?: unknown; text?: unknown }>>();
+        for (const v of visibleVersions) {
+          let revs = byMarkupRev.get(v.item_id);
+          if (!revs) {
+            revs = new Map();
+            byMarkupRev.set(v.item_id, revs);
+          }
+          const rec = v.record_json as { content?: { comment?: unknown; text?: unknown } } | null;
+          revs.set(v.version_rev, rec?.content ?? {});
+        }
+        for (const row of kept) {
+          if (row.versionRev === null) continue;
+          const revs = byMarkupRev.get(row.op.entityId);
+          if (!revs) continue;
+          if (row.op.type === 'markup.patch') {
+            const prevContent = revs.get(row.versionRev - 1);
+            const nextContent = revs.get(row.versionRev);
+            if (!prevContent || !nextContent) continue;
+            const before = wordingOfContent(prevContent);
+            const after = wordingOfContent(nextContent);
+            if (before !== after) wordingByOp.set(row.op.opId, { before, after });
+          } else if (row.op.type === 'markup.delete') {
+            const prevContent = revs.get(row.versionRev - 1);
+            if (!prevContent) continue;
+            const before = wordingOfContent(prevContent);
+            if (before) wordingByOp.set(row.op.opId, { before });
+          }
+        }
+      }
+      return { kept, next, markupOfPlacement, issueOfResponse, liveResponses, wordingByOp };
     });
   if (!read) return { kind: 'denied' };
 
@@ -240,12 +302,26 @@ export async function readHistory(
       type: op.type,
       markupId: markup,
       issueId: issue,
-      detail: detailOf(op, op.type.startsWith('response.') && !read.liveResponses.has(op.entityId)),
+      detail: detailOf(op, op.type.startsWith('response.') && !read.liveResponses.has(op.entityId), read.wordingByOp.get(op.opId)),
     };
   });
   return { kind: 'history', entries, next: read.next };
 }
 
-function toRow(r: { seq: string; actor_id: string; payload_json: unknown; received_at: Date; client_time: Date | null }): Omit<Row, 'stream'> {
-  return { seq: Number(r.seq), actorId: r.actor_id, receivedAt: r.received_at, clientTime: r.client_time, op: r.payload_json as AnyOperation };
+function toRow(r: {
+  seq: string;
+  actor_id: string;
+  payload_json: unknown;
+  received_at: Date;
+  client_time: Date | null;
+  version_rev: number | null;
+}): Omit<Row, 'stream'> {
+  return {
+    seq: Number(r.seq),
+    actorId: r.actor_id,
+    receivedAt: r.received_at,
+    clientTime: r.client_time,
+    versionRev: r.version_rev,
+    op: r.payload_json as AnyOperation,
+  };
 }

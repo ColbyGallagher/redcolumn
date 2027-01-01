@@ -1,7 +1,7 @@
 import type { Issue, MarkupGeometry, MarkupRecord, Placement, PlacementMethod, PlacementState, PlacementUnfoundReason, StatusDef } from '@nb/ops';
 import { sql, type Kysely } from 'kysely';
 import type { Database, ProjectRole } from './db.ts';
-import { loadProjectStatuses, resolveDocumentAccess } from './documentAccess.ts';
+import { loadProjectStatuses, policyConfig, resolveDocumentAccess } from './documentAccess.ts';
 import { readAsUser } from './syncFeed.ts';
 
 /*
@@ -50,6 +50,8 @@ export interface CarryPlacement {
   stateVersion: number;
   /** Whether a release has already taken it to another lane. Told only to someone who may change it. */
   sentAcross: boolean;
+  /** Sent, in a project that lets nothing sent be changed. */
+  held?: boolean;
 }
 
 export interface CarryItem {
@@ -95,6 +97,10 @@ export interface CarryBuildInput {
   laneStatuses: ReadonlyMap<string, string>;
   /** The placements the reader's lane has released to another, and not withdrawn. */
   sentPlacementIds?: ReadonlySet<string>;
+  /** Whether this project stops what has been sent from being changed. */
+  amendmentsOff?: boolean;
+  /** When true, reviewers on the same side may place/edit anyone's comments. */
+  reviewersMayEditAny?: boolean;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -171,7 +177,9 @@ export function buildCarryList(input: CarryBuildInput): CarryList | null {
     const canPlace =
       input.role !== 'viewer' &&
       originLaneId === input.laneId &&
-      (record.owner.userId === input.userId || input.role === 'project_admin');
+      (record.owner.userId === input.userId || input.role === 'project_admin' || (input.reviewersMayEditAny === true && input.role === 'reviewer'));
+    // Sent, and the project lets nothing sent be changed: it stays where it is.
+    const held = canPlace && !!input.amendmentsOff && !!here && !!input.sentPlacementIds?.has(here.id);
     items.push({
       markupId: record.id,
       markupType: record.type,
@@ -201,9 +209,10 @@ export function buildCarryList(input: CarryBuildInput): CarryList | null {
             geometryVersion: here.versions.geometry?.v ?? 0,
             stateVersion: here.versions.state?.v ?? 0,
             sentAcross: canPlace && !!input.sentPlacementIds?.has(here.id),
+            ...(held ? { held: true } : {}),
           }
         : null,
-      canPlace,
+      canPlace: canPlace && !held,
     });
   }
   items.sort(
@@ -308,6 +317,7 @@ export async function readCarryList(
         userId,
         role: access.role,
         laneId: access.laneId,
+        reviewersMayEditAny: access.reviewersMayEditAny,
         statuses,
         revisions: revisions.map((r) => ({ id: r.id, label: r.label, sheetMatch: r.sheet_match })),
         pages: pages.map((p) => ({
@@ -325,6 +335,7 @@ export async function readCarryList(
         issueLinks: links.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
         laneStatuses: new Map(lanes.map((l) => [l.issue_id, l.status])),
         sentPlacementIds: new Set(sent.map((s) => s.id)),
+        amendmentsOff: !policyConfig(access, statuses).process.allowAmendmentWhileOpen,
       });
     });
 }

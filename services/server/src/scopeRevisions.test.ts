@@ -336,6 +336,67 @@ describe('adding a newer revision to a review or session (Postgres 17)', { skip:
     assert.deepEqual(await named(later), []);
   });
 
+  it('tells only the people on a session’s sides about it, and nothing about an archived project', async () => {
+    const ada = await person('Ada Sides');
+    const cara = await person('Cara Onside');
+    const ben = await person('Ben Elsewhere');
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user, [
+      { userId: cara.user.id, role: 'reviewer' },
+      { userId: ben.user.id, role: 'reviewer' },
+    ]);
+    const session = randomUUID();
+    const lane = randomUUID();
+    await dbHandle.db
+      .insertInto('scopes')
+      .values({
+        id: session,
+        project_id: fixture.projectId,
+        kind: 'session',
+        parent_review_id: null,
+        document_set_id: null,
+        name: 'Facade session',
+        default_draft_visibility: 'lane',
+        auto_release_on_create: true,
+        numbering_mode: 'on_create',
+        tick_closes_issue: false,
+        allow_amendment_while_open: true,
+        closing_json: JSON.stringify({ allowedClosers: [{ kind: 'role', role: 'project_admin' }] }),
+        session_state: 'open',
+      })
+      .execute();
+    await dbHandle.db
+      .insertInto('lanes')
+      .values({ id: lane, project_id: fixture.projectId, scope_id: session, name: 'Facade', position: 0, default_draft_visibility: 'lane', party_visibility_mode: 'open', lead_party_id: null })
+      .execute();
+    for (const who of [ada, cara]) {
+      await dbHandle.db.insertInto('lane_members').values({ lane_id: lane, subject_kind: 'user', subject_id: who.user.id }).execute();
+    }
+    // Issued after the session was made, so it is not in it yet.
+    const second = await uploadRevision(ada, fixture.projectId, fixture.documentId, '2');
+    await confirmSheets(ada, fixture, second);
+    const told = async (kind: 'scope_revision_added' | 'process_updated') =>
+      (await dbHandle.db.selectFrom('user_notifications').select('recipient_user_id').where('project_id', '=', fixture.projectId).where('kind', '=', kind).execute())
+        .map((row) => row.recipient_user_id);
+
+    assert.equal((await call(ada, 'POST', pathOf(fixture.projectId, session), { revisionId: second })).status, 201);
+    assert.deepEqual(await told('scope_revision_added'), [cara.user.id]);
+
+    const processPath = `/api/projects/${fixture.projectId}/process`;
+    const current = (await (await call(ada, 'GET', `${processPath}?scopeId=${session}`)).json()) as { version: string; settings: Record<string, unknown> };
+    const saved = await call(ada, 'PUT', processPath, { scopeId: session, settings: { ...current.settings, tickClosesIssue: true }, baseVersion: current.version });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    assert.deepEqual(await told('process_updated'), [cara.user.id]);
+
+    const inbox = async () => (await (await call(cara, 'GET', '/api/notifications')).json()) as { notifications: { projectId: string; kind: string }[]; unreadCount: number };
+    const before = await inbox();
+    // The upload and its sheets are the project's; the other two are the session's.
+    assert.deepEqual(before.notifications.map((n) => n.kind).sort(), ['process_updated', 'revision_added', 'scope_revision_added', 'sheet_match_confirmed']);
+    assert.equal(before.unreadCount, 4);
+    await dbHandle.db.updateTable('projects').set({ archived_at: new Date() }).where('id', '=', fixture.projectId).execute();
+    const after = await inbox();
+    assert.deepEqual([after.notifications.length, after.unreadCount], [0, 0]);
+  });
+
   it('keeps other projects and other sides out, and refuses what cannot be added', async () => {
     const ada = await person('Ada Walls');
     const cara = await person('Cara Otherside');

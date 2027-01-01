@@ -9,6 +9,8 @@ import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
 import { previewAudienceExport } from './audienceExport.ts';
+import WebSocket from 'ws';
+import { loadReleasedOnStream, resolveDocumentAccess } from './documentAccess.ts';
 import type { CarryList } from './carry.ts';
 
 import type { JobRunner } from './pdfJob.ts';
@@ -1299,6 +1301,220 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     // The sending side is told the other one has it; the receiving side, which cannot change it, is not.
     assert.equal((await read(authorCookie)).items[0]?.placement?.sentAcross, true);
     assert.equal((await read(recipientCookie)).items[0]?.placement?.sentAcross, false);
+    // Without amendments its own side is told beforehand that it cannot be moved.
+    const movable = async () => {
+      const item = (await read(authorCookie)).items[0]!;
+      return [item.canPlace, !!item.placement?.held];
+    };
+    assert.deepEqual(await movable(), [true, false]);
+    await handle.pool.query('UPDATE scopes SET allow_amendment_while_open = false WHERE id = $1', [scopeId]);
+    try {
+      assert.deepEqual(await movable(), [false, true]);
+    } finally {
+      await handle.pool.query('UPDATE scopes SET allow_amendment_while_open = true WHERE id = $1', [scopeId]);
+    }
+  });
+
+  it('holds what has been sent to another side to the amendment and withdrawal rules on its own side', async () => {
+    const issueId = randomUUID();
+    const markupId = randomUUID();
+    const placementId = randomUUID();
+    const responseId = randomUUID();
+    const documentId = `doc-${randomUUID()}`;
+    const [revA, revB, pageA, pageB, sheetId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const owner = { userId: authorId, partyId: null, groupId: null };
+    const stamps = { createdBy: 'op-seed', createdAt: Date.now(), modifiedAt: Date.now(), clientTime: null, rev: 1, deleted: false, versions: {} };
+    await handle.pool.query(`INSERT INTO streams (id, kind, seq, project_id) VALUES ($1, 'document', 0, $2)`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, 'M4-1', 'Abutment details')`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO sheets (id, document_id, sheet_number) VALUES ($1, $2, 'S-401')`, [sheetId, documentId]);
+    for (const [revisionId, pageId, label, day] of [[revA, pageA, 'A', '2026-01-01'], [revB, pageB, 'B', '2026-02-01']]) {
+      await handle.pool.query(
+        `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status, created_at)
+         VALUES ($1, $2, $3, $4, 1, 1, 'ready', $5)`,
+        [revisionId, documentId, label, 'c'.repeat(64), day],
+      );
+      await handle.pool.query(`INSERT INTO pages (id, revision_id, sheet_id, position, width, height, rotation) VALUES ($1, $2, $3, 0, 842, 595, 0)`, [pageId, revisionId, sheetId]);
+    }
+    await handle.pool.query(
+      `INSERT INTO markups (id, stream_id, scope_id, type, rev, owner_user_id, record_json, project_id, origin_lane_id)
+       VALUES ($1, $2, $3, 'cloud', 1, $4, $5::jsonb, $6, $7)`,
+      [markupId, documentId, scopeId, authorId, JSON.stringify({ id: markupId, scopeId, type: 'cloud', content: { comment: 'Drain behind abutment', style: { color: '#ff0000' } }, owner, ...stamps }), projectId, laneA],
+    );
+    await handle.pool.query(
+      `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+       VALUES ($1, $2, $3, $7, $8, 1, $4::jsonb, $5, $6)`,
+      [placementId, documentId, markupId, JSON.stringify({ id: placementId, markupId, revisionId: revA, pageId: pageA, geometry: { points: [[10, 10], [60, 40]] }, method: 'original', confidence: null, state: 'confirmed', ...stamps }), scopeId, laneA, revA, pageA],
+    );
+    for (const [kind, id] of [['markup', markupId], ['placement', placementId]]) {
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ($1, $2, 1, 'user', $3)`, [kind, id, authorId]);
+    }
+    await seedIssue({ id: issueId, title: 'Drain behind abutment', originLaneId: laneA, ownerUserId: authorId });
+    await handle.pool.query(`UPDATE issues SET record_json = jsonb_set(record_json, '{markupIds}', $2::jsonb) WHERE id = $1`, [issueId, JSON.stringify([markupId])]);
+    await handle.pool.query(`INSERT INTO issue_links (issue_id, markup_id) VALUES ($1, $2)`, [issueId, markupId]);
+
+    const submit = (streamId: string, type: string, entityId: string, payload: Record<string, unknown>, basedOn?: Record<string, number>) =>
+      server.pipeline.submitOperation(
+        { opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) } as Operation,
+        owner,
+        undefined,
+        { clientWrite: true },
+      );
+    const accepted = async (...args: Parameters<typeof submit>) => {
+      const ack = await submit(...args);
+      assert.equal(ack.ok, true, `${args[1]}: ${JSON.stringify(ack)}`);
+    };
+    const refused = async (expected: RegExp, ...args: Parameters<typeof submit>) => {
+      const ack = await submit(...args);
+      assert.equal(ack.ok, false, `${args[1]} was accepted`);
+      assert.match(JSON.stringify(ack), expected, args[1]);
+    };
+    await accepted(projectId, 'response.create', responseId, { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'formal', body: 'Agreed, add a weep hole' });
+    await submitAndApprove(issueId);
+    for (const step of [[authorCookie, 'submit'], [checkerCookie, 'approve']] as const) {
+      await api(step[0], 'POST', `${base()}/checking/${step[1]}`, { items: [{ kind: 'response', id: responseId }] });
+    }
+    const sent = await release(newBatchId(), [{ kind: 'issue', id: issueId }, { kind: 'response', id: responseId } as never]);
+    assert.deepEqual(sent.results.map((r) => r.ok), [true, true], JSON.stringify(sent.results));
+
+    const amendments = (on: boolean) => handle.pool.query('UPDATE scopes SET allow_amendment_while_open = $2 WHERE id = $1', [scopeId, on]);
+    const replyPermissions = async () => {
+      const res = await api(authorCookie, 'GET', `/api/projects/${projectId}/register`);
+      assert.equal(res.status, 200);
+      const entry = (res.json.entries as { issueId: string; permissions: Record<string, unknown>; replies: { id: string; canEdit: boolean; canDelete: boolean; editReason?: string; deleteReason?: string }[] }[]).find((e) => e.issueId === issueId)!;
+      const reply = entry.replies.find((r) => r.id === responseId)!;
+      return { entry: [entry.permissions.editMarkup, entry.permissions.editMarkupReason, entry.permissions.tick], reply: [reply.canEdit, reply.editReason, reply.canDelete, reply.deleteReason] };
+    };
+    let carried = '';
+    try {
+      // What the app is told it has sent, on the document it has open; the receiving side is told of nothing.
+      const sentOn = async (userId: string) => {
+        const access = await resolveDocumentAccess(handle.db, userId, documentId);
+        return loadReleasedOnStream(handle.db, access!, documentId);
+      };
+      assert.deepEqual(await sentOn(authorId), [markupId, issueId, responseId].sort());
+      assert.deepEqual(await sentOn(recipientId), []);
+
+      // And it arrives with what the open document may do, to its own side only.
+      const toldOnOpen = async (cookie: string) => {
+        const socket = new WebSocket(`${baseUrl.replace(/^http/, 'ws')}/ws`, { headers: { cookie, origin: baseUrl } });
+        try {
+          return await new Promise<{ ids: string[]; amend: boolean } | undefined>((resolve, reject) => {
+            socket.on('error', reject);
+            socket.on('open', () => {
+              socket.send(JSON.stringify({ type: 'hello', protocol: { min: 1, max: PROTOCOL_VERSION } }));
+              socket.send(JSON.stringify({ type: 'open', streamId: documentId, cursor: null, pendingOpIds: [] }));
+            });
+            socket.on('message', (data) => {
+              const frame = JSON.parse(String(data)) as { type: string; rules?: { released?: { ids: string[]; amend: boolean } } };
+              if (frame.type === 'access') resolve(frame.rules?.released);
+            });
+          });
+        } finally {
+          socket.close();
+        }
+      };
+      assert.deepEqual(await toldOnOpen(authorCookie), { ids: [markupId, issueId, responseId].sort(), amend: true });
+      assert.equal(await toldOnOpen(recipientCookie), undefined);
+
+      // Amendments allowed: rewording goes through, deleting does not, by any route.
+      await accepted(documentId, 'markup.patch', markupId, { set: { comment: 'Drain behind the abutment' } }, { comment: 0 });
+      await refused(/Released items/, documentId, 'markup.delete', markupId, {});
+      // A position alone may still be taken off, as carrying a comment to a new page does.
+      await accepted(documentId, 'placement.delete', placementId, {});
+      await accepted(documentId, 'placement.restore', placementId, {});
+      await refused(/Released items/, projectId, 'response.delete', responseId, {});
+      assert.deepEqual(await replyPermissions(), { entry: [true, undefined, true], reply: [true, undefined, false, 'released_no_delete'] });
+
+      // Amendments not allowed: no rewording or moving either. Ticking is not an amendment.
+      await amendments(false);
+      await refused(/"code":"forbidden"/, documentId, 'markup.patch', markupId, { set: { comment: 'Changed after sending' } });
+      await refused(/"code":"forbidden"/, documentId, 'placement.patch', placementId, { geometry: { points: [[1, 1], [2, 2]] } });
+      await refused(/"code":"forbidden"/, projectId, 'issue.patch', issueId, { title: 'Changed after sending' });
+      await refused(/"code":"forbidden"/, projectId, 'response.patch', responseId, { body: 'Changed after sending' });
+      await accepted(projectId, 'issue.patch', issueId, { checked: true }, { checked: 0 });
+      assert.deepEqual(await replyPermissions(), { entry: [false, 'released', true], reply: [false, 'released', false, 'released_no_delete'] });
+
+      // Moving a comment to another place is an amendment too, however it is put together.
+      const pageA2 = randomUUID();
+      await handle.pool.query(`INSERT INTO pages (id, revision_id, sheet_id, position, width, height, rotation) VALUES ($1, $2, $3, 1, 842, 595, 0)`, [pageA2, revA, sheetId]);
+      const batch = async (ops: [string, string, Record<string, unknown>, Record<string, number>?][]) => {
+        const batchId = randomUUID();
+        return server.pipeline.submitBatch(
+          ops.map(([type, entityId, payload, basedOn]) => ({ opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, batchId, batchSize: ops.length, streamId: documentId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) }) as Operation),
+          owner,
+          undefined,
+          { clientWrite: true },
+        );
+      };
+      const elsewhere = (revisionId: string, pageId: string, method: string) => ({ markupId, revisionId, pageId, geometry: { points: [[5, 5], [40, 40]] }, method, confidence: null, state: 'confirmed' });
+      for (const [name, ops] of [
+        ['off, back and reshaped', [['placement.delete', placementId, {}], ['placement.restore', placementId, {}], ['placement.patch', placementId, { geometry: { points: [[1, 1], [2, 2]] } }, { geometry: 0 }]]],
+        ['off and made again on its page', [['placement.delete', placementId, {}], ['placement.create', randomUUID(), elsewhere(revA, pageA, 'original')]]],
+        ['off and made again on another page', [['placement.delete', placementId, {}], ['placement.create', randomUUID(), elsewhere(revA, pageA2, 'manual')]]],
+        ['the position it was raised with taken off', [['placement.delete', placementId, {}]]],
+        ['a second position it was raised with', [['placement.create', randomUUID(), elsewhere(revB, pageB, 'original')]]],
+      ] as [string, [string, string, Record<string, unknown>, Record<string, number>?][]][]) {
+        const ack = await batch(ops);
+        assert.equal(ack.ok, false, `${name} was accepted`);
+        assert.match(JSON.stringify(ack), /"code":"(forbidden|invalid)"/, name);
+      }
+
+      // A carried position that was never sent is still moved and taken off freely.
+      const loose = randomUUID();
+      await accepted(documentId, 'placement.create', loose, elsewhere(revB, pageB, 'manual'));
+      await accepted(documentId, 'placement.delete', loose, {});
+      await accepted(documentId, 'placement.restore', loose, {});
+      const moved = await batch([['placement.delete', loose, {}], ['placement.create', randomUUID(), elsewhere(revB, pageB, 'manual')]]);
+      assert.equal(moved.ok, true, JSON.stringify(moved));
+      await handle.pool.query('DELETE FROM placements WHERE markup_id = $1 AND revision_id = $2', [markupId, revB]);
+
+      // Restoring is no way round: only what was sent comes back.
+      const neverSent = randomUUID();
+      await handle.pool.query(
+        `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+         VALUES ($1, $2, $3, $4, $5, 1, $6::jsonb, $7, $8)`,
+        [neverSent, documentId, markupId, revA, pageA2, JSON.stringify({ id: neverSent, markupId, revisionId: revA, pageId: pageA2, geometry: { points: [[3, 3], [4, 4]] }, method: 'original', confidence: null, state: 'confirmed', ...stamps, deleted: true }), scopeId, laneA],
+      );
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ('placement', $1, 1, 'user', $2)`, [neverSent, authorId]);
+      await amendments(true);
+      await accepted(documentId, 'placement.delete', placementId, {});
+      await amendments(false);
+      await refused(/"code":"(forbidden|invalid)"/, documentId, 'placement.restore', neverSent, {});
+      await refused(/"code":"(forbidden|invalid)"/, documentId, 'placement.create', randomUUID(), elsewhere(revA, pageA2, 'manual'));
+      await accepted(documentId, 'placement.restore', placementId, {});
+
+      // With amendments allowed it is moved like any other.
+      await amendments(true);
+      const amended = await batch([['placement.delete', placementId, {}], ['placement.create', randomUUID(), elsewhere(revA, pageA2, 'original')]]);
+      assert.equal(amended.ok, true, JSON.stringify(amended));
+      await handle.pool.query('DELETE FROM placements WHERE markup_id = $1 AND id <> $2', [markupId, placementId]);
+      await handle.pool.query(`UPDATE placements SET record_json = jsonb_set(record_json, '{deleted}', 'false') WHERE id = $1`, [placementId]);
+      await amendments(false);
+
+      // A position added since, and not yet sent, can still be confirmed: carry-over goes on.
+      carried = randomUUID();
+      await accepted(documentId, 'placement.create', carried, { markupId, revisionId: revB, pageId: pageB, geometry: { points: [[1, 1], [9, 9]] }, method: 'aligned', confidence: 0.9, state: 'suggested' });
+      await accepted(documentId, 'placement.patch', carried, { placed: { state: 'confirmed' } }, { state: 0 });
+
+      // Something never sent is the author's to reword and delete.
+      const draftReply = randomUUID();
+      await accepted(projectId, 'response.create', draftReply, { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'formal', body: 'Internal note' });
+      await accepted(projectId, 'response.patch', draftReply, { body: 'Internal note, reworded' }, { body: 0 });
+      await accepted(projectId, 'response.delete', draftReply, {});
+
+      // Once withdrawn from the other side it is no longer sent, and both are open again.
+      await handle.pool.query('UPDATE releases SET withdrawn_at = now() WHERE item_id = ANY($1::text[])', [[markupId, placementId, issueId, responseId]]);
+      const commentVersion = (await handle.pool.query(`SELECT record_json #>> '{versions,comment,v}' AS v FROM markups WHERE id = $1`, [markupId])).rows[0].v;
+      await accepted(documentId, 'markup.patch', markupId, { set: { comment: 'Reworded after withdrawing' } }, { comment: Number(commentVersion) });
+      await accepted(projectId, 'response.delete', responseId, {});
+      await handle.pool.query('UPDATE releases SET withdrawn_at = NULL WHERE item_id = ANY($1::text[])', [[markupId, placementId, issueId, responseId]]);
+      const theirs = await readFeed(handle.db, recipientId, documentId, null);
+      assert.equal(theirs.kind, 'snapshot');
+      assert.doesNotMatch(JSON.stringify(theirs.kind === 'snapshot' && theirs.state), /Drain behind the abutment|Changed after|Reworded|Internal note/, 'nothing written since sending reaches the other side');
+      assert.equal(theirs.kind === 'snapshot' && !!theirs.state.placements[carried], false);
+    } finally {
+      await amendments(true);
+    }
   });
 
   /** A batch row as a server that stopped part-way through it would leave it. */

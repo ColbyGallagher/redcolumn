@@ -3529,3 +3529,48 @@ test('double-clicking a length measurement invokes onEditMeasure unless locked o
   assert.equal(edited.length, 4);
   await h.store.destroy();
 });
+
+/** A markup sent to another side, opened on the revision it was carried to or on the one it was drawn on. */
+async function sentMarkup(revisionId: 'revision-1' | 'revision-2') {
+  const { FakeSyncServer, SyncDocument } = await import('@nb/sync');
+  const server = new FakeSyncServer({ statuses: [{ id: 'open', name: 'Open', category: 'open' as const }] });
+  const actor = { userId: 'ben', partyId: null, groupId: null };
+  const open = async (revision: string, page: string) => {
+    const transport = server.createTransport(actor);
+    const doc = await SyncDocument.open({ streamId: 'doc-1', projectStreamId: 'project-1', scopeId: 'scope-1', revisionId: revision, pages: [page], actor, context: { actor: { id: 'ben', name: 'ben' } }, transport, persistence: false });
+    await doc.connect();
+    return { doc, transport };
+  };
+  const first = await open('revision-1', 'page-1');
+  first.doc.add({ id: 'm1', type: 'rect', pageIndex: 0, points: [[10, 10], [90, 60]], style: { stroke: '#d00000', fill: null, width: 2, opacity: 1 }, status: 'none', author: 'ben', createdAt: 1, modifiedAt: 1 });
+  first.transport.send([{ opId: 'carry-m1', schemaVersion: 1, streamId: 'doc-1', type: 'placement.create', entityId: 'carried', payload: { markupId: 'm1', revisionId: 'revision-2', pageId: 'page-2', geometry: { points: [[14, 11], [94, 61]] }, method: 'aligned', confidence: 0.9, state: 'confirmed' } }]);
+  const { doc } = revisionId === 'revision-1' ? first : await open('revision-2', 'page-2');
+  doc.setReleased({ ids: ['m1'], amend: false });
+  const tools = new MarkupTools(viewer, { author: () => 'ben', onEditText() {}, onCalibrate() {}, onFollowLink() {}, onCreated() {}, defaultStamp: () => DEFAULT_STAMPS[0]!, manualQuantity: () => ({ manual: { kind: 'area', value: 24 } }), stampValues: () => ({ file: 'A-101.pdf', page: '1' }) });
+  tools.setStore(doc as never);
+  tools.select(['m1']);
+  return { doc, tools };
+}
+
+test('whether Delete is offered matches what the Del key does to a markup sent to another side', async () => {
+  // Carried to this revision: it can be taken off it.
+  const carried = await sentMarkup('revision-2');
+  assert.equal(carried.tools.canDeleteSelected(), true);
+  carried.tools.deleteSelected();
+  assert.equal(carried.doc.get('m1'), undefined);
+
+  // Where it was drawn: it stays.
+  const drawn = await sentMarkup('revision-1');
+  assert.equal(drawn.tools.canDeleteSelected(), false);
+  drawn.tools.deleteSelected();
+  assert.ok(drawn.doc.get('m1'));
+
+  // Locked: it stays, carried or not.
+  const locked = await sentMarkup('revision-2');
+  locked.doc.setReleased(null);
+  locked.doc.update('m1', { locked: true });
+  locked.doc.setReleased({ ids: ['m1'], amend: false });
+  assert.equal(locked.tools.canDeleteSelected(), false);
+  locked.tools.deleteSelected();
+  assert.ok(locked.doc.get('m1'));
+});

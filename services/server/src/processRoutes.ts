@@ -10,7 +10,6 @@ import type { EmailTransport } from './smtpMailer.ts';
 import { listLaneNoticesForMember, previewProcessAccess } from './accessPreview.ts';
 import {
   PROCESS_PRESET_IDS,
-  detectPreset,
   parseProcessSettings,
   type Perspective,
   type ProcessPresetId,
@@ -106,6 +105,8 @@ export interface ProcessRoutesOptions {
   emailTransport?: EmailTransport;
   logger?: Logger;
   broadcaster?: Broadcaster;
+  /** Called after process settings are saved so open WebSockets re-check roles and rules live. */
+  onProcessChanged?: () => void;
 }
 
 export function registerProcessRoutes(
@@ -166,7 +167,7 @@ export function registerProcessRoutes(
       ok: checked.report.ok,
       issues: checked.report.issues,
       settings: checked.settings,
-      preset: detectPreset(checked.settings),
+      preset: checked.preset,
     });
   });
 
@@ -196,6 +197,7 @@ export function registerProcessRoutes(
       ...(options.broadcaster ? { broadcaster: options.broadcaster } : {}),
     });
     if (!saved.ok) return sendError(reply, saved);
+    options.onProcessChanged?.();
     return reply.code(200).send(saved.view);
   });
 

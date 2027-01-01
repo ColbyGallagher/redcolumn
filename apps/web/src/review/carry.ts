@@ -31,6 +31,8 @@ export interface CarryItem {
     stateVersion: number;
     /** Whether a release has already taken it to another lane. */
     sentAcross?: boolean;
+    /** Sent, in a project that lets nothing sent be changed: it cannot be moved or rejected. */
+    held?: boolean;
   } | null;
   canPlace: boolean;
 }

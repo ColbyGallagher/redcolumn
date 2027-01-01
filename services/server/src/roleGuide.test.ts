@@ -22,6 +22,7 @@ import { buildPreset, processConfigFor, projectConfigFor, type ProcessDirectory,
 import { mayCreateProjects } from './projectCreation.ts';
 import { canManageProcess } from './processStore.ts';
 import { PROJECT_ROLES } from './projects.ts';
+import { REVIEW_SESSION_CREATOR_ROLES } from './reviewSessions.ts';
 import type { ProjectRole } from './schema.ts';
 import { REVISION_MANAGER_ROLES } from './scopeRevisions.ts';
 import { DOCUMENT_CONTROL_ROLES as SHEET_CONTROL_ROLES } from './sheetMatchRoutes.ts';
@@ -118,6 +119,7 @@ function on(name: string, settings: ProcessSettings, laneName: string): Place {
 }
 
 const oneSide = preset('one_side');
+const oneSideLocked = { ...oneSide, reviewersMayEditAny: false };
 const twoSides = preset('two_sides');
 const threeSides = preset('three_sides');
 /** A list of named people in place of the preset's closers. */
@@ -128,6 +130,7 @@ const checkedBy: ProcessSettings = { ...twoSides, gates: twoSides.gates.map((g) 
 const TEAM = oneSide.lanes[0]!.name;
 const PLACES: Place[] = [
   on('one side', oneSide, TEAM),
+  on('one side (locked edits)', oneSideLocked, TEAM),
   { ...on('one side, the same group as the author', oneSide, TEAM), sameGroup: true },
   on('one side, the member named to close', closedBy('u1'), TEAM),
   on('one side, someone else named to close', closedBy('u9'), TEAM),
@@ -185,8 +188,20 @@ function maySend(role: ProjectRole, place: Place): boolean {
   return has(grantsOf(projectConfigFor('p1', directory(role), place.settings)), 'release') && sendsComments(place);
 }
 
+function mayEditOthers(role: ProjectRole, place: Place): boolean {
+  const here: ProjectAccess = {
+    ...access(role),
+    laneId: place.laneId,
+    closing: place.settings.closing,
+    reviewersMayEditAny: place.settings.lanes.length === 1 && place.settings.reviewersMayEditAny === true,
+  };
+  const grants = grantsOf(policyConfig(here, DEFAULT_STATUSES).project);
+  return ['comment.edit', 'comment.delete'].every((action) => grants.some((g) => g.action === action && g.scope === 'any'));
+}
+
 /** What the Process settings bear on: true or false under each of them. */
 const BY_PLACE: Record<string, { places: Place[]; allowed: (role: ProjectRole, place: Place) => boolean }> = {
+  "Change or delete other people's comments": { places: PLACES, allowed: mayEditOthers },
   'Close an issue': { places: PLACES, allowed: mayClose },
   "Approve or return other people's comments in a check": { places: PLACES, allowed: mayApprove },
   // A project with one side has no other side to send to.
@@ -196,14 +211,13 @@ const BY_PLACE: Record<string, { places: Place[]; allowed: (role: ProjectRole, p
 const RULES: Record<string, (role: ProjectRole) => boolean> = {
   'Add markups and comments': (role) => has(onDocument(role), 'comment.create'),
   'Change or delete your own comments': (role) => has(onDocument(role), 'comment.edit') && has(onDocument(role), 'comment.delete'),
-  "Change or delete other people's comments": (role) =>
-    ['comment.edit', 'comment.delete'].every((action) => onDocument(role).some((g) => g.action === action && g.scope === 'any')),
   'Reply, change a status and tick': (role) =>
     ['response.create', 'status.change', 'issue.tick'].every((action) => has(onDocument(role), action as ActionKind)),
   'Add PDFs and new revisions': (role) => UPLOADER_ROLES.has(role),
   'Issue an edited copy of a revision as a new revision': (role) => DOCUMENT_CONTROL_ROLES.has(role),
   'Confirm which sheets of a new revision match the old ones': (role) => SHEET_CONTROL_ROLES.has(role),
   'Add document revisions to a review session': (role) => REVISION_MANAGER_ROLES.has(role),
+  'Create review sessions': (role) => REVIEW_SESSION_CREATOR_ROLES.has(role),
   'Change the Process settings': canManageProcess,
   // The server's own setting, which no project role changes: `projectCreation.test.ts` has both values.
   'Create a new project (unless the server keeps that to server admins)': () => mayCreateProjects('everyone', { isAdmin: false }),
@@ -257,9 +271,9 @@ describe('the notes under the table', () => {
     }
   });
 
-  it('start with Admins closing on a new project', () => {
-    assert.deepEqual(PROJECT_ROLES.filter((role) => mayClose(role, PLACES[0]!)), ['project_admin']);
-    assert.match(prose, /A new project has one side, where Admins close issues\./);
+  it('start with Admins and Reviewers closing on a new project', () => {
+    assert.deepEqual(PROJECT_ROLES.filter((role) => mayClose(role, PLACES[0]!)), ['project_admin', 'reviewer']);
+    assert.match(prose, /A new project starts with \*\*Everyone sees everything\*\*, where Admins and Reviewers close issues\./);
   });
 
   it('say a side that only replies is not stopped from commenting', () => {

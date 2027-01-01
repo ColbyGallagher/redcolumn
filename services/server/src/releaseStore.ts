@@ -52,7 +52,7 @@ import {
 } from './notificationStore.ts';
 import type { JobRunner } from './pdfJob.ts';
 import { approvedPlacementRev, PLACEMENT_APPROVAL_KEY, withoutPlacementApproval } from './placementApproval.ts';
-import { processConfigFor, projectConfigFor } from './processSettings.ts';
+import { detectPreset, processConfigFor, projectConfigFor, type ProcessPresetId } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
 import type { ReleaseBatchStatus } from './schema.ts';
 import { retryTransient } from './txRetry.ts';
@@ -197,6 +197,7 @@ export interface WorkflowItemSummary {
 export interface WorkflowOverview {
   projectId: string;
   scopeId: string;
+  preset?: ProcessPresetId | 'custom';
   actorLaneIds: string[];
   lanes: { id: string; name: string }[];
   gates: {
@@ -3113,6 +3114,7 @@ export async function listWorkflowItems(
     overview: {
       projectId: input.projectId,
       scopeId,
+      preset: detectPreset(ctx.loaded.settings, ctx.loaded.directory),
       actorLaneIds: ctx.actorLaneIds,
       lanes: ctx.process.lanes.map((l) => ({ id: l.id, name: l.name })),
       gates: outgoingGates.map((g) => ({

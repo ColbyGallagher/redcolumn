@@ -570,7 +570,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         outDir: backupDir,
         execPgDump: tools.dump,
       });
-      assert.equal(manifest.schemaVersion, '0015');
+      assert.equal(manifest.schemaVersion, '0016');
       const backedUpAssets = manifest.rowCounts?.assets ?? 0;
       assert.ok(backedUpAssets >= 1);
       assert.ok(manifest.blobs.length >= 1);
@@ -850,6 +850,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         '0013_project_admin_notification.sql',
         '0014_review_sessions.sql',
         '0015_project_notifications.sql',
+        '0016_open_edit_any.sql',
       ]);
 
       // Upgrade restored DB to latest schema (0015) and refresh reader role grants
@@ -865,6 +866,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         '0013_project_admin_notification.sql',
         '0014_review_sessions.sql',
         '0015_project_notifications.sql',
+        '0016_open_edit_any.sql',
       ]);
       await ensureReaderRole(handle.pool);
 
@@ -1090,6 +1092,7 @@ describe('backup, restore, and schema upgrade lifecycle (Postgres 17)', { skip: 
         '0013_project_admin_notification.sql',
         '0014_review_sessions.sql',
         '0015_project_notifications.sql',
+        '0016_open_edit_any.sql',
       ]);
       await ensureReaderRole(handle.pool);
 

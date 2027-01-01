@@ -55,12 +55,35 @@ export interface PresenceUser {
  * What the signed-in person may do with statuses and ticks, worked out by the server from the
  * project's rules. A hint for the interface: the server checks every operation itself.
  */
+/** Summary of one closer rule, sent so the UI can explain who may close when Closed is disabled. */
+export type StatusCloserHint =
+  | { kind: 'author' | 'assignee' | 'designer' | 'user' | 'group' | 'party' }
+  | { kind: 'role'; role: string }
+  | { kind: 'lane'; name: string };
+
+/**
+ * Markups, issues and replies already released to another side. None can be deleted; with `amend`
+ * false none can be reworded or moved either. Status and ticks are not affected.
+ */
+export interface ReleasedItems {
+  ids: readonly string[];
+  amend: boolean;
+}
+
 export interface StatusRules {
   /** Set a status that does not close, which includes raising an issue for a markup. */
   changeStatus: boolean;
   tick: boolean;
+  /** Ticking an open comment off closes it too, so it takes the right to close it. */
+  tickCloses?: boolean;
   /** Which issues they may move into a closed status: any, only those they raised, or none. */
   close: 'any' | 'own' | 'none';
+  /** Whether this member may change, move and delete other people's markups, comments and replies. */
+  editAny?: boolean;
+  /** Who the project's Process settings allow to close issues, for explaining a disabled Closed option. */
+  closers?: readonly StatusCloserHint[];
+  /** What this person's side has released to another side, on the document they have open. */
+  released?: ReleasedItems;
 }
 
 export type ClientFrame =
