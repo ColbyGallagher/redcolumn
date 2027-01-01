@@ -203,9 +203,12 @@ body,
   border-color: var(--accent);
 }
 
-.btn.primary {
+/* The main button: white on the accent, also where it is a destructive one (.btn.danger comes later). */
+.btn.primary,
+.btn.primary.danger {
   background: var(--accent);
   border-color: var(--accent);
+  color: #fff;
 }
 
 .btn.tool {
@@ -7039,12 +7042,6 @@ td > :not(.photo-badge):has(+ .photo-badge) {
 
 .modal.rc-light {
   width: min(640px, calc(100vw - 32px));
-}
-
-.modal.rc-light .btn.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
 }
 
 .modal.rc-light .dialog-steps button.active {
