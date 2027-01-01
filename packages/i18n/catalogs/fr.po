@@ -493,7 +493,7 @@ msgstr "Convertir en ligne"
 msgid "Copied {count, plural, one {# character} other {# characters}}."
 msgstr "{count, plural, one {# caractère copié} other {# caractères copiés}}."
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/McpPrefs.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TextSelectionBar.tsx apps/web/src/review/InboxPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/McpPrefs.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/TextSelectionBar.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/review/InboxPanel.tsx
 msgid "Copy"
 msgstr "Copier"
 
@@ -4903,7 +4903,7 @@ msgstr "Formule de quantité"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Lisez {code} ainsi : longueur × hauteur (la profondeur de la mesure si elle en a une, sinon la variable Hauteur de mur) × 2 faces ÷ la surface d’une plaque."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Retirer"
 
@@ -7701,7 +7701,7 @@ msgstr ""
 msgid "Customize the ribbon"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -7853,7 +7853,7 @@ msgstr "Apparence"
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Demander à l’autorité de certification si ce certificat a été révoqué (OCSP, sinon sa liste de révocation)"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Back"
 msgstr "Retour"
 
@@ -14948,7 +14948,7 @@ msgstr "Extrait pour : {note}"
 msgid "Checking out"
 msgstr "Extraction"
 
-#: apps/web/src/components/ProjectsPanel.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/hosting/BackupFolder.tsx
 msgid "Choose folder…"
 msgstr "Choisir un dossier…"
 
@@ -23550,7 +23550,7 @@ msgstr ""
 msgid "Join {computer}?"
 msgstr ""
 
-#: apps/web/src/connect/JoinDialog.tsx
+#: apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/BackupFolder.tsx
 msgid "Later"
 msgstr ""
 
@@ -24062,7 +24062,7 @@ msgstr "Choisir un dossier partagé pour la session en direct"
 msgid "Choose another file"
 msgstr ""
 
-#: apps/web/src/desktop/mainStrings.ts
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/BackupFolder.tsx
 msgid "Choose another folder"
 msgstr ""
 
@@ -25166,6 +25166,198 @@ msgstr "Saisissez un angle, puis cliquez sur le point de base."
 #: apps/web/src/help/toolPreviews.ts
 msgid "Window the edge to move, then pick a base point and a target."
 msgstr "Délimitez le bord à déplacer, puis choisissez un point de base et une cible."
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "A backup with no date"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "A file in the project {project}"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Back up now"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Back up now to make a good one. A backup that cannot be used can then be removed."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Backups go on without these files."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Cancel the check"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Cannot be read"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Check again"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Go on without these files"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "If this is as it should be, say so. redcolumn then looks after the backups that are there, and clears away old ones again."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "If you can get a file back, or close the program that is using it, then back up again. If it cannot be had back, you can go on without it."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Keep it"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Missing"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "No files are left out of the backups now."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Part of it is damaged or gone, so it cannot be restored."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Reading every backup. This can take a while."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Remove this backup for good?"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "Remove this backup…"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "There is nothing left to decide."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "These backups are in the folder, but this computer did not make them. Another computer may be using the same folder. Two computers must not."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "These backups were made, but are no longer in the folder. Someone or something removed them."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "These files are part of your projects, but could not be copied. Backups are made without them: after a restore, these would not open."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "This is as it should be"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "You chose to go on without this one."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "{bad} of {total} backups have a problem."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "{count, plural, one {# backup was checked. It can be restored.} other {# backups were checked. All of them can be restored.}}"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFix.tsx
+msgid "{document} in the project {project}"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "A backup is a copy of everything hosted here, so that you can get it back if this computer is lost or breaks."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Backups are set up. redcolumn makes one every day while it is hosting."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Backups go to: {folder}"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Backups have been made with a recovery key that you have not confirmed, and its only copy is on this computer. With a new key in its place, those backups can never be opened. To keep them, confirm that key first."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Choose where to keep the copies: a drive you can unplug, or a folder on the network."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Chosen: {folder}"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx apps/web/src/review/CarryPanel.tsx
+msgid "Confirm"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Copied."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "It could not be copied. Select it and copy it yourself."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Keep it somewhere safe, away from the backups. Nobody can recover it for you, and without it the backups cannot be opened."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Make a new recovery key"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Recovery key"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Replace the key. I understand that those backups can never be opened."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Replace the recovery key"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Save as a text file…"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Saved."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Setting up the folder…"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "This is your recovery key. You need it to restore your backups on another computer."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "To show that you have kept it, type its last group"
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Type the key you kept. If you do not have it, make a new one: backups already in that folder then need the new key."
+msgstr ""
+
+#: apps/web/src/hosting/BackupFolder.tsx
+msgid "Use this key"
+msgstr ""
 
 #: apps/web/src/hosting/Failed.tsx
 msgid "Code for support: {code}"
@@ -28227,10 +28419,6 @@ msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
 msgid "Checking comment {done} of {total}…"
-msgstr ""
-
-#: apps/web/src/review/CarryPanel.tsx
-msgid "Confirm"
 msgstr ""
 
 #: apps/web/src/review/CarryPanel.tsx
