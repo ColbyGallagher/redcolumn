@@ -438,6 +438,8 @@ export class TileViewer {
   readonly hostWindow: Window & typeof globalThis;
 
   destroy() {
+    // A smooth zoom under way must not draw on a viewer that is gone.
+    this.glide = null;
     clearTimeout(this.settleTimer);
     this.resizeObserver.disconnect();
     this.dprMedia?.removeEventListener('change', this.onDprChange);
@@ -2098,40 +2100,59 @@ export class TileViewer {
     this.zoomBy(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015 * sensitivity)), x, y);
   }
 
-  /** A smooth wheel zoom under way: where it is heading, and the zoom it last set. */
-  private glide: { target: number; zoom: number; x: number; y: number; t: number } | null = null;
+  /** A smooth wheel zoom under way: where it is heading, and the view as it last left it. */
+  private glide: { target: number; x: number; y: number; t: number; left: ReturnType<TileViewer['glideView']> } | null = null;
+
+  /** What a glide watches, to tell that something else has moved the view. */
+  private glideView() {
+    const { doc, placements, pageIndex, zoom, panX, panY } = this;
+    return { doc, placements, pageIndex, zoom, panX, panY };
+  }
+
+  /**
+   * True while the view is still as the glide left it: no fit, page change, jump, other zoom or new
+   * document since. A held middle-button pan may move it, and carries on together with the glide.
+   */
+  private glideHolds({ left }: { left: ReturnType<TileViewer['glideView']> }): boolean {
+    const now = this.glideView();
+    if (this.fitMode !== null || now.doc !== left.doc || now.placements !== left.placements) return false;
+    if (now.pageIndex !== left.pageIndex || now.zoom !== left.zoom) return false;
+    return this.drag !== null || (now.panX === left.panX && now.panY === left.panY);
+  }
 
   /**
    * As `zoomSteps`, but eased over a few frames. Notches arriving on the way add to the target, and
-   * the point under the pointer stays put. Anything else that sets the zoom ends it.
+   * the point under the pointer stays put. Anything else that moves the view ends it.
    */
   private glideZoom(stepPercent: number, notches: number, x: number, y: number) {
-    const running = this.glide && this.glide.zoom === this.zoom && this.fitMode === null ? this.glide : null;
+    const running = this.glide && this.glideHolds(this.glide) ? this.glide : null;
     const target = Math.max(MIN_ZOOM, Math.min(maxZoom(), steppedZoom(running?.target ?? this.zoom, stepPercent, notches)));
     if (running) {
       Object.assign(running, { target, x, y });
       return;
     }
     this.fitMode = null;
-    const glide = { target, zoom: this.zoom, x, y, t: this.hostWindow.performance.now() };
+    const glide = { target, x, y, t: this.hostWindow.performance.now(), left: this.glideView() };
     this.glide = glide;
     const frame = () => {
       if (this.glide !== glide) return;
-      if (glide.zoom !== this.zoom || this.fitMode !== null) {
+      if (!this.glideHolds(glide)) {
         this.glide = null;
         return;
       }
       const now = this.hostWindow.performance.now();
-      const { panX, panY } = this;
-      this.zoomBy(easeZoom(this.zoom, glide.target, now - glide.t) / this.zoom, glide.x, glide.y);
+      const { zoom, panX, panY } = this;
+      const next = easeZoom(zoom, glide.target, now - glide.t);
+      this.zoomBy(next / zoom, glide.x, glide.y);
       glide.t = now;
-      glide.zoom = this.zoom;
       // A middle-button pan held meanwhile carries on from the zoomed view.
       if (this.drag) this.drag = { ...this.drag, panX: this.drag.panX + this.panX - panX, panY: this.drag.panY + this.panY - panY };
       // Drawn now rather than a frame later.
       this.cancelFrame();
       this.draw();
-      if (this.zoom === glide.target) this.glide = null;
+      glide.left = this.glideView();
+      // Done on arrival, or if the zoom could not move (its limit has changed).
+      if (next === glide.target || this.zoom === zoom) this.glide = null;
       else this.hostWindow.requestAnimationFrame(frame);
     };
     this.hostWindow.requestAnimationFrame(frame);

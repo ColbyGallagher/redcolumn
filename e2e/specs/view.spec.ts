@@ -135,6 +135,29 @@ test.describe('view', () => {
     await app.page.keyboard.up('Control');
     // Two notches add up, including one arriving mid-glide: 1.1 squared.
     await expect.poll(zoom).toBeCloseTo(1.21, 5);
+
+    // The same notch sent from the page, so the view can be read and changed before the next frame.
+    const notchThen = (page: number | null) =>
+      app.page.evaluate(
+        ({ x, y, page }) => {
+          const canvas = document.elementFromPoint(x, y)!;
+          canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, clientX: x, clientY: y, cancelable: true }));
+          const atOnce = window.__nb.viewer.getView().zoom;
+          if (page !== null) window.__nb.viewer.goToPage(page);
+          return atOnce;
+        },
+        { ...c, page },
+      );
+    // It has not jumped: the zoom gets there over the frames that follow.
+    await app.cmd('view.actualSize');
+    expect(await notchThen(null)).toBeCloseTo(1, 5);
+    await expect.poll(zoom).toBeCloseTo(1.1, 5);
+    // A page change ends the glide, so the new page is not zoomed.
+    await app.cmd('view.actualSize');
+    await notchThen(1);
+    await app.page.waitForTimeout(500);
+    expect((await app.view()).pageIndex).toBe(1);
+    expect(await zoom()).toBeCloseTo(1, 5);
   });
 
   test('page strip layout buttons and zoom presets menu (#507)', async ({ app }) => {
