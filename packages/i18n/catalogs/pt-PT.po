@@ -25352,6 +25352,10 @@ msgid "Another program is using the connection that your invitations point to. C
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
+msgid "Hosting was being taken off this computer and not everything could be deleted. Close any window or program that has these files open, or restart the computer, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
 msgid "It was cancelled."
 msgstr ""
 
@@ -25440,6 +25444,10 @@ msgid "The hosting folder could not be read."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
+msgid "The hosting folder holds files that belong to no finished setup, so the kept data was not opened. Nothing was changed. Keep the folder as it is, and ask for help."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
 msgid "The key that unlocks your hosted data is kept with redcolumn’s settings, and it has gone or changed. Do not delete anything. Restore redcolumn’s settings folder, or ask for help."
 msgstr ""
 
@@ -25449,6 +25457,10 @@ msgstr ""
 
 #: apps/web/src/hosting/failures.ts
 msgid "The keys for your hosted data could not be saved. Check that the disk is not full."
+msgstr ""
+
+#: apps/web/src/hosting/failures.ts
+msgid "The only copy of a recovery key would be deleted, so nothing has been deleted. Confirm the recovery key first."
 msgstr ""
 
 #: apps/web/src/hosting/failures.ts
