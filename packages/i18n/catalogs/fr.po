@@ -24107,7 +24107,19 @@ msgid "Hosting. Nobody else is connected yet."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Hosting. Only this computer can use it."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Hosting. People connected: {count}"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Hosting. Waiting for the first person to connect."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Hosting. Windows may be keeping others out."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/storage/diskHandles.ts
@@ -24131,6 +24143,10 @@ msgid "Keep hosting"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Keep restoring"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "LibreOffice could not be started."
 msgstr ""
 
@@ -24140,6 +24156,18 @@ msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "LibreOffice took too long and was stopped."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Managed policy names that matter here: DisabledFeatures (server.host takes hosting away), AllowedServers (which servers redcolumn may connect to), DisableAutoUpdate."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Moving hosted data…"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Network profiles:"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -24179,6 +24207,10 @@ msgid "PKCS#11 driver"
 msgstr "Pilote PKCS#11"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "People connect from the local network. Hosted projects are kept on this computer and are not sent to an outside service."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "People connected: {count}"
 msgstr ""
 
@@ -24186,13 +24218,29 @@ msgstr ""
 msgid "Pictures"
 msgstr "Images"
 
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Port:"
+msgstr ""
+
 #. an item in the Mac print dialog's PDF menu; it is a file name, so no / \ or :
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Print to redcolumn"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Program:"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Quit"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Removing hosting…"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Restoring a backup…"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -24231,8 +24279,36 @@ msgstr ""
 msgid "Stop hosting?"
 msgstr ""
 
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Stop the restore"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Stop the restore and quit"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Stop the restore and quit?"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Stop the restore and update"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Stop the restore and update?"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Stop the restore?"
+msgstr ""
+
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
 msgid "Stopping…"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The database program (PostgreSQL) is downloaded from:"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -24256,6 +24332,10 @@ msgid "The file was not found. It may have been moved or deleted."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "The rule is accepted when it has exactly this name, program and port, allows incoming connections, and covers the network this computer is on."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "The update could not be installed."
 msgstr ""
 
@@ -24276,12 +24356,24 @@ msgid "This is not a Word, Excel, PowerPoint or OpenDocument file that can be co
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "What is hosted on this computer stays as it was. If the restored copy is already being put in place, that is finished first."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Windows Firewall rule:"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Vous pouvez fermer cette fenêtre et revenir à redcolumn."
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "incoming"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "redcolumn cannot use that file."
@@ -24296,7 +24388,23 @@ msgid "redcolumn could not read or write the file or its folder. Check that you 
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn hosting on this computer: details for IT"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "redcolumn is still hosting. It is in the notification area."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn is still moving hosted data. It is in the notification area."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn is still removing hosting. It is in the notification area."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn is still restoring a backup. It is in the notification area."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts

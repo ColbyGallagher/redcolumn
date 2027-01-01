@@ -4,19 +4,48 @@
 import type { DesktopServers } from '../servers';
 import type { ConnectResult, OwnHost } from './bridge';
 
-export type OwnServers = Pick<DesktopServers, 'list' | 'setOwnHost' | 'addHostedServer' | 'select' | 'getAccessToken' | 'signInDirect'>;
+export type OwnServers = Pick<DesktopServers, 'list' | 'setOwnHost' | 'addHostedServer' | 'select' | 'getAccessToken' | 'signInDirect' | 'signInCode'>;
 
 export function ownHost(servers: OwnServers) {
   let hostId: string | null = null;
   const entry = () => (hostId === null ? undefined : servers.list().servers.find((s) => s.hostId === hostId));
+  /** The second step of a sign-in, for an account with two-factor on. Kept here and nowhere else. */
+  let challenge: { name: string; token: string } | undefined;
 
   return {
     /** Who this app is signed in to its own server as, or null. */
     userId: (): string | null => entry()?.user?.id ?? null,
 
-    /** With no account, only looks whether it is still signed in. */
-    async connect(host: OwnHost, account: { email: string; password: string } | null, signal: AbortSignal): Promise<ConnectResult> {
+    /** The email address of that account, or null. */
+    email: (): string | null => entry()?.user?.email ?? null,
+
+    /** Whether there is a sign-in kept for that host, as far as can be told without asking it. */
+    signedInTo: (id: string): boolean => servers.list().servers.some((s) => s.hostId === id && s.signedIn),
+
+    /** The code of the second step. */
+    async code(code: string, signal: AbortSignal): Promise<ConnectResult> {
+      if (!challenge) return 'needs_sign_in';
+      const answer = await servers.signInCode(challenge.name, challenge.token, code);
+      if (signal.aborted) return 'failed';
+      if ('user' in answer) {
+        challenge = undefined;
+        return 'connected';
+      }
+      if ('mfaRequired' in answer) return 'code_needed';
+      if (answer.error === 'code') return 'wrong_code';
+      if (answer.error === 'too-many') return 'too_many';
+      if (answer.error !== 'expired') return 'failed';
+      challenge = undefined;
+      return 'needs_sign_in';
+    },
+
+    /**
+     * With no account, only looks whether it is still signed in. `typed`: the person has just given the
+     * account, so it is signed in to whatever is kept, and what is wrong with it is said.
+     */
+    async connect(host: OwnHost, account: { email: string; password: string } | null, signal: AbortSignal, typed = false): Promise<ConnectResult> {
       hostId = host.hostId;
+      challenge = undefined;
       const name = `host:${host.hostId}`;
       // A managed list of servers does not keep the app off the one it hosts itself.
       servers.setOwnHost(host);
@@ -30,7 +59,7 @@ export function ownHost(servers: OwnServers) {
       // back on this one after they disconnected.
       if (account && added.state.selectedOrigin === null) await servers.select(name);
       // A sign-in that still works is left as it is, whoever it is of. One that has ended is not one.
-      if (entry()?.signedIn) {
+      if (!typed && entry()?.signedIn) {
         const token = await servers.getAccessToken(name).catch(() => undefined);
         if (token !== null) return token ? 'connected' : 'failed';
       }
@@ -38,8 +67,13 @@ export function ownHost(servers: OwnServers) {
       if (signal.aborted) return 'failed';
       const answer = await servers.signInDirect(name, account.email, account.password);
       if ('user' in answer) return 'connected';
-      // Two-factor, or an account whose password is another: for the person to type.
-      return 'mfaRequired' in answer || answer.error === 'credentials' ? 'needs_sign_in' : 'failed';
+      if ('mfaRequired' in answer) {
+        challenge = { name, token: answer.challengeToken };
+        return typed ? 'code_needed' : 'needs_sign_in';
+      }
+      if (answer.error === 'too-many') return 'too_many';
+      // An account whose password is another: for the person to type.
+      return answer.error === 'credentials' ? (typed ? 'wrong_password' : 'needs_sign_in') : 'failed';
     },
   };
 }
