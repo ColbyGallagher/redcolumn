@@ -26,6 +26,8 @@ import { QUICK_KEYS, quickEntries, quickPlace } from '../workspace/quickSlots';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
 import { useSettings } from '../settings/settings';
 import { InlineName } from './InlineName';
+import { canNumber } from '../markup/sequence';
+import { ToolSequenceDialog } from './ToolSequenceDialog';
 import { ALL_TOOLS } from './ToolBar';
 
 /** Saves `blob` as a download named after `name` (characters a file name cannot hold become _). */
@@ -217,6 +219,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [naming, setNaming] = useState<{ setId: string | 'new'; itemId?: string } | null>(null);
   const [standardOpen, setStandardOpen] = useState(true);
+  const [numbering, setNumbering] = useState<{ setId: string; item: ToolChestItem } | null>(null);
   const [dragItem, setDragItem] = useState<{ setId: string; itemId: string } | null>(null);
   const [fileDrag, setFileDrag] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -410,6 +413,8 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
             ]
           : [{ label: msg('Use Tool'), disabled: !enabled, onClick: () => onUse(item) }]),
         { label: msg('Rename…'), onClick: () => setNaming({ setId: set.id, itemId: item.id }) },
+        // Recent Tools fills itself in, so settings there would not last.
+        ...(set.id !== RECENT_TOOLS_ID && canNumber(item) ? [{ label: msg('Sequence…'), checked: !!item.sequence, onClick: () => setNumbering({ setId: set.id, item }) }] : []),
         { label: set.id === RECENT_TOOLS_ID ? msg('Save to Tool Set') : msg('Move to Tool Set'), items: copyTo },
         {
           label: msg('Duplicate'),
@@ -664,6 +669,17 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
         )}
       </section>
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
+      {numbering && (
+        <ToolSequenceDialog
+          name={numbering.item.label}
+          sequence={numbering.item.sequence}
+          onCancel={() => setNumbering(null)}
+          onOk={(sequence) => {
+            editSet(numbering.setId, (s) => ({ ...s, items: s.items.map((i) => (i.id === numbering.item.id ? { ...i, sequence } : i)) }));
+            setNumbering(null);
+          }}
+        />
+      )}
     </div>
   );
 }

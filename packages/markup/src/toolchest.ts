@@ -15,6 +15,16 @@ import { importToolParts, partMatrices } from './toolParts';
 import { InflateBudget, InflateLimitError, inflateBounded } from './inflateBounded';
 import { escapeRegExp } from '@nb/sheets';
 
+/** How a tool numbers the copies it places: FW-001, FW-002, … */
+export interface ToolSequence {
+  start: number;
+  increment: number;
+  /** Text around the number, and how many digits it is padded to: kept in redcolumn's own files only. */
+  prefix?: string;
+  suffix?: string;
+  digits?: number;
+}
+
 /**
  * .btx tool sets. A .btx is XML: a <Title> and one <ToolChestItem> per tool, whose
  * <Raw> holds the tool's PDF annotation dictionary, usually zlib-compressed and hex-encoded. The
@@ -53,7 +63,7 @@ export interface ToolChestItem {
    */
   mode?: 'copy' | 'style';
   /** Numbers each copy's text on from the last one in the document (Revu's <Sequence>). */
-  sequence?: { start: number; increment: number };
+  sequence?: ToolSequence;
   /** The tool as Revu stored it, so an unchanged tool is written back to a .btx the same. */
   source?: RevuToolSource;
 }

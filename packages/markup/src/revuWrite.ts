@@ -734,6 +734,8 @@ export async function writeBtx(set: Pick<ToolSet, 'title' | 'items'>, dropped: D
     // The tool's own choice wins over how Revu stored it (Drawing places a copy, Properties draws in its look).
     const mode = it.mode === 'copy' ? 'drawing' : it.mode === 'style' ? 'properties' : (src?.mode ?? (children.length || it.template ? 'drawing' : 'properties'));
     out.push(`    <Mode>${mode}</Mode>`);
+    // No Revu element is known for these, so they are left out and said so.
+    if (it.sequence?.prefix || it.sequence?.suffix || it.sequence?.digits) dropped.push({ item, reason: 'the sequence is written without its prefix, suffix and digits' });
     if (it.sequence) out.push('    <Sequence>', '      <Enabled>True</Enabled>', '      <Style>Number</Style>', `      <Start>${it.sequence.start}</Start>`, `      <Increment>${it.sequence.increment}</Increment>`, '    </Sequence>');
     out.push('  </ToolChestItem>');
   }

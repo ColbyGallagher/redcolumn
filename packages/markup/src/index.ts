@@ -150,7 +150,7 @@ export { markupDigest, unchangedSinceImport } from './digest';
 export { autoSizedPoints, canAutoSize, canResizeAngle, canResizeLength, canResizeSegment, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, resizedAngle, resizedMeasurement, resizedSegment } from './edits';
 export { bluebeamColumnId, importColumns, importStatuses, statusIdOf, type PdfExtras } from './bluebeam';
 export { pageAfter, planPageOps, rotatePagePoint, type PageOperation, type PagePlan } from './pages';
-export { parseBtx, parsePdfObject, pdfColor, toolStyle, toolType, type RevuToolSource, type ToolChestItem, type ToolSet } from './toolchest';
+export { parseBtx, parsePdfObject, pdfColor, toolStyle, toolType, type RevuToolSource, type ToolChestItem, type ToolSet, type ToolSequence } from './toolchest';
 export { BTX_TYPES, writeBhx, writeBlx, writeBpx, writeBtx } from './revuWrite';
 export type { Dropped } from './diagnostics';
 export { markupSnapPoints } from './snapPoints';
