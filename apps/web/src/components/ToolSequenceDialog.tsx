@@ -3,6 +3,59 @@ import { useId, useState } from 'react';
 import type { ToolSequence } from '@nb/markup';
 import { formatNumber } from '../markup/sequence';
 
+/**
+ * A sequence's boxes: prefix, suffix, start, increment and digits. `onChange` gets the settings
+ * typed, or null while one of the numbers cannot be used.
+ */
+export function SequenceFields({ sequence, disabled, onChange }: { sequence?: ToolSequence; disabled?: boolean; onChange: (sequence: ToolSequence | null) => void }) {
+  const id = useId();
+  const [typed, setTyped] = useState(() => ({
+    prefix: sequence?.prefix ?? '',
+    suffix: sequence?.suffix ?? '',
+    start: String(sequence?.start ?? 1),
+    increment: String(sequence?.increment ?? 1),
+    digits: String(sequence?.digits ?? 1),
+  }));
+
+  const whole = (s: string, min: number, max: number) => (/^\d+$/.test(s.trim()) && Number(s) >= min && Number(s) <= max ? Number(s) : null);
+  const read = ({ prefix, suffix, start, increment, digits }: typeof typed): ToolSequence | null => {
+    const first = whole(start, 0, 999_999_999);
+    const step = whole(increment, 1, 999_999);
+    const width = whole(digits, 1, 12);
+    return first !== null && step !== null && width !== null
+      ? { start: first, increment: step, ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}), ...(width > 1 ? { digits: width } : {}) }
+      : null;
+  };
+
+  const field = (label: string, key: keyof typeof typed, numeric: boolean) => (
+    <>
+      <label htmlFor={`${id}-${key}`}>{label}</label>
+      <input
+        id={`${id}-${key}`}
+        value={typed[key]}
+        disabled={disabled}
+        inputMode={numeric ? 'numeric' : undefined}
+        maxLength={40}
+        onChange={(e) => {
+          const next = { ...typed, [key]: e.target.value };
+          setTyped(next);
+          onChange(read(next));
+        }}
+      />
+    </>
+  );
+
+  return (
+    <div className="form-grid">
+      {field(msg('Prefix'), 'prefix', false)}
+      {field(msg('Suffix'), 'suffix', false)}
+      {field(msg('Start'), 'start', true)}
+      {field(msg('Increment'), 'increment', true)}
+      {field(msg('Digits'), 'digits', true)}
+    </div>
+  );
+}
+
 interface Props {
   /** The tool's name, for the title. */
   name: string;
@@ -14,29 +67,8 @@ interface Props {
 
 /** A Tool Library tool's Sequence…: how each copy it places is numbered. */
 export function ToolSequenceDialog({ name, sequence, onOk, onCancel }: Props) {
-  const id = useId();
   const [on, setOn] = useState(true);
-  const [prefix, setPrefix] = useState(sequence?.prefix ?? '');
-  const [suffix, setSuffix] = useState(sequence?.suffix ?? '');
-  const [start, setStart] = useState(String(sequence?.start ?? 1));
-  const [increment, setIncrement] = useState(String(sequence?.increment ?? 1));
-  const [digits, setDigits] = useState(String(sequence?.digits ?? 1));
-
-  const whole = (s: string, min: number, max: number) => (/^\d+$/.test(s.trim()) && Number(s) >= min && Number(s) <= max ? Number(s) : null);
-  const first = whole(start, 0, 999_999_999);
-  const step = whole(increment, 1, 999_999);
-  const width = whole(digits, 1, 12);
-  const next: ToolSequence | null =
-    first !== null && step !== null && width !== null
-      ? { start: first, increment: step, ...(prefix ? { prefix } : {}), ...(suffix ? { suffix } : {}), ...(width > 1 ? { digits: width } : {}) }
-      : null;
-
-  const field = (label: string, value: string, set: (v: string) => void, numeric: boolean) => (
-    <>
-      <label htmlFor={`${id}-${label}`}>{label}</label>
-      <input id={`${id}-${label}`} value={value} disabled={!on} inputMode={numeric ? 'numeric' : undefined} maxLength={40} onChange={(e) => set(e.target.value)} />
-    </>
-  );
+  const [next, setNext] = useState<ToolSequence | null>(sequence ?? { start: 1, increment: 1 });
 
   return (
     <div className="modal-backdrop" onMouseDown={onCancel}>
@@ -60,13 +92,7 @@ export function ToolSequenceDialog({ name, sequence, onOk, onCancel }: Props) {
         <label>
           <input type="checkbox" autoFocus checked={on} onChange={(e) => setOn(e.target.checked)} /> {msg('Number each copy')}
         </label>
-        <div className="form-grid">
-          {field(msg('Prefix'), prefix, setPrefix, false)}
-          {field(msg('Suffix'), suffix, setSuffix, false)}
-          {field(msg('Start'), start, setStart, true)}
-          {field(msg('Increment'), increment, setIncrement, true)}
-          {field(msg('Digits'), digits, setDigits, true)}
-        </div>
+        <SequenceFields sequence={sequence} disabled={!on} onChange={setNext} />
         <p className="scale-note">{on && next ? msg('Starts at {value}, then goes on from the highest number in the document.', { value: formatNumber(next, next.start) }) : ''}</p>
         <div className="actions">
           <button type="button" className="btn" onClick={onCancel}>

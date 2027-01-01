@@ -24,6 +24,7 @@ From here you can click a stamp and click **Place** to use it.
    | **Page or sheet number** | `{Page}` – e.g. A-101 |
    | **File location** | `{Path}` – where the PDF is |
    | **Day of the month**, **Month number**, **Year** | `{dd}`, `{mm}`, `{yyyy}` – e.g. 05/10/2026 |
+   | **Number** | `{Number}` – the next number, e.g. SI-004 (see [Number each copy](#number-each-copy)) |
 
 5. Pick a **Colour** and a **Frame** (Rounded, Square or None).
 6. Check the preview at the bottom, then click **Save Stamp**.
@@ -31,6 +32,18 @@ From here you can click a stamp and click **Place** to use it.
    ![Making a new CHECKED stamp](img/stamps-new.png)
 
 Your stamp now appears in {{Tools > Stamp}}.
+
+## Number each copy
+
+To number a stamp as you place it (SI-001, SI-002, …):
+
+1. In the stamp editor, click in the wording where the number goes and click **Number**. This adds `{Number}` and ticks **Number each copy**.
+2. Under **Numbering**, set a **Prefix** (`SI-`), a **Suffix**, the **Start**, the **Increment** and the **Digits** (3 writes 001).
+3. Click **Save Stamp**.
+
+Each copy you place takes one step past the highest number already on a stamp in the document, so undoing or deleting the last one frees its number. Stamps with the same prefix and suffix share one run. With neither, a run belongs to the stamps of that name, so renaming a stamp starts its run again.
+
+A placed stamp keeps its number: filling in its fields again, copying and pasting it, or saving it to the Tool Library and placing that does not renumber it. The stamp previews in the library show the start number.
 
 ## Make a stamp from a picture
 

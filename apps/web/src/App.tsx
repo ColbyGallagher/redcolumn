@@ -195,6 +195,7 @@ import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
 import { stampFromMarkups } from './stamps/stampFromMarkups';
+import { nextStampNumber } from './markup/sequence';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
 import { CountSymbolsDialog, MANAGE_COUNT_SYMBOLS_EVENT } from './components/CountSymbolsDialog';
@@ -4705,7 +4706,7 @@ export function App() {
               const margin = 36;
               for (const pageIndex of pages) {
                 const size = cur.doc.pages[pageIndex]!;
-                const content = resolveStamp(def, { user: authorRef.current, now: new Date(now), ...stampValuesFor(cur, pageIndex) });
+                const content = resolveStamp(def, { user: authorRef.current, now: new Date(now), number: nextStampNumber(def, cur.store.all()), ...stampValuesFor(cur, pageIndex) });
                 const w = Math.min(command.width, size.width - margin * 2);
                 const h = w / stampAspect(content);
                 const x = command.position === 'center' ? (size.width - w) / 2 : command.position.endsWith('Left') ? margin : size.width - margin - w;
@@ -7918,7 +7919,7 @@ export function App() {
     const stamp = carried?.stamp
       ? form
         ? withFieldValues({ id: item.id, name: item.subject || item.label, ...formStamp(carried.stamp)! }, form.values)
-        : { id: item.id, name: item.subject || item.label, lines: carried.stamp.lines, color: item.style.stroke, frame: carried.stamp.frame, ...(carried.stamp.art ? { art: carried.stamp.art } : {}) }
+        : { id: item.id, name: item.subject || item.label, lines: carried.stamp.lines, color: item.style.stroke, frame: carried.stamp.frame, ...(carried.stamp.art ? { art: carried.stamp.art } : {}), ...(carried.stamp.number !== undefined ? { number: carried.stamp.number } : {}) }
       : undefined;
     tools.setTool(item.tool ?? item.type, {
       id: item.id,
@@ -14319,7 +14320,8 @@ export function App() {
       )}
       {stampToFill && (
         <FillStampDialog
-          stamp={stampToFill}
+          // A numbered stamp shows the number it is about to take.
+          stamp={{ ...stampToFill, number: nextStampNumber(stampToFill, activeOpen?.store.all() ?? []) ?? stampToFill.number }}
           author={author}
           title={stampToFill.name}
           applyLabel={msg('Place')}

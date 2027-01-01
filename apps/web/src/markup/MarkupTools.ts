@@ -158,7 +158,7 @@ import {
 } from '@nb/markup';
 import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Scale, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
-import { numberTemplate } from './sequence';
+import { nextStampNumber, numberTemplate } from './sequence';
 import { pageGray, scanFillPrefs, scanScale } from './pageGray';
 import type { PdfDocument } from '@nb/pdf-core';
 import { hasReplyFacet } from '../review/facets';
@@ -5251,7 +5251,7 @@ export class MarkupTools implements ViewerOverlay {
       ...(preset?.image ? { image: preset.image } : {}),
       ...(preset?.attachment ? { attachment: preset.attachment } : {}),
       ...(preset?.signature ? { signature: preset.signature } : {}),
-      ...(preset?.stamp ? { stamp: resolveStamp(preset.stamp, { user: this.options.author(), now: new Date(now), ...(this.options.stampValues?.(pageIndex) ?? { file: '', page: String(pageIndex + 1) }) }) } : {}),
+      ...(preset?.stamp ? { stamp: resolveStamp(preset.stamp, { user: this.options.author(), now: new Date(now), number: nextStampNumber(preset.stamp, this.store?.all() ?? []), ...(this.options.stampValues?.(pageIndex) ?? { file: '', page: String(pageIndex + 1) }) }) } : {}),
       ...(fields && Object.keys(fields).length ? { fields } : {}),
       ...(type === 'flowShape' ? { flowShape: this.state.flowShape } : {}),
       ...(type === 'connector' ? { connect: { route: this.state.connectorRoute } } : {}),
