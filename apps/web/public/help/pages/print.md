@@ -20,7 +20,7 @@
    - **Print** — the document and markups, the document only, or the markups only.
    - **Dim page content** — fades the drawing so the markups stand out.
    - **Print in greyscale**.
-7. Click **Print** in the desktop app, which sends the sheets to the printer. In a browser, click **Print…**: your browser's print window opens, where you choose the printer and number of copies.
+7. Click **Print** in the desktop app, which sends the sheets to the printer. On Windows, sheets with very thin lines drawn at a slight angle, such as a shrunk [stitched page](#stitch), are sent as images so the lines are not lost. In a browser, click **Print…**: your browser's print window opens, where you choose the printer and number of copies.
 
 > **Tip:** To print to scale, choose **Custom scale** at 100% on paper the same size as the drawing, and, in a browser, **Actual size** (or 100%) in its print window.
 

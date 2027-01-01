@@ -4,6 +4,7 @@ import { arrangements, DEFAULT_SETUP, defaultColumns, layoutSheets, PAPER_SIZES,
 import { parsePageRange, printPdfBytes, sheetsPdf } from '../documents/printPdf';
 import { desktop, type PrinterList } from '../desktop/host';
 import { printPdfAsImages } from '../desktop/printImages';
+import { sendToPrinter } from '../desktop/sendToPrinter';
 import { settings, useSettings } from '../settings/settings';
 import { PrintPreview } from './PrintPreview';
 
@@ -169,19 +170,12 @@ export function PrintDialog({ pages, currentPage, view, selection, onSelectWindo
           setError(null);
           render(sheets)
             .then(async (bytes) => {
-              // Print the vector PDF directly to the chosen printer; fall back to rasterized pages if native vector printing fails.
+              // Straight to the chosen printer, as vectors where they print everything.
               if (host && printer) {
                 const job = { deviceName: printer, copies: setup.copies, greyscale: setup.greyscale, ...(setup.duplex ? { duplex: setup.duplex } : {}) };
-                const first = sheets[0];
-                if (first) {
-                  try {
-                    await host.printPdf(bytes, { ...job, width: first.width, height: first.height });
-                  } catch {
-                    await printPdfAsImages(bytes, host, job);
-                  }
-                } else {
-                  await printPdfAsImages(bytes, host, job);
-                }
+                // The sheets of one print are all on the same paper (there is at least one).
+                const { width, height } = sheets[0]!;
+                await sendToPrinter(host, bytes, { ...job, width, height }, printPdfAsImages);
               } else {
                 printPdfBytes(bytes);
               }
