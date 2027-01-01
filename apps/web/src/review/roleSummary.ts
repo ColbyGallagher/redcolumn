@@ -3,11 +3,15 @@ import type { ProjectRole } from '../connect/client';
 
 /**
  * What the role may and may not do, shown where one is chosen. The help page has the full table.
- * `reviewersMayEditAny` is the project's own setting, or undefined while that is not known.
+ * `reviewersMayEditAny` is the project's own setting, or undefined while that is not known, and
+ * `onlyAuthor` that nobody but the author may change or delete a comment.
  */
-export function projectRoleSummary(role: ProjectRole, reviewersMayEditAny: boolean | undefined): string {
+export function projectRoleSummary(role: ProjectRole, reviewersMayEditAny: boolean | undefined, onlyAuthor = false): string {
   switch (role) {
     case 'project_admin':
+      if (onlyAuthor) {
+        return msg('Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses. Cannot change or delete the comments of other people.');
+      }
       return msg('Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses.');
     case 'reviewer':
       if (reviewersMayEditAny === true) {
@@ -26,12 +30,26 @@ export function projectRoleSummary(role: ProjectRole, reviewersMayEditAny: boole
 export interface ReviewerSetting {
   projectId: string;
   mayEditAny: boolean;
+  onlyAuthor: boolean;
   sides: number;
 }
 
-export function reviewerSetting(projectId: string, settings: { reviewersMayEditAny?: boolean; lanes: readonly unknown[] }): ReviewerSetting {
+export function reviewerSetting(
+  projectId: string,
+  settings: { reviewersMayEditAny?: boolean; onlyAuthorMayEdit?: boolean; lanes: readonly unknown[] },
+): ReviewerSetting {
   // The server applies the setting only where the project has a single side.
-  return { projectId, mayEditAny: settings.lanes.length === 1 && settings.reviewersMayEditAny === true, sides: settings.lanes.length };
+  const single = settings.lanes.length === 1;
+  return {
+    projectId,
+    mayEditAny: single && settings.reviewersMayEditAny === true,
+    onlyAuthor: single && settings.onlyAuthorMayEdit === true,
+    sides: settings.lanes.length,
+  };
+}
+
+export function onlyAuthorMayEditIn(known: ReviewerSetting | undefined, projectId: string): boolean {
+  return known?.projectId === projectId && known.onlyAuthor;
 }
 
 export function reviewersMayEditAnyIn(known: ReviewerSetting | undefined, projectId: string): boolean | undefined {

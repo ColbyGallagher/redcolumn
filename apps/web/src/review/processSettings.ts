@@ -384,7 +384,12 @@ export function allowEveryReviewerToClose(settings: ProcessSettings): ProcessSet
 
 /** Sets whether reviewers may change, move and delete other people's markups, comments and replies (single-side only). */
 export function setReviewersMayEditAny(settings: ProcessSettings, allow: boolean): ProcessSettings {
-  return { ...settings, reviewersMayEditAny: settings.lanes.length === 1 && allow };
+  return { ...settings, reviewersMayEditAny: settings.lanes.length === 1 && allow, onlyAuthorMayEdit: false };
+}
+
+/** Sets that nobody but the author may change or delete a comment, admins included (single-side only). */
+export function setOnlyAuthorMayEdit(settings: ProcessSettings): ProcessSettings {
+  return { ...settings, reviewersMayEditAny: false, onlyAuthorMayEdit: settings.lanes.length === 1 };
 }
 
 /** Whether an open single-side project allows every reviewer both to close issues and to edit others' comments. */
