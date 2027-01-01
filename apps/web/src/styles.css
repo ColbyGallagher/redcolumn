@@ -203,11 +203,11 @@ body,
   border-color: var(--accent);
 }
 
-/* The main button: white on the accent, also where it is a destructive one (.btn.danger comes later). */
+/* The main button: white on the accent fill, also where it is a destructive one (.btn.danger comes later). */
 .btn.primary,
 .btn.primary.danger {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: #fff;
 }
 
@@ -2406,7 +2406,7 @@ select[size] {
   padding: 3px 12px;
   border: 0;
   border-radius: 4px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   font: inherit;
   font-size: 12px;
@@ -2416,7 +2416,7 @@ select[size] {
 }
 
 .update-app-btn:hover:not(:disabled) {
-  filter: brightness(1.12);
+  filter: brightness(0.9);
 }
 
 .update-app-btn.busy {
@@ -7170,8 +7170,8 @@ td > :not(.photo-badge):has(+ .photo-badge) {
 }
 
 .modal.rc-share .btn.primary {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
 }
 
 /* Hover preview for the markup and Modify tools: a short animation and one sentence. */
