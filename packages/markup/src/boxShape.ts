@@ -1,5 +1,5 @@
 /** The outline of a text box or callout that is not a rectangle (Revu: Circle, Triangle, Hexagon). */
-import { contentBox, type BoxShape, type Markup, type Point, type Rect } from './model';
+import { contentBox, type BoxShape, type Markup, type Point, type Rect } from './model.ts';
 import type { CalloutSide } from './callout';
 
 export const BOX_SHAPES: readonly BoxShape[] = ['ellipse', 'triangle', 'hexagon'];

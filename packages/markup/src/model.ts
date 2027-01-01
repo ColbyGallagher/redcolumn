@@ -1,4 +1,4 @@
-import { boxShapeOf, shapeVertices } from './boxShape';
+import { boxShapeOf, shapeVertices } from './boxShape.ts';
 import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Scale, type Slope } from '@nb/measure';
 import { arcPoints } from './arc.ts';
 import { TYPE_INFO } from './types.ts';
