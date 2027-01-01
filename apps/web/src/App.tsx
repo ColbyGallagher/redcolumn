@@ -276,7 +276,7 @@ import { QuickAccessBar } from './components/QuickAccessBar';
 import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
-import { hostBridge, OPEN_HOSTING_EVENT, openHosting } from './hosting/bridge';
+import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { ServerViewArea } from './review/ServerViewArea';
@@ -1753,9 +1753,14 @@ export function App() {
     return () => window.removeEventListener('nb-assistant-open', open);
   }, []);
   const [hostOpen, setHostOpen] = useState(false);
+  /** The hosting window was opened to reset a password. */
+  const [hostReset, setHostReset] = useState(false);
   const hosting = hostBridge();
   useEffect(() => {
-    const open = () => setHostOpen(true);
+    const open = (e: Event) => {
+      setHostReset(e instanceof CustomEvent && e.detail === 'reset');
+      setHostOpen(true);
+    };
     window.addEventListener(OPEN_HOSTING_EVENT, open);
     return () => window.removeEventListener(OPEN_HOSTING_EVENT, open);
   }, []);
@@ -1784,6 +1789,11 @@ export function App() {
     };
     answer();
     return bridge.onRequest(answer);
+  }, []);
+  // A restore that runs, or one that ended while its window was closed, is told when the app is opened.
+  useEffect(() => {
+    const bridge = hostBridge();
+    if (bridge) void restoreWaiting(bridge).then((waiting) => waiting && setHostOpen(true), () => {});
   }, []);
   // Started hosting again: a page on this computer's own server need not wait to find it.
   useEffect(() => {
@@ -1919,8 +1929,7 @@ export function App() {
     stopHostNext.current();
     updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
     showPanel('projects');
-    // To sign in, the panel is where to be. A project needs someone signed in there first.
-    if (next === 'sign-in') return;
+    // A project needs someone signed in there first.
     let off = () => {};
     const look = () => {
       if (serverWorkspace.storageKey !== server || !serverWorkspace.userId) return;
@@ -14926,7 +14935,11 @@ export function App() {
       {hostOpen && hosting && (
         <HostDialog
           bridge={hosting}
-          onClose={() => setHostOpen(false)}
+          reset={hostReset}
+          onClose={() => {
+            setHostOpen(false);
+            setHostReset(false);
+          }}
           onGo={
             desktop()?.servers &&
             (async (server, next) => {
