@@ -30,6 +30,7 @@ import { MENU_ICONS } from './menuIcons';
 import { markupTypeIcon } from './ToolBar';
 import { hasReplyFacet } from '../review/facets';
 import { isTicked, mayChooseStatus, mayTick, temporaryId } from '../review/statusUi';
+import { foldsAround } from './markupListReveal';
 import { selectedRowScroll } from './markupListScroll';
 import { takeoffRows, type TakeoffRow } from '../assemblies/takeoffRows';
 
@@ -187,7 +188,7 @@ const lineKey = (l: Line) => (l.kind === 'group' ? `group:${l.label}` : l.kind =
  * What the list is showing beyond the profile's settings. There is one list, and it is remounted when the
  * Markups panel moves between full width and beside the side panels, so this keeps its place across that.
  */
-const kept = { query: '', folded: new Set<string>() as ReadonlySet<string>, closed: new Set<string>() as ReadonlySet<string>, scrollTop: 0 };
+const kept = { query: '', folded: new Set<string>() as ReadonlySet<string>, closed: new Set<string>() as ReadonlySet<string>, scrollTop: 0, revealed: null as ReadonlySet<string> | null };
 
 const editList = (fn: (l: MarkupListSettings) => MarkupListSettings) => updateWorkspace((s) => ({ ...s, list: fn(s.list) }));
 
@@ -403,16 +404,29 @@ export const MarkupList = memo(function MarkupList(props: Props) {
   const start = windowed ? Math.min(lines.length, Math.max(0, view.first - OVERSCAN)) : 0;
   const end = windowed ? Math.min(lines.length, view.first + view.count + WINDOW_STEP + OVERSCAN) : lines.length;
 
-  // A single markup selected on the page is scrolled to the top of the list (unless a cell of it is being edited).
+  // A single markup selected on the page is scrolled to the top of the list (unless a cell of it is being
+  // edited). A new selection first unfolds what hides its row; folding it again after that is respected.
+  /** Counts unfoldings, to scroll once the unfolded row is listed. */
+  const [unfolded, setUnfolded] = useState(0);
   const selectedKey = [...selected].join(',');
   useEffect(() => {
     const fromList = pickedInListKey.current === selectedKey;
     pickedInListKey.current = null;
+    const fresh = kept.revealed !== selected;
+    kept.revealed = selected;
     const el = scroller.current;
     if (selected.size !== 1 || !el) return;
     if ([...(body.current?.querySelectorAll('tr.selected') ?? [])].some((r) => r.contains(el.ownerDocument.activeElement))) return;
     const index = lines.findIndex((l) => l.kind === 'markup' && selected.has(l.row.markup.id));
-    if (index < 0) return;
+    if (index < 0) {
+      const hiding = fresh && !fromList ? foldsAround(groups, [...selected][0]!) : null;
+      if (!hiding) return;
+      const without = (key: string) => (s: ReadonlySet<string>) => new Set([...s].filter((x) => x !== key));
+      if (groupBy) setFolded(without(hiding.label));
+      if (hiding.cluster) setClosed(without(hiding.cluster));
+      setUnfolded((n) => n + 1);
+      return;
+    }
     const head = headHeight();
     const foot = footHeight();
     const id = (lines[index] as Extract<Line, { kind: 'markup' }>).row.markup.id;
@@ -427,7 +441,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
     }
     el.scrollTop = selectedRowScroll(el.scrollTop, el.clientHeight, head, foot, top, bottom, fromList);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedKey]);
+  }, [selectedKey, unfolded]);
 
   const saveLayout = (next: (ListColumn & ColumnLayout)[]) => editList((l) => ({ ...l, columns: next.map(({ key, width, hidden }) => ({ key, width, hidden })) }));
   const setHidden = (key: string, hidden: boolean) => saveLayout(layout.map((c) => (c.key === key ? { ...c, hidden } : c)));
