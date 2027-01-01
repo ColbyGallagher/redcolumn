@@ -427,6 +427,8 @@ export interface ItemMeta {
   initialStatus?: string | null;
   /** Latest rev number for this item. */
   latestRev: number;
+  /** Revisions that changed only what a receiving side marked (its ticks), not what was written. */
+  markedRevs?: readonly number[];
   /** History entries with explicit lane visibility. */
   history: readonly ItemHistoryEntry[];
 }

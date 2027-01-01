@@ -22,12 +22,14 @@ import {
   type Response,
   type StatusDef,
   type StatusEvent,
+  versionOf,
 } from '@nb/ops';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import type { Database } from './db.ts';
 import { statusEventFromRow } from './issueRows.ts';
 import { withoutPlacementApproval } from './placementApproval.ts';
+import { shownRecords, shownTicks } from './received.ts';
 import {
   addsSecondPlacement,
   authorizeStreamOp,
@@ -317,6 +319,8 @@ interface StreamWrite {
   rows: ItemRows;
   /** The markups and positions of this write that their own side has sent to another. */
   sent: ReadonlySet<string>;
+  /** What the writer was sent from other sides (see `ApplyContext.shown`). */
+  shown?: ApplyContext['shown'];
   /** On a project's stream, the document of each markup loaded for the write. */
   markupDocuments: ReadonlyMap<string, string>;
 }
@@ -521,6 +525,41 @@ async function evaluateWrite(
   return { ok: true, versions };
 }
 
+/**
+ * The operations as they apply to the stored records. A side an issue was sent to bases its tick on
+ * the version it was shown (see `received.ts`), which may count differently from the record. A write
+ * based on anything else is left as it is, and is out of date.
+ */
+async function onRecord(trx: Transaction<Database>, write: StreamWrite, state: OpsState, ops: readonly Operation[]): Promise<Operation[]> {
+  const received = (op: Operation) =>
+    op.type === 'issue.patch' &&
+    op.payload.checked !== undefined &&
+    !!write.rows.issues.get(op.entityId)?.releasedToActorLane &&
+    write.rows.issues.get(op.entityId)!.originLaneId !== write.access.laneId;
+  const ids = [...new Set(ops.filter(received).map((op) => op.entityId))];
+  if (!ids.length) return [...ops];
+  const sent = await trx
+    .selectFrom('releases')
+    .select(['item_id', sql<number>`max(version_rev)`.as('rev')])
+    .where('item_kind', '=', 'issue')
+    .where('item_id', 'in', ids)
+    .where('to_lane_id', '=', write.access.laneId)
+    .where('withdrawn_at', 'is', null)
+    .groupBy('item_id')
+    .execute();
+  const shown = await shownTicks(trx, sent.map((row) => ({ id: row.item_id, rev: row.rev })));
+  const taken = new Set<string>();
+  return ops.map((op) => {
+    if (!received(op) || op.type !== 'issue.patch') return op;
+    const seen = shown.get(op.entityId)?.checkedVersion;
+    const record = state.issues[op.entityId];
+    // Only the first of a write is based on what was shown; a later one is based on the first.
+    if (!seen || !record || taken.has(op.entityId) || (op.basedOn?.checked !== seen.v && op.basedOn?.checked !== seen.op)) return op;
+    taken.add(op.entityId);
+    return { ...op, basedOn: { ...op.basedOn, checked: versionOf(record, 'checked').v } };
+  });
+}
+
 async function loadWriteRows(trx: Transaction<Database>, write: StreamWrite, state: OpsState): Promise<void> {
   write.rows = {
     markups: await loadMarkupRows(trx, Object.keys(state.markups)),
@@ -535,6 +574,11 @@ async function loadWriteRows(trx: Transaction<Database>, write: StreamWrite, sta
     ]),
   };
   write.sent = await sentByOwnSide(trx, write.access.projectId, state);
+  write.shown = await shownRecords(trx, write.access.projectId, write.access.laneId, [
+    ...Object.keys(state.markups),
+    ...Object.keys(state.issues),
+    ...Object.keys(state.responses),
+  ]);
 }
 
 /** An accepted operation with the item version it made: a client's, or one the server added. */
@@ -1269,6 +1313,7 @@ export class OpPipeline {
         now: nowMs,
         ...(checked ? { statuses: checked.statuses } : {}),
       };
+      let taken: Operation | undefined;
       if (wrongStream) {
         applied = { ok: false, rejection: misplaced(op) };
       } else if (foreign && !checked) {
@@ -1280,13 +1325,15 @@ export class OpPipeline {
         if (checked) {
           checked.markupDocuments = loaded.markupDocuments;
           await loadWriteRows(trx, checked, before);
-          const evaluation = await evaluateWrite(trx, checked, before, [op], ctx);
+          ctx.shown = checked.shown;
+          [taken] = await onRecord(trx, checked, before, [op]);
+          const evaluation = await evaluateWrite(trx, checked, before, [taken!], ctx);
           if (evaluation.ok) version = evaluation.versions[0] ?? null;
           else refused = evaluation.rejection;
           // Asked after permission, so someone who may not create hears the same for any id.
           if (foreign) refused ??= UNUSABLE_CREATE;
         }
-        applied = refused ? { ok: false, rejection: refused } : applyOp(before, op, ctx);
+        applied = refused ? { ok: false, rejection: refused } : applyOp(before, taken ?? op, ctx);
       }
 
       if (!applied.ok) {
@@ -1511,10 +1558,13 @@ export class OpPipeline {
         ...(checked ? { statuses: checked.statuses } : {}),
       };
       let versions: (ItemVersion | null)[] = [];
+      let taken = ops;
       if (checked) {
         checked.markupDocuments = markupDocuments;
         await loadWriteRows(trx, checked, state);
-        const evaluation = await evaluateWrite(trx, checked, state, ops, ctx);
+        ctx.shown = checked.shown;
+        taken = await onRecord(trx, checked, state, ops);
+        const evaluation = await evaluateWrite(trx, checked, state, taken, ctx);
         if (!evaluation.ok) {
           const ack: BatchAck = {
             ok: false,
@@ -1530,7 +1580,7 @@ export class OpPipeline {
         const ack: BatchAck = { ok: false, index: foreign.index, opId: ops[foreign.index]!.opId, rejection: UNUSABLE_CREATE };
         return { ack, events: [] as StreamEvent[] };
       }
-      const applied = applyBatch(state, ops, ctx);
+      const applied = applyBatch(state, taken, ctx);
 
       if (!applied.ok) {
         const failedOp = ops[applied.index]!;

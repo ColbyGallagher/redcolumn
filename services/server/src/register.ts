@@ -21,6 +21,7 @@ import {
   type RegisterEntryPermissions,
   type RegisterReplyPermissions,
 } from './registerPermissions.ts';
+import { findReceived, lastReleased } from './received.ts';
 import { readAsUser } from './syncFeed.ts';
 
 export type { RegisterDenyCode, RegisterEntryPermissions, RegisterReplyPermissions };
@@ -591,10 +592,11 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .execute()
         : [];
 
+      const received = await findReceived(trx, projectId, access.laneId, docIds);
       // Switch to the RLS reader role for all review content tables.
       await readAsUser(trx, userId);
 
-      const markupRows = docIds.length
+      const currentMarkups = docIds.length
         ? await trx
             .selectFrom('markups')
             .select(['id', 'stream_id', 'record_json', 'origin_lane_id', 'draft_visibility', 'checking_state'])
@@ -602,6 +604,18 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .where('deleted', '=', false)
             .execute()
         : [];
+      // What another side released and has amended since is listed as it was released.
+      const markupRows = [
+        ...currentMarkups,
+        ...(await lastReleased(trx, 'markup', received.markup, currentMarkups)).map((r) => ({
+          id: r.id,
+          stream_id: r.streamId!,
+          record_json: r.record,
+          origin_lane_id: r.originLaneId,
+          draft_visibility: null,
+          checking_state: 'released' as const,
+        })),
+      ];
       const visibleMarkupIds = markupRows.map((m) => m.id);
       const attributedSameSideIds = markupRows
         .filter((m) => {
@@ -622,7 +636,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         for (const v of verRows) visibleMarkupRevs.add(`${v.item_id}:${v.version_rev}`);
       }
 
-      const placementRows = visibleMarkupIds.length
+      const currentPlacements = visibleMarkupIds.length
         ? await trx
             .selectFrom('placements')
             .select(['id', 'record_json'])
@@ -630,6 +644,10 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .where('deleted', '=', false)
             .execute()
         : [];
+      const placementRows = [
+        ...currentPlacements,
+        ...(await lastReleased(trx, 'placement', received.placement, currentPlacements)).map((r) => ({ id: r.id, record_json: r.record })),
+      ];
       // Every placement version the reader may see, only for where each markup was raised: that must
       // not move when the original placement is deleted. `placements` cannot say, since its rows are
       // readable only at their current rev, and a deletion is a rev no other lane is ever sent.
@@ -654,7 +672,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         : [];
 
       const linkedIssueIds = [...new Set(linkRows.map((l) => l.issue_id))];
-      const issueRows = linkedIssueIds.length
+      const currentIssues = linkedIssueIds.length
         ? await trx
             .selectFrom('issues')
             .select(['id', 'record_json', 'origin_lane_id'])
@@ -662,6 +680,11 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .where('deleted', '=', false)
             .execute()
         : [];
+      const sentIssues = received.issue.filter((ref) => linkedIssueIds.includes(ref.id));
+      const issueRows = [
+        ...currentIssues,
+        ...(await lastReleased(trx, 'issue', sentIssues, currentIssues)).map((r) => ({ id: r.id, record_json: r.record, origin_lane_id: r.originLaneId })),
+      ];
       const visibleIssueIds = issueRows.map((i) => i.id);
 
       const laneRows = visibleIssueIds.length
@@ -698,7 +721,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
             .execute()
         : [];
 
-      const responseRows =
+      const currentResponses =
         visibleMarkupIds.length || visibleIssueIds.length
           ? await trx
               .selectFrom('responses')
@@ -712,6 +735,13 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
               })
               .execute()
           : [];
+      const sentResponses = received.response.filter(
+        (ref) => (ref.issueId !== null && visibleIssueIds.includes(ref.issueId)) || (ref.markupId !== null && visibleMarkupIds.includes(ref.markupId)),
+      );
+      const responseRows = [
+        ...currentResponses,
+        ...(await lastReleased(trx, 'response', sentResponses, currentResponses)).map((r) => ({ id: r.id, record_json: r.record, origin_lane_id: r.originLaneId })),
+      ];
 
       return {
         access,

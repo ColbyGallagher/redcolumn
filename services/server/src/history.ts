@@ -2,7 +2,8 @@ import type { AnyOperation } from '@nb/ops';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from './db.ts';
 import { resolveDocumentAccess } from './documentAccess.ts';
-import { ISSUE_OF_EVENT, issuesOfDocument, readAsUser, type CursorSealer } from './syncFeed.ts';
+import { findReceived, lastReleased, sharedTicks } from './received.ts';
+import { issueOfEvent, issuesOfDocument, readAsUser, type CursorSealer } from './syncFeed.ts';
 
 /*
  * What happened to a document and its issues, as the people who did it, for the history panel. It
@@ -135,6 +136,29 @@ export async function readHistory(
         bounds = { document: Number(found[1]), project: Number(found[2]) };
         if (!Number.isSafeInteger(bounds.document) || !Number.isSafeInteger(bounds.project)) return null;
       }
+      const received = await findReceived(trx, projectId, access.laneId, [documentId]);
+      // A receiving side's tick is part of the history of every side the issue is sent to, also where it
+      // was made on a version they cannot read. Read before the reader's role is taken on; only the
+      // operation is taken, which holds the tick and nothing of that version.
+      const sentIssues = received.issue.map((ref) => ref.id);
+      const linked =
+        markupId === null
+          ? sentIssues
+          : (await trx.selectFrom('issue_links').select('issue_id').where('markup_id', '=', markupId).where(sql<boolean>`issue_id = ANY(${sentIssues}::text[])`).execute()).map(
+              (row) => row.issue_id,
+            );
+      const tickOps = [...(await sharedTicks(trx, linked)).values()].flat().map((tick) => tick.op);
+      const tickRows = tickOps.length
+        ? await trx
+            .selectFrom('events')
+            .select(['seq', 'actor_id', 'payload_json', 'received_at', 'client_time', 'version_rev'])
+            .where('stream_id', '=', projectId)
+            .where('seq', '<', String(bounds.project))
+            .where(sql<boolean>`op_id = ANY(${tickOps}::text[])`)
+            .orderBy('seq', 'desc')
+            .limit(HISTORY_PAGE + 1)
+            .execute()
+        : [];
       await readAsUser(trx, userId);
       // A markup of another document, or one this reader's lane hides, is not found here, as one that does not exist is not.
       if (markupId !== null) {
@@ -145,18 +169,21 @@ export async function readHistory(
           .where('stream_id', '=', documentId)
           .limit(1)
           .executeTakeFirst();
-        if (!placed) return null;
+        if (!placed && !received.placement.some((ref) => ref.markupId === markupId)) return null;
       }
 
       const columns = ['seq', 'actor_id', 'payload_json', 'received_at', 'client_time', 'version_rev'] as const;
       let ofDocument = trx.selectFrom('events').select(columns).where('stream_id', '=', documentId).where('seq', '<', String(bounds.document));
       if (markupId !== null) {
         const placements = trx.selectFrom('placements').select('id').where('markup_id', '=', markupId);
-        ofDocument = ofDocument.where((eb) => eb.or([eb('entity_id', '=', markupId), eb('entity_id', 'in', placements)]));
+        const sent = received.placement.filter((ref) => ref.markupId === markupId).map((ref) => ref.id);
+        ofDocument = ofDocument.where((eb) =>
+          eb.or([eb('entity_id', '=', markupId), eb('entity_id', 'in', placements), sql<boolean>`entity_id = ANY(${sent}::text[])`]),
+        );
       }
       const issues =
         markupId === null
-          ? issuesOfDocument(trx, documentId)
+          ? issuesOfDocument(trx, documentId, received)
           : trx.selectFrom('issue_links').select('issue_id').where('markup_id', '=', markupId);
       const documentRows = (await ofDocument.orderBy('seq', 'desc').limit(HISTORY_PAGE + 1).execute()).map(toRow);
       const projectRows = await trx
@@ -164,14 +191,18 @@ export async function readHistory(
         .select(columns)
         .where('stream_id', '=', projectId)
         .where('seq', '<', String(bounds.project))
-        .where(sql<boolean>`${ISSUE_OF_EVENT} = ANY (ARRAY${issues})`)
+        .where(sql<boolean>`${issueOfEvent(received)} = ANY (ARRAY${issues})`)
         .orderBy('seq', 'desc')
         .limit(HISTORY_PAGE + 1)
         .execute();
       // Each stream is in its own order, and nothing relates their numbers, so the clock merges them:
       // a merge of the two lists, so that what a page takes from each stream is always its newest run.
       const fromDocument = documentRows;
-      const fromProject = projectRows.map(toRow);
+      const read = new Set(projectRows.map((row) => row.seq));
+      const fromProject = [...projectRows, ...tickRows.filter((row) => !read.has(row.seq))]
+        .map(toRow)
+        .sort((a, b) => b.seq - a.seq)
+        .slice(0, HISTORY_PAGE + 1);
       const kept: Row[] = [];
       let d = 0;
       let q = 0;
@@ -202,6 +233,7 @@ export async function readHistory(
       if (placementIds.length) {
         const found = await trx.selectFrom('placements').select(['id', 'markup_id']).where('id', 'in', [...new Set(placementIds)]).execute();
         for (const p of found) markupOfPlacement.set(p.id, p.markup_id);
+        for (const ref of received.placement) if (ref.markupId) markupOfPlacement.set(ref.id, ref.markupId);
       }
       const issueOfResponse = new Map<string, string>();
       if (responseIds.length) {
@@ -210,6 +242,11 @@ export async function readHistory(
           if (r.issue_id) issueOfResponse.set(r.id, r.issue_id);
           if (!r.deleted) liveResponses.add(r.id);
         }
+        for (const ref of received.response) if (ref.issueId) issueOfResponse.set(ref.id, ref.issueId);
+        // A reply amended since it was released is still there as it was, unless what was released is its removal.
+        const asked = new Set(responseIds);
+        const sent = await lastReleased(trx, 'response', received.response.filter((ref) => asked.has(ref.id)), found);
+        for (const { id, record } of sent) if (!(record as { deleted?: boolean }).deleted) liveResponses.add(id);
       }
       const wordingByOp = new Map<string, { before?: string | null; after?: string | null }>();
       const wordingMarkupIds = [

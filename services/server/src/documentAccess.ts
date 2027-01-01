@@ -319,6 +319,8 @@ export interface StoredItemRow {
   released: boolean;
   /** True when the item was released to the actor's lane from another lane. */
   releasedToActorLane?: boolean;
+  /** A reply released to the actor's lane from another: it may be answered, and nothing more. */
+  answerable?: boolean;
   /** True when the record is locked against changes. */
   locked?: boolean;
 }
@@ -466,14 +468,32 @@ export async function loadResponders(db: Db, projectId: string, issueIds: readon
 export async function loadResponseRows(db: Db, access: ProjectAccess, responseIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
   const out = new Map<string, StoredItemRow>();
   if (!responseIds.length) return out;
-  const rows = await db
-    .selectFrom('responses')
-    .select(['id', 'origin_lane_id'])
-    .where('project_id', '=', access.projectId)
-    .where('id', 'in', [...responseIds])
-    .execute();
+  const [rows, releaseRows] = await Promise.all([
+    db
+      .selectFrom('responses')
+      .select(['id', 'origin_lane_id'])
+      .where('project_id', '=', access.projectId)
+      .where('id', 'in', [...responseIds])
+      .execute(),
+    db
+      .selectFrom('releases')
+      .select('item_id')
+      .distinct()
+      .where('project_id', '=', access.projectId)
+      .where('item_kind', '=', 'response')
+      .where('item_id', 'in', [...responseIds])
+      .where('to_lane_id', '=', access.laneId)
+      .where('withdrawn_at', 'is', null)
+      .execute(),
+  ]);
+  const sentToActor = new Set(releaseRows.map((r) => r.item_id));
   for (const row of rows) {
-    out.set(row.id, { originLaneId: row.origin_lane_id, draftVisibility: access.draftVisibility, released: access.autoRelease });
+    out.set(row.id, {
+      originLaneId: row.origin_lane_id,
+      draftVisibility: access.draftVisibility,
+      released: access.autoRelease,
+      ...(sentToActor.has(row.id) && row.origin_lane_id !== access.laneId ? { answerable: true } : {}),
+    });
   }
   return out;
 }
@@ -614,6 +634,11 @@ export function authorizeStreamOp(
   documentOf: DocumentOf,
 ): { ok: true } | { ok: false; reason: PolicyDenyReason } {
   const { project, process } = policyConfig(access, statuses);
+  const answered = op.type === 'response.create' && op.payload.inReplyTo ? rows.responses.get(op.payload.inReplyTo) : undefined;
+  if (op.type === 'response.create' && op.payload.inReplyTo && answered?.answerable) {
+    // Only while asking about the answer: the reply stays out of reach of every other operation.
+    rows = { ...rows, responses: new Map(rows.responses).set(op.payload.inReplyTo, { ...answered, releasedToActorLane: true }) };
+  }
   const decision = authorizeOp(op, {
     actorUserId: access.userId,
     actorLaneId: access.laneId,
@@ -800,6 +825,8 @@ export async function writeItemVersion(
   receivedAt: Date,
 ): Promise<void> {
   const { kind, record, source, row } = version;
+  // A side an issue was sent to writes only what is shared, its tick, onto the issue's own record.
+  const theirs = kind === 'issue' && row.originLaneId !== access.laneId;
   const inserted = await trx
     .insertInto('item_versions')
     .values({
@@ -809,7 +836,7 @@ export async function writeItemVersion(
       project_id: access.projectId,
       scope_id: source.scopeId,
       origin_lane_id: row.originLaneId,
-      edited_in_lane_id: null,
+      edited_in_lane_id: theirs ? access.laneId : null,
       author_user_id: access.userId,
       author_party_id: null,
       record_json: sql`${JSON.stringify(record)}::jsonb`,
@@ -821,7 +848,19 @@ export async function writeItemVersion(
     .executeTakeFirst();
   if (!inserted.numInsertedOrUpdatedRows) return;
 
-  const audiences = computeItemAudiences(metaFor(access, source, row));
+  // Such a write changes nobody's view of the wording: whoever could read the version before it can
+  // read this one, and nobody else. The writer's side included, which by now may be behind what its
+  // own side has rewritten, and then reads what it was sent (see `received.ts`).
+  // Nor does a tick by the issue's own side take it from the colleagues who could read the wording
+  // it was made on.
+  if (theirs) await keepReaders(trx, kind, record.id, record.rev);
+  else if (kind === 'issue' && onlyTicks(record as Issue, op.opId)) await keepReaders(trx, kind, record.id, record.rev, row.originLaneId);
+  // A receiving side's tick is nothing its own side has to check again: what was approved just before it
+  // stays approved.
+  if (theirs) {
+    await trx.updateTable('issues').set({ approved_rev: record.rev }).where('id', '=', record.id).where('approved_rev', '=', record.rev - 1).execute();
+  }
+  const audiences = theirs ? { access: [], draftAccess: [] } : computeItemAudiences(metaFor(access, source, row));
   for (const rowAccess of audiences.access) {
     if (rowAccess.versionRev !== record.rev) continue;
     await trx
@@ -872,6 +911,30 @@ export async function writeItemVersion(
       .execute();
   }
 }
+
+/**
+ * Lets those who could read the version before `rev` read `rev`, and nobody else: not a side the item
+ * has since been withdrawn from. With `ofLane`, only those on that side.
+ */
+async function keepReaders(trx: Transaction<Database>, kind: string, itemId: string, rev: number, ofLane?: string): Promise<void> {
+  await sql`
+    INSERT INTO item_access (item_kind, item_id, version_rev, lane_id, kind, owner_party_id)
+    SELECT item_kind, item_id, ${rev}::int, lane_id, kind, owner_party_id
+    FROM item_access a WHERE item_kind = ${kind} AND item_id = ${itemId} AND version_rev = ${rev - 1}
+      ${ofLane === undefined ? sql`` : sql`AND a.lane_id = ${ofLane}`}
+      AND NOT (EXISTS (SELECT 1 FROM releases r WHERE r.item_kind = a.item_kind AND r.item_id = a.item_id AND r.to_lane_id = a.lane_id AND r.withdrawn_at IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM releases r WHERE r.item_kind = a.item_kind AND r.item_id = a.item_id AND r.to_lane_id = a.lane_id AND r.withdrawn_at IS NULL))
+    ON CONFLICT DO NOTHING`.execute(trx);
+  await sql`
+    INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id)
+    SELECT item_kind, item_id, ${rev}::int, subject_kind, subject_id
+    FROM item_draft_access WHERE item_kind = ${kind} AND item_id = ${itemId} AND version_rev = ${rev - 1}
+    ON CONFLICT DO NOTHING`.execute(trx);
+}
+
+/** Whether `opId` changed the issue's tick and nothing else. */
+const onlyTicks = (issue: Issue, opId: string): boolean =>
+  issue.versions.checked?.op === opId && Object.entries(issue.versions).every(([group, version]) => group === 'checked' || version.op !== opId);
 
 /** The first operation whose revision or page is not part of this document, if any. */
 export async function findForeignPage(
