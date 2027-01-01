@@ -27,6 +27,12 @@ Click a row to open it on the sheet and see its details:
 - For an assembly: another assembly, or quantities set by hand. The **AI expected** column shows the AI's own figures. ⚠ marks any that differ from what redcolumn works out.
 - For a count: each match, to look at and to untick before approving.
 
+## Its own window
+
+Press **Open in its own window** (⧉) at the top of the review to move it out of the app, for example onto a second screen. Approving, rejecting and showing items on the sheet work as before: the sheet moves in the app's window. The keys below work there too, as do undo, redo and save. Messages about what was done appear in the app's window.
+
+**Put the review back in the app** (⇲), or closing the window, puts it back over the sheet. **×** and **Esc** close the review. Closing the last document closes the window too.
+
 ## Approve, edit and reject
 
 - **Approve** one row, or tick rows and press **Approve Selected**. **Approve … at …%+** approves every waiting result at or above the threshold.
