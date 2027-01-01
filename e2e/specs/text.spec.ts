@@ -38,6 +38,17 @@ test.describe('text markups', () => {
     expect(await textOf(app)).toBe('SECOND DRAFT');
   });
 
+  test('a yellow callout is not typed in yellow on yellow', async ({ app }) => {
+    await app.tool('callout');
+    await app.page.getByRole('button', { name: 'Line color' }).first().click();
+    await app.page.getByRole('dialog', { name: 'Line color' }).getByRole('button', { name: '#eab308', exact: true }).click();
+    await app.drag([300, 450], [600, 600]);
+    await expect(editor(app)).toBeVisible();
+    await app.page.keyboard.type('SEEN');
+    await expect(editor(app)).toHaveCSS('color', 'rgb(234, 179, 8)');
+    await expect(editor(app)).toHaveCSS('background-color', 'rgb(31, 41, 55)');
+  });
+
   test('Ctrl+B, Ctrl+I and Ctrl+U style the text being typed', async ({ app }) => {
     await textBox(app);
     await app.page.keyboard.type('STYLED');
