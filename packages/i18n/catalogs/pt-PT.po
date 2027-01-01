@@ -24039,6 +24039,10 @@ msgid "Add Files from Folder"
 msgstr "Adicionar ficheiros de uma pasta"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Choose a folder for backups"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Choose a shared folder for the Live Session"
 msgstr "Escolher uma pasta partilhada para a Sessão em direto"
 
@@ -24061,6 +24065,10 @@ msgstr "Escolher o controlador PKCS#11 do cartão"
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Choose the client’s register file"
 msgstr "Escolher o ficheiro de registo do cliente"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Choose the folder to restore from"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Choose the workbook to link"
@@ -24244,6 +24252,10 @@ msgid "Quit"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Recovery key for your redcolumn backups"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Removing hosting…"
 msgstr ""
 
@@ -24254,6 +24266,10 @@ msgstr ""
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Save the filled-in register"
 msgstr "Guardar o registo preenchido"
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Save the recovery key"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Sign-in complete."
@@ -24316,6 +24332,10 @@ msgid "Stopping…"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Text file"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "The database program (PostgreSQL) is downloaded from:"
 msgstr ""
 
@@ -24369,6 +24389,10 @@ msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Windows Firewall rule:"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Without this key nobody can restore the backups, and nobody can make a new copy of it. Keep it somewhere safe, away from the backups."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
