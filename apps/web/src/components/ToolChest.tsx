@@ -20,6 +20,7 @@ import {
   type ToolDetailColumn,
   type ToolDetailColumns,
 } from '../toolchest/toolColumns';
+import { previewWidth } from '../toolchest/previewWidth';
 import { QUICK_TOOLS_ID, RECENT_TOOLS_ID, renameToolItem, updateWorkspace, useWorkspace, type ToolChestItem, type ToolSet } from '../workspace/profiles';
 import { QUICK_KEYS, quickEntries, quickPlace } from '../workspace/quickSlots';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
@@ -56,8 +57,7 @@ function drawTemplate(ctx: CanvasRenderingContext2D, template: readonly Markup[]
   ctx.scale(k, k);
   ctx.translate(-(b.x + w / 2), -(b.y + h / 2));
   for (const m of template) {
-    // Strokes keep a readable on-screen width however far the shape is scaled down.
-    const width = Math.min(Math.max(m.style.width * k, m.type === 'highlighter' ? 3 : 1), m.type === 'highlighter' ? 10 : 3) / k;
+    const width = previewWidth(m.type, m.style.width, k);
     drawMarkup(ctx, { ...m, style: { ...m.style, width, showLabel: false } }, k);
   }
   ctx.restore();
