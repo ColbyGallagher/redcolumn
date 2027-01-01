@@ -1442,7 +1442,7 @@ msgstr "Ouvrir dans OneDrive"
 msgid "Open in Split View"
 msgstr "Ouvrir en affichage partagé"
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/components/TakeoffReview.tsx
 msgid "Open in its own window"
 msgstr "Ouvrir dans sa propre fenêtre"
 
@@ -2034,7 +2034,7 @@ msgstr ""
 msgid "Sequence {name} failed: {value}"
 msgstr ""
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ToolSequenceDialog.tsx
 msgid "Sequence · {name}"
 msgstr ""
 
@@ -2358,7 +2358,7 @@ msgstr "Le moteur de rendu PDF s’est de nouveau arrêté. Utilisez Réessayer 
 msgid "The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window."
 msgstr ""
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/components/TakeoffReview.tsx
 msgid "The browser blocked the new window. Allow pop-ups for this site and try again."
 msgstr "Le navigateur a bloqué la nouvelle fenêtre. Autorisez les fenêtres contextuelles pour ce site et réessayez."
 
@@ -3107,7 +3107,7 @@ msgstr "Noir"
 msgid "Greyscale"
 msgstr "Niveaux de gris"
 
-#: apps/web/src/batch/sequence.ts
+#: apps/web/src/batch/sequence.ts apps/web/src/components/ToolSequenceDialog.tsx
 msgid "Sequence"
 msgstr ""
 
@@ -4447,7 +4447,7 @@ msgstr "Ajuste l’image sélectionnée. Annuler la rétablit."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "S’applique aux {count} images sélectionnées ; la première est affichée."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/ToolSequenceDialog.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -5123,7 +5123,7 @@ msgstr "Entrée {name}"
 msgid "Inputs: {name}"
 msgstr "Entrées : {name}"
 
-#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/desktop/mainStrings.ts
+#: apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/ToolSequenceDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/desktop/mainStrings.ts
 msgid "OK"
 msgstr "OK"
 
@@ -14035,7 +14035,7 @@ msgstr "Empiler les révisions par"
 msgid "Stamp previous revisions as 'Superseded'"
 msgstr "Apposer le tampon « Superseded » sur les révisions précédentes"
 
-#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx
+#: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolSequenceDialog.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx
 msgid "Start"
 msgstr "Début"
 
@@ -20689,8 +20689,20 @@ msgid "Off by default. When on, the AI client is asked to have each takeoff chec
 msgstr "Désactivé par défaut. Une fois activé, le client IA est invité à faire revérifier chaque métré dans un contexte vierge."
 
 #: apps/web/src/components/TakeoffReview.tsx
+msgid "Open the takeoff review in its own window"
+msgstr ""
+
+#: apps/web/src/components/TakeoffReview.tsx
 msgid "Possibly missed"
 msgstr "Peut-être manqué"
+
+#: apps/web/src/components/TakeoffReview.tsx
+msgid "Put the review back in the app"
+msgstr ""
+
+#: apps/web/src/components/TakeoffReview.tsx
+msgid "Put the takeoff review back in the app"
+msgstr ""
 
 #: apps/web/src/components/TakeoffReview.tsx apps/web/src/takeoff/reviewPass.ts
 msgid "Quantity"
@@ -21611,6 +21623,10 @@ msgid "Scale Tools to Page Scale"
 msgstr "Adapter les outils à l’échelle de la page"
 
 #: apps/web/src/components/ToolChest.tsx
+msgid "Sequence…"
+msgstr ""
+
+#: apps/web/src/components/ToolChest.tsx
 msgid "Show \"{name}\""
 msgstr "Afficher « {name} »"
 
@@ -21745,6 +21761,30 @@ msgstr "{documentName} : {markups, plural, one {# marquage} other {# marquages}
 #: apps/web/src/components/ToolLibraryReview.tsx
 msgid "“{name}” grouped {count, plural, one {# markup} other {# markups}}. Review the column before accepting it."
 msgstr "« {name} » a regroupé {count, plural, one {# marquage} other {# marquages}}. Examinez la colonne avant de l’accepter."
+
+#: apps/web/src/components/ToolSequenceDialog.tsx
+msgid "Digits"
+msgstr ""
+
+#: apps/web/src/components/ToolSequenceDialog.tsx
+msgid "Increment"
+msgstr ""
+
+#: apps/web/src/components/ToolSequenceDialog.tsx
+msgid "Number each copy"
+msgstr ""
+
+#: apps/web/src/components/ToolSequenceDialog.tsx
+msgid "Prefix"
+msgstr ""
+
+#: apps/web/src/components/ToolSequenceDialog.tsx
+msgid "Starts at {value}, then goes on from the highest number in the document."
+msgstr ""
+
+#: apps/web/src/components/ToolSequenceDialog.tsx
+msgid "Suffix"
+msgstr ""
 
 #: apps/web/src/components/UndoHistoryDialog.tsx
 msgid "Click a step to undo it and everything after it."

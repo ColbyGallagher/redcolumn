@@ -7927,6 +7927,7 @@ export function App() {
       ...(carried?.image ? { image: carried.image, ...(aspect ? { aspect } : {}) } : {}),
       ...(stamp ? { stamp } : {}),
       ...(carried?.attachment ? { attachment: carried.attachment } : {}),
+      ...(item.sequence ? { sequence: item.sequence } : {}),
     });
   };
   useToolItemRef.current = (item) => {
