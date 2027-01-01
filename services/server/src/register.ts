@@ -1,10 +1,29 @@
 import type { Issue, LaneStatus, MarkupRecord, Placement, Response as OpsResponse, StatusDef, StatusEvent } from '@nb/ops';
+import { itemKey } from '@nb/policy';
+import type { StatusRules } from '@nb/sync';
 import { sql, type Kysely } from 'kysely';
-import type { Database } from './db.ts';
-import { loadProjectStatuses, resolveProjectAccess } from './documentAccess.ts';
+import type { Database, ProjectRole } from './db.ts';
+import {
+  loadProjectStatuses,
+  loadReleasedTo,
+  loadResponders,
+  resolveProjectAccess,
+  statusRules,
+  type ItemRows,
+  type ProjectAccess,
+  type StoredItemRow,
+} from './documentAccess.ts';
 import { issueTempLabel, statusEventFromRow } from './issueRows.ts';
 import { computeIssueSharedState, type IssueStatusReleaseRow } from './laneStatus.ts';
+import {
+  computeEntryPermissions,
+  type RegisterDenyCode,
+  type RegisterEntryPermissions,
+  type RegisterReplyPermissions,
+} from './registerPermissions.ts';
 import { readAsUser } from './syncFeed.ts';
+
+export type { RegisterDenyCode, RegisterEntryPermissions, RegisterReplyPermissions };
 
 /*
  * A project's live comment and issue register across all of its documents. Content tables are read
@@ -20,6 +39,19 @@ export interface ProjectRegisterReply {
   createdAt: number;
   parentId: string | null;
   kind: 'reply' | 'formal' | 'note';
+  /** Version of the reply body field group, for optimistic concurrency (`basedOn`). */
+  bodyVersion?: number;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  editReason?: RegisterDenyCode;
+  deleteReason?: RegisterDenyCode;
+}
+
+export interface RegisterEntryVersions {
+  comment: number;
+  text: number;
+  subject: number;
+  checked: number;
 }
 
 export interface ProjectRegisterStatusEvent {
@@ -63,6 +95,9 @@ export interface ProjectRegisterEntry {
   color: string;
   authorId: string;
   authorName: string;
+  /** Name and timestamp of whoever last edited the wording when different from the original author (same side only). */
+  modifiedByName?: string | null;
+  wordingModifiedAt?: number | null;
   createdAt: number;
   modifiedAt: number;
   replies: ProjectRegisterReply[];
@@ -77,6 +112,12 @@ export interface ProjectRegisterEntry {
    */
   revisionCheckedId: string | null;
   revisionCheckedLabel: string | null;
+  /** Group id when this markup is grouped with other markups as one comment. */
+  groupId?: string | null;
+  /** Field-group versions for optimistic concurrency (`basedOn`) when editing from the register. */
+  versions?: RegisterEntryVersions;
+  /** Server-evaluated permissions for the requesting user from `@nb/policy`. */
+  permissions?: RegisterEntryPermissions;
 }
 
 export interface ProjectRegisterDocument {
@@ -99,6 +140,13 @@ export interface ProjectRegisterData {
   documents: ProjectRegisterDocument[];
   entries: ProjectRegisterEntry[];
   generatedAt: string;
+  /** Editing context for the requesting user (omitted for audience-preview exports). */
+  scopeId?: string;
+  laneId?: string;
+  actorId?: string;
+  role?: ProjectRole;
+  sessionState?: 'open' | 'locked' | 'closed' | null;
+  rules?: StatusRules;
 }
 
 export type ProjectRegisterRead = { kind: 'denied' } | { kind: 'register'; register: ProjectRegisterData };
@@ -149,6 +197,9 @@ export interface RegisterBuildInput {
   isSingleLaneScope?: boolean;
   responses: readonly OpsResponse[];
   generatedAt: string;
+  /** Optional access & item metadata used to compute `@nb/policy` edit permissions per row. */
+  access?: ProjectAccess;
+  itemRows?: ItemRows;
 }
 
 const UNKNOWN_USER = 'Unknown user';
@@ -310,15 +361,39 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       ...(issue ? (responsesByIssue.get(issue.id) ?? []) : []),
     ];
     rawReplies.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-    const replies: ProjectRegisterReply[] = rawReplies.map((r) => ({
-      id: r.id,
-      authorId: r.owner.userId,
-      authorName: resolveName(input.names, r.owner.userId),
-      text: r.body,
-      createdAt: r.createdAt,
-      parentId: liveParent(r),
-      kind: r.kind,
-    }));
+
+    const permResult =
+      input.access && input.itemRows
+        ? computeEntryPermissions({
+            access: input.access,
+            statuses: input.statuses,
+            documentId: doc.id,
+            markup: record,
+            markupRow: input.itemRows.markups.get(record.id),
+            issue,
+            issueRow: issue ? input.itemRows.issues.get(issue.id) : undefined,
+            laneStatus,
+            responders: issue ? input.itemRows.responders.get(issue.id) : undefined,
+            replies: rawReplies,
+            responseRows: input.itemRows.responses,
+            released: input.itemRows.released,
+          })
+        : null;
+
+    const replies: ProjectRegisterReply[] = rawReplies.map((r) => {
+      const rp = permResult?.replies.get(r.id);
+      return {
+        id: r.id,
+        authorId: r.owner.userId,
+        authorName: resolveName(input.names, r.owner.userId),
+        text: r.body,
+        createdAt: r.createdAt,
+        parentId: liveParent(r),
+        kind: r.kind,
+        bodyVersion: r.versions?.body?.v ?? 0,
+        ...(rp ? { canEdit: rp.canEdit, canDelete: rp.canDelete, ...(rp.editReason ? { editReason: rp.editReason } : {}), ...(rp.deleteReason ? { deleteReason: rp.deleteReason } : {}) } : {}),
+      };
+    });
 
     const issueEvents = issue
       ? [...(eventsByIssue.get(issue.id) ?? [])].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
@@ -388,6 +463,12 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       color: strokeColor(content),
       authorId: record.owner.userId,
       authorName: resolveName(input.names, record.owner.userId),
+      ...(record.wordingModifiedBy && record.wordingModifiedBy !== record.owner.userId
+        ? {
+            modifiedByName: resolveName(input.names, record.wordingModifiedBy),
+            wordingModifiedAt: record.wordingModifiedAt ?? record.modifiedAt,
+          }
+        : {}),
       createdAt: record.createdAt,
       modifiedAt: Math.max(record.modifiedAt, placed.placement.modifiedAt),
       replies,
@@ -397,6 +478,14 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
       closedAt,
       revisionCheckedId: revisionChecked?.id ?? null,
       revisionCheckedLabel: revisionChecked?.label ?? null,
+      ...(asString(content.groupId) ? { groupId: asString(content.groupId) } : {}),
+      versions: {
+        comment: record.versions?.comment?.v ?? 0,
+        text: record.versions?.text?.v ?? 0,
+        subject: record.versions?.subject?.v ?? 0,
+        checked: issue?.versions?.checked?.v ?? 0,
+      },
+      ...(permResult ? { permissions: permResult.entry } : {}),
     });
   }
 
@@ -432,6 +521,16 @@ export function buildProjectRegister(input: RegisterBuildInput): ProjectRegister
     documents,
     entries,
     generatedAt: input.generatedAt,
+    ...(input.access
+      ? {
+          scopeId: input.access.scopeId,
+          laneId: input.access.laneId,
+          actorId: input.access.userId,
+          role: input.access.role,
+          sessionState: input.access.sessionState,
+          rules: statusRules(input.access),
+        }
+      : {}),
   };
 }
 
@@ -449,7 +548,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
 
       const project = await trx
         .selectFrom('projects')
-        .select(['id', 'name', 'number', 'description'])
+        .select(['id', 'name', 'number', 'description', 'settings_json'])
         .where('id', '=', projectId)
         .executeTakeFirst();
       if (!project) return null;
@@ -498,12 +597,30 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
       const markupRows = docIds.length
         ? await trx
             .selectFrom('markups')
-            .select(['id', 'stream_id', 'record_json'])
+            .select(['id', 'stream_id', 'record_json', 'origin_lane_id', 'draft_visibility', 'checking_state'])
             .where(sql<boolean>`stream_id = ANY(${docIds}::text[])`)
             .where('deleted', '=', false)
             .execute()
         : [];
       const visibleMarkupIds = markupRows.map((m) => m.id);
+      const attributedSameSideIds = markupRows
+        .filter((m) => {
+          if (m.origin_lane_id !== access.laneId) return false;
+          const rec = m.record_json as MarkupRecord;
+          return Boolean(rec.wordingModifiedBy && rec.wordingModifiedBy !== rec.owner.userId);
+        })
+        .map((m) => m.id);
+      const visibleMarkupRevs = new Set<string>();
+      if (attributedSameSideIds.length) {
+        const verRows = await trx
+          .selectFrom('item_versions')
+          .select(['item_id', 'version_rev'])
+          .where('project_id', '=', projectId)
+          .where('item_kind', '=', 'markup')
+          .where(sql<boolean>`item_id = ANY(${attributedSameSideIds}::text[])`)
+          .execute();
+        for (const v of verRows) visibleMarkupRevs.add(`${v.item_id}:${v.version_rev}`);
+      }
 
       const placementRows = visibleMarkupIds.length
         ? await trx
@@ -540,7 +657,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
       const issueRows = linkedIssueIds.length
         ? await trx
             .selectFrom('issues')
-            .select(['id', 'record_json'])
+            .select(['id', 'record_json', 'origin_lane_id'])
             .where(sql<boolean>`id = ANY(${linkedIssueIds}::text[])`)
             .where('deleted', '=', false)
             .execute()
@@ -585,7 +702,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         visibleMarkupIds.length || visibleIssueIds.length
           ? await trx
               .selectFrom('responses')
-              .select(['id', 'record_json'])
+              .select(['id', 'record_json', 'origin_lane_id'])
               .where('project_id', '=', projectId)
               .where((eb) => {
                 const conds = [];
@@ -613,6 +730,7 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
         releaseRows,
         isSingleLaneScope,
         responseRows,
+        visibleMarkupRevs,
       };
     });
 
@@ -621,8 +739,15 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
   // Resolve user display names as server role (not under RLS, includes former members).
   const userIds = new Set<string>();
   const markups = raw.markupRows.map((r) => {
-    const record = r.record_json as MarkupRecord;
+    const rawRec = r.record_json as MarkupRecord;
+    const sameSide = r.origin_lane_id === raw.access.laneId;
+    const revVisible = !rawRec.wordingModifiedBy || raw.visibleMarkupRevs.has(`${rawRec.id}:${rawRec.rev}`);
+    const allowAttribution = sameSide && revVisible;
+    const record: MarkupRecord = allowAttribution
+      ? rawRec
+      : (({ wordingModifiedBy: _by, wordingModifiedAt: _at, ...rest }) => rest)(rawRec);
     userIds.add(record.owner.userId);
+    if (allowAttribution && record.wordingModifiedBy) userIds.add(record.wordingModifiedBy);
     return { documentId: r.stream_id, record };
   });
   const issues = raw.issueRows.map((r) => {
@@ -681,8 +806,59 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
       releasedAt: r.released_at.getTime(),
     }));
 
+  // Build item metadata rows (including record locks & responders) so permissions come from `@nb/policy`.
+  const settings = raw.project.settings_json as {
+    scopes?: Record<string, { state?: { meta?: Record<string, { locked?: boolean }> } }>;
+  } | null | undefined;
+  const scopeMeta = settings?.scopes?.[raw.access.scopeId]?.state?.meta;
+  const isLocked = (kind: 'markup' | 'issue' | 'response', id: string): boolean =>
+    scopeMeta?.[itemKey(kind, id)]?.locked === true;
+
+  const releasedIssuesToActor = new Set(
+    releases
+      .filter((r) => r.itemKind === 'issue' && r.toLaneId === raw.access.laneId)
+      .map((r) => r.itemId),
+  );
+
+  const markupRowMap = new Map<string, StoredItemRow>();
+  for (const row of raw.markupRows) {
+    if (!row.origin_lane_id) continue;
+    markupRowMap.set(row.id, {
+      originLaneId: row.origin_lane_id,
+      draftVisibility: row.draft_visibility ?? 'private',
+      released: row.checking_state === 'released',
+      ...(isLocked('markup', row.id) ? { locked: true } : {}),
+    });
+  }
+  const issueRowMap = new Map<string, StoredItemRow>();
+  for (const row of raw.issueRows) {
+    issueRowMap.set(row.id, {
+      originLaneId: row.origin_lane_id,
+      draftVisibility: raw.access.draftVisibility,
+      released: raw.access.autoRelease,
+      ...(releasedIssuesToActor.has(row.id) ? { releasedToActorLane: true } : {}),
+      ...(isLocked('issue', row.id) ? { locked: true } : {}),
+    });
+  }
+  const responseRowMap = new Map<string, StoredItemRow>();
+  for (const row of raw.responseRows) {
+    responseRowMap.set(row.id, {
+      originLaneId: row.origin_lane_id,
+      draftVisibility: raw.access.draftVisibility,
+      released: raw.access.autoRelease,
+      ...(isLocked('response', row.id) ? { locked: true } : {}),
+    });
+  }
+  const responders = await loadResponders(db, projectId, raw.issueRows.map((r) => r.id));
+  const released = await loadReleasedTo(db, projectId, raw.access.laneId, [...markupRowMap.keys(), ...issueRowMap.keys(), ...responseRowMap.keys()]);
+
   const register = buildProjectRegister({
-    project: raw.project,
+    project: {
+      id: raw.project.id,
+      name: raw.project.name,
+      number: raw.project.number,
+      description: raw.project.description,
+    },
     laneId: raw.access.laneId,
     statuses: raw.statuses,
     documents: raw.docRows,
@@ -700,6 +876,14 @@ export async function readProjectRegister(db: Kysely<Database>, userId: string, 
     isSingleLaneScope: raw.isSingleLaneScope,
     responses,
     generatedAt: new Date().toISOString(),
+    access: raw.access,
+    itemRows: {
+      markups: markupRowMap,
+      issues: issueRowMap,
+      responses: responseRowMap,
+      responders,
+      released,
+    },
   });
 
   return { kind: 'register', register };

@@ -40,5 +40,11 @@ export function reduceResponse(state: OpsState, op: ResponseOp, ctx: ApplyContex
 
   const stale = staleGroups(current, ['body'], op.basedOn);
   if (stale.length) return reject({ code: 'conflict', conflicts: [{ kind: 'response', id: current.id, groups: stale }] });
-  return done({ ...current, body: op.payload.body, ...bumped(current, ['body'], op, ctx.now) });
+  return done({
+    ...current,
+    body: op.payload.body,
+    ...bumped(current, ['body'], op, ctx.now),
+    wordingModifiedBy: ctx.actor.userId,
+    wordingModifiedAt: ctx.now,
+  });
 }

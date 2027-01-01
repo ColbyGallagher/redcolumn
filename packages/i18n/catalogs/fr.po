@@ -11113,6 +11113,10 @@ msgstr "Supprimer cette réponse ?"
 msgid "Dim filtered out"
 msgstr "Atténuer les éléments filtrés"
 
+#: apps/web/src/components/MarkupList.tsx apps/web/src/components/PropertiesPanel.tsx
+msgid "Edited by {name} · {time}"
+msgstr ""
+
 #: apps/web/src/components/MarkupList.tsx
 msgid "Excel sync stopped: {syncError} Click to see why."
 msgstr "Synchronisation Excel arrêtée : {syncError} Cliquez pour voir pourquoi."
@@ -30842,6 +30846,10 @@ msgid "Unknown user"
 msgstr ""
 
 #: apps/web/src/review/ReviewDocument.ts
+msgid "Viewers cannot change statuses or close comments."
+msgstr ""
+
+#: apps/web/src/review/ReviewDocument.ts
 msgid "You cannot undo that change here."
 msgstr ""
 
@@ -31741,6 +31749,14 @@ msgstr ""
 msgid "{name} is on the project but not on any side, so they see nothing."
 msgstr ""
 
+#: apps/web/src/review/releaseHold.ts
+msgid "Already sent to another side, and this project does not allow it to be changed."
+msgstr ""
+
+#: apps/web/src/review/releaseHold.ts
+msgid "Already sent to another side, so it cannot be deleted."
+msgstr ""
+
 #: apps/web/src/review/releaseWorkflow.ts
 msgid "Draft"
 msgstr ""
@@ -31851,6 +31867,58 @@ msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
 msgid "{count, plural, one {# draft of a new revision is on this device and has not been issued. Keep it for when {name} signs in here again, or discard it?} other {# drafts of new revisions are on this device and have not been issued. Keep them for when {name} signs in here again, or discard them?}}"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "Only {who} can close comments. A project admin can change this in Process settings."
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "You are not allowed to close comments here. A project admin can change this in Process settings."
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "You can only close comments you raised. A project admin can change this in Process settings."
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "anyone on {side}"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "named firms"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "named groups"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "named people"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "project admins"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "reviewers"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "the assignee"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "the closing side"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "the comment’s author"
+msgstr ""
+
+#: apps/web/src/review/statusUi.ts
+msgid "the designer"
 msgstr ""
 
 #: apps/web/src/review/switchServer.ts

@@ -330,8 +330,9 @@ import { installAssistant } from './desktop/installAssistant';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
 import { setAssistantOn } from './desktop/assistantFlag';
+import { releaseHoldMessage } from './review/releaseHold';
 import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
-import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
+import { isTicked, mayChooseStatus, mayTick, statusDisabledReason, tickDisabledReason } from './review/statusUi';
 import { exportableMarkups, openCommentsLeftOut } from './review/exportableMarkups';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
 import { serverFileId, type RevisionTarget } from './review/documentsApi';
@@ -8892,6 +8893,9 @@ export function App() {
       store.batch(() => ms.forEach((m) => store.update(m.id, patch(m))));
     };
     const anyLocked = ms.some((m) => m.locked);
+    // Sent to another side: the menu says why it cannot be deleted, or changed.
+    const holds = hasReplyFacet(store) ? ms.map((m) => store.releaseHold(m.id)) : [];
+    const hold = holds.includes('edit') ? 'edit' : holds.includes('delete') ? 'delete' : null;
     // Someone else's markups, in a Live Session where this person may edit only their own: like
     // locked ones, they keep only their status and replies open.
     const theirs = ms.some((m) => !store.mayEdit(m));
@@ -8935,7 +8939,7 @@ export function App() {
       { label: msg('Paste'), icon: MENU_ICONS.paste, shortcut: shortcutLabel('edit.paste'), disabled: ro || !clipboard.current.length, onClick: () => c.tools.paste(clipboard.current, first.pageIndex, null) },
       { label: msg('Multiply…'), icon: MENU_ICONS.multiply, shortcut: shortcutLabel('edit.multiply'), disabled: ro || allLocked, onClick: () => setMultiplyFor(pane) },
       { label: msg('Format Painter'), icon: MENU_ICONS.painter, shortcut: shortcutLabel('edit.formatPainter'), disabled: ro || !one, onClick: () => c.tools.setTool('painter') },
-      { label: msg('Delete'), icon: MENU_ICONS.delete, shortcut: 'Del', disabled: ro || allLocked, onClick: () => c.tools.deleteSelected() },
+      { label: msg('Delete'), icon: MENU_ICONS.delete, shortcut: 'Del', disabled: ro || !c.tools.canDeleteSelected(), title: hold && !c.tools.canDeleteSelected() ? releaseHoldMessage(hold) : undefined, onClick: () => c.tools.deleteSelected() },
       // Directly under Delete: take the picked items (or the one under the pointer) out of a selected count.
       ...(one && first.type === 'count' && c.tools.getState().tool === 'select'
         ? (() => {
@@ -9170,17 +9174,22 @@ export function App() {
       {
         label: msg('Set Status'),
         disabled: ro,
-        items: store.columnSet().statuses.map((s) => ({
-          label: s.id === 'none' ? msg('None') : s.name,
-          checked: status === s.id,
-          disabled: !mayChooseStatus(store, ids, s.id),
-          onClick: () => setStatus(s.id),
-        })),
+        items: store.columnSet().statuses.map((s) => {
+          const reason = statusDisabledReason(store, ids, s.id);
+          return {
+            label: s.id === 'none' ? msg('None') : s.name,
+            checked: status === s.id,
+            disabled: !mayChooseStatus(store, ids, s.id),
+            ...(reason ? { title: reason } : {}),
+            onClick: () => setStatus(s.id),
+          };
+        }),
       },
       {
         label: msg('Check'),
         checked: ms.every((m) => isTicked(store, m)),
-        disabled: ro || !mayTick(store),
+        disabled: ro || !mayTick(store, ids),
+        title: tickDisabledReason(store, ids) ?? undefined,
         onClick: () => {
           const check = !ms.every((m) => isTicked(store, m));
           setAll(() => ({ checked: check || undefined }));

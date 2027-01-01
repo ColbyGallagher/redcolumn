@@ -4,7 +4,7 @@ import { CompiledQuery, type Kysely, type Transaction } from 'kysely';
 import type { UserProfile } from './auth.ts';
 import type { Database, ProjectRole } from './db.ts';
 import { appendProjectAuditEvent, loadUserLanesInProject } from './accessPreview.ts';
-import { DEFAULT_CLOSING } from './documentAccess.ts';
+import { OPEN_PROCESS_CLOSING } from './documentAccess.ts';
 import { createInvite, isValidEmail } from './invites.ts';
 import {
   dispatchNotificationChannels,
@@ -194,7 +194,8 @@ export async function createProject(
         numbering_mode: 'on_create',
         tick_closes_issue: false,
         allow_amendment_while_open: true,
-        closing_json: JSON.stringify(DEFAULT_CLOSING),
+        reviewers_may_edit_any: true,
+        closing_json: JSON.stringify(OPEN_PROCESS_CLOSING),
         session_state: 'open',
       })
       .returning(['id', 'project_id', 'kind', 'name', 'session_state', 'created_at'])

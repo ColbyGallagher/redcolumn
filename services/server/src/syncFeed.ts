@@ -239,18 +239,55 @@ async function visibleUnits(
   ];
 }
 
-async function visibleState(trx: Transaction<Database>, streamId: string): Promise<OpsState> {
-  const markupRows = await trx.selectFrom('markups').select(['id', 'record_json']).where('stream_id', '=', streamId).execute();
+function stripCrossSideAttribution<T extends { id: string; rev: number; owner: { userId: string }; wordingModifiedBy?: string | null; wordingModifiedAt?: number | null }>(
+  record: T,
+  originLaneId: string | null,
+  readerLaneId: string,
+  visibleRevs?: ReadonlySet<string>,
+): T {
+  const sameSide = originLaneId === readerLaneId;
+  const revVisible = !visibleRevs || !record.wordingModifiedBy || record.wordingModifiedBy === record.owner.userId || visibleRevs.has(`${record.id}:${record.rev}`);
+  if (sameSide && revVisible) return record;
+  if (record.wordingModifiedBy === undefined && record.wordingModifiedAt === undefined) return record;
+  const { wordingModifiedBy: _by, wordingModifiedAt: _at, ...rest } = record;
+  return rest as T;
+}
+
+async function visibleState(trx: Transaction<Database>, streamId: string, readerLaneId: string): Promise<OpsState> {
+  const markupRows = await trx
+    .selectFrom('markups')
+    .select(['id', 'origin_lane_id', 'record_json'])
+    .where('stream_id', '=', streamId)
+    .execute();
+  const attributedMarkupIds = markupRows
+    .filter((r) => {
+      if (r.origin_lane_id !== readerLaneId) return false;
+      const rec = r.record_json as MarkupRecord;
+      return Boolean(rec.wordingModifiedBy && rec.wordingModifiedBy !== rec.owner.userId);
+    })
+    .map((r) => r.id);
+  const visibleMarkupRevs = new Set<string>();
+  if (attributedMarkupIds.length) {
+    const verRows = await trx
+      .selectFrom('item_versions')
+      .select(['item_id', 'version_rev'])
+      .where('item_kind', '=', 'markup')
+      .where('item_id', 'in', attributedMarkupIds)
+      .execute();
+    for (const v of verRows) visibleMarkupRevs.add(`${v.item_id}:${v.version_rev}`);
+  }
   const placementRows = await trx
     .selectFrom('placements')
     .select(['id', 'record_json'])
     .where('stream_id', '=', streamId)
     .execute();
   const markups: Record<string, MarkupRecord> = {};
-  for (const row of markupRows) markups[row.id] = row.record_json as MarkupRecord;
+  for (const row of markupRows) {
+    markups[row.id] = stripCrossSideAttribution(row.record_json as MarkupRecord, row.origin_lane_id, readerLaneId, visibleMarkupRevs);
+  }
   const placements: Record<string, Placement> = {};
   for (const row of placementRows) placements[row.id] = withoutPlacementApproval(row.record_json as Placement);
-  return { ...emptyState(), markups, placements, ...(await visibleIssues(trx, streamId)) };
+  return { ...emptyState(), markups, placements, ...(await visibleIssues(trx, streamId, readerLaneId)) };
 }
 
 /**
@@ -261,6 +298,7 @@ async function visibleState(trx: Transaction<Database>, streamId: string): Promi
 async function visibleIssues(
   trx: Transaction<Database>,
   streamId: string,
+  readerLaneId: string,
 ): Promise<Pick<OpsState, 'issues' | 'statusEvents' | 'laneStatus' | 'responses'>> {
   const links = await trx
     .selectFrom('issue_links')
@@ -296,8 +334,14 @@ async function visibleIssues(
   for (const row of laneRows) {
     (laneStatus[row.issue_id] ??= {})[row.lane_id] = { status: row.status, eventId: row.status_event_id };
   }
-  const responseRows = await trx.selectFrom('responses').select(['id', 'record_json']).where('issue_id', 'in', ids).execute();
-  for (const row of responseRows) responses[row.id] = row.record_json as Response;
+  const responseRows = await trx
+    .selectFrom('responses')
+    .select(['id', 'origin_lane_id', 'record_json'])
+    .where('issue_id', 'in', ids)
+    .execute();
+  for (const row of responseRows) {
+    responses[row.id] = stripCrossSideAttribution(row.record_json as Response, row.origin_lane_id, readerLaneId);
+  }
   return { issues, statusEvents, laneStatus, responses };
 }
 
@@ -342,7 +386,7 @@ export async function readFeed(
         const units = await visibleUnits(trx, streamId, access.projectId, after, head, maxCatchUp);
         if (units) return { kind: 'events', access, head, units };
       }
-      const state = await visibleState(trx, streamId);
+      const state = await visibleState(trx, streamId, access.laneId);
       // Asked only now: every write the snapshot holds had been submitted before it was taken.
       const pending = [...(typeof pendingOpIds === 'function' ? pendingOpIds() : pendingOpIds)];
       const applied = pending.length

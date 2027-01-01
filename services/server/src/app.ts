@@ -628,7 +628,15 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
     });
-    registerProcessRoutes(auth, db, config, { notifications: options.notifications, emailTransport, logger, broadcaster });
+    registerProcessRoutes(auth, db, config, {
+      notifications: options.notifications,
+      emailTransport,
+      logger,
+      broadcaster,
+      onProcessChanged: () => {
+        ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
+      },
+    });
     registerReleaseRoutes(auth, { db, config, jobRunner, notifications: notificationDeps, broadcaster });
     registerNotificationRoutes(auth, { db, config });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });

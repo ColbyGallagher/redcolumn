@@ -389,6 +389,24 @@ test('shares the page in view again after reconnecting', async () => {
   await doc.destroy();
 });
 
+test('a connection the server never welcomes is given up, and tried again', async () => {
+  const { transport, sockets } = await open({ connectTimeoutMs: 20, backoff: { minMs: 5, maxMs: 5 } });
+  // The first socket opens and says nothing.
+  await tick(60);
+  assert.equal(sockets[0]!.closedWith, 1000);
+  assert.ok(sockets.length > 1);
+  transport.disconnect();
+});
+
+test('a welcomed connection is not given up', async () => {
+  const { transport, sockets } = await open({ connectTimeoutMs: 20 });
+  sockets[0]!.accept();
+  await tick(60);
+  assert.equal(sockets.length, 1);
+  assert.equal(sockets[0]!.closedWith, null);
+  transport.disconnect();
+});
+
 test('sends no pointer to a server that did not offer to relay them', async () => {
   const { doc, transport, sockets } = await open();
   sockets[0]!.accept();
