@@ -277,7 +277,9 @@ import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type Ribb
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
 import { olderSharingHere } from './studio/olderSharingHere';
+import { ServerChooser } from './connect/ServerChooser';
 import { onAnnounced } from './review/announce';
+import { serverDirectory } from './review/serverDirectory';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
@@ -1173,11 +1175,13 @@ export function App() {
         const listed = servers.find((s) => s.origin === origin);
         const server = serverAddress(origin, listed?.hostId, desktopServers);
         serverWorkspace.configureDesktopServer(desktopServerConnection(server, desktopServers));
+        if (listed?.name) serverDirectory()?.know(server.storageKey, listed.name);
         // A slow server's answer must not undo a later choice of another.
         const cfg = await unlessServerChanged(serverWorkspace, () => loadDesktopServerConfig(server));
         if (!cfg) return;
         // Offline, a hosted server is still called what it was last called.
         if (live) setAppConfig(cfg.name || !listed?.name ? cfg : { ...cfg, name: listed.name });
+        if (cfg.name) serverDirectory()?.know(server.storageKey, cfg.name);
         void serverWorkspace.check();
         // Only the main process stores anything about it, from what it reads itself.
         if (listed?.hostId && cfg.version) void desktopServers.identify(server.storageKey).catch(() => undefined);
@@ -5810,6 +5814,15 @@ export function App() {
   );
   // A view that comes back after a reload does not cover a document opened since the page loaded.
   useEffect(() => serverWorkspace.setDocumentInFront(() => openRef.current !== null), []);
+
+  // In the desktop app, tabs that come back with none in front were behind a document. Where it has not
+  // been opened again, one of them is shown, so that a tab is selected. A document opened later takes its place.
+  const hadViewTabs = useRef(false);
+  useEffect(() => {
+    const came = !hadViewTabs.current && serverViews.tabs.length > 0;
+    hadViewTabs.current = serverViews.tabs.length > 0;
+    if (came && desktop() && serverViews.front === null && !tabsARef.current.length && !tabsBRef.current.length) serverWorkspace.showRecentView();
+  }, [serverViews]);
 
   // A view can go without a tab being chosen, as when someone signs out: the pane's documents come back.
   const hadView = useRef(false);
@@ -12095,6 +12108,7 @@ export function App() {
             config={appConfig}
             desktop={!!desktop()}
             unsentChanges={unsentServerChanges}
+            hosting={hostOpen}
             projects={olderSharingHere().projects === 'hidden' ? null :
               <ProjectsPanel
                 older={olderSharingHere().projects === 'older'}
@@ -15047,6 +15061,14 @@ export function App() {
               return outcome;
             })
           }
+        />
+      )}
+      {desktop()?.servers && (
+        <ServerChooser
+          onChosen={() => {
+            updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+            showPanel('projects');
+          }}
         />
       )}
       {joinView && desktop()?.join && (

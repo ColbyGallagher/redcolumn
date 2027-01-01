@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import type { ClientFrame, ServerFrame } from '@nb/sync';
 import { ServerClientError, type ServerUser } from '../connect/client.ts';
-import { desktopServerConnection } from '../connect/desktopServer.ts';
 import { describeOpenError, openRevision } from './openRevision.ts';
+import { desktopServerConnection } from '../connect/desktopServer.ts';
 import type { ReviewDocument } from './ReviewDocument.ts';
 import { serverWorkspace } from './serverWorkspace.ts';
 

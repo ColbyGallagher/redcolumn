@@ -2,6 +2,7 @@ import { formattingLocale, msg } from '@nb/i18n';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ServerProjectSummary } from '../connect/client';
 import '../connect/connect.css';
+import { openServerChooser } from '../connect/chooserRequest';
 import { AssignProjectAdminDialog } from './AssignProjectAdminDialog';
 import { CreateProjectForm } from './CreateProjectForm';
 import { NewProject } from './NewProject';
@@ -233,6 +234,14 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
           />
         </div>
       </header>
+      {server && (
+        <p className="connect-muted">
+          {msg('These are the projects on {server}. Those on other servers are listed in the Projects panel.', { server })}{' '}
+          <button type="button" className="link" onClick={openServerChooser}>
+            {msg('Choose another server')}
+          </button>
+        </p>
+      )}
       {!!listError && (
         <div className="connect-error" role="alert">
           {describeListError(listError)}

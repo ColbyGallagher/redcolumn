@@ -184,3 +184,32 @@ test('a start that has not been answered can still be stopped', async ({ app }) 
   await expect(heading(app, 'Hosting on this computer')).toBeVisible();
   expect((await hostCalls(app)).map((c) => c[0])).toEqual(['start', 'stop']);
 });
+
+/** The ordinary sign-in screen, as of a redcolumn server, on a computer whose own server is `own`. */
+async function signInScreen(app: App, own: (origin: string) => string) {
+  const origin = new URL(app.page.url()).origin;
+  await app.page.route('**/config.json', (route) => route.fulfill({ json: { mode: 'server', origin, version: '1.0.0', auth: { local: true } } }));
+  await app.page.route(/\/auth\/me$/, (route) => route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
+  await installFakeHost(app, { state: { phase: 'running', people: 0, connections: 0, ownHost: 'connected' }, answers: { accountState: { signedIn: false, server: own(origin) } } });
+  // A sign-in names its server: by its address, where the server gives no name.
+  await expect(app.page.getByRole('heading', { name: `Sign in to ${new URL(origin).host}` })).toBeVisible();
+  await app.page.getByRole('button', { name: 'Forgot your password?' }).click();
+}
+
+// A server's page asks it things these routes do not answer, which the page logs.
+test.describe('on the sign-in screen', () => {
+  // The desktop app serves its own config.json, out of a route’s reach: host-own.spec.ts has this there.
+  test.skip(() => test.info().project.name === 'desktop', 'the web stand-in for a server’s sign-in screen');
+
+  test('for this computer’s own server, a forgotten password opens the hosting window at the accounts', async ({ app }) => {
+    await signInScreen(app, (origin) => origin);
+    await expect(heading(app, 'Accounts')).toBeVisible();
+    await expect(dialog(app).getByRole('button', { name: 'Reset password for sam@example.test' })).toBeVisible();
+  });
+
+  test('for any other server, a forgotten password says whom to ask', async ({ app }) => {
+    await signInScreen(app, () => `host:${'x'.repeat(43)}`);
+    await expect(app.page.getByText('Ask the person who hosts or runs this server to reset it.')).toBeVisible();
+    await expect(app.page.locator('.host-dialog')).toHaveCount(0);
+  });
+});

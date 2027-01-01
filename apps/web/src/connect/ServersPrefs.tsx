@@ -3,8 +3,11 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { desktop, type DesktopServerInfo, type DesktopServersState } from '../desktop/host';
 import { MANAGED_NOTE } from '../desktop/policy';
 import { keyed } from '../i18n/keyed';
+import { serverDirectory, useServerDirectory } from '../review/serverDirectory';
 import { serverWorkspace } from '../review/serverWorkspace';
+import { changeServer } from '../review/switchServer';
 import { settleDraftsBeforeSignOut } from '../review/signOutDrafts';
+import { askToRemove } from './askToRemove';
 import { notifyDesktopServerChanged, signInThroughBrowser } from './desktopServer';
 import { HostEntry } from '../hosting/HostEntry';
 import { requestJoin } from './joinRequest';
@@ -27,6 +30,9 @@ export function ServersPrefs() {
   /** Set after Sign in for a hosted server, whose sign-in is on the screen behind these. */
   const [signInElsewhere, setSignInElsewhere] = useState(false);
   const [pendingReloadOrigins, setPendingReloadOrigins] = useState<ReadonlySet<string>>(() => new Set());
+
+  // Which of these this computer hosts, and whether that has been found out.
+  const { own, listed } = useServerDirectory();
 
   const refresh = useCallback(async () => {
     if (!bridge) return;
@@ -86,9 +92,8 @@ export function ServersPrefs() {
     setError(null);
     setSignInElsewhere(false);
     try {
-      const next = await bridge.select(server && nameOf(server));
-      setState(next);
-      notifyDesktopServerChanged(next);
+      if (!(await changeServer(server && nameOf(server), server ? (server.name ?? server.origin) : ''))) return;
+      setState(await bridge.list());
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not switch server.'));
     } finally {
@@ -103,10 +108,9 @@ export function ServersPrefs() {
     setSignInElsewhere(false);
     try {
       // A hosted server's certificate is one the browser refuses: it is chosen here, and signed in to on the screen for it.
-      if (!server.hostId) await signInThroughBrowser(bridge, nameOf(server));
-      const next = await bridge.select(nameOf(server));
-      setState(next);
-      notifyDesktopServerChanged(next);
+      const signIn = async () => void (server.hostId || (await signInThroughBrowser(bridge, nameOf(server))));
+      if (!(await changeServer(nameOf(server), server.name ?? server.origin, undefined, signIn))) return;
+      setState(await bridge.list());
       if (server.hostId) setSignInElsewhere(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Sign-in failed.'));
@@ -132,7 +136,7 @@ export function ServersPrefs() {
 
   const handleRemove = async (server: DesktopServerInfo) => {
     const { origin } = server;
-    if (busy) return;
+    if (busy || !(await askToRemove(server.name ?? origin))) return;
     setBusy(true);
     setError(null);
     setSignInElsewhere(false);
@@ -150,6 +154,8 @@ export function ServersPrefs() {
       if (wasHere) {
         notifyDesktopServerChanged(next);
       }
+      // A server the window was not on is said to nobody else.
+      void serverDirectory()?.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : msg('Could not remove server.'));
     } finally {
@@ -240,7 +246,7 @@ export function ServersPrefs() {
                       {msg('Sign in')}
                     </button>
                   )}
-                  {!server.preset && (
+                  {!server.preset && listed && nameOf(server) !== own && (
                     <button type="button" className="btn small" disabled={busy} onClick={() => void handleRemove(server)}>
                       {msg('Remove')}
                     </button>

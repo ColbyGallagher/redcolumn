@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { changeServer, showOnceSignedIn, type SwitchDeps } from './switchServer.ts';
 import { OVERVIEW, type ServerView } from './serverViews.ts';
@@ -96,6 +97,17 @@ test('what comes before signing in is not begun where the person says no to leav
   const here = setup(true, false);
   assert.equal(await changeServer('host:aaaa', 'Studio PC', here.deps, first(here.calls)), true);
   assert.deepEqual(here.calls, ['sign in', 'select host:aaaa']);
+});
+
+test('no screen selects a server past that question', () => {
+  const src = new URL('..', import.meta.url);
+  const selecting = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+    .filter((file) => /\b(bridge|servers)[!?]?\.select\(/.test(readFileSync(new URL(file.replaceAll('\\', '/'), src), 'utf8')))
+    .map((file) => file.replaceAll('\\', '/'))
+    .sort();
+  // ownServer.ts asks the same question before it selects.
+  assert.deepEqual(selecting, ['hosting/ownServer.ts', 'review/switchServer.ts']);
 });
 
 test('an export under way is asked about in its own words', async () => {
