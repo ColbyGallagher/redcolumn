@@ -1,6 +1,6 @@
 import { loadStrings, saveStrings, setStrings, t } from './i18n';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, safeStorage, screen, session, shell, utilityProcess, type WebContents } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -11,6 +11,7 @@ import { endpointFile } from './assistant/endpoint';
 import { askPage, cancelAssistantCalls, takeAssistantResult } from './assistant/page';
 import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
+import { registerDragOut } from './dragOut';
 import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
 import { installerHooks, questionPending } from './host/lifecycle';
@@ -323,6 +324,17 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     if (!windows.has(event.sender) || !fromApp(event)) return false;
     return copyPathByToken(allowlist, token, (resolvedPath) => clipboard.writeText(resolvedPath));
   });
+  // Pages dragged out of the Thumbnails panel (dragOut.ts).
+  const removeDragOuts = registerDragOut({
+    ipc: ipcMain,
+    allowed: (event) => windows.has(event.sender) && fromApp(event),
+    icon: async (file) => {
+      const found = await app.getFileIcon(file).catch(() => null);
+      // startDrag does nothing with an empty picture.
+      return found && !found.isEmpty() ? found : nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 128), { width: 32, height: 32 });
+    },
+  });
+  app.on('will-quit', removeDragOuts);
   // Every handler below answers the app's own page only: not help windows, not blob previews.
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
