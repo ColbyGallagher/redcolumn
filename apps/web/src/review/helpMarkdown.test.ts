@@ -10,6 +10,11 @@ describe('helpMarkdown', () => {
     assert.equal(helpSlug('Review projects (redcolumn server)'), 'review-projects-redcolumn-server');
   });
 
+  it('leaves no tag and no angle bracket in a slug', () => {
+    assert.equal(helpSlug('The <b>bold</b> one'), 'the-bold-one');
+    assert.equal(helpSlug('A <<b>script> here <i'), 'a-script-here-i');
+  });
+
   it('parses headings, callouts, lists, tables, and TOC entries', () => {
     const md = [
       '# Title',
