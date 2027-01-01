@@ -130,6 +130,22 @@
     min-height: 36px;
   }
 
+  /* The ribbon's height is fixed: three rows of small buttons fit above the group label at 24px with no gap. */
+  .rb-stack,
+  .rb-icon-grid {
+    row-gap: 0;
+  }
+
+  .rb-btn.small,
+  .rb-stamp.small .btn.tool {
+    min-height: 24px;
+  }
+
+  /* A collapsed group's flyout has a border inside its height; give its three rows that room back. */
+  .ribbon.rb-group-flyout {
+    height: 98px;
+  }
+
   .menu-item {
     min-height: 36px;
   }
