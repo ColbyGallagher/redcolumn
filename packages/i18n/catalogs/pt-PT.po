@@ -3611,7 +3611,7 @@ msgstr "Geoespacial…"
 msgid "Headers & Footers…"
 msgstr "Cabeçalhos e rodapés…"
 
-#: apps/web/src/commands/appCommands.ts apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/commands/appCommands.ts apps/web/src/components/LibraryDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Help"
 msgstr "Ajuda"
 
@@ -7057,7 +7057,7 @@ msgstr "Alinhar"
 msgid "Lines that moved less than this are not a change"
 msgstr "As linhas que se moveram menos do que isto não são uma alteração"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/AccountScreens.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/review/useServerGroups.ts
 msgid "Loading…"
 msgstr "A carregar…"
 
@@ -14988,7 +14988,7 @@ msgstr "Eliminar a pasta {name}? Contém {files, plural, one {# ficheiro} other 
 msgid "Delete {name}? {count, plural, one {Its # revision stays} other {Its # revisions stay}} in the OneDrive folder."
 msgstr "Eliminar {name}? {count, plural, one {A sua # revisão permanece} other {As suas # revisões permanecem}} na pasta do OneDrive."
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RecoveredMarkupsBar.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/signOutDrafts.ts
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RecoveredMarkupsBar.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/UnsavedProcessGuard.tsx apps/web/src/review/signOutDrafts.ts
 msgid "Discard"
 msgstr "Descartar"
 
@@ -18308,7 +18308,7 @@ msgstr "Fecha em {date}"
 msgid "Connected"
 msgstr "Ligado"
 
-#: apps/web/src/components/SessionsPanel.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/review/syncText.ts
+#: apps/web/src/components/SessionsPanel.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/Retry.tsx apps/web/src/review/syncText.ts
 msgid "Connecting…"
 msgstr "A ligar…"
 
@@ -23510,7 +23510,7 @@ msgstr "Inicie sessão com a sua palavra-passe existente para aceitar este convi
 msgid "Sign-in failed."
 msgstr "Falha no início de sessão."
 
-#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerProjects.tsx
+#: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/useServerGroups.ts
 msgid "Signed in as {name} ({email})"
 msgstr "Sessão iniciada como {name} ({email})"
 
@@ -23694,6 +23694,10 @@ msgstr "Recarregue o redcolumn para permitir ligações ao servidor adicionado r
 msgid "There are changes that are not saved yet. Save them, or sign in again so that they can be sent, then reload."
 msgstr ""
 
+#: apps/web/src/connect/Retry.tsx
+msgid "Connected to {server}."
+msgstr ""
+
 #: apps/web/src/connect/ServersPrefs.tsx
 msgid "Add server"
 msgstr "Adicionar servidor"
@@ -23762,7 +23766,7 @@ msgstr "Endereço do servidor"
 msgid "Sign in"
 msgstr "Iniciar sessão"
 
-#: apps/web/src/connect/ServersPrefs.tsx
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/useServerGroups.ts
 msgid "Signed out"
 msgstr "Sessão terminada"
 
@@ -24060,6 +24064,22 @@ msgstr "Não é possível contactar {computer}. Pergunte à pessoa que o aloja s
 
 #: apps/web/src/connect/joinWords.ts
 msgid "{computer} does not know this link. Ask for a new one."
+msgstr ""
+
+#: apps/web/src/connect/retryText.ts
+msgid "Still can’t connect to {server}. Last tried {time}."
+msgstr ""
+
+#: apps/web/src/connect/retryText.ts
+msgid "Still can’t connect to {server}. Last tried {time}. Check that this computer is on the network, then try again."
+msgstr ""
+
+#: apps/web/src/connect/retryText.ts
+msgid "You are signed out of {server}. Sign in again."
+msgstr ""
+
+#: apps/web/src/connect/retryText.ts
+msgid "{server} answered, but with an error. Last tried {time}. Try again in a moment, or ask whoever hosts it."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -29790,6 +29810,22 @@ msgid "Add a side"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Any admin or reviewer"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Anyone on the project"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Anyone who can comment"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Applies to changing wording, moving markups, and deleting comments or replies. Viewers are always read-only."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Can be closed by {names}"
 msgstr ""
 
@@ -29810,11 +29846,19 @@ msgid "Closing"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Closing or changing other people’s comments is currently limited on this project. Viewers still cannot change or close anything."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Discard changes"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Drafts"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Drafts are"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
@@ -29826,6 +29870,10 @@ msgid "Drafts on this side are"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Firms"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Firms on {name}"
 msgstr ""
 
@@ -29834,11 +29882,23 @@ msgid "Firms see"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Give access"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "How is this project reviewed?"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "How this works"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Lead firm"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Let every reviewer close and edit comments"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
@@ -29886,6 +29946,10 @@ msgid "On this side through their firm"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Only project admins"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Only project admins can change the review process. You can see how it is set up."
 msgstr ""
 
@@ -29905,8 +29969,12 @@ msgstr ""
 msgid "Routes between sides"
 msgstr ""
 
-#: apps/web/src/review/ProcessSettingsPanel.tsx
+#: apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/UnsavedProcessGuard.tsx
 msgid "Save changes"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Saved. Default draft visibility applies to new work; firm visibility also applies to items already shared."
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
@@ -29919,6 +29987,10 @@ msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Sent by {names}"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Shared with everyone on the project"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
@@ -29954,6 +30026,10 @@ msgid "Things only leave a side along a route. Choose what may pass along each o
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "This project uses custom firm visibility rules. Choosing Open or Separated will replace them."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "This session sits inside a review. It can narrow the review’s process but never widen it."
 msgstr ""
 
@@ -29986,6 +30062,10 @@ msgid "What passes along {route}"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Who can change other people’s comments?"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Who can close a comment?"
 msgstr ""
 
@@ -29995,6 +30075,10 @@ msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Your changes no longer match one of the three starting points."
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Your changes no longer match the starting point."
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
@@ -30236,6 +30320,26 @@ msgstr "{count, plural, one {# página} other {# páginas}}"
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "{markups, plural, one {# markup} other {# markups}}, {issues, plural, one {# issue} other {# issues}}, {replies, plural, one {# reply} other {# replies}}, {statuses, plural, one {# status change} other {# status changes}}."
 msgstr "{markups, plural, one {# marcação} other {# marcações}}, {issues, plural, one {# problema} other {# problemas}}, {replies, plural, one {# resposta} other {# respostas}}, {statuses, plural, one {# alteração de estado} other {# alterações de estado}}."
+
+#: apps/web/src/review/ProjectHelpPanel.tsx
+msgid "Help contents"
+msgstr ""
+
+#: apps/web/src/review/ProjectHelpPanel.tsx
+msgid "Loading help…"
+msgstr ""
+
+#: apps/web/src/review/ProjectHelpPanel.tsx
+msgid "On this page"
+msgstr ""
+
+#: apps/web/src/review/ProjectHelpPanel.tsx
+msgid "Open full Help window"
+msgstr ""
+
+#: apps/web/src/review/ProjectHelpPanel.tsx
+msgid "This help page could not be loaded."
+msgstr ""
 
 #: apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/serverText.ts
 msgid "All projects"
@@ -31089,12 +31193,32 @@ msgstr "{count, plural, one {# alteração não guardada} other {# alterações 
 msgid "{name} · page {page}"
 msgstr "{name} · página {page}"
 
+#: apps/web/src/review/UnsavedProcessGuard.tsx
+msgid "Stay"
+msgstr ""
+
+#: apps/web/src/review/UnsavedProcessGuard.tsx
+msgid "The review process has changes that are not saved."
+msgstr ""
+
+#: apps/web/src/review/UnsavedProcessGuard.tsx
+msgid "The review process has changes that cannot be saved as they stand: {reason}"
+msgstr ""
+
 #: apps/web/src/review/accessPreview.ts
 msgid "New drafts on {side} will be shared with the whole side by default"
 msgstr ""
 
 #: apps/web/src/review/accessPreview.ts
+msgid "New drafts will be shared with everyone on the project by default"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
 msgid "{name} gains {capability}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} joined the project"
 msgstr ""
 
 #: apps/web/src/review/accessPreview.ts
@@ -31546,6 +31670,10 @@ msgid "A session cannot skip a check that its review requires."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
+msgid "Any reviewer"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
 msgid "Anyone on {side}"
 msgstr ""
 
@@ -31566,7 +31694,15 @@ msgid "Edit the wording"
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
-msgid "Everyone works together. Comments are shared with the whole team as they are made."
+msgid "Everyone on the project sees every comment, reply and status as soon as it is made, with no checking or releasing."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Everyone on the project sees every comment, reply and status as soon as it is made, with no checking."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Everyone sees everything"
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
@@ -31574,11 +31710,15 @@ msgid "Existing items shared within “{name}” will become visible to the adde
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
-msgid "Firm and client (2 sides)"
+msgid "Existing items waiting for a check or returned to their author will have no route to check or release them."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
-msgid "Internal check (1 side)"
+msgid "Existing private drafts stay visible only to their author and checkers; new comments will be seen by everyone as they are made."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Firm and client (2 sides)"
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
@@ -31587,6 +31727,10 @@ msgstr ""
 
 #: apps/web/src/review/processSettings.ts
 msgid "Items sent for checking on “{name}” would have nobody to check them."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Nobody has access to the project’s documents."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
@@ -31607,6 +31751,10 @@ msgstr ""
 
 #: apps/web/src/review/processSettings.ts
 msgid "Open: firms on this side see each other’s items"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Open: firms see each other’s items"
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
@@ -31631,6 +31779,10 @@ msgstr ""
 
 #: apps/web/src/review/processSettings.ts
 msgid "Someone else changed the process while you were editing. Your changes are kept below; load theirs to compare."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Someone given access is no longer on this project."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
@@ -31734,7 +31886,15 @@ msgid "You cannot remove a side that already has work on it."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
+msgid "You cannot remove the route “{name}”: it has already been used to send items."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
 msgid "You cannot remove {sides}: there is already work on it."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "You cannot remove “{name}”: there is already work on it."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
@@ -31743,6 +31903,10 @@ msgstr ""
 
 #: apps/web/src/review/processSettings.ts
 msgid "{from} to {to}"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "{name} is on the project but has no access to its documents."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
@@ -31855,6 +32019,10 @@ msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
 msgid "Drafts not yet issued"
+msgstr ""
+
+#: apps/web/src/review/signOutDrafts.ts
+msgid "Files are still being added or exported, and signing out stops that. Sign out anyway?"
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts
@@ -32088,6 +32256,26 @@ msgstr "{count, plural, one {Restaurar marcação} other {Restaurar # marcaçõe
 #: apps/web/src/review/syncText.ts
 msgid "{count} pending"
 msgstr "{count} pendentes"
+
+#: apps/web/src/review/useServerGroups.ts
+msgid "Cannot be reached"
+msgstr ""
+
+#: apps/web/src/review/useServerGroups.ts
+msgid "Hosting is stopped"
+msgstr ""
+
+#: apps/web/src/review/useServerGroups.ts
+msgid "Reload needed"
+msgstr ""
+
+#: apps/web/src/review/useServerGroups.ts
+msgid "{name} ({address})"
+msgstr ""
+
+#: apps/web/src/review/useUnreachableText.ts
+msgid "the server"
+msgstr ""
 
 #: apps/web/src/review/whoCanHelp.ts
 msgid "The computer hosting this workspace"

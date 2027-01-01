@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../components/sessions/SessionDialogs';
 import type { ServerUser } from '../connect/client';
@@ -13,10 +13,12 @@ import type { OpenLocalDocument } from './localImport';
 import { NotificationsPopover } from './NotificationsPopover';
 import { ProcessSettingsPanel } from './ProcessSettingsPanel';
 import { ProjectDocumentsPanel } from './ProjectDocumentsPanel';
+import { ProjectHelpPanel } from './ProjectHelpPanel';
 import { takeMembers } from './newProjectRequest';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
 import { ProjectRegisterPanel } from './ProjectRegisterPanel';
 import { ScopeRevisionsPanel } from './ScopeRevisionsPanel';
+import { unlessUnsaved } from './unsavedProcess';
 import {
   askForProjectAdmin,
   canAssignProjectAdmin,
@@ -58,7 +60,23 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
   const [membersOpen, setMembersOpen] = useState(false);
   const [assigningAdmin, setAssigningAdmin] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
-  const [section, setSection] = useState<'documents' | 'register' | 'process'>('documents');
+  const [section, setSectionNow] = useState<'documents' | 'register' | 'process' | 'help'>('documents');
+  const [helpAnchor, setHelpAnchor] = useState<string | null>(null);
+  const [helpAnchorSeq, setHelpAnchorSeq] = useState(0);
+  // The Process page holds edits, so every change of section asks first.
+  const shown = useRef(section);
+  shown.current = section;
+  const setSection = useCallback((next: 'documents' | 'register' | 'process' | 'help') => {
+    if (next !== shown.current) unlessUnsaved(() => setSectionNow(next));
+  }, []);
+  const openHelp = useCallback(
+    (anchor: string) => {
+      setHelpAnchor(anchor);
+      setHelpAnchorSeq((n) => n + 1);
+      setSection('help');
+    },
+    [setSection],
+  );
   const [laneNotices, setLaneNotices] = useState<LaneJoinNotice[]>([]);
   const [dismissedNoticeIds, setDismissedNoticeIds] = useState<Set<string>>(() => new Set());
   const [notifRefreshKey, setNotifRefreshKey] = useState(0);
@@ -246,11 +264,27 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
             >
               {msg('Process')}
             </button>
+            <button
+              type="button"
+              role="tab"
+              className={section === 'help' ? 'server-project-tab is-active' : 'server-project-tab'}
+              aria-selected={section === 'help'}
+              onClick={() => {
+                setHelpAnchor(null);
+                setSection('help');
+              }}
+            >
+              {msg('Help')}
+            </button>
           </div>
-          {section === 'process' ? (
+          {section === 'help' ? (
+            <section className="server-view-section">
+              <ProjectHelpPanel anchor={helpAnchor} anchorSeq={helpAnchorSeq} />
+            </section>
+          ) : section === 'process' ? (
             <section className="server-view-section">
               <h2>{msg('Review process')}</h2>
-              <ProcessSettingsPanel key={project.id} projectId={project.id} getFetch={() => workspace.authenticatedFetch()} />
+              <ProcessSettingsPanel key={project.id} projectId={project.id} getFetch={() => workspace.authenticatedFetch()} onOpenHelp={openHelp} />
             </section>
           ) : section === 'register' ? (
             <section className="server-view-section">
