@@ -24151,6 +24151,14 @@ msgid "LibreOffice took too long and was stopped."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Managed policy names that matter here: DisabledFeatures (server.host takes hosting away), AllowedServers (which servers redcolumn may connect to), DisableAutoUpdate."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Network profiles:"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Nobody else is connected."
 msgstr ""
 
@@ -24187,6 +24195,10 @@ msgid "PKCS#11 driver"
 msgstr "PKCS#11-Treiber"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "People connect from the local network. Hosted projects are kept on this computer and are not sent to an outside service."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "People connected: {count}"
 msgstr ""
 
@@ -24194,9 +24206,17 @@ msgstr ""
 msgid "Pictures"
 msgstr "Bilder"
 
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Port:"
+msgstr ""
+
 #. an item in the Mac print dialog's PDF menu; it is a file name, so no / \ or :
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Print to redcolumn"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Program:"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -24244,6 +24264,10 @@ msgid "Stopping…"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "The database program (PostgreSQL) is downloaded from:"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "The file could not be converted to PDF."
 msgstr ""
 
@@ -24261,6 +24285,10 @@ msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "The file was not found. It may have been moved or deleted."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "The rule is accepted when it has exactly this name, program and port, allows incoming connections, and covers the network this computer is on."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
@@ -24284,12 +24312,20 @@ msgid "This is not a Word, Excel, PowerPoint or OpenDocument file that can be co
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Windows Firewall rule:"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Word, Excel and PowerPoint files open in redcolumn once LibreOffice is installed."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Sie können dieses Fenster schließen und zu redcolumn zurückkehren."
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "incoming"
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "redcolumn cannot use that file."
@@ -24301,6 +24337,10 @@ msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "redcolumn could not read or write the file or its folder. Check that you may change that folder."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn hosting on this computer: details for IT"
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts

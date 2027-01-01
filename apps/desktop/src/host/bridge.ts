@@ -24,6 +24,12 @@ export type HostRefusal = HostControlError['code'] | HostBlock | 'not_enough_spa
 /** `address_in_use` and `not_allowed` are failures the person can do something about. */
 export type ConnectResult = 'connected' | 'needs_sign_in' | 'failed' | 'address_in_use' | 'not_allowed';
 
+/**
+ * How things stand with others, where hosting runs: only this computer is served, Windows may be
+ * keeping others out (`unsure`: it would not say), no other device has connected yet, or one has (network.ts).
+ */
+export type HostOthers = 'local' | 'shut' | 'unsure' | 'waiting' | 'nobody';
+
 export type HostView = Pick<HostState, 'phase' | 'progress' | 'step' | 'people' | 'connections' | 'failure'> & {
   /** Why the request this answers was not carried out. */
   refused?: HostRefusal;
