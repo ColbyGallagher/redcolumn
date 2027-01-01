@@ -29,6 +29,41 @@ test.describe('ribbon', () => {
     await app.open('plan.pdf');
   });
 
+  test('the selected tool can be read in the light theme, and the dark themes keep white', async ({ app }) => {
+    await app.cmd('tool.select');
+    const active = app.page.locator('.ribbon .btn.tool.active').first();
+    await expect(active).toBeVisible();
+    // The label against the button's tint laid over the darker end of the ribbon.
+    const contrast = () =>
+      active.evaluate((button) => {
+        const rgba = (css: string) => css.match(/[\d.]+/g)!.map(Number);
+        const lum = (c: number[]) => {
+          const [r, g, b] = c.slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        };
+        const tint = rgba(getComputedStyle(button).backgroundColor);
+        const ribbon = getComputedStyle(button.closest('.ribbon')!).backgroundImage.match(/rgb\([^)]*\)/g)!.map(rgba);
+        const alpha = tint[3] ?? 1;
+        return Math.min(
+          ...ribbon.map((under) => {
+            const behind = under.map((v, i) => tint[i]! * alpha + v * (1 - alpha));
+            const [hi, lo] = [lum(rgba(getComputedStyle(button).color)), lum(behind)].sort((x, y) => y - x);
+            return (hi! + 0.05) / (lo! + 0.05);
+          }),
+        );
+      });
+    const theme = (id: string) => app.page.evaluate((to) => void (document.documentElement.dataset.theme = to), id);
+    await theme('light');
+    await app.page.mouse.move(0, 0);
+    await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
+    await active.hover();
+    await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
+    for (const dark of ['navy', 'graphite']) {
+      await theme(dark);
+      await expect(active).toHaveCSS('color', 'rgb(255, 255, 255)');
+    }
+  });
+
   test('a tool brings the Markup Format tab forward, and the previous tab returns when it is put down', async ({ app }) => {
     const tabs = ribbon(app).getByRole('tab');
     await tabs.filter({ hasText: 'View' }).click();
