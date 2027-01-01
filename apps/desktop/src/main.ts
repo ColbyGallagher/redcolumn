@@ -1,6 +1,6 @@
 import { loadStrings, saveStrings, setStrings, t } from './i18n';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, type WebContents } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -22,7 +22,9 @@ import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
 import { OutputDirAllowlist, scanStaplerFolder, statStaplerFiles, writeStaplerOutput, type StaplerOutputTarget } from './stapler';
 import { NATIVE_OPEN_SAVE, PRINT_MODE } from './capabilities';
 import { DEV_ORIGIN, isDev } from './dev';
+import { isAppOrigin } from './navigation';
 import { openIntoWindow } from './open-file';
+import { installRestrictedPaths } from './restrictedPaths';
 import { captureOpenFiles, joinLinks, LaunchQueue, type LaunchItem } from './launch';
 import { isJoinLink, redactJoinLinks } from './joinLink';
 import { JoinFlow } from './join';
@@ -243,6 +245,13 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
   if (app.isPackaged && !smoke && process.env.RECOLUMN_E2E !== '1') app.setAsDefaultProtocolClient(LINK_SCHEME);
   installMenu();
   installPermissions(session.defaultSession);
+  // Every window uses this session.
+  installRestrictedPaths<WebContents, BrowserWindow>(session.defaultSession, {
+    fromApp: (origin) => isAppOrigin(origin, isDev()),
+    windowOf: (contents) => BrowserWindow.fromWebContents(contents),
+    gone: (win) => win.isDestroyed(),
+    ask: (win, options) => dialog.showMessageBox(win, options),
+  });
   const allowFile = path.join(app.getPath('userData'), 'path-allowlist.json');
   await restoreAllowlist(allowlist, allowFile);
   let saving = false;
