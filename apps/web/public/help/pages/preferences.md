@@ -65,7 +65,7 @@ How drawing [Sets](#sets) list their sheets.
 
 - Whether the app is saved for offline use on this device.
 - **Storage** — how much space your documents use, and **Keep on This Device**, which asks the browser not to clear your documents when space runs low (the desktop app is already kept).
-- **OCR languages** — download them now so [OCR](#ocr) works offline.
+- **OCR languages** — in the browser, download them now so [OCR](#ocr) works offline. The desktop app includes them all, so there is nothing to download.
 
 ## MCP
 

@@ -8,7 +8,8 @@ import { describeStorage, readStorage, requestPersistence, type StorageState } f
 
 /**
  * Preferences › Offline: whether the app and its data are on this device, how much space they use,
- * whether the browser may clear them, and OCR languages to download for use without a network.
+ * whether the browser may clear them, and (in the browser) OCR languages to download for use
+ * without a network.
  */
 export function OfflinePrefs() {
   const online = useOnline();
@@ -20,7 +21,8 @@ export function OfflinePrefs() {
 
   const refresh = useCallback(async () => {
     setStorage(await readStorage());
-    setOcr(await ocrOffline(langs).catch(() => null));
+    // The desktop app ships every language, and its app:// pages have nothing to put in the cache.
+    if (!desktop()) setOcr(await ocrOffline(langs).catch(() => null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => void refresh(), [refresh]);
@@ -73,41 +75,47 @@ export function OfflinePrefs() {
         )}
       </div>
       <h4>{msg('OCR languages')}</h4>
-      <p className="pref-hint">{msg('OCR data downloads the first time a language is used. Download languages here to use OCR offline from the start (1–3 MB each, plus the 4 MB engine once).')}</p>
-      <ul className="ocr-offline">
-        {langs.map((l) => {
-          const have = ocr?.langs[l] && ocr.engine;
-          return (
-            <li key={l} className="row">
-              <span style={{ flex: 1 }}>{OCR_LANGUAGES[l]}</span>
-              <span className="pref-hint">{busy === l ? msg('Downloading…') : have ? msg('On this device') : ocr?.langs[l] ? msg('Needs the engine') : msg('Not downloaded')}</span>
-              {have ? (
-                <button className="btn small flat" disabled={!!busy} onClick={() => void removeOcr(l).then(refresh)}>
-                  {msg('Remove')}
-                </button>
-              ) : (
-                <button
-                  className="btn small"
-                  disabled={!!busy || !online}
-                  title={online ? undefined : msg('Downloading needs a network connection.')}
-                  onClick={() => {
-                    setBusy(l);
-                    setError(null);
-                    void downloadOcr(l)
-                      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-                      .finally(() => {
-                        setBusy(null);
-                        void refresh();
-                      });
-                  }}
-                >
-                  {msg('Download')}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {isDesktop ? (
+        <p className="pref-hint">{msg('All OCR languages come with the desktop app, so OCR works without a network.')}</p>
+      ) : (
+        <>
+          <p className="pref-hint">{msg('OCR data downloads the first time a language is used. Download languages here to use OCR offline from the start (1–3 MB each, plus the 4 MB engine once).')}</p>
+          <ul className="ocr-offline">
+            {langs.map((l) => {
+              const have = ocr?.langs[l] && ocr.engine;
+              return (
+                <li key={l} className="row">
+                  <span style={{ flex: 1 }}>{OCR_LANGUAGES[l]}</span>
+                  <span className="pref-hint">{busy === l ? msg('Downloading…') : have ? msg('On this device') : ocr?.langs[l] ? msg('Needs the engine') : msg('Not downloaded')}</span>
+                  {have ? (
+                    <button className="btn small flat" disabled={!!busy} onClick={() => void removeOcr(l).then(refresh)}>
+                      {msg('Remove')}
+                    </button>
+                  ) : (
+                    <button
+                      className="btn small"
+                      disabled={!!busy || !online}
+                      title={online ? undefined : msg('Downloading needs a network connection.')}
+                      onClick={() => {
+                        setBusy(l);
+                        setError(null);
+                        void downloadOcr(l)
+                          .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+                          .finally(() => {
+                            setBusy(null);
+                            void refresh();
+                          });
+                      }}
+                    >
+                      {msg('Download')}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
       {error && <p className="print-error">{error}</p>}
     </>
   );
