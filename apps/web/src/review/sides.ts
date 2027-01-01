@@ -4,7 +4,7 @@ import type { ProcessPresetId } from './processApi.ts';
  * The build flag. Off in the first version of collaboration: nobody is offered a second side. A
  * project that already has several keeps them and shows them; the server is unchanged.
  */
-export const SIDES_IN_BUILD = true;
+export const SIDES_IN_BUILD = false;
 
 /** Development and end-to-end test builds also take a test's word for it (e2e/support/sides.ts). */
 export function sidesOffered(): boolean {

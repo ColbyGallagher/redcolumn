@@ -8,13 +8,7 @@ If your organisation runs its own redcolumn server, or someone on your network s
 
 A project holds a set of PDF drawings (with their revisions), the people reviewing them, a live **Register** of every comment and issue, and optional **Review sessions** for assigning sets of drawings to specific reviewers.
 
-In the project's **Process** tab, a project admin chooses how the project is reviewed:
-
-- **Everyone sees everything** *(default for new projects)*: everyone on the project sees every comment, reply and status as soon as it is made, with no checking or releasing. Every Admin and Reviewer can change, move, delete, close and reopen any comment; Viewers are read-only. Admins can lock down closing or changing other people's comments in **Process**.
-- **Firm and client (2 sides)**: separates the **Client** side and the **Firm** side. Drafts stay on their own side until released across a route.
-- **Certified review (3 sides)**: a **Client**, an independent **Certifier** in the middle, and a **Delivery Partner**, with checking before comments leave a side.
-
-You can switch between these options in **Process** at any time, as long as no side being removed already has work on it and no route being removed has already been used to send items (once a side has comments, markups or releases on it, that side and any used route cannot be removed). Existing drafts keep who could see them when they were made; new settings apply going forward.
+Everyone on the project sees every comment, reply and status as soon as it is made. Every Admin and Reviewer can change, move, delete, close and reopen any comment; Viewers are read-only. In the project's **Process** tab, a project admin can lock down closing or changing other people's comments.
 
 ## Set up a project step by step
 
@@ -33,8 +27,8 @@ Every sign-in says which server it is for (with its address in the desktop app),
 ### Choose how it is reviewed
 
 1. Open the project and select the **Process** tab.
-2. New projects start on **Everyone sees everything**. To use separate sides or a check before comments go out, choose **Firm and client (2 sides)** or **Certified review (3 sides)**, assign people to sides, and click **Save changes**.
-3. Under **Who can close a comment?** and **Who can change other people's comments?**, adjust who may close or edit others' comments if needed, and optionally turn on **Ticking a comment off closes it**.
+2. New projects start on **Everyone sees everything**.
+3. Under **Who can close a comment?** and **Who can change other people's comments?**, adjust who may close or edit others' comments if needed, and optionally turn on **Ticking a comment off closes it**, then click **Save changes**.
 
 ### Invite people and choose roles
 
@@ -69,7 +63,7 @@ A project's tab, and the overview's, stands apart from the drawings' tabs: it is
 
 Each document is one row, showing its latest revision: the file's name with the document's number under it, the revision, the pages and the comments. Press a column's heading to sort by it, and again to turn the order round.
 
-- **Comments** counts the comments **you** can see on the document, on any revision: how many are open (not closed or void) out of how many there are. Someone on another side can see a different number, because what has not been sent to you is not counted. A dash means it is not known, for example on a copy kept from before.
+- **Comments** counts the comments **you** can see on the document, on any revision: how many are open (not closed or void) out of how many there are. Someone else can see a different number, because another person’s private drafts are not counted. A dash means it is not known, for example on a copy kept from before.
 - A document's name, or **Open**, opens the latest revision. While that one is still being read, the name opens the one before it. **⋯** has the rest: **Export PDF**, **Add revision…**, **Sheets…**, **Open comments…** and **Edit as new revision…**, as your role allows.
 - Where a document has earlier revisions, **earlier revisions** under its name lists them, each with **Open** and **Export PDF**.
 - **Confirm sheets** on a row means nobody has yet said which sheets a new revision's pages continue.
@@ -108,7 +102,7 @@ The **Register** tab lists every comment and markup you can see across all docum
 
 - Filter by search text, document, status, discipline, tick state, or **Issues only**, and click **Clear filters** to reset.
 - Use the issue number or **Open** to open that drawing at the exact page and markup.
-- Click a subject or comment to edit it where it is (**Enter** saves, **Shift+Enter** adds a line, **Esc** cancels), change the status or tick directly, and expand **Replies** to add a reply or to edit or delete your own. When someone other than the author has changed the wording of a comment from your side, **Edited by** shows under it.
+- Click a subject or comment to edit it where it is (**Enter** saves, **Shift+Enter** adds a line, **Esc** cancels), change the status or tick directly, and expand **Replies** to add a reply or to edit or delete your own. When someone other than the author has changed the wording of a comment, **Edited by** shows under it.
 - Select rows to set a status or a tick on several items at once.
 - Editing follows the same project roles and closing rules as an open drawing: a cell you may not change says why. What you save appears at once to anyone with the drawing open.
 - Export with **Export Excel (.xlsx)**, **Export PDF**, or (when filtered to one document) **Export Annotated PDF**.
@@ -139,7 +133,6 @@ A few details to keep in mind:
 
 - Markups grouped together share **one** issue.
 - In an **Everyone sees everything** project, the issue gets its project number straight away and everyone sees it at once.
-- In a project with **more than one side**, an issue shows a temporary `Draft-…` label until it is first released across a route, when it receives its project number.
 
 ### How to change a status and close a comment
 
@@ -159,16 +152,6 @@ Every status change records who made it, when, and which revision of the drawing
 
 Each markup has a **Checkmark** box in the **Markups** list (shown as **Checked** in **Properties**, and **Check** in the right-click menu). It is a quick review mark, separate from the status, and **does not close the comment** unless **Ticking a comment off closes it** is turned on in the project's **Process** settings. With it on, ticking an open comment also closes it, in the drawing, in the **Register** and on several rows at once, and one **Undo** in the drawing takes both back. A comment that is already closed stays as it is, and **unticking does not reopen it**. Only someone who may close a comment can tick it then.
 
-### Submit, check, release and answer (projects with more than one side)
-
-When **Process** is set to **Firm and client (2 sides)**, **Certified review (3 sides)**, or a custom multi-side process, drafts stay on your side until they are sent across a route. Open the project's **Register** to move items across a route:
-
-1. Tick the items you want to send using the checkboxes on the left of the register table.
-2. **Submit for check** *(author or member of the sending side)*: if the route requires checking, sends selected drafts to the route's checkers.
-3. **Approve** or **Return to author** *(named checker on the route, or a group admin)*: approves the item for release, or returns it to the author with an optional **Return note**.
-4. **Release…** *(a reviewer or admin on the sending side, once approved if checking is required)*: opens the release preview and sends the selected items to the receiving side.
-5. **Answer** *(the receiving side)*: once released, the receiving side sees the comments, adds replies and status changes, and releases their answers back along their return route.
-
 ## What each role may do
 
 A person's role is set for one project, in its **Members** dialog. Whoever creates a project is its first **Admin**.
@@ -187,17 +170,13 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 | Add document revisions to a review session | Yes | No | No |
 | Create review sessions | Yes | Yes | No |
 | Approve or return other people's comments in a check | Only for their own group's comments, or as a named checker | Only as a named checker | Only as a named checker |
-| Send comments to another side | Only from a side that sends comments | Only from a side that sends comments | No |
 | Change the Process settings | Yes | No | No |
 | Invite people, set roles and remove members | Yes | No | No |
 | Create a new project (unless the server keeps that to server admins) | Yes | Yes | Yes |
 
-- **Yes** and **No** hold however the **Process** settings are set. **Only …** depends on them, and on which side a person is on.
-- **Who can close a comment?** in the Process settings decides who closes issues. A new project starts with **Everyone sees everything**, where Admins and Reviewers close issues. **Firm and client (2 sides)** gives closing to the Client side, any Reviewer there included, and **Certified review (3 sides)** gives closing to the Certifier side. Admins on other sides then cannot close, not even issues they raised. A list that names particular people stops everyone else, Admins included.
-- **Who can change other people's comments?** in a project with one side defaults to **Anyone who can comment** (Admins and Reviewers; original author stays recorded, and **History** keeps who changed or deleted what with the earlier wording). Admins can switch it to **Only project admins** at any time; projects with more than one side always restrict editing others' comments to Admins.
-- The Process settings can name anyone on a side, a Viewer included, as a checker of what that side sends, and can require a check before it is sent.
-- A side that only replies, with no route that carries comments, is not stopped from adding markups and raising issues, but those cannot be sent to the other side.
-- Where a project has more than one side, no role shows or changes another side's comments before they have been sent over.
+- **Yes** and **No** hold however the **Process** settings are set. **Only …** depends on them.
+- **Who can close a comment?** in the Process settings decides who closes issues. A new project starts with **Everyone sees everything**, where Admins and Reviewers close issues. A list that names particular people stops everyone else, Admins included.
+- **Who can change other people's comments?** defaults to **Anyone who can comment** (Admins and Reviewers; original author stays recorded, and **History** keeps who changed or deleted what with the earlier wording). Admins can switch it to **Only project admins** at any time.
 - A locked or closed review session takes no new comments, replies or status changes. Uploads and invitations still work.
 - A project always keeps at least one Admin.
 
@@ -205,16 +184,16 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 
 A **server admin** looks after the server itself, and is not a project role. A server admin is listed every project that is not archived. On a project they are not on, a server admin cannot add documents or revisions, issue edited revisions or confirm sheet matches, and must be added to it to open its documents, register or members.
 
-If a project has no active Admin — for example, because its only Admin left or their account was deactivated — a server admin sees this in the **Projects** panel and can click **Assign admin** to choose an active account on the server to become its Admin. Everyone active on the project is notified, and the change is recorded in the project's history. On a single-team project, someone not yet on the project is added to its team; on a project with more than one side, they are not put on any side automatically and still have to be added to a side in **Process** to see documents and comments.
+If a project has no active Admin — for example, because its only Admin left or their account was deactivated — a server admin sees this in the **Projects** panel and can click **Assign admin** to choose an active account on the server to become its Admin. Everyone active on the project is notified, and the change is recorded in the project's history. Someone not yet on the project is added to it.
 
 ## Notifications
 
 **Notifications** in the header of the projects view and each project shows project-level activity across the projects you belong to:
 
-- **What is notified:** Documents added, new or edited revisions issued, sheet matches confirmed, revisions included in a review, review sessions created, updated, closed, reopened or finished by a reviewer, members joining, leaving, being removed or changing role, and changes to the project's **Process** settings — as well as checking, release and personal assignment notices. Individual markups, comments, replies, status changes and ticks do not create notifications.
+- **What is notified:** Documents added, new or edited revisions issued, sheet matches confirmed, revisions included in a review, review sessions created, updated, closed, reopened or finished by a reviewer, members joining, leaving, being removed or changing role, and changes to the project's **Process** settings — as well as checking and personal assignment notices. Individual markups, comments, replies, status changes and ticks do not create notifications.
 - **Grouped uploads:** When someone adds several documents in a short space of time, they are grouped into a single notification (for example, *Alex added 12 documents*) rather than one per file. A notification you have already read is never changed; later uploads start a new one.
 - **Opening and reading:** Clicking a notification opens the document, review session, members, process settings or project it refers to and marks it read. Use **Mark read**, **Mark all read** and **Show more** to work through older items. The unread count updates automatically while the app is open, and when you click **Notifications** or **Refresh**.
-- **Visibility:** You are never notified of your own actions, and you only see notifications for projects, sides and document sets you currently have access to. Removing someone from a project hides its notifications from them immediately.
+- **Visibility:** You are never notified of your own actions, and you only see notifications for projects and document sets you currently have access to. Removing someone from a project hides its notifications from them immediately.
 
 ## More than one server
 

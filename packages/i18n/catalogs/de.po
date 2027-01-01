@@ -32070,11 +32070,19 @@ msgid "{name} sees more firms on {side} ({count, plural, one {# existing shared 
 msgstr ""
 
 #: apps/web/src/review/assignProjectAdmin.ts
+msgid "Choose an active account on this server. Everyone active on {project} will be notified when you make them an admin."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
 msgid "Choose an active account on this server. Everyone active on {project} will be notified when you make them an admin. On a project with more than one side, a new member will still have to be added to a side in Process to see documents and comments."
 msgstr ""
 
 #: apps/web/src/review/assignProjectAdmin.ts
 msgid "Could not assign project admin ({code})."
+msgstr ""
+
+#: apps/web/src/review/assignProjectAdmin.ts
+msgid "Everyone active on {project} will be notified that you made {name} an admin. If they are not on the project yet, they will be added as an admin."
 msgstr ""
 
 #: apps/web/src/review/assignProjectAdmin.ts
