@@ -195,6 +195,15 @@ export interface ViewShownOptions {
 }
 type ViewListener = (options: ViewShownOptions) => void;
 
+/** Work on documents that goes on by itself: files waiting to be added, or an export. */
+export interface Work {
+  readonly kind: 'upload' | 'export';
+  busy(): boolean;
+  stop(): void;
+  /** Calls `listener` whenever `busy` may have changed. */
+  subscribe?(listener: () => void): () => void;
+}
+
 export class ServerWorkspace {
   /** `fetch` for the server's API, made for whoever is signed in here as the call is made. */
   readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -214,6 +223,8 @@ export class ServerWorkspace {
   /** The unfinished uploads of people signed in before, by user id, until they sign in again. */
   private readonly waitingUploads = new Map<string, WorkspaceState['uploads']>();
   private runs = 0;
+  private readonly work = new Set<Work>();
+  private readonly workListeners = new Set<() => void>();
   /** Stops each project's upload while its sheet numbers are being read. */
   private readonly uploadAborts = new Map<string, AbortController>();
   private readonly readSheets: SheetReader;
@@ -365,6 +376,47 @@ export class ServerWorkspace {
   /** Who is signed in here, or null when nobody is known to be. */
   get userId(): string | null {
     return this.state.phase === 'signed-in' ? (this.state.user?.id ?? null) : null;
+  }
+
+  /** Has `work` asked about before the server is left or signed out of, and stopped if that goes ahead. */
+  addWork(work: Work): void {
+    this.work.add(work);
+    work.subscribe?.(() => this.workChanged());
+  }
+
+  /** Work of one file, under way until the returned function is called. */
+  beginWork(kind: Work['kind'], stop: () => void = () => {}): () => void {
+    const work: Work = { kind, busy: () => true, stop };
+    this.addWork(work);
+    this.workChanged();
+    return () => {
+      if (this.work.delete(work)) this.workChanged();
+    };
+  }
+
+  /** Whether any file is being added or exported, one of several or on its own. */
+  filesUnderWay(): boolean {
+    return this.workUnderWay() !== null || Object.values(this.state.uploads).some((u) => u.busy);
+  }
+
+  /** Hears of work beginning and ending. An upload of one file is heard of through `subscribe`. */
+  subscribeWork = (listener: () => void): (() => void) => {
+    this.workListeners.add(listener);
+    return () => void this.workListeners.delete(listener);
+  };
+
+  private workChanged(): void {
+    for (const listener of [...this.workListeners]) listener();
+  }
+
+  /** What is still going: files being added before an export. */
+  workUnderWay(): Work['kind'] | null {
+    const kinds = [...this.work].filter((w) => w.busy()).map((w) => w.kind);
+    return kinds.includes('upload') ? 'upload' : (kinds[0] ?? null);
+  }
+
+  private stopWork(): void {
+    for (const work of this.work) if (work.busy()) work.stop();
   }
 
   /** Whether someone other than `userId` is signed in here, so what is theirs must not be shown. */
@@ -591,6 +643,7 @@ export class ServerWorkspace {
    */
   async signOut(on: string = this.storageKey): Promise<void> {
     if (on !== this.storageKey) return;
+    this.stopWork();
     const was = this.userId;
     const cache = this.offlineCache;
     let confirmed = false;
@@ -616,6 +669,7 @@ export class ServerWorkspace {
 
   /** Takes what is held for its owner out of view. Only their unfinished uploads are kept. */
   private putAway(): void {
+    this.stopWork();
     const uploads = Object.entries(this.state.uploads);
     if (this.owner !== null && uploads.length) {
       // No try is sending these any more: each waits for Resume or Cancel.

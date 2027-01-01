@@ -30477,6 +30477,22 @@ msgstr ""
 msgid "{count, plural, one {# draft of a new revision is on this device and has not been issued. Keep it for when {name} signs in here again, or discard it?} other {# drafts of new revisions are on this device and have not been issued. Keep them for when {name} signs in here again, or discard them?}}"
 msgstr ""
 
+#: apps/web/src/review/switchServer.ts
+msgid "An export is still under way, and changing to {server} stops it. Change anyway?"
+msgstr ""
+
+#: apps/web/src/review/switchServer.ts
+msgid "An export is still under way, and disconnecting stops it. Disconnect anyway?"
+msgstr ""
+
+#: apps/web/src/review/switchServer.ts
+msgid "An upload is still under way, and changing to {server} stops it. Change anyway?"
+msgstr ""
+
+#: apps/web/src/review/switchServer.ts
+msgid "An upload is still under way, and disconnecting stops it. Disconnect anyway?"
+msgstr ""
+
 #: apps/web/src/review/syncText.ts
 msgid "Change to a markup."
 msgstr "Alteração a uma marcação."
