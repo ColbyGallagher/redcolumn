@@ -1,6 +1,8 @@
 // Going to this computer's own server from the hosting window: choosing it, loading the page again
 // where it may not connect to it yet (as after joining), and saying where to go afterwards.
 import { notifyDesktopServerChanged } from '../connect/desktopServer.ts';
+import { removeServer } from '../connect/signOutServer.ts';
+import { mayLeave } from '../review/switchServer.ts';
 import type { DesktopHostBridge, DesktopJoinBridge, DesktopServersBridge } from '../desktop/host.ts';
 
 export type HostNext = 'create-project' | 'invite' | 'sign-in';
@@ -8,6 +10,8 @@ export type HostNext = 'create-project' | 'invite' | 'sign-in';
 export interface OwnServerApp {
   servers: Pick<DesktopServersBridge, 'list' | 'select' | 'reload'>;
   join?: Pick<DesktopJoinBridge, 'reload'>;
+  /** Asks before the server shown is left while something is under way on it. */
+  mayLeave?: (key: string, name: string) => boolean;
 }
 
 type Held = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -16,12 +20,14 @@ const KEY = 'rc.hostNext';
 
 /**
  * `reloading` carries on in the new page (takeHostNext). `unsaved`: it was not loaded again, and the
- * server chosen before still is. `gone`: the list no longer has it.
+ * server chosen before still is. `gone`: the list no longer has it. `kept`: the person stayed.
  */
-export async function openOwnServer(app: OwnServerApp, server: string, next: HostNext, storage: Held): Promise<'ready' | 'reloading' | 'unsaved' | 'gone'> {
+export async function openOwnServer(app: OwnServerApp, server: string, next: HostNext, storage: Held): Promise<'ready' | 'reloading' | 'unsaved' | 'gone' | 'kept'> {
   const named = (s: { hostId: string | null }) => !!s.hostId && `host:${s.hostId}` === server;
   const before = await app.servers.list();
-  if (!before.servers.some(named)) return 'gone';
+  const known = before.servers.find(named);
+  if (!known) return 'gone';
+  if (!(app.mayLeave ?? mayLeave)(server, known.name ?? known.origin)) return 'kept';
   const state = await app.servers.select(server);
   const entry = state.servers.find(named);
   if (!entry) return 'gone';
@@ -43,6 +49,23 @@ export async function openOwnServer(app: OwnServerApp, server: string, next: Hos
   return 'reloading';
 }
 
+/**
+ * Takes this computer's own server off the app's list once hosting is removed, as **Remove** in
+ * Preferences does: signed out, and the documents kept offline for it dropped. Unsent drafts were
+ * asked about while it still ran.
+ */
+export async function forgetServer(
+  server: string,
+  servers: Pick<DesktopServersBridge, 'list' | 'remove'>,
+  workspace: Parameters<typeof removeServer>[1],
+  cacheFor?: Parameters<typeof removeServer>[4],
+): Promise<void> {
+  const entry = (await servers.list()).servers.find((s) => !!s.hostId && `host:${s.hostId}` === server);
+  if (!entry) return;
+  const removed = await removeServer({ key: server, userId: entry.user?.id ?? null }, workspace, servers, async () => true, cacheFor);
+  if (removed?.wasHere) notifyDesktopServerChanged(removed.state);
+}
+
 export interface TrayInvite {
   bridge: Pick<DesktopHostBridge, 'state' | 'takeRequest'>;
   app: OwnServerApp | null;
@@ -60,7 +83,7 @@ export async function answerTrayInvite({ bridge, app, storage, show, explain }: 
   if (!server || !app) return explain();
   const outcome = await openOwnServer(app, server, 'invite', storage);
   if (outcome === 'ready') show(server);
-  else if (outcome !== 'reloading') explain();
+  else if (outcome !== 'reloading' && outcome !== 'kept') explain();
 }
 
 export interface OwnWorkspace {
