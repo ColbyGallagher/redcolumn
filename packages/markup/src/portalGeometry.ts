@@ -1,4 +1,5 @@
-import type { CubicCurve, Markup, Point } from './model';
+import { transformMarkup as transformAffine } from './cad';
+import { TURNED_BY_POINTS, type CubicCurve, type Markup, type Point } from './model';
 
 /**
  * Portal geometry: where a portal's drawing sits on each linked page (a similarity transform from
@@ -36,13 +37,14 @@ export const MIN_TRANSFORM_SCALE = 1e-6;
 
 /**
  * Whether a transform can place and unplace things: every entry finite, a finite scale (a matrix
- * of 1e200s is finite but its determinant overflows) and a scale of at least MIN_TRANSFORM_SCALE.
+ * of 1e200s is finite but its determinant overflows) and a scale from MIN_TRANSFORM_SCALE to its
+ * reciprocal, so that the inverse of a usable transform is usable too.
  * One rule for twoPointTransform, invertTransform and transformMarkup.
  */
 export function usableTransform(t: readonly number[]): boolean {
   if (t.length < 6 || !t.every(Number.isFinite)) return false;
   const k = transformScale(t);
-  return Number.isFinite(k) && k >= MIN_TRANSFORM_SCALE;
+  return k >= MIN_TRANSFORM_SCALE && k <= 1 / MIN_TRANSFORM_SCALE;
 }
 
 /** The transform that undoes `t`; null when `t` is not usable (see usableTransform): no inverse. */
@@ -66,9 +68,9 @@ export function transformTurn(t: readonly number[]): number {
 
 /**
  * The move, turn and uniform scale that takes two reference points to two others (the same two
- * features picked on each sheet). Null when either pair is one point twice, a coordinate is not
- * finite, or the result is not usable (see usableTransform: a scale past the float range or under
- * MIN_TRANSFORM_SCALE).
+ * features picked on each sheet). Null when either pair is one point twice (or two that differ
+ * only by float noise), a coordinate is not finite, or the result is not usable (see
+ * usableTransform).
  */
 export function twoPointTransform(from: readonly [Point, Point], to: readonly [Point, Point]): PortalTransform | null {
   const [p1, p2] = from;
@@ -80,7 +82,7 @@ export function twoPointTransform(from: readonly [Point, Point], to: readonly [P
   const qy = q2[1] - q1[1];
   const den = px * px + py * py;
   const qden = qx * qx + qy * qy;
-  if (!Number.isFinite(den) || !Number.isFinite(qden) || den === 0 || qden === 0) return null;
+  if (!Number.isFinite(den) || !Number.isFinite(qden) || den < 1e-12 || qden < 1e-12) return null;
   // As complex numbers: z' = k·z + m, k = (q2 − q1) / (p2 − p1).
   const kr = (qx * px + qy * py) / den;
   const ki = (qy * px - qx * py) / den;
@@ -100,8 +102,11 @@ export const PATH_LIKE: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The markup moved, turned and scaled by `t` (its points and cutouts; a box's turn goes into its
- * rotation; a scale of its own is adjusted so it measures the same). Style is left as it is.
+ * The markup moved, turned and scaled by `t` (its points and cutouts; a box's or callout's turn
+ * goes into its rotation, a three-point arc's into its `pointsTurn`; a scale of its own is adjusted
+ * so it measures the same). Style is left as it is, dragged measurement labels (`labelShift`)
+ * included: portals copy `style` as it is between pages, so turning it here alone would leave the
+ * copies disagreeing after a style edit.
  * Null when the transform is not usable (see usableTransform): the caller must not keep the
  * markup, which would sit in the source page's coordinates on the target page.
  */
@@ -112,7 +117,14 @@ export function transformMarkup(m: Markup, t: readonly number[]): Markup | null 
   const turn = transformTurn(t);
   const k = transformScale(t);
   const next: Markup = { ...m };
-  if (BOX_LIKE(m) && Math.abs(turn) > 1e-9 && m.points.length >= 2) {
+  if (m.type === 'callout' && Math.abs(turn) > 1e-9 && m.points.length >= 4) {
+    // Its text box stays upright and its leader points are kept in the box's turned frame: as Rotate does.
+    const [a, b, c, d, e, g] = t as PortalTransform;
+    const { points, rotation } = transformAffine(m, { a, b, c, d, e, f: g });
+    next.points = points!;
+    if (rotation) next.rotation = rotation;
+    else delete next.rotation;
+  } else if (BOX_LIKE(m) && Math.abs(turn) > 1e-9 && m.points.length >= 2) {
     // An upright box stays upright: its middle moves and its size scales; the turn is its rotation.
     const xs = m.points.map((p) => p[0]);
     const ys = m.points.map((p) => p[1]);
@@ -123,9 +135,18 @@ export function transformMarkup(m: Markup, t: readonly number[]): Markup | null 
     const r = ((m.rotation ?? 0) + turn) % 360;
     next.rotation = Math.round(r * 1e6) / 1e6 || undefined;
     if (next.rotation === undefined) delete next.rotation;
-  } else next.points = m.points.map(f);
+  } else {
+    next.points = m.points.map(f);
+    // A turned arc's frame turns with it, so its rotate grip and selection box stay with it.
+    if (TURNED_BY_POINTS.has(m.type)) {
+      const sum = Math.round(((m.pointsTurn ?? 0) + turn) * 1e6) / 1e6;
+      const pointsTurn = ((sum % 360) + 360) % 360;
+      if (pointsTurn) next.pointsTurn = pointsTurn;
+      else delete next.pointsTurn;
+    }
+  }
   if (m.holes) next.holes = m.holes.map((h) => h.map(f));
-  // Cubic control points move like any other point (kept here so this module needs no runtime import).
+  // Cubic control points move like any other point.
   // Invariant: canClip refuses a markup with curves, so curves are only ever moved here, never cut.
   const mapCurves = (list: readonly (CubicCurve | null)[]) => list.map((c): CubicCurve | null => (c ? [f(c[0]), f(c[1])] : null));
   if (m.curves) next.curves = mapCurves(m.curves);
