@@ -29,9 +29,13 @@ export interface HelpTocEntry {
 
 /** Matches `slug()` in `apps/web/public/help/help.js` so all anchors stay identical. */
 export function helpSlug(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/<[^>]+>|[`*[\]{}]/g, '')
+  // Repeated until nothing changes, so that it is plain that no tag is left.
+  let plain = text.toLowerCase();
+  for (let before = ''; before !== plain; ) {
+    before = plain;
+    plain = plain.replace(/<[^>]+>|[`*[\]{}]/g, '');
+  }
+  return plain
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 }
