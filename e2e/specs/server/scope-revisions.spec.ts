@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { revisionAction, showEarlierRevisions } from '../../support/documents';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -54,7 +55,7 @@ test('a newer revision is added to a session only when someone adds it', async (
   const newer = page.getByRole('list', { name: 'Newer revisions' });
   await expect(newer).toHaveCount(0);
 
-  await documents.getByRole('button', { name: /^Add revision… \(/ }).click();
+  await revisionAction(page, documents, '1', 'Add revision…');
   await page.getByTestId('add-revision-input').setInputFiles({ name: 'S-601 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await sheetPdf('Second issue') });
 
   // The session says there is a newer revision, and cannot take it until its sheets are confirmed.
@@ -64,7 +65,7 @@ test('a newer revision is added to a session only when someone adds it', async (
   const add = newer.getByRole('button', { name: /^Add revision 2 to this session/ });
   await expect(add).toHaveCount(0);
 
-  await documents.getByRole('button', { name: /^Sheets… \(.*, revision 2\)$/ }).click();
+  await revisionAction(page, documents, '2', 'Sheets…');
   await documents.getByRole('region', { name: 'Sheets of this revision' }).getByRole('button', { name: 'Confirm sheets' }).click();
   await expect(add).toBeVisible();
   await page.screenshot({ path: info.outputPath('newer-revision-notice.png'), fullPage: true });
@@ -79,6 +80,9 @@ test('a newer revision is added to a session only when someone adds it', async (
   const fresh = (await (await freshRead).json()) as RevisionsBody;
   // One document, with both revisions included and none left over.
   expect(fresh.documents.map((d) => [d.included.length, d.newer.length])).toEqual([[2, 0]]);
+  // The list is read after the revisions are: wait for it to have the earlier one.
+  await expect(documents.locator('.documents-expand')).toHaveCount(1);
+  await showEarlierRevisions(documents);
   await expect(documents.getByRole('button', { name: 'Open', exact: true })).toHaveCount(2);
   await expect(newer).toHaveCount(0);
 

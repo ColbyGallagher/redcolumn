@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
-import type { RevisionTarget } from './documentsApi';
+import type { NamedRevision, RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
 import { OfflineNotice } from './OfflineNotice';
 import { ProjectHome } from './ProjectHome';
@@ -23,6 +23,7 @@ export interface ServerViewAreaProps {
   tabbedFileIds: readonly string[];
   openLocalDocuments?: readonly OpenLocalDocument[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  onOpenSideBySide?: (left: NamedRevision, right: NamedRevision) => Promise<void>;
   onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
   registerTemplates?: readonly RegisterTemplate[];
   workspace?: ServerWorkspace;
@@ -39,7 +40,7 @@ const keepPageKeys = (e: KeyboardEvent) => {
  * The overview or a project's view, where documents are otherwise shown. It takes the focus as it
  * appears, so the keyboard carries on from here.
  */
-export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onMakeDerivedRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
+export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onOpenSideBySide, onMakeDerivedRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
   const { phase, user, list } = useServerWorkspace(workspace);
   const unreachable = useUnreachableText(workspace);
   const headingId = useId();
@@ -76,6 +77,7 @@ export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments
               tabbedFileIds={tabbedFileIds}
               openLocalDocuments={openLocalDocuments}
               onOpenRevision={onOpenRevision}
+              onOpenSideBySide={onOpenSideBySide}
               onMakeDerivedRevision={onMakeDerivedRevision}
               registerTemplates={registerTemplates}
               headingId={headingId}

@@ -337,7 +337,7 @@ import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDo
 import { isTicked, mayChooseStatus, mayTick, statusDisabledReason, tickDisabledReason } from './review/statusUi';
 import { exportableMarkups, openCommentsLeftOut } from './review/exportableMarkups';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
-import { serverFileId, type RevisionTarget } from './review/documentsApi';
+import { type NamedRevision, serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
 import { SyncStatusBar } from './review/SyncStatusBar';
 import { useLiveCursors } from './review/cursorLayer';
@@ -2455,13 +2455,17 @@ export function App() {
     [ctl, ctlB, activateTab, setTabs],
   );
 
-  /** Opens a server document's revision in a tab: its markups sync with the server (review/openRevision.ts). */
+  /**
+   * Opens a server document's revision in a tab: its markups sync with the server (review/openRevision.ts).
+   * Says why it could not, as is said on screen, or null.
+   */
   const openServerRevision = useCallback(
-    async (target: RevisionTarget) => {
+    async (target: RevisionTarget): Promise<string | null> => {
       const asker = serverWorkspace.userId;
       if (asker === null) {
-        setError(msg('Your session has expired. Please sign in again.'));
-        return;
+        const why = msg('Your session has expired. Please sign in again.');
+        setError(why);
+        return why;
       }
       // Another person's tab is never handed over: it closes, and the revision is fetched afresh.
       closeOthersTabsRef.current(asker);
@@ -2481,7 +2485,7 @@ export function App() {
         if (isReviewDocument(tabbed.store) && tabbed.store.sessionEnded) void serverWorkspace.check();
         await openStored(tabbed.file, new ArrayBuffer(0));
         focusTarget();
-        return;
+        return null;
       }
       const { describeOpenError, openRevision } = await import('./review/openRevision');
       try {
@@ -2492,8 +2496,12 @@ export function App() {
         // How another person's request failed is not for whoever is signed in now.
         const { unreachableNow } = await import('./review/useUnreachableText');
         const unreachable = await unreachableNow(serverWorkspace, target.projectId);
-        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err, unreachable));
+        if (serverWorkspace.isSomeoneElse(asker)) return null;
+        const why = describeOpenError(err, unreachable);
+        setError(why);
+        return why;
       }
+      return null;
     },
     [openStored, ctl, ctlB],
   );
@@ -5631,10 +5639,22 @@ export function App() {
    * changes, showing it first, then saves Live Sessions on this device. False when the person
    * cancels or a session could not be saved, and the app keeps running.
    */
+  /** The person has said yes to leaving though files are still being added or exported. */
+  const leavingFiles = useRef(false);
   const settleBeforeLeaving = useCallback(
     async () =>
       (await mayLeave()) &&
       settleLeaving({
+        settleFiles: async () => {
+          leavingFiles.current = false;
+          if (!serverWorkspace.filesUnderWay()) return true;
+          leavingFiles.current = await askConfirm(
+            msg('Files still going'),
+            msg('Files are still being added or exported, and closing stops that. Close anyway?'),
+            msg('Close anyway'),
+          );
+          return leavingFiles.current;
+        },
         unsaved: () =>
           (['a', 'b'] as const).flatMap((pane) =>
             (pane === 'b' ? tabsBRef.current : tabsARef.current)
@@ -5673,14 +5693,20 @@ export function App() {
     const stores = pdfTabs([...tabsA, ...tabsB]);
     let last: boolean | null = null;
     const report = () => {
-      const on = holdsUnsaved() || stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) || sessions.some((s) => {
+      const on = holdsUnsaved() || serverWorkspace.filesUnderWay() || stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) || sessions.some((s) => {
         const state = s.getSnapshot().localSave;
         return state === 'saving' || state === 'error';
       });
       if (on !== last) host.setUnsavedChanges!((last = on));
     };
     report();
-    const offs = [...stores.map((t) => t.store.subscribe(report)), ...sessions.map((s) => s.subscribe(report)), watchUnsaved(report)];
+    const offs = [
+      ...stores.map((t) => t.store.subscribe(report)),
+      ...sessions.map((s) => s.subscribe(report)),
+      serverWorkspace.subscribe(report),
+      serverWorkspace.subscribeWork(report),
+      watchUnsaved(report),
+    ];
     return () => offs.forEach((off) => off());
   }, [tabsA, tabsB, savedTick, sessions]);
   // The desktop app can also load the window again, which would lose changes held only in it.
@@ -5698,7 +5724,8 @@ export function App() {
     const warn = (e: BeforeUnloadEvent) => {
       // Nor may whoever finds a signed-out server document reload away the only copy of its owner's changes.
       const onlyHere = stores.some((t) => isReviewDocument(t.store) && t.store.sessionEnded && t.store.holdsOnlyCopy);
-      if (!holdsUnsaved() && !onlyHere && !stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) && !sessions.some((s) => ['saving', 'error'].includes(s.getSnapshot().localSave ?? ''))) return;
+      const files = serverWorkspace.filesUnderWay() && !leavingFiles.current;
+      if (!holdsUnsaved() && !files && !onlyHere && !stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) && !sessions.some((s) => ['saving', 'error'].includes(s.getSnapshot().localSave ?? ''))) return;
       e.preventDefault();
       // Older browsers show the prompt only when returnValue is set.
       e.returnValue = '';
@@ -9451,6 +9478,53 @@ export function App() {
   };
   sideBySideRef.current = showSideBySide;
 
+  /**
+   * Opens two server revisions in the split view, the first on the left and the second on the right.
+   * One already in a tab is moved with its tab, so nothing of it is read again or lost.
+   */
+  const openServerPair = async (left: NamedRevision, right: NamedRevision) => {
+    // What each step set has to be drawn before the next reads which document is in front.
+    const drawn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const failed: string[] = [];
+    for (const { target, name } of [left, right]) {
+      await serverWorkspace.openOnce(serverFileId(target), async () => {
+        const why = await openServerRevision(target);
+        if (why !== null) failed.push(msg('{name} was not opened: {reason}', { name, reason: why }));
+      });
+      await drawn();
+    }
+    // The one that did open stays as it is.
+    if (failed.length) {
+      // Errors are shown while the first pane is in use, and the other document may be in the second.
+      setActivePane('a');
+      return setError(failed.join(' '));
+    }
+    const find = ({ target }: NamedRevision): { pane: Pane; tab: OpenTab } | null => {
+      const id = serverFileId(target);
+      for (const pane of ['a', 'b'] as const) {
+        const tab = (pane === 'b' ? tabsBRef : tabsARef).current.find((t) => t.file.id === id);
+        if (tab) return { pane, tab };
+      }
+      return null;
+    };
+    if (!find(left) || !find(right)) return;
+    setSplitHorizontal(false);
+    setSplitWindow(false);
+    if (mirrorRef.current) showInPane('b', null);
+    await drawn();
+    // The right one first: a pane emptied by the left one leaving it would close the split.
+    const second = find(right)!;
+    if (second.pane === 'a') moveTabRef.current('a', second.tab);
+    else activateTab('b', second.tab);
+    await drawn();
+    const first = find(left)!;
+    if (first.pane === 'b') moveTabRef.current('b', first.tab);
+    else activateTab('a', first.tab);
+    setActivePane('a');
+  };
+  const openServerPairRef = useRef(openServerPair);
+  openServerPairRef.current = openServerPair;
+
   /** Shows one difference in both revisions. */
   const goToDifference = ({ page, diff }: CompareStop) => {
     if (!compareResults) return;
@@ -13027,7 +13101,8 @@ export function App() {
                             ]),
                         ).values(),
                       )}
-                      onOpenRevision={openServerRevision}
+                      onOpenRevision={async (target) => void (await openServerRevision(target))}
+                      onOpenSideBySide={(left, right) => openServerPairRef.current(left, right)}
                       onMakeDerivedRevision={openDerivedDraft}
                       registerTemplates={registerTemplates}
                     />

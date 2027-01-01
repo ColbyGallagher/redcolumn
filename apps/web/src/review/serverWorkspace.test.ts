@@ -1515,3 +1515,94 @@ test('a handler that throws a TypeError on an answer shows the error, not an off
   assert.equal(state.offline, null);
   assert.ok(state.listError instanceof TypeError);
 });
+
+test('a request begun on one server is never sent to another, though the same person is signed in there', async () => {
+  const office = fakeServer();
+  const copy = fakeServer();
+  office.user = ADA;
+  copy.user = ADA;
+  const workspace = new ServerWorkspace(office.fetch);
+  workspace.configureDesktopServer({ server: { storageKey: 'https://office.example', origin: 'https://office.example' }, fetchImpl: office.fetch });
+  await workspace.activate();
+  await settled();
+  const begun = workspace.authenticatedFetch();
+  assert.equal((await begun('/api/projects/p1/documents')).status, 200);
+  // A restored copy of the first: the same people and projects, under another address.
+  workspace.configureDesktopServer({ server: { storageKey: 'https://copy.example', origin: 'https://copy.example' }, fetchImpl: copy.fetch });
+  await workspace.activate();
+  await settled();
+  assert.equal(workspace.userId, ADA.id);
+  const before = copy.asked.length;
+  await assert.rejects(begun('/api/projects/p1/documents'), ServerClientError);
+  assert.equal(copy.asked.length, before);
+});
+
+test('a request begun in one sign-in is not sent in the next', async () => {
+  const { server, workspace } = await signedIn();
+  const begun = workspace.authenticatedFetch();
+  await workspace.signOut();
+  server.user = ADA;
+  await workspace.activate();
+  await settled();
+  const before = server.asked.length;
+  await assert.rejects(begun('/api/projects/p1/documents'), ServerClientError);
+  assert.equal(server.asked.length, before);
+});
+
+test('work on documents is known about, and stopped by signing out or changing server', async () => {
+  const { server, workspace } = await signedIn();
+  const stopped: string[] = [];
+  const work = (kind: 'upload' | 'export') => {
+    const one = { kind, on: true, busy: () => one.on, stop: () => void (stopped.push(kind), (one.on = false)) };
+    workspace.addWork(one);
+    return one;
+  };
+  assert.equal(workspace.workUnderWay(), null);
+  const exporting = work('export');
+  assert.equal(workspace.workUnderWay(), 'export');
+  const uploading = work('upload');
+  assert.equal(workspace.workUnderWay(), 'upload');
+  await workspace.signOut();
+  assert.deepEqual(stopped, ['export', 'upload']);
+  assert.equal(workspace.workUnderWay(), null);
+
+  server.user = ADA;
+  await workspace.activate();
+  await settled();
+  exporting.on = true;
+  uploading.on = true;
+  stopped.length = 0;
+  workspace.configureDesktopServer({ server: { storageKey: 'https://copy.example', origin: 'https://copy.example' }, fetchImpl: server.fetch });
+  assert.deepEqual(stopped, ['export', 'upload']);
+});
+
+test('files being added or exported are known about, however they were begun, and each change is heard', async () => {
+  const { calls, upload } = handUpload();
+  const { workspace } = await signedIn(ADA, upload);
+  let heard = 0;
+  workspace.subscribeWork(() => heard++);
+  assert.equal(workspace.filesUnderWay(), false);
+
+  // One file at a time.
+  const sending = workspace.addPdf('p1', drawing());
+  assert.equal(workspace.filesUnderWay(), true);
+  calls[0]!.done();
+  await sending;
+  assert.equal(workspace.filesUnderWay(), false);
+
+  // One export of one file.
+  const done = workspace.beginWork('export');
+  assert.equal(workspace.filesUnderWay(), true);
+  assert.equal(workspace.workUnderWay(), 'export');
+  assert.equal(heard, 1);
+  done();
+  done();
+  assert.equal(workspace.filesUnderWay(), false);
+  assert.equal(heard, 2);
+
+  // Work that keeps its own state says when it changes.
+  let changed = () => {};
+  workspace.addWork({ kind: 'export', busy: () => false, stop: () => {}, subscribe: (listener) => ((changed = listener), () => {}) });
+  changed();
+  assert.equal(heard, 3);
+});

@@ -8,7 +8,7 @@ import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
 import { formatLaneJoinNotice, listLaneNotices, type LaneJoinNotice } from './accessPreview';
 import { AssignProjectAdminDialog } from './AssignProjectAdminDialog';
-import type { RevisionTarget } from './documentsApi';
+import type { NamedRevision, RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
 import { NotificationsPopover } from './NotificationsPopover';
 import { ProcessSettingsPanel } from './ProcessSettingsPanel';
@@ -46,6 +46,7 @@ export interface ProjectHomeProps {
   openLocalDocuments?: readonly OpenLocalDocument[];
   /** Opens a server document's revision in the viewer. */
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  onOpenSideBySide?: (left: NamedRevision, right: NamedRevision) => Promise<void>;
   /** Opens a working copy of a revision, from which a new one can be issued. */
   onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
   /** User-saved register templates for Excel register export. */
@@ -55,7 +56,7 @@ export interface ProjectHomeProps {
 }
 
 /** One project's home in the main area: its documents and revisions, live register, review sessions and members. */
-export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onMakeDerivedRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
+export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onOpenSideBySide, onMakeDerivedRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
   const { list, listing, listError, offline, refreshes, uploaded } = useServerWorkspace(workspace);
   const [membersOpen, setMembersOpen] = useState(false);
   const [assigningAdmin, setAssigningAdmin] = useState(false);
@@ -307,6 +308,7 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
                   tabbedFileIds={tabbedFileIds}
                   openLocalDocuments={openLocalDocuments}
                   onOpenRevision={onOpenRevision}
+                  onOpenSideBySide={onOpenSideBySide}
                   onSheetsConfirmed={() => setSheetsConfirmed((n) => n + 1)}
                   onMakeDerivedRevision={onMakeDerivedRevision}
                 />
