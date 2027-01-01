@@ -57,7 +57,10 @@ export function AskTextHost() {
         aria-label={req.title}
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') done(null);
+          if (e.key !== 'Escape') return;
+          // The question only: a dialog under it, listening on the window, stays.
+          e.stopPropagation();
+          done(null);
         }}
         onSubmit={(e) => {
           e.preventDefault();
@@ -91,9 +94,6 @@ export function AskTextHost() {
             value={value}
             onFocus={(e) => e.target.select()}
             onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') done(null);
-            }}
           />
           )}
         </div>
