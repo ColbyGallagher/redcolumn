@@ -444,6 +444,8 @@ export interface Settings {
    * Off, they appear only once it is finished, so they do not cover the next point to click.
    */
   measureLabelsWhileDrawing: boolean;
+  /** View > Show Measurement Labels: off, measurements draw without labels on screen. Saving, exporting and printing are unaffected. */
+  showMeasureLabels: boolean;
   /** How placed pictures are stored: Auto (photos JPEG, others lossless), JPEG, or Flate (lossless PNG). */
   imageEncoding: 'auto' | 'jpeg' | 'flate';
   // Tools › Sketch
@@ -694,6 +696,7 @@ export const DEFAULT_SETTINGS: Settings = {
   popupOpacity: 70,
   copyHighlightedText: true,
   measureLabelsWhileDrawing: true,
+  showMeasureLabels: true,
   imageEncoding: 'auto',
   rotationInput: 'absolute',
   formHighlightColour: '#c0c0ff',

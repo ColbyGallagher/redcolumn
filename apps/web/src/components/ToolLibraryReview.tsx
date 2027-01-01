@@ -99,7 +99,7 @@ function Tool({ t, store, me, documentName, onMessage, onRan }: { t: GroupingToo
       )}
       {!editing && (
         <div className="tp-actions">
-          <button type="button" className="btn small" onClick={() => window.confirm(msg('Delete the tool “{name}”? Groupings it already made stay as they are.', { name: t.name })) && toolLibrary.delete(t.id)}>
+          <button type="button" className="btn small" onClick={(e) => (e.currentTarget.ownerDocument.defaultView ?? window).confirm(msg('Delete the tool “{name}”? Groupings it already made stay as they are.', { name: t.name })) && toolLibrary.delete(t.id)}>
             {msg('Delete')}
           </button>
           <button type="button" className="btn small" onClick={() => setEditing(true)}>

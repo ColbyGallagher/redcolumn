@@ -4,6 +4,8 @@ import type { PdfDocument } from '@nb/pdf-core';
 import type { SheetOverlay } from '@nb/model3d';
 import { pageToGrid, placementFromGeoRegion } from '../geospatial/align';
 import { MAX_FIT_ERROR } from '../geospatial/modelOnSheet';
+import { screenMarkup } from '../markup/measureLabels';
+import { settings } from '../settings/settings';
 
 /** A sheet that can be shown in the 3D view: a page's map registration in an open PDF. */
 export interface SheetSource {
@@ -49,7 +51,8 @@ export async function sheetOverlay(src: SheetSource, setting: SheetSetting, sign
   const toGrid = (p: readonly [number, number]) => pageToGrid(fit.placement, p);
   const markups = src.store.forPage(src.region.pageIndex).filter((m) => !m.hidden);
   // What is drawn: the page's markups and how the sheet shows; the same version is not drawn again.
-  const version = `${hashText(JSON.stringify(markups))}:${setting.mode}:${setting.height}:${setting.opacity}`;
+  const showLabels = settings.get().showMeasureLabels;
+  const version = `${hashText(JSON.stringify(markups))}:${showLabels}:${setting.mode}:${setting.height}:${setting.opacity}`;
   const base = { id: src.key, mode: setting.mode, height: setting.height, opacity: setting.opacity, version };
   if (setting.mode === 'drape') {
     const inside = (p: readonly [number, number]) => p[0] >= x0 && p[0] <= x0 + w && p[1] >= y0 && p[1] <= y0 + h;
@@ -75,7 +78,7 @@ export async function sheetOverlay(src: SheetSource, setting: SheetSetting, sign
   ctx.save();
   ctx.scale(scale, scale);
   ctx.translate(-x0, -y0);
-  for (const m of markups) drawMarkup(ctx, m, scale);
+  for (const m of markups) drawMarkup(ctx, screenMarkup(m, showLabels), scale);
   ctx.restore();
   return {
     ...base,

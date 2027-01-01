@@ -2252,6 +2252,9 @@ export function Ribbon({ commands, toolbar, collapsed, onCollapsedChange, displa
                 <Cmd id="view.thinLines" label={msg('Thin Lines')} />
               </Stack>
               <Stack>
+                <Cmd id="view.measureLabels" label={msg('Measurement Labels')} />
+              </Stack>
+              <Stack>
                 <Cmd id="view.showLinks" />
                 <Cmd id="view.fullScreen" />
                 <Cmd id="view.keepView" />
