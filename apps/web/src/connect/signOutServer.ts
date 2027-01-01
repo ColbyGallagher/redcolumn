@@ -1,3 +1,5 @@
+import { keepAccount } from './lastAccounts.ts';
+import { forgetReloaded } from './reloadMark.ts';
 import type { DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
 import type { OfflineCache } from '../review/offlineCache.ts';
 import { offlineCacheFor, type ServerWorkspace } from '../review/serverWorkspace.ts';
@@ -79,6 +81,9 @@ export async function removeServer(
   try {
     const state = await bridge.remove(server.key);
     workspace.tellSignedOut(server.key);
+    keepAccount(server.key, null);
+    // Added again, it may be connected to only after the page is loaded again.
+    forgetReloaded(server.key);
     return { state, wasHere: isOn(workspace, server.key) };
   } finally {
     await dropAgain();
