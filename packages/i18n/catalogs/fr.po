@@ -13940,6 +13940,10 @@ msgid "Smooth Damping"
 msgstr "Amortissement fluide"
 
 #: apps/web/src/components/PreferencesDialog.tsx
+msgid "Smooth Mouse Wheel Zoom"
+msgstr ""
+
+#: apps/web/src/components/PreferencesDialog.tsx
 msgid "Snap Colour"
 msgstr "Couleur d’accrochage"
 

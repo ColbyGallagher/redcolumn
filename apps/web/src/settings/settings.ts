@@ -172,6 +172,8 @@ export interface Settings {
   wheelZoomStep: number;
   /** Wheel up zooms out instead of in. */
   invertWheelZoom: boolean;
+  /** A mouse-wheel notch glides to its zoom over a few frames rather than jumping there. */
+  smoothWheelZoom: boolean;
   /** Zoom buttons and Ctrl +/-: percentage points per press. */
   buttonZoomStep: number;
   /** Drawing tools snap to drawing geometry when a document opens. */
@@ -563,6 +565,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ctrlWheelZoomStep: 5,
   wheelZoomStep: 10,
   invertWheelZoom: false,
+  smoothWheelZoom: false,
   buttonZoomStep: 10,
   snapToGeometry: true,
   showHyperlinks: true,

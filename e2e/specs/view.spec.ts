@@ -106,6 +106,60 @@ test.describe('view', () => {
     await expect(size).toHaveText('43.2 × 27.9 cm');
   });
 
+  test('Smooth Mouse Wheel Zoom is off by default, and glides to the same zoom when on (#999)', async ({ app }) => {
+    const c = await app.at([612, 396]);
+    await app.page.mouse.move(c.x, c.y);
+    const zoom = async () => (await app.view()).zoom;
+
+    // Ctrl + wheel zooms in every layout; the plain wheel scrolls a continuous one.
+    await app.cmd('view.actualSize');
+    await app.page.keyboard.down('Control');
+    await app.page.mouse.wheel(0, -100);
+    await app.page.keyboard.up('Control');
+    // The default Ctrl + wheel step (5) takes 100% to 110%.
+    await expect.poll(zoom).toBeCloseTo(1.1, 5);
+
+    await app.cmd('file.preferences');
+    const prefs = app.page.getByRole('dialog', { name: 'Preferences' });
+    await prefs.getByRole('tab', { name: 'Navigation', exact: true }).click();
+    const smooth = prefs.getByRole('checkbox', { name: 'Smooth Mouse Wheel Zoom' });
+    await expect(smooth).not.toBeChecked();
+    await smooth.check();
+    await prefs.getByRole('button', { name: 'Save', exact: true }).click();
+
+    await app.cmd('view.actualSize');
+    await app.page.mouse.move(c.x, c.y);
+    await app.page.keyboard.down('Control');
+    await app.page.mouse.wheel(0, -100);
+    await app.page.mouse.wheel(0, -100);
+    await app.page.keyboard.up('Control');
+    // Two notches add up, including one arriving mid-glide: 1.1 squared.
+    await expect.poll(zoom).toBeCloseTo(1.21, 5);
+
+    // The same notch sent from the page, so the view can be read and changed before the next frame.
+    const notchThen = (page: number | null) =>
+      app.page.evaluate(
+        ({ x, y, page }) => {
+          const canvas = document.elementFromPoint(x, y)!;
+          canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, clientX: x, clientY: y, cancelable: true }));
+          const atOnce = window.__nb.viewer.getView().zoom;
+          if (page !== null) window.__nb.viewer.goToPage(page);
+          return atOnce;
+        },
+        { ...c, page },
+      );
+    // It has not jumped: the zoom gets there over the frames that follow.
+    await app.cmd('view.actualSize');
+    expect(await notchThen(null)).toBeCloseTo(1, 5);
+    await expect.poll(zoom).toBeCloseTo(1.1, 5);
+    // A page change ends the glide, so the new page is not zoomed.
+    await app.cmd('view.actualSize');
+    await notchThen(1);
+    await app.page.waitForTimeout(500);
+    expect((await app.view()).pageIndex).toBe(1);
+    expect(await zoom()).toBeCloseTo(1, 5);
+  });
+
   test('page strip layout buttons and zoom presets menu (#507)', async ({ app }) => {
     const nav = app.page.locator('.pagenav');
     // All four page layouts are directly clickable on the bottom strip; Cover Page appears in side-by-side.
