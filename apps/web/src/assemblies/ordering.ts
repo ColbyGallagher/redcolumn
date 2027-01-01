@@ -67,3 +67,26 @@ export function dropPositionFromPoint(clientY: number, rect: Pick<DOMRect, 'top'
   if (Math.abs(clientY - mid) < 0.5) return movingDown ? 'after' : 'before';
   return clientY < mid ? 'before' : 'after';
 }
+
+/**
+ * Returns a new array sorted by item number (natural order, so "A-2" comes before "A-10").
+ * Items with no number go last in either direction, keeping their order.
+ */
+export function sortByItemNo<T>(list: readonly T[], getNo: (item: T) => string | undefined, direction: SortDirection = 'asc'): T[] {
+  const sign = direction === 'desc' ? -1 : 1;
+  const no = (x: T) => (getNo(x) ?? '').trim();
+  return [...list].sort((a, b) => {
+    const x = no(a);
+    const y = no(b);
+    if (!x || !y) return x === y ? 0 : x ? -1 : 1;
+    return sign * compareNames(x, y);
+  });
+}
+
+/** The direction an item-number sort should apply next: descending when the numbers already run in ascending order. */
+export function nextItemNoDirection<T>(list: readonly T[], getNo: (item: T) => string | undefined): SortDirection {
+  const asc = sortByItemNo(list, getNo, 'asc');
+  const same = asc.every((x, i) => x === list[i]);
+  const nums = list.filter((x) => (getNo(x) ?? '').trim());
+  return same && nums.length > 1 && new Set(nums.map((x) => (getNo(x) ?? '').trim())).size > 1 ? 'desc' : 'asc';
+}

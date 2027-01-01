@@ -62,6 +62,7 @@ const COMMANDS: Record<FacetName, readonly string[]> = {
     'takeoff.hip',
     'takeoff.valley',
     'takeoff.items',
+    'takeoff.syncItemNumbers',
     'takeoff.productLists',
     'takeoff.templates',
     'takeoff.saveTemplate',

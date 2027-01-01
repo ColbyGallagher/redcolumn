@@ -48,3 +48,9 @@ export function pdfOf(t: OpenTab | null | undefined): OpenFile | null {
 export function pdfTabs(tabs: readonly OpenTab[]): OpenFile[] {
   return tabs.filter((t): t is OpenFile => t.kind !== 'model');
 }
+
+/** The tabs with a file that is open in both panes listed once. */
+export function dedupeByFile<T extends { file: { id: string } }>(tabs: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return tabs.filter((t) => !seen.has(t.file.id) && !!seen.add(t.file.id));
+}
