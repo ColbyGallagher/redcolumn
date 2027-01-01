@@ -24039,6 +24039,14 @@ msgid "Choose a shared folder for the Live Session"
 msgstr "Geteilten Ordner für die Live-Sitzung wählen"
 
 #: apps/web/src/desktop/mainStrings.ts
+msgid "Choose another file"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "Choose another folder"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
 msgid "Choose output folder"
 msgstr ""
 
@@ -24112,6 +24120,14 @@ msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "Invite people…"
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "It is protected, because it holds system or app files or takes in too much, such as your whole user folder. Choose another folder, for example one inside Documents."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "It is protected, because it is among system or app files. Choose another file, for example one inside Documents."
 msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
@@ -24270,6 +24286,14 @@ msgstr ""
 #: apps/web/src/desktop/mainStrings.ts
 msgid "You can close this window and return to redcolumn."
 msgstr "Sie können dieses Fenster schließen und zu redcolumn zurückkehren."
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn cannot use that file."
+msgstr ""
+
+#: apps/web/src/desktop/mainStrings.ts
+msgid "redcolumn cannot use that folder."
+msgstr ""
 
 #: apps/web/src/desktop/mainStrings.ts
 msgid "redcolumn could not read or write the file or its folder. Check that you may change that folder."
