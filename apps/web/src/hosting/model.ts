@@ -104,3 +104,15 @@ export function statusKind(state: DesktopHostState): StatusKind {
 
 /** Whether there is something to stop, rather than to start. */
 export const canStop = (state: DesktopHostState): boolean => ['running', 'backing-up', 'starting', 'updating'].includes(state.phase);
+
+/** A new password, typed twice. */
+export function newPasswordErrors(password: string, again: string): Partial<Record<'password' | 'again', DetailError>> {
+  const { password: wrong, again: unlike } = detailErrors({ displayName: 'x', name: 'x', email: 'x@x', password, again });
+  return { ...(wrong && { password: wrong }), ...(unlike && { again: unlike }) };
+}
+
+/** A new account, under the rules of first setup. */
+export function createErrors({ name, email, password, again }: { name: string; email: string; password: string; again: string }): Partial<Record<'name' | 'email' | 'password' | 'again', DetailError>> {
+  const { displayName: _none, ...errors } = detailErrors({ displayName: 'x', name, email, password, again });
+  return errors;
+}
