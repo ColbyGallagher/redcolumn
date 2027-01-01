@@ -2151,8 +2151,9 @@ export class TileViewer {
       this.cancelFrame();
       this.draw();
       glide.left = this.glideView();
-      // Done on arrival, or if the zoom could not move (its limit has changed).
-      if (next === glide.target || this.zoom === zoom) this.glide = null;
+      // Done on arrival, or if a step could not move the zoom (its limit has changed). A frame in the
+      // same clock tick as the notch asks for no step, and must not end the glide.
+      if (next === glide.target || (next !== zoom && this.zoom === zoom)) this.glide = null;
       else this.hostWindow.requestAnimationFrame(frame);
     };
     this.hostWindow.requestAnimationFrame(frame);
