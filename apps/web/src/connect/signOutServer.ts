@@ -1,3 +1,4 @@
+import { forgetDrawings } from '../review/serverDrawings.ts';
 import { keepAccount } from './lastAccounts.ts';
 import { forgetReloaded } from './reloadMark.ts';
 import type { DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
@@ -52,7 +53,10 @@ export async function signOutServer(
   try {
     // Looked at again: the window may have changed server while drafts were asked about.
     if (isOn(workspace, server.key)) await workspace.signOut(server.key);
-    else await bridge.signOut(server.key);
+    else {
+      await bridge.signOut(server.key);
+      forgetDrawings({ server: server.key });
+    }
     // The tokens are gone, so another window on that server cannot save the copy again.
     workspace.tellSignedOut(server.key);
   } finally {

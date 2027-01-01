@@ -478,6 +478,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           </span>
         </Row>
         <C>{check('restoreTabs', msg('Reopen Files from Last Session on Startup'))}</C>
+        <C>{check('reopenServerDrawings', msg('Reopen project drawings on startup'))}</C>
         <C>{check('showThumbnailsOnOpen', msg('Show Thumbnails When Opening a File'))}</C>
         <C>{check('startTips', msg('Show a Tip on the Start Screen'))}</C>
       </Grid>
