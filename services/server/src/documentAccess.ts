@@ -71,6 +71,8 @@ export interface ProjectAccess {
   allowAmendmentWhileOpen: boolean;
   /** When true (only on single-side open projects), reviewers may edit, move and delete anyone's markups, comments and replies. */
   reviewersMayEditAny?: boolean;
+  /** Nobody but the author may change or delete a comment, admins included. */
+  onlyAuthorMayEdit?: boolean;
   sessionState: 'open' | 'locked' | 'closed' | null;
   /** Who may move an issue into a closed status. */
   closing: ClosingConfig;
@@ -192,6 +194,7 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
       'scopes.tick_closes_issue as tick_closes_issue',
       'scopes.allow_amendment_while_open as allow_amendment_while_open',
       'scopes.reviewers_may_edit_any as reviewers_may_edit_any',
+      'scopes.only_author_may_edit as only_author_may_edit',
       sql<number>`(select count(*)::int from lanes as sides where sides.scope_id = scopes.id)`.as('side_count'),
       'scopes.session_state as session_state',
       'scopes.closing_json as closing_json',
@@ -255,6 +258,7 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
     allowAmendmentWhileOpen: lane.allow_amendment_while_open,
     // The setting belongs to a review with one side; with more, only admins change other people's.
     reviewersMayEditAny: lane.reviewers_may_edit_any === true && lane.side_count === 1,
+    onlyAuthorMayEdit: lane.only_author_may_edit === true && lane.side_count === 1,
     sessionState: lane.session_state,
     closing: closingOf(lane.closing_json),
   };
@@ -306,6 +310,7 @@ export function policyConfig(access: ProjectAccess, statuses: readonly StatusDef
     numberingMode: access.numberingMode,
     tickClosesIssue: access.tickClosesIssue,
     allowAmendmentWhileOpen: access.allowAmendmentWhileOpen,
+    onlyAuthorMayEdit: access.onlyAuthorMayEdit === true,
     closing: access.closing,
     ...(access.sessionState ? { sessionState: access.sessionState } : {}),
   };
@@ -717,7 +722,7 @@ export function statusRules(access: ProjectAccess): StatusRules {
   });
   const writes = access.role !== 'viewer' && access.sessionState !== 'locked' && access.sessionState !== 'closed';
   if (!writes) return { changeStatus: false, tick: false, close: 'none', editAny: false, closers };
-  const editAny = access.role === 'project_admin' || (access.role === 'reviewer' && access.reviewersMayEditAny === true);
+  const editAny = !access.onlyAuthorMayEdit && (access.role === 'project_admin' || (access.role === 'reviewer' && access.reviewersMayEditAny === true));
   const { project, process } = policyConfig(access, DEFAULT_STATUSES);
   const member = project.members[0]!;
   const mayCloseIssueOf = (userId: string) =>

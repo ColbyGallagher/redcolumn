@@ -69,6 +69,8 @@ export interface ProcessSettings {
   allowAmendmentWhileOpen: boolean;
   /** When true (only on single-side projects), every reviewer may change, move and delete anyone's markups, comments and replies. */
   reviewersMayEditAny?: boolean;
+  /** When true (only on single-side projects), nobody but the author may change or delete a comment, admins included. */
+  onlyAuthorMayEdit?: boolean;
   lanes: LaneConfig[];
   gates: GateConfig[];
   closing: ClosingConfig;
@@ -244,6 +246,7 @@ export function processConfigFor(identity: ScopeIdentity, settings: ProcessSetti
     numberingMode: derived.numberingMode,
     tickClosesIssue: settings.tickClosesIssue,
     allowAmendmentWhileOpen: settings.allowAmendmentWhileOpen,
+    onlyAuthorMayEdit: settings.lanes.length === 1 && settings.onlyAuthorMayEdit === true,
     closing: settings.closing,
     ...(identity.sessionState ? { sessionState: identity.sessionState } : {}),
   };
@@ -483,6 +486,10 @@ export function parseProcessSettings(raw: unknown): ParseResult<ProcessSettings>
     ? parseBool(raw.reviewersMayEditAny, '"Reviewers may edit any comment"')
     : ({ ok: true, value: false } as ParseResult<boolean>);
   if (!editAny.ok) return editAny;
+  const onlyAuthor = present(raw.onlyAuthorMayEdit)
+    ? parseBool(raw.onlyAuthorMayEdit, '"Only the author may edit"')
+    : ({ ok: true, value: false } as ParseResult<boolean>);
+  if (!onlyAuthor.ok) return onlyAuthor;
   const lanes = parseList(raw.lanes, 'Sides', parseLane, MAX_LANES);
   if (!lanes.ok) return lanes;
   const gates = parseList(raw.gates, 'Routes', parseGate, MAX_GATES);
@@ -505,7 +512,8 @@ export function parseProcessSettings(raw: unknown): ParseResult<ProcessSettings>
       defaultDraftVisibility: draft.value,
       tickClosesIssue: tick.value,
       allowAmendmentWhileOpen: amend.value,
-      reviewersMayEditAny: lanes.value.length === 1 && editAny.value,
+      reviewersMayEditAny: lanes.value.length === 1 && editAny.value && !onlyAuthor.value,
+      onlyAuthorMayEdit: lanes.value.length === 1 && onlyAuthor.value,
       lanes: lanes.value,
       gates: gates.value,
       closing: closing.value,
@@ -682,6 +690,7 @@ export function buildPreset(
     tickClosesIssue: current.tickClosesIssue,
     allowAmendmentWhileOpen: generated.allowAmendmentWhileOpen,
     reviewersMayEditAny: preset === 'one_side',
+    onlyAuthorMayEdit: false,
     lanes,
     gates,
     closing: { allowedClosers: closers, ...(generated.closing.closerNotResponder ? { closerNotResponder: true } : {}) },

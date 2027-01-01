@@ -100,6 +100,7 @@ interface ScopeRow {
   default_draft_visibility: 'private' | 'lane';
   tick_closes_issue: boolean;
   allow_amendment_while_open: boolean;
+  only_author_may_edit: boolean;
   reviewers_may_edit_any: boolean;
   closing_json: unknown;
 }
@@ -114,6 +115,7 @@ const SCOPE_COLUMNS = [
   'default_draft_visibility',
   'tick_closes_issue',
   'allow_amendment_while_open',
+  'only_author_may_edit',
   'reviewers_may_edit_any',
   'closing_json',
 ] as const;
@@ -278,6 +280,7 @@ export async function loadSettings(db: Db, scope: ScopeRow): Promise<ProcessSett
     defaultDraftVisibility: scope.default_draft_visibility,
     tickClosesIssue: scope.tick_closes_issue,
     allowAmendmentWhileOpen: scope.allow_amendment_while_open,
+    onlyAuthorMayEdit: scope.only_author_may_edit === true,
     reviewersMayEditAny: scope.reviewers_may_edit_any === true,
     lanes,
     gates,
@@ -859,6 +862,7 @@ async function writeProcess(
       tick_closes_issue: next.tickClosesIssue,
       allow_amendment_while_open: next.allowAmendmentWhileOpen,
       reviewers_may_edit_any: next.lanes.length === 1 && next.reviewersMayEditAny === true,
+      only_author_may_edit: next.lanes.length === 1 && next.onlyAuthorMayEdit === true,
       closing_json: JSON.stringify(next.closing),
     })
     .where('id', '=', scopeId)
@@ -971,6 +975,7 @@ async function syncStoredProcessConfig(trx: Transaction<Database>, loaded: Loade
           numberingMode: config.numberingMode,
           tickClosesIssue: config.tickClosesIssue,
           allowAmendmentWhileOpen: config.allowAmendmentWhileOpen,
+          onlyAuthorMayEdit: config.onlyAuthorMayEdit,
           closing: config.closing,
         },
       },
