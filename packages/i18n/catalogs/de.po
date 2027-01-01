@@ -413,7 +413,7 @@ msgstr "Im Uhrzeigersinn"
 msgid "Clockwise 90°"
 msgstr "90° im Uhrzeigersinn"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Schließen"
 
@@ -4447,7 +4447,7 @@ msgstr "Passt das ausgewählte Bild an. Rückgängig stellt es wieder her."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Gilt für die {count} ausgewählten Bilder; das erste wird angezeigt."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -7057,7 +7057,7 @@ msgstr "Ausrichten"
 msgid "Lines that moved less than this are not a change"
 msgstr "Linien, die sich um weniger als diesen Wert bewegt haben, gelten nicht als Änderung"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "Wird geladen…"
 
@@ -7853,7 +7853,7 @@ msgstr "Darstellung"
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Bei der Zertifizierungsstelle nachfragen, ob dieses Zertifikat widerrufen wurde (OCSP, sonst ihre Sperrliste)"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Back"
 msgstr "Zurück"
 
@@ -14948,7 +14948,7 @@ msgstr "Ausgecheckt für: {note}"
 msgid "Checking out"
 msgstr "Wird ausgecheckt"
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "Choose folder…"
 msgstr "Ordner auswählen…"
 
@@ -20848,7 +20848,7 @@ msgstr "Mit ihrer Baugruppe in dieses Dokument kopieren und ihr Werkzeug aktivie
 msgid "Delete from this document"
 msgstr "Aus diesem Dokument löschen"
 
-#: apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/model3d/Issues.tsx apps/web/src/model3d/Model3dPanel.tsx
+#: apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/model3d/Issues.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Delete {name}"
 msgstr "{name} löschen"
 
@@ -23606,7 +23606,7 @@ msgstr ""
 msgid "This name comes from the link, so it does not prove whose computer it is. Nothing has been sent to it yet. Join only if someone you know told you to expect this link."
 msgstr ""
 
-#: apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
+#: apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
 msgid "Try again"
 msgstr ""
 
@@ -25167,16 +25167,176 @@ msgstr "Geben Sie einen Winkel ein und klicken Sie dann auf den Basispunkt."
 msgid "Window the edge to move, then pick a base point and a target."
 msgstr "Umfahren Sie die zu verschiebende Kante mit einem Fenster und wählen Sie dann einen Basispunkt und ein Ziel."
 
+#: apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RestoreScreens.tsx
+msgid "A workspace with no name"
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "Delete {name} from {date} for good? It cannot be got back."
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "Deleted."
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "Delete…"
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "It has been put back. Hosting is stopped until you start it."
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "It holds the only copy of the recovery key for its backups. If you delete it, its backups could never be opened. To keep them, put it back and confirm the key first."
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "It is not complete, so it cannot be put back."
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "Nothing is set aside."
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "Put back…"
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "Put it back"
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "Put {name} back? Hosting stops. What is hosted now is set aside in its place."
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx
+msgid "What a restore replaced, and data kept when hosting was removed, is listed here."
+msgstr ""
+
+#: apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RestoreScreens.tsx
+msgid "no date"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "A backup is due and will be made shortly."
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Back to hosting"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupSummary.tsx
+msgid "Back up now"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Backup"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Backups"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Backups are made only while hosting is running."
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/BackupFolder.tsx
+msgid "Backups go to: {folder}"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Backups that changed by themselves"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Change folder…"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Check backups"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Files left out of backups"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/RestoreScreens.tsx
+msgid "Finish the restore"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/BackupSummary.tsx
+msgid "Last backup: {time}"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Needs your attention"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Next backup: {time}"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/BackupSummary.tsx
+msgid "No backup has been made yet."
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx
+msgid "Recovery key"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Restore from a backup"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Restore from a backup…"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "See which backups"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "See which files"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Set up backups"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Show the recovery key"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "The next backup is made when hosting is running."
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Unfinished restore"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Workspaces set aside"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "Workspaces set aside…"
+msgstr ""
+
+#: apps/web/src/hosting/BackupDialog.tsx
+msgid "You have confirmed your recovery key. redcolumn does not show it again. If it is lost, choose the folder again and make a new one."
+msgstr ""
+
 #: apps/web/src/hosting/BackupFix.tsx
 msgid "A backup with no date"
 msgstr ""
 
 #: apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "A file in the project {project}"
-msgstr ""
-
-#: apps/web/src/hosting/BackupFix.tsx
-msgid "Back up now"
 msgstr ""
 
 #: apps/web/src/hosting/BackupFix.tsx
@@ -25284,10 +25444,6 @@ msgid "Backups are set up. redcolumn makes one every day while it is hosting."
 msgstr ""
 
 #: apps/web/src/hosting/BackupFolder.tsx
-msgid "Backups go to: {folder}"
-msgstr ""
-
-#: apps/web/src/hosting/BackupFolder.tsx
 msgid "Backups have been made with a recovery key that you have not confirmed, and its only copy is on this computer. With a new key in its place, those backups can never be opened. To keep them, confirm that key first."
 msgstr ""
 
@@ -25317,10 +25473,6 @@ msgstr ""
 
 #: apps/web/src/hosting/BackupFolder.tsx
 msgid "Make a new recovery key"
-msgstr ""
-
-#: apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx
-msgid "Recovery key"
 msgstr ""
 
 #: apps/web/src/hosting/BackupFolder.tsx
@@ -25357,6 +25509,14 @@ msgstr ""
 
 #: apps/web/src/hosting/BackupFolder.tsx
 msgid "Use this key"
+msgstr ""
+
+#: apps/web/src/hosting/BackupSummary.tsx
+msgid "Backups…"
+msgstr ""
+
+#: apps/web/src/hosting/BackupSummary.tsx
+msgid "Set up backups…"
 msgstr ""
 
 #: apps/web/src/hosting/Failed.tsx
@@ -25424,10 +25584,6 @@ msgid "A restore was not finished, so hosting cannot run. Nothing has been delet
 msgstr ""
 
 #: apps/web/src/hosting/RestoreScreens.tsx
-msgid "A workspace with no name"
-msgstr ""
-
-#: apps/web/src/hosting/RestoreScreens.tsx
 msgid "Backups are not being made of it yet. {reason}"
 msgstr ""
 
@@ -25449,10 +25605,6 @@ msgstr ""
 
 #: apps/web/src/hosting/RestoreScreens.tsx
 msgid "Find backups"
-msgstr ""
-
-#: apps/web/src/hosting/RestoreScreens.tsx
-msgid "Finish the restore"
 msgstr ""
 
 #: apps/web/src/hosting/RestoreScreens.tsx
@@ -25561,10 +25713,6 @@ msgstr ""
 
 #: apps/web/src/hosting/RestoreScreens.tsx
 msgid "Which backup?"
-msgstr ""
-
-#: apps/web/src/hosting/RestoreScreens.tsx
-msgid "no date"
 msgstr ""
 
 #: apps/web/src/hosting/RestoreScreens.tsx
@@ -26409,6 +26557,34 @@ msgstr ""
 
 #: apps/web/src/hosting/microsoftTerms.tsx
 msgid "The download includes three Microsoft Visual C++ runtime files that the database needs. Copyright (c) Microsoft Corporation. You may use them only with redcolumn. You may not reverse engineer or modify them, or use them in a way Microsoft’s licence terms do not allow. They come with no warranty from Microsoft."
+msgstr ""
+
+#: apps/web/src/hosting/removeText.ts
+msgid "Data set aside"
+msgstr ""
+
+#: apps/web/src/hosting/removeText.ts
+msgid "Delete the key too. I understand that the backups can never be opened."
+msgstr ""
+
+#: apps/web/src/hosting/removeText.ts
+msgid "If you let others connect, the Windows Firewall rule named redcolumn host stays, as deleting it needs an administrator. To delete it, open Windows Defender Firewall with Advanced Security, choose Inbound Rules, select redcolumn host and choose Delete."
+msgstr ""
+
+#: apps/web/src/hosting/removeText.ts
+msgid "The database program"
+msgstr ""
+
+#: apps/web/src/hosting/removeText.ts
+msgid "The hosted data"
+msgstr ""
+
+#: apps/web/src/hosting/removeText.ts
+msgid "This computer no longer hosts, and what was hosted here has been deleted. Backups in the folder you chose have not been touched."
+msgstr ""
+
+#: apps/web/src/hosting/removeText.ts
+msgid "This computer no longer hosts. The data is kept here."
 msgstr ""
 
 #: apps/web/src/hosting/statusItem.ts
