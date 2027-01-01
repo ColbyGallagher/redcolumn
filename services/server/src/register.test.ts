@@ -21,7 +21,7 @@ import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import { buildProjectRegister, type ProjectRegisterData } from './register.ts';
 import { computeEntryPermissions } from './registerPermissions.ts';
-import type { ProjectAccess, StoredItemRow } from './documentAccess.ts';
+import { statusRules, type ProjectAccess, type StoredItemRow } from './documentAccess.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { createDocumentFixture } from './testSupport.ts';
 import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
@@ -944,6 +944,32 @@ test('computeEntryPermissions follows policy for editing/deleting another person
   });
   assert.equal(authorsOnly.entry.editMarkupReason, 'only_author');
   assert.equal(authorsOnly.replies.get('rep-ada')?.editReason, 'only_author');
+
+  // The drawing offers Reply by what it was sent, `statusRules`: the same answer as the register gives,
+  // for every role, session state, setting of who may change comments, and a closed comment.
+  for (const role of ['project_admin', 'reviewer', 'viewer'] as const) {
+    for (const sessionState of [null, 'open', 'locked', 'closed'] as const) {
+      for (const setting of [{}, { reviewersMayEditAny: true }, { onlyAuthorMayEdit: true }]) {
+        for (const status of ['open', 'closed']) {
+          const access: ProjectAccess = { ...baseAccess, role, sessionState, ...setting };
+          const register = computeEntryPermissions({
+            access,
+            statuses: STATUSES,
+            documentId: 'doc-1',
+            markup: adaMarkup,
+            markupRow: row,
+            issue: adaIssue,
+            issueRow: row,
+            laneStatus: { status, eventId: null },
+            responders: ['u-ada'],
+            replies: [],
+            responseRows: new Map(),
+          });
+          assert.equal(register.entry.reply, statusRules(access).changeStatus, `${role} ${sessionState} ${JSON.stringify(setting)} ${status}`);
+        }
+      }
+    }
+  }
 
   // Rule that allows editing/deleting another person's comment & reply (policy grants comment.edit/delete any).
   const allowed = computeEntryPermissions({

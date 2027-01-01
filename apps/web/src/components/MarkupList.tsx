@@ -1199,7 +1199,7 @@ export const MarkupList = memo(function MarkupList(props: Props) {
                           x: e.clientX,
                           y: e.clientY,
                           items: () => [
-                            { label: msg('Reply'), icon: MENU_ICONS.reply, disabled: readOnly, onClick: () => onReply(m, r.id) },
+                            { label: msg('Reply'), icon: MENU_ICONS.reply, disabled: readOnly || (hasReplyFacet(store) && !store.mayReply()), onClick: () => onReply(m, r.id) },
                             {
                               label: msg('Delete'),
                               icon: MENU_ICONS.delete,

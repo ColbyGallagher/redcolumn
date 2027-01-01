@@ -470,6 +470,15 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
 
   // ---- Replies: separate records on a server, so changing one never rewrites the others. -----
 
+  /**
+   * Whether this person may reply here, as the register decides it. The server says a role or a
+   * locked or closed session takes no writing by refusing status changes; who may change other
+   * people's comments plays no part.
+   */
+  mayReply(): boolean {
+    return !this.readOnly && this._rules.changeStatus;
+  }
+
   addReply(markupId: string, reply: Reply): void {
     this.inner.addReply(markupId, reply);
   }
