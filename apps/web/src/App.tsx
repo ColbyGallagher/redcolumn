@@ -1832,14 +1832,14 @@ export function App() {
   /** Symbol Search: the symbol box the user drew, and in which pane. */
   const [visualSearchBox, setVisualSearchBox] = useState<{ pane: Pane; pageIndex: number; rect: { x: number; y: number; w: number; h: number } } | null>(null);
   const followHyperlinkRef = useRef<(m: Markup) => void>(() => {});
-  const eraseRef = useRef<(pageIndex: number, rect: { x: number; y: number; w: number; h: number }, polygon?: Point[]) => void>(() => {});
+  const eraseRef = useRef<(pageIndex: number, rect: { x: number; y: number; w: number; h: number }, polygon?: Point[], cut?: boolean) => void>(() => {});
   const editTextRef = useRef<(pageIndex: number, at: [number, number]) => void>(() => {});
   const formFieldRef = useRef<(pane: Pane, w: FormWidgetHit) => void>(() => {});
   const editLabelRef = useRef<(pane: Pane, id: string) => void>(() => {});
   const editMeasureRef = useRef<(pane: Pane, id: string, segment?: number) => void>(() => {});
   /** The last Snapshot taken: its picture's pixel size and the image markup it pastes as. */
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
-  const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
+  const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<boolean>>(async () => false);
   const pasteImageRef = useRef<(file: Blob, at?: { pane: Pane; x: number; y: number }) => void>(() => {});
   const pasteTextRef = useRef<(text: string) => void>(() => {});
   /** Images dropped on an open document, at a point on screen (Preferences › Images › Image Drag/Drop Behaviour). */
@@ -2135,8 +2135,13 @@ export function App() {
       onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
       onCutContent: (pageIndex, rect, points) => {
-        // The copy is made before the content is erased.
-        void snapshotRef.current(pane, pageIndex, rect, false, points).then(() => eraseRef.current(pageIndex, rect, points));
+        // The copy is made before the content is erased, and nothing is erased without it. The erase is
+        // taken now, so it changes the document the area was drawn on.
+        const erase = eraseRef.current;
+        void snapshotRef.current(pane, pageIndex, rect, false, points).then((copied) => {
+          if (copied) erase(pageIndex, rect, points, true);
+          else setError(msg('Cut Content: the area could not be copied, so nothing was removed.'));
+        });
       },
     });
   };
@@ -3894,6 +3899,7 @@ export function App() {
       areas: { pageIndex: number; rect: { x: number; y: number; w: number; h: number }; polygon?: Point[] }[],
       options?: RedactOptions,
       erase?: Pick<EraseRegionsSpec, 'textOnly' | 'cover' | 'removeMarkups'>,
+      cut?: boolean,
     ) => {
       if (!ctl || !areas.length) return;
       const regions = [...new Set(areas.map((a) => a.pageIndex))].map((pageIndex) => {
@@ -3957,20 +3963,22 @@ export function App() {
       const markupNote = gone.filter((m) => m.type !== 'redaction').length ? msg(', and {count} markup(s) over them', { count: gone.filter((m) => m.type !== 'redaction').length }) : '';
       const onPages = erase ? ` on ${regions.length} page${regions.length === 1 ? '' : 's'}` : '';
       if (left || report.skipped) setError(msg('{value} removed {what}{markupNote}{onPages}, but {value2}{value3}. Check the file before sharing it.', { value: redacting ? msg('Redaction') : msg('Erase'), what, markupNote, onPages, value2: left ? msg('{left} word(s) can still be read inside the areas', { left }) : msg('{skipped} item(s) inside embedded forms could not be removed', { skipped: report.skipped }), value3: covering ? ' ' + msg('(they are covered by the box)') : '' }));
-      else setNotice(msg('{value}: removed {what}{markupNote}{onPages}. Checked: no text is left in the {value2} areas.', { value: redacting || erase ? msg('Redacted') : msg('Erased'), what, markupNote, onPages, value2: redacting || erase ? msg('redacted') : msg('erased') }));
+      // A cut says how to get the copy back, beside any warning about what stayed.
+      if (cut) setNotice(msg('Cut: removed {what}. {paste} pastes it at the pointer; {inPlace} pastes it back in place.', { what, paste: shortcutLabel('edit.paste'), inPlace: shortcutLabel('edit.pasteInPlace') }));
+      else if (!left && !report.skipped) setNotice(msg('{value}: removed {what}{markupNote}{onPages}. Checked: no text is left in the {value2} areas.', { value: redacting || erase ? msg('Redacted') : msg('Erased'), what, markupNote, onPages, value2: redacting || erase ? msg('redacted') : msg('erased') }));
     },
     [ctl, ctlB, swapDocument],
   );
 
   /** `redactPages` as a job, so a large document shows its progress and can be cancelled before it is changed. */
   const runRedact = useCallback(
-    async (cur: OpenFile, intoB: boolean, mode: 'redact' | 'erase', areas: Parameters<typeof redactPages>[4], options?: RedactOptions, erase?: Parameters<typeof redactPages>[6]) => {
+    async (cur: OpenFile, intoB: boolean, mode: 'redact' | 'erase', areas: Parameters<typeof redactPages>[4], options?: RedactOptions, erase?: Parameters<typeof redactPages>[6], cut?: boolean) => {
       if (!ctl || !areas.length) return;
       if (studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so its content cannot be changed here.'));
       if (!(await rewriteSigned(cur.doc, mode === 'redact' ? 'Redaction' : 'Erase Content'))) return;
       const pages = new Set(areas.map((a) => a.pageIndex)).size;
       try {
-        await runJob(`${mode === 'redact' ? 'Redact' : 'Bulk Redact'} · ${cur.file.name}`, (ctx) => redactPages(ctx, cur, intoB, mode, areas, options, erase), { ...PAGES_JOB, cancellable: true, shown: pages > 1 });
+        await runJob(`${mode === 'redact' ? 'Redact' : 'Bulk Redact'} · ${cur.file.name}`, (ctx) => redactPages(ctx, cur, intoB, mode, areas, options, erase, cut), { ...PAGES_JOB, cancellable: true, shown: pages > 1 });
       } catch (err) {
         if (!isAbort(err)) throw err;
         setNotice(msg('{value} cancelled; the document was not changed.', { value: mode === 'redact' ? msg('Redaction') : msg('Erase') }));
@@ -4005,9 +4013,9 @@ export function App() {
       if (!keptFont) setNotice(msg('The text\'s own font does not have all the new characters, so it is set in Helvetica.'));
     })().catch((err) => setError(msg('Edit text failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
   };
-  eraseRef.current = (pageIndex, rect, polygon) => {
+  eraseRef.current = (pageIndex, rect, polygon, cut) => {
     const cur = activeOpen;
-    if (cur && hasFacet(cur.store, 'fileSteps')) void runRedact(cur, paneB, 'erase', [{ pageIndex, rect, ...(polygon ? { polygon } : {}) }]).catch((err) => setError(msg('Erase failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
+    if (cur && hasFacet(cur.store, 'fileSteps')) void runRedact(cur, paneB, 'erase', [{ pageIndex, rect, ...(polygon ? { polygon } : {}) }], undefined, undefined, cut).catch((err) => setError(msg('Erase failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
   };
 
   /** Flatten, Unflatten, Repair, Reduce File Size and Colour Processing (Document menu). */
@@ -7129,11 +7137,12 @@ export function App() {
   // With a `polygon` the picture is the outline's box with everything outside the outline see-through.
   snapshotRef.current = (pane, pageIndex, rect, withMarkups = true, polygon) => {
     const { o } = paneParts(pane);
-    if (!o) return Promise.resolve();
+    if (!o) return Promise.resolve(false);
+    // Resolves to whether the area was copied: Cut Content erases only when it was.
     return (async () => {
       // The resolution set in Preferences › Snapshot, within 4096 px on the longest side.
       const region = await renderRegion(o, pageIndex, rect, (w, h) => Math.min(settings.get().snapshotDpi / 72, 4096 / Math.max(w, h)), withMarkups);
-      if (!region) return;
+      if (!region) return false;
       const { x0, y0, w, h } = region;
       let canvas = region.canvas;
       if (polygon) {
@@ -7150,7 +7159,7 @@ export function App() {
         canvas = clipped;
       }
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
-      if (!blob) return;
+      if (!blob) return false;
       // A rectangle also keeps the area as vector content (Preferences › Snapshot), as Revu does:
       // sharp at any zoom and snapped to like the drawing. The picture stays for everything else.
       const vector = !polygon && settings.get().snapshotVector ? await vectorSnapshot(o, pageIndex, region, withMarkups) : null;
@@ -7185,7 +7194,11 @@ export function App() {
       } catch {
         setNotice(msg('Snapshot copied. Ctrl+V pastes it as an image here.'));
       }
-    })().catch((err) => setError(msg('Snapshot failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
+      return true;
+    })().catch((err) => {
+      setError(msg('Snapshot failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+      return false;
+    });
   };
   // An image pasted from another app becomes an image markup at the pointer (or the view's centre).
   pasteImageRef.current = (file, dropped) => {
