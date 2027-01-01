@@ -7057,7 +7057,7 @@ msgstr "Aligner"
 msgid "Lines that moved less than this are not a change"
 msgstr "Les lignes déplacées de moins que cette valeur ne sont pas une modification"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "Chargement…"
 
@@ -7701,7 +7701,7 @@ msgstr ""
 msgid "Customize the ribbon"
 msgstr ""
 
-#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ReleasePreviewDialog.tsx
+#: apps/web/src/components/CustomizeToolbarsDialog.tsx apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ReleasePreviewDialog.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -7853,7 +7853,7 @@ msgstr "Apparence"
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Demander à l’autorité de certification si ce certificat a été révoqué (OCSP, sinon sa liste de révocation)"
 
-#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
+#: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/CalloutStep.tsx apps/web/src/components/standardsWizard/ChainageStep.tsx apps/web/src/components/standardsWizard/MatchLineStep.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/ProjectHome.tsx
 msgid "Back"
 msgstr "Retour"
 
@@ -14764,7 +14764,7 @@ msgstr "Les profils sont enregistrés uniquement dans ce navigateur. Effacer les
 msgid "Profiles are saved in this browser only. Clearing the browser’s site data removes them; export them to keep a copy."
 msgstr "Les profils sont enregistrés uniquement dans ce navigateur. Effacer les données du site du navigateur les supprime ; exportez-les pour en garder une copie."
 
-#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/SessionsPanel.tsx
+#: apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "Restore"
 msgstr "Restaurer"
 
@@ -14948,7 +14948,7 @@ msgstr "Extrait pour : {note}"
 msgid "Checking out"
 msgstr "Extraction"
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/hosting/BackupFolder.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "Choose folder…"
 msgstr "Choisir un dossier…"
 
@@ -23266,7 +23266,7 @@ msgstr ""
 msgid "Confirm and turn on"
 msgstr ""
 
-#: apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/SetupScreens.tsx
+#: apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx
 msgid "Continue"
 msgstr ""
 
@@ -25171,7 +25171,7 @@ msgstr "Délimitez le bord à déplacer, puis choisissez un point de base et une
 msgid "A backup with no date"
 msgstr ""
 
-#: apps/web/src/hosting/BackupFix.tsx
+#: apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "A file in the project {project}"
 msgstr ""
 
@@ -25271,7 +25271,7 @@ msgstr ""
 msgid "{count, plural, one {# backup was checked. It can be restored.} other {# backups were checked. All of them can be restored.}}"
 msgstr ""
 
-#: apps/web/src/hosting/BackupFix.tsx
+#: apps/web/src/hosting/BackupFix.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "{document} in the project {project}"
 msgstr ""
 
@@ -25295,7 +25295,7 @@ msgstr ""
 msgid "Choose where to keep the copies: a drive you can unplug, or a folder on the network."
 msgstr ""
 
-#: apps/web/src/hosting/BackupFolder.tsx
+#: apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "Chosen: {folder}"
 msgstr ""
 
@@ -25319,7 +25319,7 @@ msgstr ""
 msgid "Make a new recovery key"
 msgstr ""
 
-#: apps/web/src/hosting/BackupFolder.tsx
+#: apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/RestoreScreens.tsx
 msgid "Recovery key"
 msgstr ""
 
@@ -25419,6 +25419,178 @@ msgstr ""
 msgid "{state} (open the hosting window)"
 msgstr "{state} (ouvrir la fenêtre d’hébergement)"
 
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "A restore was not finished, so hosting cannot run. Nothing has been deleted."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "A workspace with no name"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Backups are not being made of it yet. {reason}"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Cancel the restore"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/jobs/jobQueue.ts
+msgid "Cancelling…"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Choose the folder that holds your backups, and type the recovery key you kept."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Everyone has to sign in again."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Find backups"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Finish the restore"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Host this one"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Hosting is stopped until you start it."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Hosting stops."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "It cannot be restored."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "It is not complete, so it cannot be hosted."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "It needs {size} of free space."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Looking…"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "No other computer is still hosting this workspace"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Restart the computer if this keeps failing, then try again."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Restore the backup of {time}?"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Some files were already lost when it was made."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
+msgid "Start hosting"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "The backup of {time} has been restored."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "The restore did not work. {reason}"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "The restore is finished. Hosting is stopped until you start it."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "The restore was cancelled. Nothing was changed."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "The restore was finished when redcolumn started again. Everyone has to sign in again, and work done after the backup is not in it."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "The restored copy"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "There are no backups in that folder."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "These people can administer it. Check that each of them still should:"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "This can take a long time. You can close this message, but keep redcolumn open."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Two computers must not host the same workspace."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "What is hosted on this computer now is kept, and can be put back."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "What is in place now"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "What was done after this backup was made is not in it."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "What was there before the restore"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "Which backup?"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "no date"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "redcolumn cannot tell how far it got. Choose what to host:"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "redcolumn closed before the restore was finished. Nothing was changed. You can restore again."
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "{count, plural, one {And # more.} other {And # more.}}"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "{date}, {size}"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/assignProjectAdmin.ts
+msgid "{name} ({email})"
+msgstr ""
+
+#: apps/web/src/hosting/RestoreScreens.tsx
+msgid "{name}, {date}, {size}"
+msgstr ""
+
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "At least 8 characters. You will use it to sign in."
 msgstr ""
@@ -25429,10 +25601,6 @@ msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
 msgid "Cancel setup"
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/jobs/jobQueue.ts
-msgid "Cancelling…"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -25525,10 +25693,6 @@ msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
 msgid "Sign this app in"
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx
-msgid "Start hosting"
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
@@ -30299,10 +30463,6 @@ msgstr ""
 
 #: apps/web/src/review/assignProjectAdmin.ts
 msgid "This project is no longer available."
-msgstr ""
-
-#: apps/web/src/review/assignProjectAdmin.ts
-msgid "{name} ({email})"
 msgstr ""
 
 #: apps/web/src/review/audienceExport.ts
