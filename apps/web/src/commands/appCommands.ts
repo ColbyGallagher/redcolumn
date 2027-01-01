@@ -447,6 +447,7 @@ export type PanelId =
   | 'forms'
   | 'sets'
   | 'sessions'
+  | 'projects'
   | 'markups'
   | 'links'
   | 'model3d'
@@ -770,6 +771,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('window.forms', 'Window', msg('Forms'), () => a.focusPanel('forms'), true, sidePanelOpen('forms')),
     cmd('window.sets', 'Window', msg('Sets'), () => a.focusPanel('sets'), true, sidePanelOpen('sets')),
     cmd('window.sessions', 'Window', msg('Sessions'), () => a.focusPanel('sessions'), true, sidePanelOpen('sessions')),
+    cmd('window.projects', 'Window', msg('Collaborate'), () => a.focusPanel('projects'), true, sidePanelOpen('projects')),
     cmd('window.model3d', 'Window', msg('3D Model Tree'), () => a.focusPanel('model3d'), !!s.modelOpen, sidePanelOpen('model3d')),
     cmd('window.model3dViews', 'Window', msg('3D Views'), () => a.focusPanel('model3dViews'), !!s.modelOpen, sidePanelOpen('model3dViews')),
     cmd('window.model3dSets', 'Window', msg('3D Sets & Appearance'), () => a.focusPanel('model3dSets'), !!s.modelOpen, sidePanelOpen('model3dSets')),

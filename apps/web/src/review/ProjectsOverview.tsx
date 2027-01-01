@@ -236,7 +236,7 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
       </header>
       {server && (
         <p className="connect-muted">
-          {msg('These are the projects on {server}. Those on other servers are listed in the Projects panel.', { server })}{' '}
+          {msg('These are the projects on {server}. Those on other servers are listed in the Collaborate panel.', { server })}{' '}
           <button type="button" className="link" onClick={openServerChooser}>
             {msg('Choose another server')}
           </button>

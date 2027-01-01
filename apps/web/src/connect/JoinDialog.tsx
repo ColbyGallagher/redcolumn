@@ -344,7 +344,7 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
           <>
             {openFailed ? (
               <div className="connect-error" role="alert">
-                {msg('The project could not be opened. Open it from the Projects panel.')}
+                {msg('The project could not be opened. Open it from the Collaborate panel.')}
               </div>
             ) : (
               <p role="status">{msg('Opening the project…')}</p>

@@ -87,7 +87,7 @@ export class FolderStore {
     const m = /^lf:([\w-]+):([\w-]*)$/.exec(String(id));
     if (!m) throw new Error('That is not a folder on this computer.');
     const base = this.roots.get(m[1]!);
-    if (!base) throw new Error('That folder is no longer chosen. Open it again with “Open a project folder on this computer…” in Projects.');
+    if (!base) throw new Error('That folder is no longer chosen. Open it again with “Open a project folder on this computer…” in Collaborate.');
     const rel = m[2] ? unb64(m[2]) : '';
     if (rel && rel.split(/[\\/]/).some((part) => part === '..' || part === '.' || part === '')) throw new Error('That path is not allowed.');
     const abs = path.resolve(base, rel);

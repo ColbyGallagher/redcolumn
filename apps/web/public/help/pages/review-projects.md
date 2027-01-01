@@ -16,12 +16,12 @@ Everyone on the project sees every comment, reply and status as soon as it is ma
 
 Every sign-in says which server it is for (with its address in the desktop app), so check it before you type a password.
 
-1. Open the **Projects** panel on the panel rail.
+1. Open the **Collaborate** panel on the panel rail, or choose {{Window > Panels > Collaborate}}.
 2. Click **Sign in** (**Sign in in browser** in the desktop app). Finish signing in in the browser window that opens. For a workspace hosted on someone's computer, the desktop app asks for your email and password directly, plus a code if two-factor authentication is on.
 
 ### Create a project
 
-1. In the **Projects** panel, click **New project** (unless your server restricts project creation to server admins).
+1. In the **Collaborate** panel, click **New project** (unless your server restricts project creation to server admins).
 2. Enter a **Project name** (and optional number or description) and click **Create project**. You become the project's first **Admin**.
 
 ### Choose how it is reviewed
@@ -53,7 +53,7 @@ To ask specific people to review a set of drawings:
 
 ## Find your projects
 
-Open a project from the **Projects** panel to see its tabs: **Documents**, **Register**, **Process**, and **Help**.
+Open a project from the **Collaborate** panel to see its tabs: **Documents**, **Register**, **Process**, and **Help**.
 
 A project comes back to the section you left it on, also after a restart while its tab is still open, and the register keeps its filters and place until the app is closed. A notification about a review session opens **Documents**. If you have changes on the **Process** page that are not saved, leaving it (for another section, including through **How this works**, for another tab or project, or by signing out or closing the app) asks first whether to **Save changes**, **Discard** or **Stay**. Changes with a problem to fix cannot be saved, and it says why. Text typed in the **Register** is saved as you leave it; if it cannot be, or the server has not answered within a few seconds, you are asked first.
 
@@ -184,7 +184,7 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 
 A **server admin** looks after the server itself, and is not a project role. A server admin is listed every project that is not archived. On a project they are not on, a server admin cannot add documents or revisions, issue edited revisions or confirm sheet matches, and must be added to it to open its documents, register or members.
 
-If a project has no active Admin — for example, because its only Admin left or their account was deactivated — a server admin sees this in the **Projects** panel and can click **Assign admin** to choose an active account on the server to become its Admin. Everyone active on the project is notified, and the change is recorded in the project's history. Someone not yet on the project is added to it.
+If a project has no active Admin — for example, because its only Admin left or their account was deactivated — a server admin sees this in the **Collaborate** panel and can click **Assign admin** to choose an active account on the server to become its Admin. Everyone active on the project is notified, and the change is recorded in the project's history. Someone not yet on the project is added to it.
 
 ## Notifications
 
@@ -197,7 +197,7 @@ If a project has no active Admin — for example, because its only Admin left or
 
 ## More than one server
 
-The desktop app keeps a list of the servers you use. The **Projects** panel shows each one with its projects, how it stands (signed in, signed out, cannot be reached) and **This computer** on the one you host.
+The desktop app keeps a list of the servers you use. The **Collaborate** panel shows each one with its projects, how it stands (signed in, signed out, cannot be reached) and **This computer** on the one you host.
 
 - One server is selected at a time. Opening a project on another selects that server, then opens it. Changes not yet sent stay with their documents. If an upload is still under way, redcolumn asks first, because changing server stops it.
 - A server that cannot be reached shows the projects it listed last.
@@ -208,7 +208,7 @@ The desktop app keeps a list of the servers you use. The **Projects** panel show
 This is for the desktop app. You need redcolumn installed and to be on the same network as the computer that hosts the workspace.
 
 1. Open the invite link you were sent, or choose {{File > Join a Shared Workspace…}} and paste the link.
-   With a server already chosen, the button is at the foot of the Projects panel. While that server cannot be reached, your other servers and **Disconnect** are there too.
+   With a server already chosen, the button is at the foot of the Collaborate panel. While that server cannot be reached, your other servers and **Disconnect** are there too.
 2. Click **Join**. Nothing is sent to the other computer before you do.
 3. Check the project you were invited to, then enter your name, email and password. If you already have an account there, sign in to it instead.
 4. If redcolumn asks you to reload, save any open documents and click **Reload to finish**. The project then opens.
@@ -221,7 +221,7 @@ redcolumn keeps open documents on your device and carries on. Your changes are k
 
 ### When the server cannot be reached
 
-redcolumn says who can help, in the **Projects** panel and above an open document. For a workspace hosted on someone's computer it names the person hosting it and lists the likely causes (the computer is off or not hosting, it has not been allowed on its network, or the two computers are on different networks). For an organisation's server it names the project's admins.
+redcolumn says who can help, in the **Collaborate** panel and above an open document. For a workspace hosted on someone's computer it names the person hosting it and lists the likely causes (the computer is off or not hosting, it has not been allowed on its network, or the two computers are on different networks). For an organisation's server it names the project's admins.
 
 The names are kept with the copy of your projects on this computer, so they are there only while you are signed in. Signing out removes them. If there are none to show, for example because you joined with an earlier version, the message says whom to ask without naming them. The person hosting is named only if they are on one of your projects.
 

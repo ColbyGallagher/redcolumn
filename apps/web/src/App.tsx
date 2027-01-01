@@ -6579,7 +6579,7 @@ export function App() {
       if (link) setLink(c.libraryId, { ...link, rev: rev.n });
     });
     if (r.sent.length) setNotice(msg('Sent {count} Project {count2, plural, one {change} other {changes}} made offline.', { count: r.sent.length, count2: r.sent.length }));
-    if (r.failed.length) setError(msg('Not sent: {list}. Retry or discard them in the Projects panel.', { list: r.failed.map((c) => `${c.fileName} (${c.error})`).join('; ') }));
+    if (r.failed.length) setError(msg('Not sent: {list}. Retry or discard them in the Collaborate panel.', { list: r.failed.map((c) => `${c.fileName} (${c.error})`).join('; ') }));
   }, []);
   const sendQueuedRef = useRef(sendQueuedProjectChanges);
   sendQueuedRef.current = sendQueuedProjectChanges;
@@ -10952,6 +10952,8 @@ export function App() {
     security: () => setSecurityOpen(true),
     showPanel: (tab) => showPanel(tab),
     focusPanel: (id) => {
+      // The panel may have been hidden from the rail; asking for it by name brings it back.
+      if (id === 'projects') updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((p) => p !== 'projects') }));
       if (id === 'links') showBottomPanel(id);
       else showPanel(id);
     },
@@ -15444,11 +15446,11 @@ const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimenta
   },
   {
     id: 'projects',
-    title: msg('Projects'),
+    title: msg('Collaborate'),
     experimental: true,
     icon: (
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path fill="none" stroke="currentColor" strokeWidth="1.3" d="M2 4.5h4l1.2 1.5H14v6.5H2z" />
+        <path fill="currentColor" d="M8 2.5a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6zM4.5 13.5c0-2.5 1.6-4.5 3.5-4.5s3.5 2 3.5 4.5zM2.8 4.6a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM13.2 4.6a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM.5 12.5c0-1.9 1-3.4 2.4-3.4.5 0 .9.2 1.3.5-.7.8-1.1 1.8-1.2 2.9zM15.5 12.5c0-1.9-1-3.4-2.4-3.4-.5 0-.9.2-1.3.5.7.8 1.1 1.8 1.2 2.9z" />
       </svg>
     ),
   },

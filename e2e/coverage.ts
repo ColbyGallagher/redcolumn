@@ -420,6 +420,7 @@ export const COVERAGE: Record<string, Coverage> = {
   'window.rightPanel': { spec: 'window-panels' },
   'window.search': { spec: 'window-panels' },
   'window.sessions': { spec: 'window-panels' },
+  'window.projects': { spec: 'window-panels' },
   'window.sets': { spec: 'window-panels' },
   'window.model3d': { spec: 'model3d' },
   'window.model3dViews': { spec: 'model3d' },

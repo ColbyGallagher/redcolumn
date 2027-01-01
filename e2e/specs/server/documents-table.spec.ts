@@ -508,7 +508,7 @@ test('a document’s name opens it, by pointer and by keyboard, and ticks nothin
     await page.screenshot({ path: info.outputPath(`documents-wide-${theme}.png`) });
   }
   await page.setViewportSize({ width: 800, height: 700 });
-  // At this width the Projects panel lies over the view until it is put away.
+  // At this width the Collaborate panel lies over the view until it is put away.
   await page.locator('nav button[data-panel="projects"]').click();
   await documents.getByRole('button', { name: 'Open', exact: true }).first().scrollIntoViewIfNeeded();
   await expect(documents.getByRole('button', { name: 'Open', exact: true }).first()).toBeInViewport({ ratio: 1 });
