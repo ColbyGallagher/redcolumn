@@ -1442,7 +1442,7 @@ msgstr "In OneDrive öffnen"
 msgid "Open in Split View"
 msgstr "In geteilter Ansicht öffnen"
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/components/TakeoffReview.tsx
 msgid "Open in its own window"
 msgstr "In eigenem Fenster öffnen"
 
@@ -2358,7 +2358,7 @@ msgstr "Der PDF-Renderer wurde erneut beendet. Verwenden Sie auf der Seite „Wi
 msgid "The browser blocked the new window, so the second view is shown beside the first. Allow pop-ups for this site to open it in its own window."
 msgstr ""
 
-#: apps/web/src/App.tsx
+#: apps/web/src/App.tsx apps/web/src/components/TakeoffReview.tsx
 msgid "The browser blocked the new window. Allow pop-ups for this site and try again."
 msgstr "Der Browser hat das neue Fenster blockiert. Erlauben Sie Pop-ups für diese Website und versuchen Sie es erneut."
 
@@ -5743,6 +5743,30 @@ msgstr "{name}, Seite {page}"
 msgid "{page} (zoomed view)"
 msgstr "{page} (vergrößerte Ansicht)"
 
+#: apps/web/src/components/BoxShapeSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Box shape"
+msgstr ""
+
+#: apps/web/src/components/BoxShapeSelect.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ShapeGeometry.tsx
+msgid "Circle"
+msgstr "Kreis"
+
+#: apps/web/src/components/BoxShapeSelect.tsx
+msgid "Hexagon"
+msgstr ""
+
+#: apps/web/src/components/BoxShapeSelect.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
+msgid "Mixed"
+msgstr "Gemischt"
+
+#: apps/web/src/components/BoxShapeSelect.tsx
+msgid "Rectangle"
+msgstr ""
+
+#: apps/web/src/components/BoxShapeSelect.tsx apps/web/src/components/CountSymbolsDialog.tsx
+msgid "Triangle"
+msgstr "Dreieck"
+
 #: apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/ExportDialog.tsx
 msgid "Add Files…"
 msgstr "Dateien hinzufügen…"
@@ -6364,10 +6388,6 @@ msgstr "{open} offen, {closed} geschlossen auf {count, plural, one {# Blatt} oth
 #: apps/web/src/components/ColorMenu.tsx
 msgid "Empty: drag a recent color here to save it"
 msgstr ""
-
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
-msgid "Mixed"
-msgstr "Gemischt"
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "More colors…"
@@ -7481,10 +7501,6 @@ msgstr "{pageLabel} · Treffer {number}"
 msgid "Actions"
 msgstr "Aktionen"
 
-#: apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ShapeGeometry.tsx
-msgid "Circle"
-msgstr "Kreis"
-
 #: apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx
 msgid "In this document"
 msgstr "In diesem Dokument"
@@ -7600,10 +7616,6 @@ msgstr "Textfarbe"
 #: apps/web/src/components/CountSymbolsDialog.tsx
 msgid "Text only"
 msgstr "Nur Text"
-
-#: apps/web/src/components/CountSymbolsDialog.tsx
-msgid "Triangle"
-msgstr "Dreieck"
 
 #: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/TemplatesDialog.tsx
 msgid "Use"
@@ -20689,8 +20701,20 @@ msgid "Off by default. When on, the AI client is asked to have each takeoff chec
 msgstr "Standardmäßig aus. Wenn an, wird der KI-Client gebeten, jede Mengenermittlung in einem neuen Kontext erneut prüfen zu lassen."
 
 #: apps/web/src/components/TakeoffReview.tsx
+msgid "Open the takeoff review in its own window"
+msgstr ""
+
+#: apps/web/src/components/TakeoffReview.tsx
 msgid "Possibly missed"
 msgstr "Möglicherweise übersehen"
+
+#: apps/web/src/components/TakeoffReview.tsx
+msgid "Put the review back in the app"
+msgstr ""
+
+#: apps/web/src/components/TakeoffReview.tsx
+msgid "Put the takeoff review back in the app"
+msgstr ""
 
 #: apps/web/src/components/TakeoffReview.tsx apps/web/src/takeoff/reviewPass.ts
 msgid "Quantity"
@@ -21307,6 +21331,10 @@ msgstr ""
 #: apps/web/src/components/ToolBar.tsx
 msgid "Text style"
 msgstr "Textstil"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "The outline of the text box"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Tick"

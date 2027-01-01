@@ -29,6 +29,8 @@ import {
   eraseStroke,
   calloutKneeForSide,
   calloutKneeIndices,
+  boxForTextArea,
+  boxShapeOf,
   calloutLanding,
   calloutLeaders,
   calloutPoints,
@@ -301,6 +303,13 @@ const TEXT_REACH_PX = 6;
 /** A new callout's box (points) and the on-screen length of its leader's landing. */
 const CALLOUT_BOX = { w: 140, h: 36 };
 const CALLOUT_LANDING_PX = 14;
+
+/** Sizes a new callout's points so its text has `CALLOUT_BOX` of room, whatever the box's shape. */
+function placeCallout(m: Markup, tip: Point, at: Point, landing: number, right?: boolean): Markup {
+  const { w, h } = boxForTextArea(m, CALLOUT_BOX.w, CALLOUT_BOX.h);
+  m.points = calloutPoints(tip, at, w, h, landing, right);
+  return m;
+}
 /** On-screen width of an image placed with a click instead of a drag. */
 const IMAGE_PX = 240;
 /** Drag distance (screen px) that turns a click into a drag. */
@@ -4148,7 +4157,7 @@ export class MarkupTools implements ViewerOverlay {
         const tip = this.resolve(pt, e, null);
         const zoom = this.viewer.zoomFor(pageIndex);
         const land = CALLOUT_LANDING_PX / zoom;
-        const markup = this.newMarkup('callout', pageIndex, calloutPoints(tip, [tip[0] + land, tip[1]], CALLOUT_BOX.w, CALLOUT_BOX.h, land));
+        const markup = placeCallout(this.newMarkup('callout', pageIndex, [tip, tip]), tip, [tip[0] + land, tip[1]], land);
         this.setGesture({ kind: 'calloutPlace', markup, tip, down: tip });
         return true;
       }
@@ -4489,7 +4498,7 @@ export class MarkupTools implements ViewerOverlay {
         m.points = [m.points[0]!, fitAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
       } else if (m.type === 'callout') {
         // The arrow tip stays where the drag began; the box follows the pointer.
-        m.points = calloutPoints(m.points[0]!, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
+        placeCallout(m, m.points[0]!, toPoint(pt), CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
       } else if (m.type === 'connector') {
         const p = toPoint(pt);
         const next = this.connectorBetween(m, this.connectStart ?? m.points[0]!, p);
@@ -4605,7 +4614,7 @@ export class MarkupTools implements ViewerOverlay {
         } else {
           const moving = new Set(g.linkedIndices ?? [g.index]);
           const otherKnees = calloutKneeIndices(m.points).filter((k) => !moving.has(k)).map((k) => m.points[k]!);
-          const snap = snapCalloutKnee(raw, contentBox(m), otherKnees, snapPx() / this.viewer.zoomFor(this.page));
+          const snap = snapCalloutKnee(raw, contentBox(m), otherKnees, snapPx() / this.viewer.zoomFor(this.page), boxShapeOf(m));
           g.point = snap.point;
           g.calloutSnap = snap.snappedTo;
         }
@@ -5750,7 +5759,7 @@ export class MarkupTools implements ViewerOverlay {
       const box = m.points.length >= 4 ? m.points[2]! : tip;
       // A click (or a drag that barely moved the box) puts the box up and to the right.
       if (m.points.length < 4 || Math.hypot(box[0] - tip[0], box[1] - tip[1]) * zoom < this.dragPx * 4) {
-        m.points = calloutPoints(tip, [tip[0] + 60 / zoom, tip[1] - 50 / zoom], CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom);
+        placeCallout(m, tip, [tip[0] + 60 / zoom, tip[1] - 50 / zoom], CALLOUT_LANDING_PX / zoom);
       }
     } else if (TYPE_INFO[m.type].draw === 'freehand') {
       if (m.points.length < 2) m.points = [a, [a[0] + 0.01, a[1]]];
@@ -5824,7 +5833,7 @@ export class MarkupTools implements ViewerOverlay {
     const right = at[0] >= b.x + b.w / 2;
     const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
     const tip = nearestPointOnCloud(cloud, knee);
-    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing, right));
+    const callout = placeCallout(this.newMarkup('callout', cloud.pageIndex, [tip, at]), tip, at, landing, right);
     // The callout takes the cloud's colour and uses a plain connecting line (no arrowhead).
     callout.style = { ...callout.style, stroke: cloud.style.stroke, startCap: 'none', endCap: 'none' };
     if (cloud.subject) callout.subject = cloud.subject;
@@ -5840,9 +5849,9 @@ export class MarkupTools implements ViewerOverlay {
       const right = at[0] >= b.x + b.w / 2;
       const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
       g.tip = nearestPointOnCloud(g.cloud, knee);
-      g.markup.points = calloutPoints(g.tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing, right);
+      placeCallout(g.markup, g.tip, at, landing, right);
     } else {
-      g.markup.points = calloutPoints(g.tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing);
+      placeCallout(g.markup, g.tip, at, landing);
     }
   }
 
@@ -5853,7 +5862,7 @@ export class MarkupTools implements ViewerOverlay {
     const groupId = crypto.randomUUID();
     const at: Point = [b.x + b.w + 40 / zoom, b.y - 40 / zoom];
     const tip = nearestPointOnCloud(cloud, at);
-    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom));
+    const callout = placeCallout(this.newMarkup('callout', cloud.pageIndex, [tip, at]), tip, at, CALLOUT_LANDING_PX / zoom);
     // The callout takes the cloud's colour and uses a plain connecting line (no arrowhead).
     callout.style = { ...callout.style, stroke: cloud.style.stroke, startCap: 'none', endCap: 'none' };
     if (cloud.subject) callout.subject = cloud.subject;

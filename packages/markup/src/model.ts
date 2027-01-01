@@ -1,3 +1,4 @@
+import { boxShapeOf, shapeVertices } from './boxShape';
 import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Scale, type Slope } from '@nb/measure';
 import { arcPoints } from './arc.ts';
 import { TYPE_INFO } from './types.ts';
@@ -204,6 +205,8 @@ export interface ManualRoute {
 /** Count markers (Bluebeam's count styles). */
 export type CountShape = 'circle' | 'check' | 'square' | 'diamond' | 'triangle' | 'cross';
 
+export type BoxShape = 'ellipse' | 'triangle' | 'hexagon';
+
 export interface MarkupStyle {
   /** CSS hex color, e.g. `#ff0000`. */
   stroke: string;
@@ -260,6 +263,8 @@ export interface MarkupStyle {
   hatchScale?: number;
   /** The pattern of an imported hatch (`hatch` is `set:…`), so the markup draws where the set is not installed. */
   hatchSpec?: HatchSpec;
+  /** Text boxes and callouts: the box's outline; a rectangle when unset. Kept in our own data, not a Revu key. */
+  boxShape?: BoxShape;
   /** Text boxes and callouts: draw the text without its box (no outline or fill). */
   noBox?: boolean;
   /** Text boxes and callouts: no outline around the text; its fill (and a callout's leader) still draw. */
@@ -1168,12 +1173,16 @@ export const MITER_LIMIT = 10;
 
 /** The outer points of a path's pointed corners, which reach past half the line width. */
 function miterTips(m: Markup): Point[] {
-  const closed = m.type === 'polygon' || m.type === 'area' || m.type === 'perimeter' || m.type === 'volume' || m.type === 'space';
+  // A triangle or hexagon text box has corners of its own, not at the markup's points.
+  const shape = boxShapeOf(m);
+  const corners = shape === 'triangle' || shape === 'hexagon' ? shapeVertices(shape, contentBox(m)) : null;
+  const closed = !!corners || m.type === 'polygon' || m.type === 'area' || m.type === 'perimeter' || m.type === 'volume' || m.type === 'space';
   if (!closed && m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector' && m.type !== 'angle') return [];
-  const n = m.points.length;
-  return m.points.flatMap((p, i): Point[] => {
+  const points = corners ?? m.points;
+  const n = points.length;
+  return points.flatMap((p, i): Point[] => {
     if (!closed && (i === 0 || i === n - 1)) return [];
-    const [u, v] = [m.points[(i - 1 + n) % n]!, m.points[(i + 1) % n]!].map((q) => {
+    const [u, v] = [points[(i - 1 + n) % n]!, points[(i + 1) % n]!].map((q) => {
       const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
       return [(q[0] - p[0]) / d, (q[1] - p[1]) / d] as const;
     }) as [readonly [number, number], readonly [number, number]];

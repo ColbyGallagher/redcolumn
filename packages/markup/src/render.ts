@@ -3,6 +3,7 @@ import { DEFAULT_SCALE, labelAnchor, measureLabel, polygonCentroid, type Scale }
 import { spaceName } from './spaces';
 import { layoutParagraphs } from './textLists';
 import { adjustedRunWidth, baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
+import { textArea } from './boxShape';
 import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
 import { boundsOf, contentBox, curveHandles, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, pointsInOwnFrame, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
@@ -635,7 +636,7 @@ export function textMeasurer(ctx: Pick<CanvasRenderingContext2D, 'font' | 'measu
  * run: each line then lists its `runs`.
  */
 export function textBoxLines(m: Markup, measure: (s: string) => number, styled?: StyledMeasure): TextLine[] {
-  const b = contentBox(m);
+  const b = textArea(m);
   const pad = textPadding(m.style);
   const size = m.style.fontSize ?? 12;
   const inner = b.w - pad * 2;
