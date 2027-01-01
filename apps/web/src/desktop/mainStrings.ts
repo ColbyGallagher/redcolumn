@@ -87,5 +87,15 @@ export function mainProcessStrings(): Record<string, string> {
     'Combine Files in redcolumn': msg('Combine Files in redcolumn'),
     'Convert Files in redcolumn': msg('Convert Files in redcolumn'),
     'Open in redcolumn': msg('Open in redcolumn'),
+    'redcolumn hosting on this computer: details for IT': msg('redcolumn hosting on this computer: details for IT'),
+    'Program:': msg('Program:'),
+    'Port:': msg('Port:'),
+    'Windows Firewall rule:': msg('Windows Firewall rule:'),
+    'incoming': msg('incoming'),
+    'Network profiles:': msg('Network profiles:'),
+    'The rule is accepted when it has exactly this name, program and port, allows incoming connections, and covers the network this computer is on.': msg('The rule is accepted when it has exactly this name, program and port, allows incoming connections, and covers the network this computer is on.'),
+    'People connect from the local network. Hosted projects are kept on this computer and are not sent to an outside service.': msg('People connect from the local network. Hosted projects are kept on this computer and are not sent to an outside service.'),
+    'The database program (PostgreSQL) is downloaded from:': msg('The database program (PostgreSQL) is downloaded from:'),
+    'Managed policy names that matter here: DisabledFeatures (server.host takes hosting away), AllowedServers (which servers redcolumn may connect to), DisableAutoUpdate.': msg('Managed policy names that matter here: DisabledFeatures (server.host takes hosting away), AllowedServers (which servers redcolumn may connect to), DisableAutoUpdate.'),
   };
 }
