@@ -13,6 +13,7 @@ export type RegisterDenyCode =
   | 'stage_upcoming'
   | 'record_locked'
   | 'not_author'
+  | 'only_author'
   | 'other_lane'
   | 'released'
   | 'released_no_delete'

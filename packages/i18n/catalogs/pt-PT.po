@@ -33090,6 +33090,10 @@ msgid "Offline — editing is unavailable until you reconnect."
 msgstr ""
 
 #: apps/web/src/review/registerEdit.ts
+msgid "Only the author can edit this."
+msgstr ""
+
+#: apps/web/src/review/registerEdit.ts
 msgid "Only the author or a project admin can edit this."
 msgstr ""
 

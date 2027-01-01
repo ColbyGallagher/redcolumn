@@ -33,6 +33,7 @@ export type RegisterDenyCode =
   | 'stage_upcoming'
   | 'record_locked'
   | 'not_author'
+  | 'only_author'
   | 'other_lane'
   | 'released'
   | 'released_no_delete'
@@ -82,10 +83,10 @@ export interface RegisterPermissionInput {
 
 function mapDenyReason(
   reason: PolicyDenyReason,
-  role: ProjectAccess['role'],
+  access: Pick<ProjectAccess, 'role' | 'onlyAuthorMayEdit'>,
   context: 'editMarkup' | 'status' | 'close' | 'tick' | 'reply' | 'editReply' | 'deleteReply',
 ): RegisterDenyCode {
-  if (role === 'viewer') return 'viewer';
+  if (access.role === 'viewer') return 'viewer';
   if (reason.code === 'locked') return reason.reason;
   if (reason.code === 'invalid_state') {
     if (reason.detail.includes('Released items')) return context === 'deleteReply' ? 'released_no_delete' : 'released';
@@ -101,7 +102,7 @@ function mapDenyReason(
     if (context === 'tick' || reason.action === 'issue.tick') return 'cannot_tick';
     if (context === 'reply' || reason.action === 'response.create') return 'cannot_reply';
     if (context === 'editMarkup' || context === 'editReply' || reason.action === 'comment.edit' || reason.action === 'comment.delete') {
-      return 'not_author';
+      return access.onlyAuthorMayEdit ? 'only_author' : 'not_author';
     }
   }
   return 'forbidden';
@@ -154,7 +155,7 @@ export function computeEntryPermissions(input: RegisterPermissionInput): {
     docOf,
   );
   const editMarkup = editDecision.ok;
-  const editMarkupReason = editDecision.ok ? undefined : mapDenyReason(editDecision.reason, access.role, 'editMarkup');
+  const editMarkupReason = editDecision.ok ? undefined : mapDenyReason(editDecision.reason, access, 'editMarkup');
 
   // 2. Issue-backed actions: status, tick, reply.
   const firstOpen = statuses.find((s) => s.category === 'open') ?? statuses[0];
@@ -228,9 +229,9 @@ export function computeEntryPermissions(input: RegisterPermissionInput): {
   let closeReason: RegisterDenyCode | undefined;
 
   if (createDenied || !effectiveIssue) {
-    const code = createDenied ? mapDenyReason(createDenied, access.role, 'status') : 'forbidden';
+    const code = createDenied ? mapDenyReason(createDenied, access, 'status') : 'forbidden';
     changeStatusReason = code;
-    closeReason = createDenied ? mapDenyReason(createDenied, access.role, 'close') : 'cannot_close';
+    closeReason = createDenied ? mapDenyReason(createDenied, access, 'close') : 'cannot_close';
   } else {
     for (const s of statuses) {
       // Staying on the current status of an existing issue, or raising into the first open status.
@@ -258,9 +259,9 @@ export function computeEntryPermissions(input: RegisterPermissionInput): {
       if (decision.ok) {
         allowedStatuses.push(s.id);
       } else if (s.category === 'closed') {
-        closeReason ??= mapDenyReason(decision.reason, access.role, 'close');
+        closeReason ??= mapDenyReason(decision.reason, access, 'close');
       } else {
-        changeStatusReason ??= mapDenyReason(decision.reason, access.role, 'status');
+        changeStatusReason ??= mapDenyReason(decision.reason, access, 'status');
       }
     }
   }
@@ -276,7 +277,7 @@ export function computeEntryPermissions(input: RegisterPermissionInput): {
   let tick = false;
   let tickReason: RegisterDenyCode | undefined;
   if (createDenied || !effectiveIssue) {
-    tickReason = createDenied ? mapDenyReason(createDenied, access.role, 'tick') : 'cannot_tick';
+    tickReason = createDenied ? mapDenyReason(createDenied, access, 'tick') : 'cannot_tick';
   } else {
     const targetChecked = !(issue?.checked ?? false);
     const tickDecision = authorizeStreamOp(
@@ -289,7 +290,7 @@ export function computeEntryPermissions(input: RegisterPermissionInput): {
     );
     tick = tickDecision.ok;
     if (!tickDecision.ok) {
-      tickReason = mapDenyReason(tickDecision.reason, access.role, targetChecked ? 'close' : 'tick');
+      tickReason = mapDenyReason(tickDecision.reason, access, targetChecked ? 'close' : 'tick');
     }
   }
 
@@ -297,7 +298,7 @@ export function computeEntryPermissions(input: RegisterPermissionInput): {
   let reply = false;
   let replyReason: RegisterDenyCode | undefined;
   if (createDenied || !effectiveIssue) {
-    replyReason = createDenied ? mapDenyReason(createDenied, access.role, 'reply') : 'cannot_reply';
+    replyReason = createDenied ? mapDenyReason(createDenied, access, 'reply') : 'cannot_reply';
   } else {
     const replyDecision = authorizeStreamOp(
       access,
@@ -313,7 +314,7 @@ export function computeEntryPermissions(input: RegisterPermissionInput): {
     );
     reply = replyDecision.ok;
     if (!replyDecision.ok) {
-      replyReason = mapDenyReason(replyDecision.reason, access.role, 'reply');
+      replyReason = mapDenyReason(replyDecision.reason, access, 'reply');
     }
   }
 
@@ -349,9 +350,9 @@ export function computeEntryPermissions(input: RegisterPermissionInput): {
       rRows,
       docOf,
     );
-    const editReason = patchDec.ok ? undefined : mapDenyReason(patchDec.reason, access.role, 'editReply');
+    const editReason = patchDec.ok ? undefined : mapDenyReason(patchDec.reason, access, 'editReply');
     // Said apart from editing: a reply that was sent may still be reworded but never deleted.
-    const sentAway = !delDec.ok && mapDenyReason(delDec.reason, access.role, 'deleteReply') === 'released_no_delete';
+    const sentAway = !delDec.ok && mapDenyReason(delDec.reason, access, 'deleteReply') === 'released_no_delete';
     replyPerms.set(r.id, {
       canEdit: patchDec.ok,
       canDelete: delDec.ok,

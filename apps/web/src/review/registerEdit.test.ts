@@ -319,6 +319,11 @@ describe('registerEdit execution, conflicts, offline and open-document delegatio
     assert.equal(closed.entries[0]!.revisionCheckedLabel, 'A');
   });
 
+  it('offers a project admin only where an admin may edit', () => {
+    assert.equal(denyCodeMessage('not_author', false), 'Only the author or a project admin can edit this.');
+    assert.equal(denyCodeMessage('only_author', false), 'Only the author can edit this.');
+  });
+
   it('returns clear translated messages for every deny code', () => {
     for (const code of [
       'viewer',
