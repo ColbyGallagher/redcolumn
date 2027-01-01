@@ -14,7 +14,7 @@ The page controls are in the middle of the navigation bar, under the drawing.
 6. **Last page**.
 7. **Next view** — go forward again after going back.
 
-To the right you can see the **sheet number and title** (for example *A-101 GROUND FLOOR PLAN*), the **page size** and the page's **Scale**.
+To the right you can see the **sheet number and title** (for example *A-101 GROUND FLOOR PLAN*), the **page size** (in inches or centimetres, following **Units** in Preferences) and the page's **Scale**.
 
 ## Use the keyboard
 

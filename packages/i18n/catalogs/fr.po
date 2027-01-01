@@ -12245,10 +12245,6 @@ msgstr "{input} Paysage"
 msgid "{input} Portrait"
 msgstr "{input} Portrait"
 
-#: apps/web/src/components/NewPdfDialog.tsx
-msgid "{value} × {value2} in"
-msgstr "{value} × {value2} in"
-
 #: apps/web/src/components/OcrDialog.tsx
 msgid "150 dpi (faster)"
 msgstr "150 ppp (plus rapide)"
@@ -24358,6 +24354,14 @@ msgstr "Table de références croisées illisible"
 #: apps/web/src/documents/ltv.ts
 msgid "Unreadable object stream"
 msgstr "Flux d’objets illisible"
+
+#: apps/web/src/documents/pageSizes.ts
+msgid "{width} × {height} cm"
+msgstr ""
+
+#: apps/web/src/documents/pageSizes.ts
+msgid "{width} × {height} in"
+msgstr ""
 
 #: apps/web/src/documents/pdfSign.ts
 msgid "A self-signed certificate has no certificate authority to vouch for it"

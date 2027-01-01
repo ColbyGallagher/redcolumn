@@ -92,6 +92,20 @@ test.describe('view', () => {
     expect((await app.command('view.coverPage')).checked).toBe(true);
   });
 
+  test('the page size under the drawing follows the Units preference (#1002)', async ({ app }) => {
+    // Wide enough that the page size stays on the strip instead of folding into its menu.
+    await app.page.setViewportSize({ width: 1920, height: 1000 });
+    const size = app.page.locator('.pagenav .page-size');
+    // plan.pdf is 1224 × 792 pt: 17 × 11 in, which is 43.2 × 27.9 cm.
+    await expect(size).toHaveText('17.00 × 11.00 in');
+    await app.cmd('file.preferences');
+    const prefs = app.page.getByRole('dialog', { name: 'Preferences' });
+    await prefs.getByRole('tab', { name: 'Units', exact: true }).click();
+    await prefs.getByRole('combobox', { name: 'Units', exact: true }).selectOption('metric');
+    await prefs.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(size).toHaveText('43.2 × 27.9 cm');
+  });
+
   test('page strip layout buttons and zoom presets menu (#507)', async ({ app }) => {
     const nav = app.page.locator('.pagenav');
     // All four page layouts are directly clickable on the bottom strip; Cover Page appears in side-by-side.
