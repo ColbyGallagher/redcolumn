@@ -7,6 +7,8 @@ import { dominantColours, pictureColoursMode, recolourPixels, type PictureColour
 interface Props {
   /** The picture, as a data URL. */
   source: string;
+  /** For a vector Snapshot: whether these colours can be changed with it staying vector. */
+  keepsVector?: (mode: PictureColours) => Promise<boolean>;
   onApply: (mode: PictureColours) => Promise<void>;
   onCancel: () => void;
 }
@@ -36,7 +38,7 @@ function show(canvas: HTMLCanvasElement | null, pixels: ImageData) {
  * Right-click › Change Colours on a picture: the colours it mostly uses, each swapped for another
  * colour (or made see-through), with the picture as it is beside how it will look.
  */
-export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
+export function PictureColoursDialog({ source, keepsVector, onApply, onCancel }: Props) {
   const [base, setBase] = useState<ImageData | null>(null);
   const [colours, setColours] = useState<string[] | null>(null);
   /** What each colour becomes: a colour, or null for see-through. */
@@ -68,6 +70,22 @@ export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
   }, [source]);
 
   const mode = pictureColoursMode(colours ?? [], next, background);
+
+  // Asked once the colours settle, as a colour picker changes them many times a second.
+  const [flattens, setFlattens] = useState(false);
+  const check = useRef(keepsVector);
+  check.current = keepsVector;
+  const chosen = mode && JSON.stringify(mode);
+  useEffect(() => {
+    setFlattens(false);
+    if (!chosen || !check.current) return;
+    let live = true;
+    const timer = setTimeout(() => void check.current?.(JSON.parse(chosen) as PictureColours).then((kept) => live && setFlattens(!kept)), 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [chosen]);
 
   useEffect(() => {
     if (!base) return;
@@ -152,6 +170,7 @@ export function PictureColoursDialog({ source, onApply, onCancel }: Props) {
             );
           })}
         </div>
+        {flattens && <p role="status">{msg('These colours cannot be changed in the snapshot\'s lines, so it will become a plain picture.')}</p>}
         {error && <p className="print-error">{error}</p>}
         <div className="actions">
           <button type="button" className="btn" onClick={onCancel}>

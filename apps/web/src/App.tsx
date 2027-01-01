@@ -189,6 +189,7 @@ import { ChangeColoursDialog } from './components/ChangeColoursDialog';
 import { PictureColoursDialog } from './components/PictureColoursDialog';
 import { AdjustImageDialog } from './components/AdjustImageDialog';
 import { bakePicture } from './markup/pictureBake';
+import { recolourSnapshot } from './markup/recolourSnapshot';
 import { MENU_ICONS } from './components/menuIcons';
 import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
@@ -13590,19 +13591,21 @@ export function App() {
               } : undefined}
               onApply={async (adjust) => {
                 // Bake every picture first, so a failure leaves them all as they were; then one undo step.
-                const baked: { id: string; from: string; image: string }[] = [];
+                const baked: { id: string; from: string; image: string; was?: VectorPicture; vector?: VectorPicture }[] = [];
                 // Re-resolved now, not when the dialog opened: a picture may have gone or been locked since.
                 const now = adjustImageFor.ids.map((id) => store.get(id)).filter((m): m is Markup => !!m && !!m.image && !m.locked && store.mayEdit(m));
-                for (const m of now) baked.push({ id: m.id, from: m.image!, image: await bakePicture(m.image!, (d) => adjustPixels(d, adjust)) });
+                const change = (d: Uint8ClampedArray) => adjustPixels(d, adjust);
+                // A vector Snapshot is drawn from its PDF, so that changes too, or it is dropped.
+                for (const m of now) baked.push({ id: m.id, from: m.image!, image: await bakePicture(m.image!, change), was: m.vector, vector: m.vector && ((await recolourSnapshot(m.vector, change, MAX_VECTOR_SNAPSHOT_BYTES)) ?? undefined) });
                 // Pictures deleted, locked or given another image under the dialog meanwhile are skipped, so
                 // a collaborator's change is not overwritten.
                 const live = baked.filter((b) => {
                   const m = store.get(b.id);
-                  return !!m?.image && !m.locked && store.mayEdit(m) && m.image === b.from;
+                  return !!m?.image && !m.locked && store.mayEdit(m) && m.image === b.from && m.vector === b.was;
                 });
                 if (live.length) {
                   store.checkpoint();
-                  store.batch(() => live.forEach((b) => store.update(b.id, { image: b.image })));
+                  store.batch(() => live.forEach((b) => store.update(b.id, { image: b.image, ...(b.was ? { vector: b.vector } : {}) })));
                 }
                 setAdjustImageFor(null);
               }}
@@ -13637,17 +13640,26 @@ export function App() {
           const m = store?.get(pictureColoursFor.id);
           if (!store || !m?.image || m.locked || !store.mayEdit(m)) return null;
           const source = m.image;
+          const { vector } = m;
+          const recolour = (mode: PictureColours) => recolourSnapshot(vector!, (d) => recolourPixels(d, { swaps: mode.swaps }), MAX_VECTOR_SNAPSHOT_BYTES, mode.background);
           return (
             <PictureColoursDialog
               source={source}
+              keepsVector={vector && (async (mode) => !!(await recolour(mode)))}
               onCancel={() => setPictureColoursFor(null)}
               onApply={async (mode) => {
-                const image = await bakePicture(source, (d) => recolourPixels(d, mode));
+                // A vector Snapshot is recoloured where its colours are written; one that cannot be becomes a plain picture.
+                const next = vector ? await recolour(mode) : null;
+                const image = await bakePicture(source, (d) => {
+                  if (!next) return recolourPixels(d, mode);
+                  // As the vector is: see-through colours show the background rather than holes in it.
+                  recolourPixels(d, { swaps: mode.swaps });
+                  recolourPixels(d, { swaps: mode.swaps.map((w) => ({ from: w.from, to: w.from })), background: mode.background });
+                });
                 const now = store.get(m.id);
-                if (!now?.image || now.locked || !store.mayEdit(now) || now.image !== source) return setPictureColoursFor(null);
+                if (!now?.image || now.locked || !store.mayEdit(now) || now.image !== source || now.vector !== vector) return setPictureColoursFor(null);
                 store.checkpoint();
-                // New colours are in the picture only, so a vector Snapshot becomes a plain picture.
-                store.batch(() => store.update(m.id, { image, vector: undefined }));
+                store.batch(() => store.update(m.id, { image, ...(vector ? { vector: next ?? undefined } : {}) }));
                 setPictureColoursFor(null);
               }}
             />
