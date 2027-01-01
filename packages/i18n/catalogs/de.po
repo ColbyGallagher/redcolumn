@@ -997,7 +997,7 @@ msgstr "Gruppieren"
 msgid "Headers and footers removed"
 msgstr "Kopf- und Fußzeilen entfernt"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/connect/FormField.tsx
 msgid "Hide"
 msgstr "Ausblenden"
 
@@ -2090,7 +2090,7 @@ msgstr "Teilen fehlgeschlagen: {value}"
 msgid "Sheets"
 msgstr "Blätter"
 
-#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/connect/FormField.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Show"
 msgstr "Einblenden"
 
