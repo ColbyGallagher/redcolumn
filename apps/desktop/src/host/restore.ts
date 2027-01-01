@@ -285,6 +285,9 @@ export async function restoreWorkspace(
     const recorded = Number(settings.serverPort);
     let port = Number.isInteger(recorded) && recorded >= 1024 && recorded <= 65535 ? recorded : SERVER_PORT;
     const busy = !(await parts.serverPortFree(port));
+    // Who may connect is a choice about this computer: it stays where this computer is that host already.
+    // Waiting for a first device starts again.
+    const live = await parts.readConfig().catch(() => null);
     const config: HostConfig = {
       version: 1,
       hostId,
@@ -292,10 +295,11 @@ export async function restoreWorkspace(
       createdAt: Number.isNaN(Date.parse(settings.createdAt ?? '')) ? createdAt : settings.createdAt!,
       port,
       postgres: { build: parts.build, port: databasePort },
-      startWithWindows: false,
-      keepAwake: true,
+      startWithWindows: live?.hostId === hostId ? live.startWithWindows : false,
+      keepAwake: live?.hostId === hostId ? live.keepAwake : true,
       // A backup does not carry the choice.
       projectCreation: 'admins',
+      ...(live?.hostId === hostId && live.allowNetwork && { allowNetwork: true as const }),
       backup: {
         folder: newStore.ok ? newStore.folder : null,
         time: '12:30',
