@@ -7057,7 +7057,7 @@ msgstr "Alinhar"
 msgid "Lines that moved less than this are not a change"
 msgstr "As linhas que se moveram menos do que isto não são uma alteração"
 
-#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
+#: apps/web/src/components/CompareDialog.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/McpPrefs.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/lazyComponent.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/RestoreScreens.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/HistoryPanel.tsx apps/web/src/review/NotificationsPopover.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SheetMatchPanel.tsx
 msgid "Loading…"
 msgstr "A carregar…"
 
@@ -24130,11 +24130,11 @@ msgstr ""
 msgid "Hosting stopped unexpectedly. Trying again…"
 msgstr ""
 
-#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/StatusScreen.tsx apps/web/src/hosting/networkText.ts
 msgid "Hosting. Nobody else is connected yet."
 msgstr ""
 
-#: apps/web/src/desktop/mainStrings.ts
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/networkText.ts
 msgid "Hosting. Only this computer can use it."
 msgstr ""
 
@@ -24142,11 +24142,11 @@ msgstr ""
 msgid "Hosting. People connected: {count}"
 msgstr ""
 
-#: apps/web/src/desktop/mainStrings.ts
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/networkText.ts
 msgid "Hosting. Waiting for the first person to connect."
 msgstr ""
 
-#: apps/web/src/desktop/mainStrings.ts
+#: apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/networkText.ts
 msgid "Hosting. Windows may be keeping others out."
 msgstr ""
 
@@ -25219,6 +25219,14 @@ msgstr ""
 msgid "no date"
 msgstr ""
 
+#: apps/web/src/hosting/AttentionNotice.tsx apps/web/src/hosting/BackupDialog.tsx
+msgid "Needs your attention"
+msgstr ""
+
+#: apps/web/src/hosting/AttentionNotice.tsx
+msgid "Only this computer for now"
+msgstr ""
+
 #: apps/web/src/hosting/BackupDialog.tsx
 msgid "A backup is due and will be made shortly."
 msgstr ""
@@ -25269,10 +25277,6 @@ msgstr ""
 
 #: apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/BackupSummary.tsx
 msgid "Last backup: {time}"
-msgstr ""
-
-#: apps/web/src/hosting/BackupDialog.tsx
-msgid "Needs your attention"
 msgstr ""
 
 #: apps/web/src/hosting/BackupDialog.tsx
@@ -25459,7 +25463,7 @@ msgstr ""
 msgid "Confirm"
 msgstr ""
 
-#: apps/web/src/hosting/BackupFolder.tsx
+#: apps/web/src/hosting/BackupFolder.tsx apps/web/src/hosting/NetworkPanel.tsx
 msgid "Copied."
 msgstr ""
 
@@ -25539,7 +25543,7 @@ msgstr ""
 msgid "Hosting is ready"
 msgstr ""
 
-#: apps/web/src/hosting/HostDialog.tsx
+#: apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/attention.ts
 msgid "Hosting on this computer"
 msgstr ""
 
@@ -25578,6 +25582,38 @@ msgstr ""
 #: apps/web/src/hosting/HostStatusItem.tsx
 msgid "{state} (open the hosting window)"
 msgstr "{state} (abrir a janela de alojamento)"
+
+#: apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/attention.ts
+msgid "Allow on this network"
+msgstr ""
+
+#: apps/web/src/hosting/NetworkPanel.tsx
+msgid "Another device is connected. Stop letting others connect?"
+msgstr ""
+
+#: apps/web/src/hosting/NetworkPanel.tsx
+msgid "Copy details for IT"
+msgstr ""
+
+#: apps/web/src/hosting/NetworkPanel.tsx
+msgid "Keep letting them connect"
+msgstr ""
+
+#: apps/web/src/hosting/NetworkPanel.tsx
+msgid "Stop letting others connect"
+msgstr ""
+
+#: apps/web/src/hosting/NetworkPanel.tsx apps/web/src/hosting/SetupScreens.tsx
+msgid "That could not be done. Try again."
+msgstr ""
+
+#: apps/web/src/hosting/NetworkPanel.tsx
+msgid "They can keep working on documents they have opened. Their changes are kept on their computers and sync when you let them connect again."
+msgstr ""
+
+#: apps/web/src/hosting/NetworkPanel.tsx
+msgid "{count, plural, one {# other person is connected.} other {# other people are connected.}} Stop letting others connect?"
+msgstr ""
 
 #: apps/web/src/hosting/RestoreScreens.tsx
 msgid "A restore was not finished, so hosting cannot run. Nothing has been deleted."
@@ -25852,10 +25888,6 @@ msgid "That choice could not be saved, so nothing has changed. Try again."
 msgstr ""
 
 #: apps/web/src/hosting/SetupScreens.tsx
-msgid "That could not be done. Try again."
-msgstr ""
-
-#: apps/web/src/hosting/SetupScreens.tsx
 msgid "The choice is saved, but hosting did not take it. Stop hosting and start it again to apply it."
 msgstr ""
 
@@ -25919,7 +25951,7 @@ msgstr ""
 msgid "redcolumn could not check the folder for hosted data. Close this window and open it again. If it happens again, ask for help."
 msgstr ""
 
-#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/backupText.ts
+#: apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/backupText.ts apps/web/src/hosting/networkText.ts
 msgid "redcolumn is still busy with the last request. Wait a moment, then try again."
 msgstr ""
 
@@ -25985,6 +26017,66 @@ msgstr ""
 
 #: apps/web/src/hosting/StatusScreen.tsx
 msgid "{count, plural, one {# other person is connected.} other {# other people are connected.}} Stop hosting?"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "An update is waiting for a backup"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "Choose where backups go…"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "Hosting on this computer failed"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "Keep the recovery key…"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "No backup folder is chosen"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "Other computers can’t connect yet"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "Other computers may not be able to connect"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "See the backup problem…"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "See to the update…"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "Start hosting on this computer"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "Starting hosting on this computer…"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "Stopping hosting on this computer…"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "The last backup did not work"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "The recovery key has not been kept"
+msgstr ""
+
+#: apps/web/src/hosting/attention.ts
+msgid "There is not enough free space for backups"
 msgstr ""
 
 #: apps/web/src/hosting/backupParts.tsx
@@ -26557,6 +26649,82 @@ msgstr ""
 
 #: apps/web/src/hosting/microsoftTerms.tsx
 msgid "The download includes three Microsoft Visual C++ runtime files that the database needs. Copyright (c) Microsoft Corporation. You may use them only with redcolumn. You may not reverse engineer or modify them, or use them in a way Microsoft’s licence terms do not allow. They come with no warranty from Microsoft."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Adding the rule needs an administrator, and this account is not one. Ask an administrator, or send them the details for IT."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "It is open to your network. Waiting for the first person to connect."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Only this computer can use it for now. To let others in, choose File › Host on This Computer."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Open to your network. Others must be on the same network as this computer, or connected to it by VPN. The firewall rule is for private and company networks only."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Stopping others from connecting…"
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "The Windows Firewall rule is missing or out of date, so others may not get in. Allow it again."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "The Windows Firewall rule is still there, so letting others on your network connect again needs no permission."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "The firewall rule could not be added. Try again, or send the details for IT to whoever looks after your computers."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "The firewall rule is there, but hosting started without it. Choose Allow on this network to open this computer to your network."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "To let others on your network connect, Windows Firewall needs a rule for redcolumn. Windows asks for permission once. The rule is for private and company networks only."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Waiting for Windows…"
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Windows did not allow the request for administrator permission. Your organisation’s settings may block it. Send the details for IT to whoever looks after your computers."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Windows did not answer in time. If it is still asking for permission, answer it, then choose Allow on this network again."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Windows did not get permission, so nothing has changed. To try again, choose Allow on this network, then Yes when Windows asks."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Windows may be keeping others out. To see why, choose File › Host on This Computer."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Windows now treats the network you are on as public, so Windows Firewall keeps others out. If this is your own or your office network, open Windows Settings › Network & internet, choose the connection and set its network profile to Private. Do not do this on a network you do not trust."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Windows treats the network you are on as public, and redcolumn does not open this computer to a public network. If this is your own or your office network, open Windows Settings › Network & internet, choose the connection, set its network profile to Private, then choose Allow on this network. Do not do this on a network you do not trust."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "You let others in before, but the firewall rule no longer matches this program or port, or Windows now blocks it. Allow it again."
+msgstr ""
+
+#: apps/web/src/hosting/networkText.ts
+msgid "Your organisation’s settings do not let this computer open its firewall to others. Send the details for IT to whoever looks after your computers."
 msgstr ""
 
 #: apps/web/src/hosting/removeText.ts

@@ -24,6 +24,9 @@ export function screenFor(state: DesktopHostState | null, flow: Flow): Screen {
   return 'status';
 }
 
+/** The start stopped at an update that no backup folder has been chosen for, and carries on once one is. */
+export const waitsForFolder = (state: DesktopHostState): boolean => state.phase === 'failed' && state.updateRefused === 'no_folder';
+
 export const PROGRESS_STEPS = ['program', 'database', 'account', 'start'] as const;
 
 /** Which of PROGRESS_STEPS is under way. */
