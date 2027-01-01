@@ -31,6 +31,8 @@ auditConfig:
 overrides:
   # @thatopen/components pins 5.7.2 exactly; 5.12.1 fixes two slow-parse (quadratic time) alerts.
   fast-xml-parser: 5.12.1
+  # electron-updater allows 4.3.2, which has a high-severity resource-consumption alert.
+  "js-yaml@>=4 <4.3.3": 4.3.3
   # ajv's range allows 3.1.9, which fixes four URI-handling alerts in 3.0.0 to 3.1.8.
   "fast-uri@<3.1.9": 3.1.9
   # Build and packaging tools (electron-builder, node-gyp, vite). Patch releases within the same major version.
