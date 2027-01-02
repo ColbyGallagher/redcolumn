@@ -356,7 +356,7 @@ export class DriveSession implements CollabSession {
     let crypto: SessionCrypto | null = null;
     let manifest: Manifest;
     if (mf.properties.nbEnc === '1' || sealedJsonBytes(raw)) {
-      const known = sessionKeys(folderId);
+      const known = await sessionKeys(folderId);
       const secret = opts.secret ?? known;
       if (!secret) throw new Error(MISSING_KEY);
       crypto = await SessionCrypto.create(secret, await (opts.identity ?? myIdentity)(), known && known.key === secret.key ? known.epochs : undefined);

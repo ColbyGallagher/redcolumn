@@ -66,7 +66,7 @@ const cellText = (cell: Cell | undefined, notRun: string | undefined) => {
 };
 
 /** Pipes and line breaks would break a Markdown table cell. */
-const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ');
+const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
 
 function table(t: Table): string[] {
   const head = ['Feature', ...t.columns.map((c) => esc(c))];

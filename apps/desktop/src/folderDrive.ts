@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -100,45 +101,55 @@ export class FolderStore {
   }
 
   private async describe(root: string, rel: string, abs: string): Promise<FolderFile | null> {
-    const st = await fs.lstat(abs);
-    if (st.isSymbolicLink()) return null;
     const name = path.basename(abs);
-    if (st.isDirectory()) return { id: this.idFor(root, rel), name, mimeType: 'folder', version: String(st.mtimeMs), size: 0, createdTime: st.birthtime.toISOString(), properties: {} };
     if (!APP_FILE.test(name)) return null;
-    const stat = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
-    const key = this.idFor(root, rel);
-    const known = this.seen.get(key);
-    if (known && known.stat === stat && st.mtimeMs + RACY_MS < known.at) return { ...known.file, properties: { ...known.file.properties } };
-    const raw = await fs.readFile(abs);
-    let properties: Record<string, string> = {};
-    if (PROPS_FILE.test(name)) {
-      try {
-        properties = ((JSON.parse(raw.toString('utf8')) as Record<string, unknown>)[PROPS_KEY] as Record<string, string>) ?? {};
-      } catch {
-        return null; // Half-synced or damaged: listed once it is whole.
-      }
-    } else if (!BINARY_FILE.test(name)) properties = { nbRole: 'document' };
-    const file: FolderFile = {
-      id: this.idFor(root, rel),
-      name,
-      mimeType: /\.pdf$/i.test(name) ? 'application/pdf' : BINARY_FILE.test(name) ? 'application/octet-stream' : 'application/json',
-      version: createHash('sha256').update(raw).digest('hex').slice(0, 32),
-      size: raw.byteLength,
-      createdTime: st.birthtime.toISOString(),
-      properties,
-    };
-    if (this.seen.size >= CACHE_MAX) this.seen.clear();
-    this.seen.set(key, { stat, at: Date.now(), file });
-    return { ...file, properties: { ...properties } };
+    let fh: fs.FileHandle;
+    try {
+      fh = await fs.open(abs, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    } catch {
+      return null;
+    }
+    try {
+      const st = await fh.stat();
+      if (!st.isFile()) return null;
+      const stat = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
+      const key = this.idFor(root, rel);
+      const known = this.seen.get(key);
+      if (known && known.stat === stat && st.mtimeMs + RACY_MS < known.at) return { ...known.file, properties: { ...known.file.properties } };
+      const raw = await fs.readFile(fh);
+      let properties: Record<string, string> = {};
+      if (PROPS_FILE.test(name)) {
+        try {
+          properties = ((JSON.parse(raw.toString('utf8')) as Record<string, unknown>)[PROPS_KEY] as Record<string, string>) ?? {};
+        } catch {
+          return null; // Half-synced or damaged: listed once it is whole.
+        }
+      } else if (!BINARY_FILE.test(name)) properties = { nbRole: 'document' };
+      const file: FolderFile = {
+        id: this.idFor(root, rel),
+        name,
+        mimeType: /\.pdf$/i.test(name) ? 'application/pdf' : BINARY_FILE.test(name) ? 'application/octet-stream' : 'application/json',
+        version: createHash('sha256').update(raw).digest('hex').slice(0, 32),
+        size: raw.byteLength,
+        createdTime: st.birthtime.toISOString(),
+        properties,
+      };
+      if (this.seen.size >= CACHE_MAX) this.seen.clear();
+      this.seen.set(key, { stat, at: Date.now(), file });
+      return { ...file, properties: { ...properties } };
+    } finally {
+      await fh.close();
+    }
   }
 
   async list(folderId: string): Promise<FolderFile[]> {
     const { root, rel, abs } = await this.resolve(folderId);
     const out: FolderFile[] = [];
-    for (const entry of await fs.readdir(abs)) {
-      if (entry.startsWith('.') || entry.endsWith('.tmp')) continue;
-      const f = await this.describe(root, rel ? `${rel}/${entry}` : entry, path.join(abs, entry)).catch(() => null);
-      if (f && f.mimeType !== 'folder') out.push(f);
+    for (const entry of await fs.readdir(abs, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name.endsWith('.tmp')) continue;
+      if (entry.isSymbolicLink() || entry.isDirectory()) continue;
+      const f = await this.describe(root, rel ? `${rel}/${entry.name}` : entry.name, path.join(abs, entry.name)).catch(() => null);
+      if (f) out.push(f);
     }
     return out;
   }
