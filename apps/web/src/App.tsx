@@ -281,6 +281,7 @@ import { ServerChooser } from './connect/ServerChooser';
 import { onAnnounced } from './review/announce';
 import { serverDirectory } from './review/serverDirectory';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
+import { watchAccount } from './review/accountWatch';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { useReopenServerDrawings } from './review/useReopenServerDrawings';
@@ -5552,6 +5553,10 @@ export function App() {
       }),
     [closeOthersTabs],
   );
+
+  // While a server drawing is open, a change of account that no window announced is looked for.
+  const drawingOwner = pdfTabs([...tabsA, ...tabsB]).map((t) => (isReviewDocument(t.store) ? t.store.info.userId : null)).find(Boolean) ?? null;
+  useEffect(() => (drawingOwner ? watchAccount(drawingOwner) : undefined), [drawingOwner]);
 
   /** Pops the most recently closed file- or library-backed tab and reopens it, restoring its last page. */
   const reopenClosedTab = useCallback(async () => {
