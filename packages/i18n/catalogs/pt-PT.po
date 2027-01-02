@@ -2624,6 +2624,10 @@ msgid "You have the latest version."
 msgstr "Tem a versão mais recente."
 
 #: apps/web/src/App.tsx
+msgid "You signed out, so the server documents open here were closed. Changes not yet sent are kept for the person who made them."
+msgstr "Terminou a sessão, por isso os documentos do servidor abertos aqui foram fechados. As alterações ainda não enviadas são mantidas para a pessoa que as fez."
+
+#: apps/web/src/App.tsx
 msgid "Your copy is no longer in the library."
 msgstr "A sua cópia já não está na biblioteca."
 
@@ -24800,6 +24804,10 @@ msgstr "Esta identidade digital está num cartão: assine com o respetivo PIN"
 msgid "Wrong password, or not a Digital ID file"
 msgstr "Palavra-passe errada, ou não é um ficheiro de identidade digital"
 
+#: apps/web/src/documents/dragOut.ts
+msgid "{name} {count, plural, one {page {pages}} other {pages {pages}}}"
+msgstr ""
+
 #: apps/web/src/documents/ltv.ts
 msgid "A cross-reference loop"
 msgstr "Um ciclo de referências cruzadas"
@@ -33561,8 +33569,8 @@ msgid "Some changes have not been sent to the server yet. They are kept in this 
 msgstr "Algumas alterações ainda não foram enviadas para o servidor. Ficam guardadas nesta janela até ela fechar e serão enviadas se {name} iniciar sessão aqui novamente antes disso."
 
 #: apps/web/src/review/serverText.ts
-msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again."
-msgstr "Algumas alterações ainda não foram enviadas para o servidor. Ficam guardadas neste dispositivo e serão enviadas se {name} iniciar sessão aqui novamente."
+msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again and opens the drawing."
+msgstr "Algumas alterações ainda não foram enviadas para o servidor. Ficam guardadas neste dispositivo e serão enviadas se {name} iniciar sessão aqui novamente e abrir o desenho."
 
 #: apps/web/src/review/serverText.ts
 msgid "This project has no admin. Ask a server admin to assign one."

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { signOutCount } from '../review/signOutMarks.ts';
 import test from 'node:test';
 import type { DesktopServersState } from '../desktop/host.ts';
 import { MemoryCacheBackend, OfflineCache } from '../review/offlineCache.ts';
@@ -258,5 +259,15 @@ for (const [way, run] of Object.entries(WAYS)) {
     assert.equal(heard.at(-1), null);
     assert.deepEqual(await what(), [false, true, true]);
     assert.equal(await cacheFor(OFFICE).loadRevision('ada', target), null);
+  });
+}
+
+for (const [way, run] of Object.entries(WAYS)) {
+  test(`${way}, on a server this window is not on, is counted as a sign-out on purpose of that server alone`, async () => {
+    const { workspace, bridge } = await windowOn(OFFICE);
+    const { cacheFor } = await kept();
+    const before = [signOutCount(OFFICE), signOutCount(SITE)];
+    await run(workspace, bridge, site, cacheFor);
+    assert.deepEqual([signOutCount(OFFICE), signOutCount(SITE)], [before[0], before[1]! + 1]);
   });
 }

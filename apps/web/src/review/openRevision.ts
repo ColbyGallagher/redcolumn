@@ -12,6 +12,7 @@ import type { KeptRevision } from './offlineCache';
 import { heldDocuments } from './heldDocuments';
 import { ReviewDocument } from './ReviewDocument';
 import { changeLabel } from './syncText';
+import { signOutCount } from './signOutMarks.ts';
 import { isUnreachable, serverWorkspace, type OfflineScope } from './serverWorkspace';
 import { sha256Hex } from './upload';
 import { claimWindowSlot, sendLeftoverChanges, type WindowSlot } from './windowSlots';
@@ -308,6 +309,9 @@ export async function keepRevision(scope: OfflineScope | null, target: RevisionT
 export async function openRevision(target: RevisionTarget, userId: string, hooks: OpenRevisionHooks): Promise<OpenedRevision> {
   const fetchImpl = serverWorkspace.fetchAs(userId);
   const scope = serverWorkspace.offlineScope(userId);
+  // Taken before anything is asked, so that a sign-out while it downloads counts.
+  const server = serverWorkspace.storageKey;
+  const signOuts = signOutCount(server);
   let info: RevisionOpenInfo;
   let bytes: ArrayBuffer;
   /** Set when the revision is the copy this device kept, because the server could not be reached. */
@@ -354,6 +358,7 @@ export async function openRevision(target: RevisionTarget, userId: string, hooks
         // One put out of view with changes only it holds comes back as it was.
         const doc = heldDocuments.take(documentKey(info)) ?? (await startDocument(info, hooks, savedAt));
         doc.onDestroy(release);
+        doc.signedOutSinceOpened = () => signOutCount(server) > signOuts;
         return doc;
       } catch (err) {
         release();

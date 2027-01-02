@@ -287,6 +287,7 @@ import { onAnnounced } from './review/announce';
 import { serverDirectory } from './review/serverDirectory';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
 import { watchAccount } from './review/accountWatch';
+import { onSignOut } from './review/signOutMarks';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { useReopenServerDrawings } from './review/useReopenServerDrawings';
@@ -1712,7 +1713,7 @@ export function App() {
   const openSetSheetRef = useRef<(fileId: string, page: number) => Promise<void>>(async () => {});
   /** Closes a tab, asking first about unsaved changes (set after it is defined, for the Sets panel). */
   const closeTabRef = useRef<(pane: Pane, fileId: string) => Promise<boolean>>(async () => false);
-  const closeOthersTabsRef = useRef<(userId: string) => void>(() => {});
+  const closeOthersTabsRef = useRef<(userId: string | null) => void>(() => {});
   const sideBySideRef = useRef<(oldId: string, newId: string) => Promise<void>>(async () => {});
   const semanticGoRef = useRef<(change: SemanticChange, shown?: boolean) => Promise<void>>(async () => {});
   /** An open page tool dialog; crop keeps a rectangle drawn on the page. */
@@ -2468,7 +2469,7 @@ export function App() {
       if (template && !sessionDoc && !linkOf(file.id) && !store.readOnly && !store.hasColumnSet() && hasFacet(store, 'setup')) store.setColumnSet(template);
       await hideImported(doc, store);
       // The session may have changed while it opened: it is only put in front of its owner.
-      if (isReviewDocument(store) && serverWorkspace.userId !== store.info.userId) {
+      if (isReviewDocument(store) && (serverWorkspace.userId !== store.info.userId || store.signedOutSinceOpened())) {
         void doc.close();
         void retireServerDocument(store);
         return;
@@ -5587,26 +5588,41 @@ export function App() {
     return { changes: unsent.length > 0, onlyInWindow: unsent.some((doc) => doc.holdsOnlyCopy) };
   }, []);
 
-  /** Closes the server documents that are not `userId`'s. Their unsent changes are kept for their owners. */
+  /**
+   * Closes the server documents of a server signed out of on purpose, and those that are not
+   * `userId`'s, when someone is signed in. Their unsent changes are kept for their owners.
+   */
   const closeOthersTabs = useCallback(
-    (userId: string) => {
-      const others = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t) => isReviewDocument(t.store) && t.store.info.userId !== userId);
+    (userId: string | null) => {
+      let signedOut = false;
+      const others = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t) => {
+        if (!isReviewDocument(t.store)) return false;
+        const left = t.store.signedOutSinceOpened();
+        signedOut ||= left;
+        return left || (userId !== null && t.store.info.userId !== userId);
+      });
       if (!others.length) return;
       // Said first: a document that has to be held says so over this.
-      setNotice(msg('Someone else signed in, so the server documents open here were closed. Changes not yet sent are kept for the person who made them.'));
+      setNotice(
+        signedOut
+          ? msg('You signed out, so the server documents open here were closed. Changes not yet sent are kept for the person who made them.')
+          : msg('Someone else signed in, so the server documents open here were closed. Changes not yet sent are kept for the person who made them.'),
+      );
       for (const t of others) closeTab(tabsBRef.current.includes(t) ? 'b' : 'a', t.file.id, false, retireServerDocument);
     },
     [closeTab, retireServerDocument],
   );
   closeOthersTabsRef.current = closeOthersTabs;
-  // As soon as it is known that someone else is signed in, before anything is shown to them.
-  useEffect(
-    () =>
-      serverWorkspace.onSession((userId) => {
-        if (userId !== null) closeOthersTabs(userId);
-      }),
-    [closeOthersTabs],
-  );
+  // As soon as it is known that someone else is signed in, before anything is shown to them, or that
+  // the person here signed out on purpose, in this window or another.
+  useEffect(() => {
+    const offSession = serverWorkspace.onSession(closeOthersTabs);
+    const offSignOut = onSignOut(() => closeOthersTabs(null));
+    return () => {
+      offSession();
+      offSignOut();
+    };
+  }, [closeOthersTabs]);
 
   // While a server drawing is open, a change of account that no window announced is looked for.
   const drawingOwner = pdfTabs([...tabsA, ...tabsB]).map((t) => (isReviewDocument(t.store) ? t.store.info.userId : null)).find(Boolean) ?? null;

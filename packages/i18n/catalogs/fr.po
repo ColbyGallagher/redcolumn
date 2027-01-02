@@ -2624,6 +2624,10 @@ msgid "You have the latest version."
 msgstr "Vous avez la dernière version."
 
 #: apps/web/src/App.tsx
+msgid "You signed out, so the server documents open here were closed. Changes not yet sent are kept for the person who made them."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Your copy is no longer in the library."
 msgstr "Votre copie n’est plus dans la bibliothèque."
 
@@ -24800,6 +24804,10 @@ msgstr "Cet identifiant numérique est sur une carte : signez avec son code PIN
 msgid "Wrong password, or not a Digital ID file"
 msgstr "Mot de passe incorrect, ou ce n’est pas un fichier d’identifiant numérique"
 
+#: apps/web/src/documents/dragOut.ts
+msgid "{name} {count, plural, one {page {pages}} other {pages {pages}}}"
+msgstr ""
+
 #: apps/web/src/documents/ltv.ts
 msgid "A cross-reference loop"
 msgstr "Une boucle de références croisées"
@@ -33561,7 +33569,7 @@ msgid "Some changes have not been sent to the server yet. They are kept in this 
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
-msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again."
+msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again and opens the drawing."
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
