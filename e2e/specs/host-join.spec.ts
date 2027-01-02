@@ -380,10 +380,22 @@ test('from a server that cannot be reached, the panel joins another, and what wa
     await panel.getByRole('button', { name: 'Refresh' }).click();
     await expect(panel.getByRole('button', { name: 'Disconnect' })).toBeVisible({ timeout: 60_000 });
     // Who to ask, from the copy kept while the computer answered: in the panel and at the document.
-    const help = `Studio PC cannot be reached. It is hosted by Alex Example (alex-${HOST}-${id}@example.test). Ask them whether that computer is on, awake and hosting, and that you are on the same network.`;
+    const help = `Studio PC cannot be reached. It is hosted by Alex Example (alex-${HOST}-${id}@example.test). It may be that the computer is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask them to check.`;
     await expect(panel.getByTestId('offline-notice')).toContainText(help);
     await expect(page.locator('.sync-status')).toContainText(help);
     await shot(page, 'join-12-unreachable');
+    // Reconnect at the document, twice: seen to be working, then when it was tried, a later time each time.
+    const bar = page.locator('.sync-status');
+    const reconnect = bar.getByRole('button', { name: /Reconnect|Connecting/ });
+    const failed = bar.locator('.retry-failed');
+    await reconnect.click();
+    await expect(reconnect).toHaveText('Connecting…');
+    await expect(failed).toContainText('Still can’t connect to Studio PC. Last tried', { timeout: 20_000 });
+    const tried = await failed.textContent();
+    await reconnect.click();
+    await expect(reconnect).toHaveText('Connecting…');
+    await expect(reconnect).toHaveText('Reconnect', { timeout: 20_000 });
+    await expect(failed).not.toHaveText(tried!);
     await panel.getByRole('button', { name: 'Join a Shared Workspace…' }).click();
     await dialog.getByLabel('Join link').fill(second.link);
     await dialog.getByRole('button', { name: 'Continue' }).click();

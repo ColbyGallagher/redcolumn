@@ -413,7 +413,7 @@ msgstr "Sens horaire"
 msgid "Clockwise 90°"
 msgstr "Sens horaire 90°"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/CadReportBar.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/InstallDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/Library.tsx apps/web/src/components/LibraryDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SheetScaleReview.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SpellCheckDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/UndoHistoryDialog.tsx apps/web/src/components/VisualSearchPanel.tsx apps/web/src/components/WhatsNewDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/connect/ServerChooser.tsx apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/hosting/HostDialog.tsx apps/web/src/hosting/ProgressView.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/hosting/StatusScreen.tsx apps/web/src/review/CarryPanel.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/ServerViewTabs.tsx apps/web/src/review/SheetMatchPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Close"
 msgstr "Fermer"
 
@@ -4403,7 +4403,7 @@ msgstr "Le dossier propre à l’application (Apps/redcolumn)"
 msgid "The next sign-in will ask Microsoft for: {name}, to {what}."
 msgstr "La prochaine connexion demandera à Microsoft : {name}, pour {what}."
 
-#: apps/web/src/components/AccessPrefs.tsx apps/web/src/components/PreferencesDialog.tsx
+#: apps/web/src/components/AccessPrefs.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/review/ServerProjects.tsx
 msgid "This computer"
 msgstr "Cet ordinateur"
 
@@ -4919,7 +4919,7 @@ msgstr "Formule de quantité"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Lisez {code} ainsi : longueur × hauteur (la profondeur de la mesure si elle en a une, sinon la variable Hauteur de mur) × 2 faces ÷ la surface d’une plaque."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServerChooser.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/askToRemove.ts apps/web/src/hosting/BackupFix.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Retirer"
 
@@ -4927,7 +4927,7 @@ msgstr "Retirer"
 msgid "Remove variable {name}"
 msgstr "Retirer la variable {name}"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/ProcessSettingsPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServerChooser.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Remove {name}"
 msgstr "Retirer {name}"
 
@@ -23515,10 +23515,6 @@ msgid "Sign in to access your server projects and review sessions."
 msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx
-msgid "Sign in to redcolumn"
-msgstr ""
-
-#: apps/web/src/connect/ConnectView.tsx
 msgid "Sign in with your existing password to accept this invitation."
 msgstr ""
 
@@ -23584,6 +23580,10 @@ msgstr ""
 
 #: apps/web/src/connect/JoinDialog.tsx
 msgid "Join {computer}?"
+msgstr ""
+
+#: apps/web/src/connect/JoinDialog.tsx
+msgid "Last tried {time}."
 msgstr ""
 
 #: apps/web/src/connect/JoinDialog.tsx apps/web/src/hosting/BackupFolder.tsx
@@ -23714,8 +23714,36 @@ msgstr ""
 msgid "Connected to {server}."
 msgstr ""
 
-#: apps/web/src/connect/ServersPrefs.tsx
+#: apps/web/src/connect/ServerChooser.tsx
+msgid "Add a server by address…"
+msgstr ""
+
+#: apps/web/src/connect/ServerChooser.tsx apps/web/src/connect/ServersPrefs.tsx
 msgid "Add server"
+msgstr ""
+
+#: apps/web/src/connect/ServerChooser.tsx
+msgid "Choose a server"
+msgstr ""
+
+#: apps/web/src/connect/ServerChooser.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerSwitch.tsx
+msgid "Could not switch server."
+msgstr ""
+
+#: apps/web/src/connect/ServerChooser.tsx apps/web/src/review/SignInHeading.tsx
+msgid "Hosted on this computer"
+msgstr ""
+
+#: apps/web/src/connect/ServerChooser.tsx
+msgid "Join with an invite link…"
+msgstr ""
+
+#: apps/web/src/connect/ServerChooser.tsx apps/web/src/connect/ServersPrefs.tsx
+msgid "No review servers configured."
+msgstr ""
+
+#: apps/web/src/connect/ServerChooser.tsx apps/web/src/connect/ServersPrefs.tsx
+msgid "Server address"
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
@@ -23743,19 +23771,11 @@ msgid "Could not sign out."
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerSwitch.tsx
-msgid "Could not switch server."
-msgstr ""
-
-#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ServerSwitch.tsx
 msgid "Disconnect"
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
 msgid "Managed"
-msgstr ""
-
-#: apps/web/src/connect/ServersPrefs.tsx
-msgid "No review servers configured."
 msgstr ""
 
 #: apps/web/src/connect/ServersPrefs.tsx
@@ -23774,11 +23794,7 @@ msgstr ""
 msgid "Review server connections are turned off on this computer."
 msgstr ""
 
-#: apps/web/src/connect/ServersPrefs.tsx
-msgid "Server address"
-msgstr ""
-
-#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/review/SignInPrompt.tsx
+#: apps/web/src/connect/ServersPrefs.tsx apps/web/src/connect/SignInForm.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/SignInPrompt.tsx
 msgid "Sign in"
 msgstr ""
 
@@ -23816,6 +23832,14 @@ msgstr ""
 
 #: apps/web/src/connect/accountSecurity.ts
 msgid "{browser} on {system}"
+msgstr ""
+
+#: apps/web/src/connect/askToRemove.ts
+msgid "Remove server"
+msgstr ""
+
+#: apps/web/src/connect/askToRemove.ts
+msgid "Remove {server} from this computer? To use it again you may need to sign in again, or ask for a new invite."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
@@ -23883,8 +23907,8 @@ msgid "That code was not accepted. Check the code and try again."
 msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
-msgid "That computer cannot be reached. Ask the person hosting it whether it is on, awake and hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
-msgstr "Cet ordinateur est injoignable. Demandez à la personne qui l’héberge s’il est allumé, sorti de veille et en cours d’hébergement, et vérifiez que vous êtes sur le même réseau. Si cela échoue encore, son pare-feu bloque peut-être les connexions."
+msgid "That computer cannot be reached. It may be that it is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask the person hosting it to check."
+msgstr ""
 
 #: apps/web/src/connect/authErrors.ts
 msgid "The computer hosting this workspace does not allow sign-in from the app. Ask the person hosting it to update redcolumn, then restart redcolumn here."
@@ -24074,9 +24098,9 @@ msgstr ""
 msgid "that computer"
 msgstr ""
 
-#: apps/web/src/connect/joinWords.ts
-msgid "{computer} cannot be reached. Ask the person hosting it whether that computer is on, awake and hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections."
-msgstr "{computer} est injoignable. Demandez à la personne qui l’héberge si cet ordinateur est allumé, sorti de veille et en cours d’hébergement, et vérifiez que vous êtes sur le même réseau. Si cela échoue encore, son pare-feu bloque peut-être les connexions."
+#: apps/web/src/connect/joinWords.ts apps/web/src/review/whoCanHelp.ts
+msgid "{computer} cannot be reached. It may be that the computer is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask the person hosting it to check."
+msgstr ""
 
 #: apps/web/src/connect/joinWords.ts
 msgid "{computer} does not know this link. Ask for a new one."
@@ -31057,6 +31081,10 @@ msgstr ""
 msgid "{ok} updated, {failed} could not be updated."
 msgstr ""
 
+#: apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/SignInHeading.tsx
+msgid "Choose another server"
+msgstr ""
+
 #: apps/web/src/review/ProjectsOverview.tsx
 msgid "Invitations are made for a project. Create one, then invite people to it."
 msgstr ""
@@ -31073,12 +31101,20 @@ msgstr ""
 msgid "No admin"
 msgstr ""
 
-#: apps/web/src/review/ProjectsOverview.tsx
+#: apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ServerProjects.tsx
 msgid "Projects assigned to your account will appear here."
+msgstr ""
+
+#: apps/web/src/review/ProjectsOverview.tsx
+msgid "These are the projects on {server}. Those on other servers are listed in the Projects panel."
 msgstr ""
 
 #: apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ReviewSessionsSection.tsx
 msgid "{count, plural, one {# document} other {# documents}}"
+msgstr ""
+
+#: apps/web/src/review/ProjectsTab.tsx
+msgid "Choose a server…"
 msgstr ""
 
 #: apps/web/src/review/ProjectsTab.tsx
@@ -31642,15 +31678,19 @@ msgid "This session is still on revision {label}."
 msgstr ""
 
 #: apps/web/src/review/ServerProjects.tsx
-msgid "No projects or review sessions yet."
+msgid "No projects yet."
 msgstr ""
 
 #: apps/web/src/review/ServerProjects.tsx
-msgid "Projects and sessions assigned to your account will appear here."
+msgid "Projects on {server}"
 msgstr ""
 
 #: apps/web/src/review/ServerProjects.tsx
 msgid "Server projects"
+msgstr ""
+
+#: apps/web/src/review/ServerProjects.tsx apps/web/src/review/SignInHeading.tsx
+msgid "Sign in to {name}"
 msgstr ""
 
 #: apps/web/src/review/ServerSwitch.tsx
@@ -33182,12 +33222,8 @@ msgid "The server cannot be reached. Check your connection, or ask an administra
 msgstr "Le serveur est injoignable. Vérifiez votre connexion ou adressez-vous à un administrateur du projet."
 
 #: apps/web/src/review/whoCanHelp.ts
-msgid "{computer} cannot be reached. Ask the person hosting it whether that computer is on, awake and hosting, and that you are on the same network."
-msgstr "{computer} est injoignable. Demandez à la personne qui l’héberge si cet ordinateur est allumé, sorti de veille et en cours d’hébergement, et vérifiez que vous êtes sur le même réseau."
-
-#: apps/web/src/review/whoCanHelp.ts
-msgid "{computer} cannot be reached. It is hosted by {name} ({email}). Ask them whether that computer is on, awake and hosting, and that you are on the same network."
-msgstr "{computer} est injoignable. {name} ({email}) l’héberge. Demandez à cette personne si cet ordinateur est allumé, sorti de veille et en cours d’hébergement, et vérifiez que vous êtes sur le même réseau."
+msgid "{computer} cannot be reached. It is hosted by {name} ({email}). It may be that the computer is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask them to check."
+msgstr ""
 
 #: apps/web/src/review/whoCanHelp.ts
 msgid "{computer} cannot be reached. This computer hosts it: check in the hosting window that hosting is running."

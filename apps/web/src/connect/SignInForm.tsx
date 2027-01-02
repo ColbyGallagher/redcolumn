@@ -9,6 +9,7 @@ import {
   type AuthProviderInfo,
 } from './config';
 import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
+import { FormField } from './FormField';
 import { submitSignIn, type SignInClient } from './signInStep';
 import './connect.css';
 
@@ -163,20 +164,9 @@ export function SignInForm({
 
       {localAuth ? (
         <form className="connect-form" onSubmit={submit}>
-          <label className="connect-field">
-            <span>{msg('Email')}</span>
-            <input type="email" autoComplete="username" required autoFocus={autoFocus} value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label className="connect-field">
-            <span>{msg('Password')}</span>
-            <input ref={passwordInput} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-          </label>
-
-          {error && (
-            <div className="connect-error" role="alert">
-              {error}
-            </div>
-          )}
+          <FormField label={msg('Email')} type="email" autoComplete="username" required autoFocus={autoFocus} value={email} onChange={setEmail} />
+          {/* What the server refused is said under the password, which is what is typed again. */}
+          <FormField label={msg('Password')} type="password" autoComplete="current-password" required inputRef={passwordInput} value={password} onChange={setPassword} error={error} alert />
 
           <button type="submit" className="btn primary connect-submit" disabled={submitting}>
             {submitting ? msg('Signing in…') : msg('Sign in')}

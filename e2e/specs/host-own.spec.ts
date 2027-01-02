@@ -190,6 +190,11 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
     await expect(guestPanel.getByRole('button', { name: 'New project' })).toBeVisible();
     await shot(guest.page, 'guest-3-new-project');
 
+    // A forgotten password on someone else's server is for them to reset.
+    await signOut(guest.page);
+    await guest.page.getByRole('button', { name: 'Forgot your password?' }).click();
+    await expect(guest.page.getByText('Ask the person who hosts or runs this server to reset it.')).toBeVisible();
+    await expect(hosting(guest.page)).toHaveCount(0);
     await guest.close();
 
     // A later run of the host's app: once hosting is started, the app is signed in without asking.
@@ -235,6 +240,8 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
     await host.app.evaluate(() => (globalThis as unknown as { __rcTray: { click(id: string): void } }).__rcTray.click('open'));
     page = await reopened;
     await page.waitForSelector('.menubar', { timeout: 30_000 });
+    await expect(page.locator('.doc-tab.view-tab', { hasText: 'Kestrel Road' })).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    await expect(page.getByRole('region', { name: 'Documents in Kestrel Road' })).toBeVisible();
     await expect(page.locator('.doc-tab:not(.view-tab)')).toHaveCount(0);
     await shot(page, 'host-9-opened-again');
 
@@ -250,6 +257,179 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
     const pgdata = join(data, 'redcolumn-host', 'instance', 'pgdata');
     if (existsSync(join(pgdata, 'postmaster.pid'))) await run(join(PG_BIN!, 'pg_ctl.exe'), ['stop', '-D', pgdata, '-m', 'fast']).catch(() => {});
     for (const dir of [bundle, data, hostProfile, guestProfile]) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
+      } catch (err) {
+        console.warn(`Could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+});
+
+test('the Projects panel follows who this app is signed in as from the hosting window, and hosting again', async () => {
+  test.skip(test.info().project.name !== 'desktop', 'hosting belongs to the desktop app');
+  test.skip(process.platform !== 'win32' || process.arch !== 'x64', 'hosting is offered on 64-bit Windows only');
+  test.skip(!PG_BIN || !existsSync(join(PG_BIN, 'pg_ctl.exe')), 'RC_PG_BIN does not name a folder of PostgreSQL 17 programs');
+  test.setTimeout(600_000);
+
+  const bundle = makeTempDir('rc-e2e-bundle-');
+  const data = makeTempDir('rc-e2e-hostdata-');
+  const profile = makeTempDir('rc-e2e-host-');
+  reapIfKilled([bundle, data, profile], PG_BIN!);
+  const env = {
+    RECOLUMN_HOSTING: '1',
+    RECOLUMN_HOST_DIR: bundle,
+    RECOLUMN_HOST_DATA: data,
+    RECOLUMN_HOST_NODE: process.execPath,
+    RECOLUMN_HOST_PG_BIN: PG_BIN!,
+    RECOLUMN_HOST_ADDRESS: HOST,
+    RECOLUMN_HOST_PORT: String(await freePort()),
+  };
+  let host: Awaited<ReturnType<typeof launch>> | null = null;
+  try {
+    await run(process.execPath, ['apps/desktop/scripts/build-host.mjs', `--out=${bundle}`], { cwd: ROOT, maxBuffer: 16 * 1024 * 1024 });
+    host = await launch(profile, env);
+    const { page } = host;
+    const box = hosting(page);
+    const button = (name: string) => box.getByRole('button', { name, exact: true });
+    const panel = page.locator('.panel.side');
+    // Marks this load of the page, to tell whether it has been loaded again since.
+    const mark = () => page.evaluate(() => void ((window as unknown as { marked?: true }).marked = true));
+    const marked = () => page.evaluate(() => !!(window as unknown as { marked?: true }).marked);
+    /** The panel, which may still be on its way up after a load: its button closes it again where it is open. */
+    const showProjects = () =>
+      expect(panel.getByRole('button', { name: 'Refresh' }))
+        .toBeVisible()
+        .catch(() => page.getByRole('button', { name: /^Projects/ }).first().click());
+    const signedIn = async (name: string, email: string) => {
+      await expect(panel.getByText(`Signed in as ${name} (${email})`)).toBeVisible({ timeout: 60_000 });
+      await expect(panel.getByRole('button', { name: 'New project' }).first()).toBeVisible();
+    };
+    const fill = async (email: string) => {
+      await box.getByLabel('Your email').fill(email);
+      await box.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    };
+    /** Signed out in the panel, then hosting stopped, so that the next start asks for the account. */
+    const signOutAndStop = async () => {
+      await panel.getByRole('button', { name: 'Sign out' }).click();
+      await expect(panel.getByRole('heading', { name: 'Sign in to Studio PC' })).toBeVisible({ timeout: 30_000 });
+      await mark();
+      await command(page, 'server.host');
+      // The window asks for the sign-in again. Put off, this computer's group says so and leads to it.
+      await expect(box.getByRole('heading', { name: 'Sign this app in' })).toBeVisible();
+      await button('Not now').click();
+      await expect(panel.getByRole('heading', { name: 'Sign in to Studio PC' })).toBeVisible();
+      await button('Stop hosting').click();
+      // The question before stopping.
+      await button('Stop hosting').click();
+      await button('Start hosting').click();
+    };
+    const closeOnceHosting = async () => {
+      await expect(box.getByRole('status').first()).toContainText('Hosting.', { timeout: 120_000 });
+      await expect(box.getByText('Signing this app in to it…')).toHaveCount(0, { timeout: 60_000 });
+      expect(await marked()).toBe(true);
+      await page.keyboard.press('Escape');
+    };
+
+    // First setup.
+    await command(page, 'server.host');
+    await box.getByLabel('I agree to these terms for Microsoft’s files').check();
+    await button('Continue').click();
+    await box.getByLabel('Name of this computer').fill('Studio PC');
+    await box.getByLabel('Your name').fill('Alex Example');
+    await fill('alex@example.test');
+    await box.getByLabel('Password again').fill(PASSWORD);
+    await mark();
+    await button('Set up hosting').click();
+    await expect(box.getByRole('heading', { name: 'Set up backups' })).toBeVisible({ timeout: 300_000 });
+    await button('Later').click();
+    await expect(button('Create a project')).toBeVisible({ timeout: 60_000 });
+    // Not loaded again behind the window; once it closes, it is, with nothing to press.
+    expect(await marked()).toBe(true);
+    await page.keyboard.press('Escape');
+    await showProjects();
+    await signedIn('Alex Example', 'alex@example.test');
+    expect(await marked()).toBe(false);
+    await panel.getByRole('button', { name: 'New project' }).first().click();
+    await panel.getByLabel('Project name').fill('Kestrel Road');
+    await panel.getByRole('button', { name: 'Create project' }).click();
+    await expect(panel.getByRole('button', { name: 'Kestrel Road' })).toBeVisible({ timeout: 60_000 });
+
+    // Started with a typed account, by a window already on the server.
+    await signOutAndStop();
+    await fill('alex@example.test');
+    await button('Continue').click();
+    await closeOnceHosting();
+    await signedIn('Alex Example', 'alex@example.test');
+    expect(await marked()).toBe(true);
+
+    // As another account: nothing of the earlier person's is left, here or in the chooser.
+    await signOutAndStop();
+    await button('Create a new account').click();
+    await box.getByLabel('Your name').fill('Kim Example');
+    await fill('kim@example.test');
+    await box.getByLabel('Password again').fill(PASSWORD);
+    await button('Create account').click();
+    await closeOnceHosting();
+    await signedIn('Kim Example', 'kim@example.test');
+    // A new account is an admin, listed the project but not on it: the row is Kim’s reading of it.
+    await expect(panel.getByRole('button', { name: 'Kestrel Road' })).toBeDisabled();
+    await expect(page.getByText('alex@example.test')).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Choose a server…' }).click();
+    const chooser = page.getByRole('dialog', { name: 'Choose a server' });
+    await expect(chooser).toContainText('kim@example.test');
+    await expect(chooser).not.toContainText('alex@example.test');
+    await page.keyboard.press('Escape');
+
+    // A forgotten password, on the sign-in screen reached from this computer's group while another
+    // server is chosen: the hosting window at the accounts, and the panel signed in afterwards.
+    await panel.getByRole('button', { name: 'Sign out' }).click();
+    await expect(panel.getByRole('heading', { name: 'Sign in to Studio PC' })).toBeVisible({ timeout: 30_000 });
+    const other = `http://127.0.0.1:${await freePort()}`;
+    await page.evaluate(async (address) => {
+      const { servers } = (window as unknown as { redcolumn: { servers: { add(a: string): Promise<unknown>; select(a: string): Promise<unknown> } } }).redcolumn;
+      await servers.add(address);
+      await servers.select(address);
+    }, other);
+    await page.reload();
+    await page.waitForSelector('.menubar', { timeout: 30_000 });
+    await showProjects();
+    await panel.getByRole('button', { name: 'Sign in to Studio PC' }).click();
+    await page.locator('.connect-screen').getByRole('button', { name: 'Forgot your password?' }).click();
+    await button('Reset password for alex@example.test').click();
+    await box.getByLabel('New password', { exact: true }).fill(PASSWORD);
+    await box.getByLabel('New password again').fill(PASSWORD);
+    await button('Reset password').click();
+    await expect(box.getByText('Signing this app in to it…')).toHaveCount(0, { timeout: 60_000 });
+    await page.keyboard.press('Escape');
+    await signedIn('Alex Example', 'alex@example.test');
+    await expect(panel.getByRole('button', { name: 'Kestrel Road' })).toBeVisible();
+
+    // Hosting removed, the data kept, and hosted again in a page that never had the server.
+    await command(page, 'server.host');
+    await button('Stop hosting on this computer…').click();
+    await button('Stop hosting here').click();
+    await expect(box.getByRole('status')).toHaveText('This computer no longer hosts. The data is kept here.', { timeout: 120_000 });
+    await expect(panel.getByRole('region', { name: /^Studio PC/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await page.waitForSelector('.menubar', { timeout: 30_000 });
+    await mark();
+    await command(page, 'server.host');
+    await button('Host that data again').click();
+    await fill('alex@example.test');
+    await button('Continue').click();
+    await closeOnceHosting();
+    await showProjects();
+    await expect(panel.getByRole('region', { name: /^Studio PC/ })).toHaveCount(1, { timeout: 60_000 });
+    // Loaded again by itself, once.
+    await expect.poll(marked, { timeout: 30_000 }).toBe(false);
+    await expect(panel.getByRole('button', { name: 'Reload now' })).toHaveCount(0);
+  } finally {
+    await host?.close();
+    const pgdata = join(data, 'redcolumn-host', 'instance', 'pgdata');
+    if (existsSync(join(pgdata, 'postmaster.pid'))) await run(join(PG_BIN!, 'pg_ctl.exe'), ['stop', '-D', pgdata, '-m', 'fast']).catch(() => {});
+    for (const dir of [bundle, data, profile]) {
       try {
         rmSync(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 400 });
       } catch (err) {
