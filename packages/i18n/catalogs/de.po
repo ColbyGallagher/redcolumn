@@ -830,6 +830,10 @@ msgid "Edit text failed: {value}"
 msgstr "Text bearbeiten fehlgeschlagen: {value}"
 
 #: apps/web/src/App.tsx
+msgid "Email Pages…"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Ended “{name}” and removed its files.{value}{value2}"
 msgstr "„{name}“ beendet und seine Dateien entfernt.{value}{value2}"
 
@@ -1997,6 +2001,10 @@ msgstr "{base} (archive).pdf gespeichert, nicht als PDF/A gekennzeichnet: {block
 #: apps/web/src/App.tsx
 msgid "Saved {count, plural, one {# file} other {# files}} to {where}."
 msgstr "{count, plural, one {# Datei} other {# Dateien}} in {where} gespeichert."
+
+#: apps/web/src/App.tsx
+msgid "Saved {name}. It could not be attached automatically, so attach it to the new email yourself."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Saved {name}; attach it to the new email."
@@ -7929,6 +7937,10 @@ msgstr "Wiederholen{input}"
 #: apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/FormsPanel.tsx apps/web/src/components/PropertiesPanel.tsx
 msgid "Appearance"
 msgstr "Darstellung"
+
+#: apps/web/src/App.tsx
+msgid "Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app."
+msgstr ""
 
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
