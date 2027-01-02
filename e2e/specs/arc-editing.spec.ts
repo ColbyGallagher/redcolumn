@@ -14,6 +14,8 @@ async function shape(app: App) {
 
 /** Clicks a page point with a modifier held. ControlOrMeta is Cmd on a Mac, where Ctrl+click is a right-click. */
 async function modClick(app: App, p: Pt, key: 'ControlOrMeta' | 'Shift' | 'Alt') {
+  // Selecting a markup can wrap the toolbar to a second row, which moves the page a moment later.
+  await app.settle();
   const c = await app.at(p);
   await app.page.keyboard.down(key);
   await app.page.mouse.click(c.x, c.y);
