@@ -44,7 +44,16 @@ export function canSubmitAssignAdmin(state: {
 }
 
 /** Plain-language confirmation explaining what happens when a person is made admin. */
-export function assignAdminConfirmText(projectName: string, chosenName: string | null): string {
+export function assignAdminConfirmText(projectName: string, chosenName: string | null, sides = true): string {
+  // Without sides to speak of, only who is told and what they become.
+  if (!sides) {
+    return chosenName
+      ? msg('Everyone active on {project} will be notified that you made {name} an admin. If they are not on the project yet, they will be added as an admin.', {
+          project: projectName,
+          name: chosenName,
+        })
+      : msg('Choose an active account on this server. Everyone active on {project} will be notified when you make them an admin.', { project: projectName });
+  }
   if (chosenName) {
     return msg(
       'Everyone active on {project} will be notified that you made {name} an admin. If they are not on the project yet, they will be added as an admin. On a project with more than one side, they will still have to be added to a side in Process to see documents and comments.',

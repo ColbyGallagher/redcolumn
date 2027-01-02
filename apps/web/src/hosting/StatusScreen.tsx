@@ -3,6 +3,9 @@ import { msg } from '@nb/i18n';
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { DesktopHostState } from '../desktop/host';
 import { canStop, statusKind } from './model';
+import { NetworkPanel } from './NetworkPanel';
+import { othersText } from './networkText';
+import type { HostNetworkControls } from './useHostNetwork';
 
 export function statusText(state: DesktopHostState): string {
   switch (statusKind(state)) {
@@ -10,7 +13,7 @@ export function statusText(state: DesktopHostState): string {
       // This app's own sign-in is not counted (the server leaves it out).
       return msg('Hosting. {count, plural, one {# other person is connected.} other {# other people are connected.}}', { count: state.people ?? 0 });
     case 'nobody':
-      return msg('Hosting. Nobody else is connected yet.');
+      return othersText(state);
     case 'starting':
       return msg('Starting…');
     case 'recovering':
@@ -41,18 +44,30 @@ export function signedOutText(ownHost: DesktopHostState['ownHost']): string {
 interface StatusProps {
   state: DesktopHostState;
   busy: boolean;
+  controls: HostNetworkControls;
   onStart: () => void;
   onStop: () => void;
   onConnect: () => void;
+  onAccounts: () => void;
   onProjectCreation: (value: 'everyone' | 'admins') => void;
   onClose: () => void;
+  /** What needs the host's attention, at the top. */
+  attention?: ReactNode;
+  /** Its notice has the button that lets others connect. */
+  allowAbove?: boolean;
+  /** "Only this computer for now" was chosen, and others still cannot connect. */
+  onlyHere?: boolean;
+  /** The warning about backups, and Back up now. */
+  backups?: ReactNode;
   children?: ReactNode;
+  onRemove: () => void;
 }
 
-export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreation, onClose, children }: StatusProps) {
+export function Status({ state, busy, controls, onStart, onStop, onConnect, onAccounts, onProjectCreation, onClose, attention, allowAbove, onlyHere, backups, children, onRemove }: StatusProps) {
   const signedOut = state.phase === 'running' && !!state.ownHost && state.ownHost !== 'connected' && state.ownHost !== 'connecting';
   return (
     <>
+      {attention}
       <p role="status" className="host-now">
         {statusText(state)}
       </p>
@@ -65,8 +80,17 @@ export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreat
           </button>
         </p>
       )}
-      <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
-      <p>{msg('Hosting works on this computer only for now. Closing the last window keeps it going, with redcolumn in the notification area. Quitting redcolumn stops it.')}</p>
+      {(state.phase === 'running' || state.phase === 'backing-up') && (
+        <div className="host-row">
+          <button type="button" className="btn small" onClick={onAccounts}>
+            {msg('Accounts…')}
+          </button>
+        </div>
+      )}
+      {backups}
+      {onlyHere && <p className="host-hint">{msg('You chose to use only this computer for now, so others cannot connect.')}</p>}
+      {(state.phase === 'running' || state.phase === 'backing-up' || controls.asking) && <NetworkPanel controls={controls} allowAbove={allowAbove} others={{ people: state.people ?? 0, elsewhere: !!state.elsewhere }} />}
+      <p>{msg('Closing the last window keeps hosting going, with redcolumn in the notification area. Quitting redcolumn stops it.')}</p>
       {state.projectCreation && (
         <div className="host-choice">
           <label className="host-check">
@@ -95,6 +119,13 @@ export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreat
         </div>
       )}
       {children}
+      {/* Apart from the buttons below, so that it is not taken for Stop hosting. */}
+      <div className="host-remove">
+        <p className="host-hint">{msg('To stop using this computer for hosting at all:')}</p>
+        <button type="button" className="btn small" disabled={busy || state.phase === 'stopping'} onClick={onRemove}>
+          {msg('Stop hosting on this computer…')}
+        </button>
+      </div>
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>
           {msg('Close')}
@@ -104,7 +135,7 @@ export function Status({ state, busy, onStart, onStop, onConnect, onProjectCreat
             {msg('Stop hosting')}
           </button>
         ) : (
-          <button type="button" className="btn primary" disabled={busy || state.phase === 'stopping'} onClick={onStart}>
+          <button type="button" className="btn primary" disabled={busy || controls.asking || state.phase === 'stopping'} onClick={onStart}>
             {msg('Start hosting')}
           </button>
         )}

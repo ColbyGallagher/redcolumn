@@ -2,6 +2,7 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useState } from 'react';
 import type { DesktopHostBridge, DesktopHostSettings } from '../desktop/host';
+import { refusalText } from './SetupScreens';
 
 export function HostOptions({ bridge }: { bridge: DesktopHostBridge }) {
   const [settings, setSettings] = useState<DesktopHostSettings | null>(null);
@@ -25,6 +26,11 @@ export function HostOptions({ bridge }: { bridge: DesktopHostBridge }) {
           <input type="checkbox" checked={settings.startAtSignIn} onChange={(e) => void bridge.setStartAtSignIn(e.target.checked).then(setSettings)} />
           {msg('Start hosting when I sign in to Windows')}
         </label>
+      )}
+      {settings.refused && (
+        <p className="host-warning" role="alert">
+          {refusalText(settings.refused)}
+        </p>
       )}
     </div>
   );

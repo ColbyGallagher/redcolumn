@@ -66,6 +66,8 @@ export interface WorkflowGateSummary {
 export interface WorkflowOverview {
   projectId: string;
   scopeId: string;
+  /** The project's detected process preset; `'one_side'` means Everyone sees everything (no checking/releasing UI). */
+  preset?: 'one_side' | 'two_sides' | 'three_sides' | 'custom';
   actorLaneIds: string[];
   lanes: { id: string; name: string }[];
   gates: WorkflowGateSummary[];

@@ -21,8 +21,19 @@ export function wantedAfter(wanted: boolean, phase: HostPhase): boolean {
   return false;
 }
 
-function statusLine({ phase, step, people }: HostView, t: (english: string) => string): string {
-  if (serving(phase)) return people ? t('Hosting. People connected: {count}').replace('{count}', String(people)) : t('Hosting. Nobody else is connected yet.');
+/** The hosting window's words where nobody else is connected (web, hosting/networkText.ts). */
+function alone({ others, reachable }: HostView, t: (english: string) => string): string {
+  if (others === 'local' || (!others && reachable === false)) return t('Hosting. Only this computer can use it.');
+  if (others === 'shut') return t('Hosting. Windows may be keeping others out.');
+  if (others === 'waiting' || others === 'unsure') return t('Hosting. Waiting for the first person to connect.');
+  return t('Hosting. Nobody else is connected yet.');
+}
+
+function statusLine(view: HostView, t: (english: string) => string): string {
+  const { phase, step, people, busy } = view;
+  if (busy === 'remove') return t('Removing hosting…');
+  if (busy) return busy === 'restore' ? t('Restoring a backup…') : t('Moving hosted data…');
+  if (serving(phase)) return people ? t('Hosting. People connected: {count}').replace('{count}', String(people)) : alone(view, t);
   if (phase === 'failed') return t('Hosting stopped because of a problem.');
   if (phase === 'stopping') return t('Stopping…');
   return step === 'waiting' ? t('Hosting stopped unexpectedly. Trying again…') : t('Starting…');
@@ -32,8 +43,11 @@ export function trayModel(view: HostView, t: (english: string) => string): TrayM
   const action = (id: TrayAction, label: string) => ({ id, label });
   const actions = [action('open', t('Open redcolumn'))];
   // An invitation another computer cannot use is not offered, as in the hosting window.
-  if (serving(view.phase) && view.reachable) actions.push(action('invite', t('Invite people…')));
-  if (view.phase === 'failed') actions.push(action('retry', t('Try again')));
+  if (serving(view.phase) && view.reachable && view.others !== 'shut') actions.push(action('invite', t('Invite people…')));
+  if (view.busy) {
+    // A workspace being moved or deleted cannot be stopped.
+    if (view.busy === 'restore') actions.push(action('stop', t('Stop the restore')));
+  } else if (view.phase === 'failed') actions.push(action('retry', t('Try again')));
   else if (view.phase !== 'stopping') actions.push(action('stop', t('Stop hosting')));
   actions.push(action('quit', t('Quit')));
   return { status: statusLine(view, t), actions };
@@ -72,10 +86,10 @@ export function createResidency(options: ResidencyOptions) {
     options.background(on);
   };
   const draw = (view: HostView) => options.tray(wanted ? trayModel(view, t) : null);
-  const follow = (next: HostPhase) => {
+  const follow = ({ phase: next, busy }: HostView) => {
     if (serving(next)) kept = true;
     else if (next === 'stopped' || next === 'not-set-up') kept = false;
-    wanted = options.resuming() || (wantedAfter(wanted, next) && (kept || next !== 'failed'));
+    wanted = options.resuming() || busy !== undefined || (wantedAfter(wanted, next) && (kept || next !== 'failed'));
   };
   return {
     background: () => background,
@@ -89,7 +103,7 @@ export function createResidency(options: ResidencyOptions) {
       const view = options.view();
       const failedNow = view.phase === 'failed' && phase !== 'failed';
       phase = view.phase;
-      follow(view.phase);
+      follow(view);
       draw(view);
       if (!background || options.windows()) return;
       // Nothing left to stay for: no process is left behind that nobody can see.
@@ -98,10 +112,22 @@ export function createResidency(options: ResidencyOptions) {
     },
     /** `false`: there is nothing to stay for, and the app quits as it always has. */
     lastWindowClosed(): boolean {
-      follow(options.view().phase);
+      const view = options.view();
+      follow(view);
       if (!wanted) return false;
       stayInBackground(true);
       draw(options.view());
+      // Said each time, and it is not the first time of "still hosting": nothing is being served.
+      if (view.busy) {
+        options.notify(
+          view.busy === 'restore'
+            ? t('redcolumn is still restoring a backup. It is in the notification area.')
+            : view.busy === 'remove'
+              ? t('redcolumn is still removing hosting. It is in the notification area.')
+              : t('redcolumn is still moving hosted data. It is in the notification area.'),
+        );
+        return true;
+      }
       void options
         .firstStillHosting()
         .then((first) => first && options.notify(t('redcolumn is still hosting. It is in the notification area.')))

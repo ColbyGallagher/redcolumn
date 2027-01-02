@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { documentRows } from '../../support/documents';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -50,7 +51,7 @@ const projectRow = (page: Page, project: string) => panel(page).locator('.server
 /** The overview or a project's view, in the main area. */
 const view = (page: Page) => page.locator('.server-view');
 const documents = (page: Page, project: string) => view(page).getByRole('region', { name: `Documents in ${project}` });
-const documentItem = (page: Page, project: string, number: string) => documents(page, project).locator('li.server-document', { hasText: number });
+const documentItem = (page: Page, project: string, number: string) => documentRows(documents(page, project), number);
 const docTab = (page: Page, name: string) => page.locator('.doc-tab:not(.view-tab)', { hasText: name });
 const viewTabs = (page: Page) => page.locator('.doc-tab.view-tab');
 const synced = (page: Page) => page.locator('.sync-status[data-sync-state="synced"]');

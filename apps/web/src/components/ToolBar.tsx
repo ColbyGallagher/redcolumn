@@ -682,7 +682,8 @@ export type StyleControlsProps = Pick<ToolBarProps, 'tools' | 'state' | 'styleTy
  * arrows, bubbles, font): shown after the tools on the simplified toolbar, and in the ribbon's
  * contextual Markup Format tab.
  */
-export function StyleControls({ tools, state, styleType: toolStyleType, textType: toolTextType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, renderCluster }: StyleControlsProps) {
+export function StyleControls({ tools, state, styleType: toolStyleType, textType: toolTextType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled: inUse, renderCluster }: StyleControlsProps) {
+  const enabled = inUse && mayEditSelection(selection);
   // Two or more markups selected: the controls show what they share and edit them together. Of mixed
   // types, only the fields every type has; where their values differ a field reads "Mixed".
   const sel = selection && selection.markups.length > 1 ? selection : null;
@@ -1505,6 +1506,11 @@ function IdentityInput({ list, name, value, mixed, disabled, targets, onCommit }
   );
 }
 
+/** False when a selected markup may not be changed by this person, by the rule the hover note uses: its fields take nothing. */
+function mayEditSelection(selection: ToolBarProps['selection']): boolean {
+  return !selection || selection.markups.every((m) => selection.store.mayEdit(m));
+}
+
 const NEW_LAYER = '\u0000new-layer';
 const MIXED = '\u0000mixed';
 
@@ -1516,7 +1522,8 @@ export type MarkupFieldsProps = Pick<ToolBarProps, 'tools' | 'state' | 'markups'
  * edit what the tool gives the markups it places next, and the command carries on. A Tool Chest tool can
  * be saved back. Volumes get Depth and polylengths get Height, both while drawing and when selected.
  */
-export function MarkupFields({ tools, state, markups, selection, enabled, pageScale, unitsScale, layerNames = [], askLayer, takeoffAssembly }: MarkupFieldsProps) {
+export function MarkupFields({ tools, state, markups, selection, enabled: inUse, pageScale, unitsScale, layerNames = [], askLayer, takeoffAssembly }: MarkupFieldsProps) {
+  const enabled = inUse && mayEditSelection(selection);
   const sel = selection && selection.markups.length > 0 ? selection : null;
   const drawing = !sel && (isMarkupTool(state.tool) || state.tool === 'cloudPlus');
   const preset = state.preset;

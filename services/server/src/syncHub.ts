@@ -4,7 +4,7 @@ import type { Kysely } from 'kysely';
 import type pg from 'pg';
 import type { Logger } from 'pino';
 import type { Broadcaster } from './broadcaster.ts';
-import { maySee, resolveDocumentAccess, sameSight, statusRules, type DocumentAccess } from './documentAccess.ts';
+import { loadReleasedOnStream, maySee, resolveDocumentAccess, sameSight, statusRules, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
 import type { OpPipeline, PipelineRejection } from './pipeline.ts';
 import { Allowance, parsePointer, PointerOutbox, PointerThrottle } from './pointerRelay.ts';
@@ -53,6 +53,8 @@ interface Subscription {
   /** The position of the newest cursor the client was sent: where it would carry on from. */
   told: FeedPosition;
   delivered: number;
+  /** The `access` frame last sent, as text, so it is sent again only when it changes. */
+  toldRules?: string;
   /** Operations sent on this connection that have not been answered. */
   awaiting: Set<string>;
   queue: Promise<void>;
@@ -269,6 +271,24 @@ export class SyncSession {
     this.connection.close();
   }
 
+  /** Tells the client what it may do, when that is not what it was last told. */
+  private async sendAccess(sub: Subscription): Promise<void> {
+    const released = await loadReleasedOnStream(this.hub.deps.db, sub.access, sub.streamId);
+    if (!this.gone(sub)) this.tellAccess(sub, released);
+  }
+
+  private tellAccess(sub: Subscription, released: string[]): void {
+    const role = sub.access.role;
+    const rules = {
+      ...statusRules(sub.access),
+      ...(released.length ? { released: { ids: released, amend: sub.access.allowAmendmentWhileOpen } } : {}),
+    };
+    const told = JSON.stringify([role, rules]);
+    if (told === sub.toldRules) return;
+    sub.toldRules = told;
+    this.connection.send({ type: 'access', streamId: sub.streamId, role, rules });
+  }
+
   private message(sub: Subscription, message: ServerMessage): void {
     this.connection.send({ type: 'sync', streamId: sub.streamId, message });
   }
@@ -345,6 +365,9 @@ export class SyncSession {
       }
       sub.access = feed.access;
       sub.last = feed.head;
+      // Read before anything is sent, so that the welcome and what may be done go out together.
+      const released = await loadReleasedOnStream(db, sub.access, streamId);
+      if (this.gone(sub)) return;
       const negotiated = { ok: true, version: protocol.version } as const;
       if (feed.kind === 'snapshot') {
         this.message(sub, {
@@ -358,7 +381,7 @@ export class SyncSession {
         // next reconnect does not look through the rest again (see `pump`).
         this.message(sub, { type: 'welcome', protocol: negotiated, events, cursor: this.cursor(sub, feed.head) });
       }
-      this.connection.send({ type: 'access', streamId, role: sub.access.role, rules: statusRules(sub.access) });
+      this.tellAccess(sub, released);
       this.hub.watch(sub, { connection: this.connection, pointers: this.pointers });
       this.hub.announcePresence(streamId);
     });
@@ -415,6 +438,7 @@ export class SyncSession {
         cursor: this.cursor(sub, feed.head),
         appliedOpIds: feed.appliedOpIds,
       });
+      await this.sendAccess(sub);
       return;
     }
     for (const unit of feed.units) {
@@ -444,6 +468,8 @@ export class SyncSession {
     if (eventsBetween(sub.told, feed.head) >= MAX_UNREPORTED_EVENTS) {
       this.message(sub, { type: 'cursor', cursor: this.cursor(sub, feed.head) });
     }
+    // Something may have been released, or withdrawn, since.
+    await this.sendAccess(sub);
   }
 
   /**
@@ -592,9 +618,8 @@ export class SyncSession {
         if (!access) {
           this.revoke(sub);
         } else {
-          const roleChanged = access.role !== sub.access.role;
           this.setAccess(sub, access);
-          if (roleChanged) this.connection.send({ type: 'access', streamId: sub.streamId, role: access.role, rules: statusRules(access) });
+          await this.sendAccess(sub);
         }
       } catch (err) {
         logger.warn({ err, streamId: sub.streamId }, 'Failed to re-check document access');

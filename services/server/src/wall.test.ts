@@ -13,7 +13,7 @@ import { loadConfig, type ServerConfig } from './config.ts';
 import { deriveCursorKey, openCursor, sealCursor } from './cursor.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
-import { runMigrations } from './migrate.ts';
+import { listMigrationFiles, runMigrations } from './migrate.ts';
 import { InMemoryNotificationSink } from './notifications.ts';
 import { ReviewStore, type SeedProjectFixture } from './reviewStore.ts';
 import { RLS_TABLES } from './schema.ts';
@@ -28,11 +28,9 @@ if (!DATABASE_URL && REQUIRE_POSTGRES) {
   throw new Error('REQUIRE_POSTGRES_TESTS=1 is set but DATABASE_URL is not configured');
 }
 
-const MIGRATION_V1_PATH = fileURLToPath(new URL('../migrations/0002_schema_v1.sql', import.meta.url));
-
 describe('wall architecture and cursor primitives', () => {
-  it('enables and forces RLS with a SELECT policy on every content table in 0002_schema_v1.sql', () => {
-    const sqlText = readFileSync(MIGRATION_V1_PATH, 'utf8');
+  it('enables and forces RLS with a SELECT policy on every content table across migrations', () => {
+    const sqlText = listMigrationFiles().map((m) => m.sql).join('\n');
     for (const table of RLS_TABLES) {
       assert.match(
         sqlText,

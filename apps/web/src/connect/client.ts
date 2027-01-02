@@ -30,6 +30,8 @@ export interface ServerProjectSummary {
   canAssignAdmin?: boolean;
   /** True when the signed-in member is not on any side of this project yet. Absent on older servers. */
   needsSide?: boolean;
+  /** With {@link needsSide}: the project has only one side, so none is named. */
+  oneSide?: boolean;
   createdAt: string;
   /** In the list of projects, for one the person is on: its admins. */
   admins?: ProjectContact[];

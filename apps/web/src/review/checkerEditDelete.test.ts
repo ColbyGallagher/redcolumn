@@ -236,3 +236,27 @@ describe('checker API calls', () => {
     );
   });
 });
+
+describe('a project without sides says nothing of release', () => {
+  const gone = { deletedAt: '2026-12-01T10:00:00.000Z', checkerEditCount: 1 };
+  const entry = (type: 'check.edit' | 'check.delete'): CheckerHistoryEntry => ({
+    id: 'op-9',
+    type,
+    at: '2026-12-01T10:30:00.000Z',
+    actor: { id: 'u-1', name: 'Bob Checker' },
+    prevRev: 1,
+    newRev: 2,
+    before: { title: 'Old wording' },
+  });
+
+  it('in the badge, the history and the refusal', () => {
+    assert.equal(checkerBadgeLabel({ ...gone, deletedByCheckerName: 'Bob Checker' }, false), 'Removed by Bob Checker as checker');
+    assert.equal(checkerBadgeLabel({ ...gone, deletedByCheckerName: null }, false), 'Removed by a checker');
+    assert.equal(describeHistoryEntry(entry('check.delete'), false).summary, 'Removed by Bob Checker as checker');
+    assert.equal(describeHistoryEntry(entry('check.edit'), false).summary, 'Reworded by Bob Checker as checker');
+    assert.equal(
+      describeCheckerError(new ServerClientError(409, 'invalid_state'), false),
+      'This item can no longer be changed by a checker; it may already be approved or deleted.',
+    );
+  });
+});

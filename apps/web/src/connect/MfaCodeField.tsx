@@ -1,5 +1,6 @@
 import { msg } from '@nb/i18n';
 import type { Dispatch, Ref, SetStateAction } from 'react';
+import { FormField } from './FormField';
 import './connect.css';
 
 export type MfaCodeMode = 'authenticator' | 'recovery';
@@ -23,24 +24,21 @@ export function MfaCodeField({ mode, onModeChange, value, onChange, autoFocus = 
   const authenticator = mode === 'authenticator';
   return (
     <div className="connect-stack">
-      <label className="connect-field">
-        <span>{authenticator ? msg('Authentication code') : msg('Recovery code')}</span>
-        <input
-          ref={inputRef}
-          type="text"
-          name="code"
-          inputMode={authenticator ? 'numeric' : 'text'}
-          autoComplete="one-time-code"
-          autoCapitalize="characters"
-          spellCheck={false}
-          required
-          autoFocus={autoFocus}
-          maxLength={authenticator ? 7 : 12}
-          placeholder={authenticator ? '123456' : undefined}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      </label>
+      <FormField
+        label={authenticator ? msg('Authentication code') : msg('Recovery code')}
+        inputRef={inputRef}
+        name="code"
+        inputMode={authenticator ? 'numeric' : 'text'}
+        autoComplete="one-time-code"
+        autoCapitalize="characters"
+        spellCheck={false}
+        required
+        autoFocus={autoFocus}
+        maxLength={authenticator ? 7 : 12}
+        placeholder={authenticator ? '123456' : undefined}
+        value={value}
+        onChange={onChange}
+      />
       <p className="connect-muted">
         {authenticator
           ? msg('Enter the 6-digit code from your authenticator app.')

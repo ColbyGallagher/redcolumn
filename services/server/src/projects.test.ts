@@ -1007,7 +1007,12 @@ describe('project & member management (Postgres 17)', { skip: !DATABASE_URL ? 'D
       .select('closing_json')
       .where('id', '=', project.scopeId)
       .executeTakeFirstOrThrow();
-    assert.deepEqual(scope.closing_json, { allowedClosers: [{ kind: 'role', role: 'project_admin' }] });
+    assert.deepEqual(scope.closing_json, {
+      allowedClosers: [
+        { kind: 'role', role: 'project_admin' },
+        { kind: 'role', role: 'reviewer' },
+      ],
+    });
   });
 
   it('adds an invitee to one lane only, and refuses a scope with several lanes', async () => {
