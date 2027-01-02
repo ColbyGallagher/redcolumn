@@ -786,25 +786,26 @@ test('dragging a markup onto another page moves its pageIndex, clears pdfAnnot, 
     h.tools.setTool('select');
     h.tools.select([a!.id]);
     h.store.checkpoint();
+    // Grab on the left stroke away from the midpoint handle at (100, 650).
     // Drag into the gap: stays on page 0.
-    h.tools.pointerDown(pointer(), [100, 650], 0);
-    h.tools.pointerMove(pointer(), [100, 804], 0);
-    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 804], 0);
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 779], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 779], 0);
     assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'dropping in the gap keeps page 0');
     assert.deepEqual(h.store.get(a!.id)?.points, [[100, 754], [200, 854]]);
     h.store.undo();
 
     // Drag onto page 1: moves to page 1 in page 1 space and clears pdfAnnot.
     h.store.checkpoint();
-    h.tools.pointerDown(pointer(), [100, 650], 0);
-    h.tools.pointerMove(pointer(), [100, 950], 0);
-    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 950], 0);
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 925], 0);
     assert.equal(h.store.get(a!.id)?.pageIndex, 1, 'moved onto page 1');
     assert.deepEqual(h.store.get(a!.id)?.points, [[100, 84], [200, 184]], 'mapped into page 1 space');
     assert.equal(h.store.get(a!.id)?.pdfAnnot, undefined, 'pdfAnnot cleared when changing pages');
     h.tools.select([]);
-    h.tools.pointerDown(pointer(), [100, 134], 1);
-    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 134], 1);
+    h.tools.pointerDown(pointer(), [100, 109], 1);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 109], 1);
     assert.deepEqual([...h.tools.getState().selected], [a!.id], 'selectable by clicking on page 1');
     h.store.undo();
     assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'undo restores page 0');
@@ -813,9 +814,9 @@ test('dragging a markup onto another page moves its pageIndex, clears pdfAnnot, 
 
     // Ctrl-drag copy onto page 1 leaves original on page 0 and places copy on page 1.
     h.tools.select([a!.id]);
-    h.tools.pointerDown(pointer({ ctrlKey: true }), [100, 650], 0);
-    h.tools.pointerMove(pointer({ ctrlKey: true }), [100, 950], 0);
-    h.tools.pointerUp(pointer({ buttons: 0, ctrlKey: true }), [100, 950], 0);
+    h.tools.pointerDown(pointer({ ctrlKey: true }), [100, 625], 0);
+    h.tools.pointerMove(pointer({ ctrlKey: true }), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0, ctrlKey: true }), [100, 925], 0);
     assert.equal(h.store.all().length, 2, 'Ctrl-drag created a copy');
     const copy = h.store.all().find((m) => m.id !== a!.id)!;
     assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'original stays on page 0');
@@ -827,9 +828,9 @@ test('dragging a markup onto another page moves its pageIndex, clears pdfAnnot, 
     h.store.update(a!.id, { groupId, points: [[100, 600], [200, 700]] });
     h.store.update(copy.id, { groupId, pageIndex: 0, points: [[220, 600], [320, 700]] });
     h.tools.select([a!.id]);
-    h.tools.pointerDown(pointer(), [100, 650], 0);
-    h.tools.pointerMove(pointer(), [100, 950], 0);
-    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 950], 0);
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 925], 0);
     assert.equal(h.store.get(a!.id)?.pageIndex, 1, 'first group member moved to page 1');
     assert.equal(h.store.get(copy.id)?.pageIndex, 1, 'second group member moved to page 1');
     assert.deepEqual(h.store.get(a!.id)?.points, [[100, 84], [200, 184]]);
