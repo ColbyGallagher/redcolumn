@@ -261,6 +261,8 @@ export interface ProcessConfig {
   tickClosesIssue: boolean;
   /** Whether released items may be amended while the stage is open. */
   allowAmendmentWhileOpen: boolean;
+  /** Whether only a comment's author may change or delete it, whatever else a grant covers. Checkers keep their powers. */
+  onlyAuthorMayEdit?: boolean;
   /** Closing rules for this scope (overrides project default). */
   closing: ClosingConfig;
   /** Per-issue overrides of closing rules. */

@@ -62,6 +62,7 @@ export interface ProcessSettings {
   allowAmendmentWhileOpen: boolean;
   /** When true (only on single-side open projects), reviewers may change, move and delete anyone's markups, comments and replies. */
   reviewersMayEditAny?: boolean;
+  onlyAuthorMayEdit?: boolean;
   lanes: Side[];
   gates: Route[];
   closing: { allowedClosers: CloserRule[]; closerNotResponder?: boolean };

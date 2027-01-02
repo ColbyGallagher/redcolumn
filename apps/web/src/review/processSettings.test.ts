@@ -28,6 +28,7 @@ import {
   setCheckerPower,
   setCloser,
   setCloserNotResponder,
+  setOnlyAuthorMayEdit,
   setReviewersMayEditAny,
   setRouteChecker,
   setRouteKind,
@@ -118,6 +119,13 @@ describe('the words for the presets', () => {
     assert.equal(isFullyOpenRules(widened), true);
     assert.equal(detectPreset(widened, [ada, rey]), 'one_side');
     assert.equal(detectPreset(setReviewersMayEditAny(widened, false), [ada, rey]), 'one_side');
+
+    // "Only the author" excludes letting reviewers edit, and either other answer takes it back.
+    const strict = setOnlyAuthorMayEdit(widened);
+    assert.deepEqual([strict.onlyAuthorMayEdit, strict.reviewersMayEditAny], [true, false]);
+    assert.equal(isFullyOpenRules(strict), false);
+    assert.equal(setReviewersMayEditAny(strict, false).onlyAuthorMayEdit, false);
+    assert.equal(setReviewersMayEditAny(strict, true).onlyAuthorMayEdit, false);
   });
 });
 

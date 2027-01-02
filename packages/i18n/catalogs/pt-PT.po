@@ -30310,6 +30310,10 @@ msgid "Only project admins can change the review process. You can see how it is 
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
+msgid "Only the author"
+msgstr ""
+
+#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Person: {name}"
 msgstr ""
 
@@ -33086,6 +33090,10 @@ msgid "Offline — editing is unavailable until you reconnect."
 msgstr ""
 
 #: apps/web/src/review/registerEdit.ts
+msgid "Only the author can edit this."
+msgstr ""
+
+#: apps/web/src/review/registerEdit.ts
 msgid "Only the author or a project admin can edit this."
 msgstr ""
 
@@ -33219,6 +33227,10 @@ msgstr ""
 
 #: apps/web/src/review/roleSummary.ts
 msgid "Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses."
+msgstr ""
+
+#: apps/web/src/review/roleSummary.ts
+msgid "Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses. Cannot change or delete the comments of other people."
 msgstr ""
 
 #: apps/web/src/review/roleSummary.ts

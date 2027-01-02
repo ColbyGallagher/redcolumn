@@ -3,7 +3,7 @@
 // Skipped unless E2E_SERVER_URL names a server.
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { offerSides } from '../../support/sides';
 
@@ -354,4 +354,135 @@ test('a project with one side shows who can change other people’s comments, pr
   await view.getByRole('radio', { name: 'Only project admins' }).check();
   await expect(view.getByRole('radio', { name: 'Only project admins' })).toBeChecked();
   await context.close();
+});
+
+test('with “Only the author”, an admin can no longer change or delete a reviewer’s markup, as soon as it is saved', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+
+  const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
+  await adminCtx.addInitScript(() => Reflect.deleteProperty(window, 'showOpenFilePicker'));
+  const admin = await adminCtx.newPage();
+  await admin.goto(`${SERVER}/`);
+  await admin.getByLabel('Email').fill(EMAIL);
+  await admin.getByLabel('Password').fill(PASSWORD);
+  await admin.getByRole('button', { name: 'Sign in', exact: true }).click();
+
+  const suffix = randomUUID().slice(0, 6);
+  const project = `Authors Only ${suffix}`;
+  const panel = admin.locator('.panel.side .server-projects');
+  await panel.getByRole('button', { name: 'New project' }).click();
+  await panel.getByLabel('Project name').fill(project);
+  const made = admin.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/projects');
+  await panel.getByRole('button', { name: 'Create project' }).click();
+  const { project: created } = (await (await made).json()) as { project: { id: string } };
+
+  const pdf = await PDFDocument.create();
+  pdf.addPage([842, 595]).drawText('DETAIL  D-02', { x: 60, y: 520, size: 18 });
+  await admin.getByTestId('add-pdf-input').setInputFiles({ name: 'D-02 detail.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+  const openDrawing = (page: typeof admin) => page.getByRole('region', { name: /^Documents in / }).getByRole('button', { name: 'Open' });
+  await expect(openDrawing(admin)).toBeVisible({ timeout: 30_000 });
+
+  const invite = await adminCtx.request.post(`${SERVER}/api/projects/${encodeURIComponent(created.id)}/invites`, {
+    headers: { origin: SERVER! },
+    data: { email: `rey.${suffix}@example.test`, name: 'Rey Reviewer', role: 'reviewer' },
+  });
+  const { token } = (await invite.json()) as { token: string };
+  const reyCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US' });
+  const accepted = await reyCtx.request.post(`${SERVER}/api/invites/${encodeURIComponent(token)}/accept`, {
+    headers: { origin: SERVER! },
+    data: { email: `rey.${suffix}@example.test`, name: 'Rey Reviewer', password: PASSWORD },
+  });
+  expect(accepted.ok()).toBe(true);
+  const rey = await reyCtx.newPage();
+  await rey.goto(`${SERVER}/`);
+  await rey.getByRole('button', { name: 'Show projects' }).click();
+  await rey.locator('.server-project-row', { hasText: project }).click();
+
+  for (const page of [rey, admin]) {
+    await openDrawing(page).click();
+    await expect(page.locator('.sync-status[data-sync-state="synced"]')).toBeVisible({ timeout: 30_000 });
+    await page.waitForFunction(() => !!window.__nb?.tools?.store);
+  }
+
+  await rey.evaluate(() => window.__nb.tools.setTool('rect'));
+  const drawn = (await rey.locator('.pane canvas').first().boundingBox())!;
+  await rey.mouse.move(drawn.x + drawn.width * 0.25, drawn.y + drawn.height * 0.25);
+  await rey.mouse.down();
+  await rey.mouse.move(drawn.x + drawn.width * 0.45, drawn.y + drawn.height * 0.45, { steps: 4 });
+  await rey.mouse.up();
+
+  const mayEdit = (page: typeof admin) =>
+    page.evaluate(() => {
+      const store = window.__nb.tools.store as typeof window.__nb.tools.store & { mayEdit(m: unknown): boolean };
+      const [first] = store.all();
+      return first ? store.mayEdit(first) : null;
+    });
+  await expect.poll(() => mayEdit(admin), { timeout: 15_000 }).toBe(true);
+
+  await admin.locator('.server-project-row', { hasText: project }).click();
+  const view = admin.locator('.server-view');
+  await view.getByRole('tab', { name: 'Process' }).click();
+  await view.getByRole('radio', { name: 'Only the author' }).click();
+  await view.getByRole('button', { name: 'Save changes' }).click();
+  await expect(view.getByText(/Saved\./)).toBeVisible({ timeout: 15_000 });
+  if (SHOT_DIR) {
+    const section = view.locator('section[aria-labelledby="process-edit-others-heading"]');
+    for (const theme of ['light', 'navy']) {
+      await admin.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+      await section.screenshot({ path: join(SHOT_DIR, `only-author-${theme}.png`) });
+    }
+    await admin.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+  }
+
+  await view.getByRole('button', { name: 'Members', exact: true }).click();
+  const members = admin.getByRole('dialog', { name: 'Members' });
+  await expect(members).toContainText('Cannot change or delete the comments of other people.');
+  await members.getByRole('button', { name: 'Close' }).click();
+
+  // Back on the drawing that was already open: the change has reached it without a reload.
+  await admin.locator('.doc-tab', { hasText: 'D-02' }).click();
+  await expect.poll(() => mayEdit(admin), { timeout: 15_000 }).toBe(false);
+  expect(await mayEdit(rey)).toBe(true);
+
+  await admin.evaluate(() => {
+    window.__nb.tools.setTool('select');
+    window.__nb.tools.select([window.__nb.tools.store.all()[0]!.id]);
+  });
+  await admin.keyboard.press('Delete');
+  await admin.waitForTimeout(500);
+  expect(await admin.evaluate(() => window.__nb.tools.store.all().length)).toBe(1);
+  expect(await admin.evaluate(() => (window.__nb.tools as unknown as { canDeleteSelected(): boolean }).canDeleteSelected())).toBe(false);
+
+  // Nothing offers a change that would not be saved: no handles, and no field that takes one.
+  const ribbon = admin.getByRole('tabpanel', { name: 'Markup Format' });
+  await expect(ribbon.getByRole('combobox', { name: 'Subject' })).toBeDisabled();
+  /** The names of the controls in `root` that would take a change. */
+  const takingChanges = (root: Locator) =>
+    root.locator('input, select, textarea, button:not(.props-section-toggle)').evaluateAll((els) =>
+      els
+        .filter((el) => !el.matches(':disabled') && (el as HTMLElement).offsetParent !== null)
+        .map((el) => el.getAttribute('aria-label') || el.closest('label')?.textContent || el.getAttribute('title') || el.textContent || (el as HTMLInputElement).type),
+    );
+  expect(await takingChanges(ribbon.locator('.rb-props'))).toEqual([]);
+
+  await admin.evaluate(() => window.__nb.commands().get('window.properties')!.run());
+  const properties = admin.locator('.props-panel');
+  await expect(properties.locator('.prop-row', { hasText: 'Subject' }).locator('input')).toBeDisabled();
+  // The status and the tick are the comment's issue, open to all who can comment. "Set as default" changes no markup.
+  const stillOpen = (await takingChanges(properties)).filter((name) => !/Not applicable|^checkbox$|^Use this style/.test(name));
+  expect(stillOpen).toEqual([]);
+
+  expect(await admin.evaluate(() => (window.__nb.tools as unknown as { handleTargets(): unknown[] }).handleTargets().length)).toBe(0);
+
+  // The Register says who may edit, without offering an admin.
+  await admin.locator('.rail').getByRole('button', { name: /^Projects/ }).click();
+  await admin.locator('.server-project-row', { hasText: project }).click();
+  await view.getByRole('tab', { name: 'Register' }).click();
+  await expect(view.getByRole('table').getByRole('row')).toHaveCount(2, { timeout: 30_000 });
+  await expect(view.getByTitle('Only the author can edit this.')).not.toHaveCount(0);
+  await expect(view.getByTitle(/project admin can edit/)).toHaveCount(0);
+
+  await adminCtx.close();
+  await reyCtx.close();
 });

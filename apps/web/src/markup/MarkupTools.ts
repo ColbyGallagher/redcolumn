@@ -1329,6 +1329,8 @@ export class MarkupTools implements ViewerOverlay {
     if (!store || this.state.selected.size === 0) return [];
     const ms = [...this.state.selected].map((id) => store.get(id)).filter((m): m is Markup => !!m);
     if (ms.length !== this.state.selected.size) return [];
+    // No handles on what this person may not change.
+    if (!ms.every((m) => store.mayEdit(m))) return [];
     if (ms.length === 1) return ms;
     // A Cloud+ (a cloud and its callout) keeps the handles of both; a callout comes first so its arrow
     // tip wins where it sits on a corner of the cloud.

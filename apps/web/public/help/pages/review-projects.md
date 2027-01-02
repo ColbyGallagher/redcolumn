@@ -8,7 +8,7 @@ If your organisation runs its own redcolumn server, or someone on your network s
 
 A project holds a set of PDF drawings (with their revisions), the people reviewing them, a live **Register** of every comment and issue, and optional **Review sessions** for assigning sets of drawings to specific reviewers.
 
-Everyone on the project sees every comment, reply and status as soon as it is made. Every Admin and Reviewer can change, move, delete, close and reopen any comment; Viewers are read-only. In the project's **Process** tab, a project admin can lock down closing or changing other people's comments.
+Everyone on the project sees every comment, reply and status as soon as it is made. Every Admin and Reviewer can change, move, delete, close and reopen any comment; Viewers are read-only. In the project's **Process** tab, a project admin can lock down closing or changing other people's comments, as far as leaving them to their authors alone.
 
 ## Set up a project step by step
 
@@ -161,7 +161,7 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 | Read documents, comments, history and the register, and export them | Yes | Yes | Yes |
 | Add markups and comments | Yes | Yes | No |
 | Change or delete your own comments | Yes | Yes | No |
-| Change or delete other people's comments | Yes | Only where the Process settings allow it | No |
+| Change or delete other people's comments | Only where the Process settings allow it | Only where the Process settings allow it | No |
 | Reply, change a status and tick | Yes | Yes | No |
 | Close an issue | Only where the Process settings allow it | Only where the Process settings allow it | No |
 | Add PDFs and new revisions | Yes | Yes | No |
@@ -176,7 +176,7 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 
 - **Yes** and **No** hold however the **Process** settings are set. **Only …** depends on them.
 - **Who can close a comment?** in the Process settings decides who closes issues. A new project starts with **Everyone sees everything**, where Admins and Reviewers close issues. A list that names particular people stops everyone else, Admins included.
-- **Who can change other people's comments?** defaults to **Anyone who can comment** (Admins and Reviewers; original author stays recorded, and **History** keeps who changed or deleted what with the earlier wording). Admins can switch it to **Only project admins** at any time.
+- **Who can change other people's comments?** defaults to **Anyone who can comment** (Admins and Reviewers; original author stays recorded, and **History** keeps who changed or deleted what with the earlier wording). Admins can switch it to **Only project admins** or **Only the author** at any time. With **Only the author**, nobody else can change the wording of a comment or reply, move or restyle its markup, or delete it, Admins included. Statuses, ticking, closing and replying follow their own rules, and a named checker can still do what a check lets them.
 - A locked or closed review session takes no new comments, replies or status changes. Uploads and invitations still work.
 - A project always keeps at least one Admin.
 

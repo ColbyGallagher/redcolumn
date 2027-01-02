@@ -102,6 +102,7 @@ export interface CarryBuildInput {
   amendmentsOff?: boolean;
   /** When true, reviewers on the same side may place/edit anyone's comments. */
   reviewersMayEditAny?: boolean;
+  onlyAuthorMayEdit?: boolean;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -178,7 +179,8 @@ export function buildCarryList(input: CarryBuildInput): CarryList | null {
     const canPlace =
       input.role !== 'viewer' &&
       originLaneId === input.laneId &&
-      (record.owner.userId === input.userId || input.role === 'project_admin' || (input.reviewersMayEditAny === true && input.role === 'reviewer'));
+      (record.owner.userId === input.userId ||
+        (!input.onlyAuthorMayEdit && (input.role === 'project_admin' || (input.reviewersMayEditAny === true && input.role === 'reviewer'))));
     // Sent, and the project lets nothing sent be changed: it stays where it is.
     const held = canPlace && !!input.amendmentsOff && !!here && !!input.sentPlacementIds?.has(here.id);
     items.push({
@@ -330,6 +332,7 @@ export async function readCarryList(
         role: access.role,
         laneId: access.laneId,
         reviewersMayEditAny: access.reviewersMayEditAny,
+        onlyAuthorMayEdit: access.onlyAuthorMayEdit,
         statuses,
         revisions: revisions.map((r) => ({ id: r.id, label: r.label, sheetMatch: r.sheet_match })),
         pages: pages.map((p) => ({

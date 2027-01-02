@@ -128,6 +128,8 @@ export function denyCodeMessage(
       return msg('This item is locked.');
     case 'not_author':
       return msg('Only the author or a project admin can edit this.');
+    case 'only_author':
+      return msg('Only the author can edit this.');
     case 'other_lane':
       return msg('Items from another side cannot be edited here.');
     case 'released':

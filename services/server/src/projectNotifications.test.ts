@@ -235,7 +235,7 @@ describe('project notifications (PostgreSQL integration)', { skip: !DATABASE_URL
 
       // Run the migrations after 0014.
       const res = await runMigrations(tempPool);
-      assert.deepEqual(res.appliedNow, ['0015_project_notifications.sql', '0016_open_edit_any.sql']);
+      assert.deepEqual(res.appliedNow, ['0015_project_notifications.sql', '0016_open_edit_any.sql', '0017_only_author_may_edit.sql']);
       // A project that was there before is not opened up to reviewers on its own.
       assert.deepEqual((await tempPool.query(`SELECT name, reviewers_may_edit_any FROM scopes`)).rows, [
         { name: 'Legacy review', reviewers_may_edit_any: false },

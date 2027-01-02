@@ -20,7 +20,7 @@ import {
 } from './accessPreview';
 import { givesNoAddress, inviteLink, type HostedInvites } from './inviteLink';
 import { getProcess } from './processApi';
-import { projectRoleSummary, reviewerSetting, reviewersMayEditAnyIn, sidesIn, type ReviewerSetting } from './roleSummary';
+import { onlyAuthorMayEditIn, projectRoleSummary, reviewerSetting, reviewersMayEditAnyIn, sidesIn, type ReviewerSetting } from './roleSummary';
 import { showsSides, sidesOffered } from './sides';
 import './review.css';
 
@@ -164,6 +164,7 @@ export function ProjectMembersPanel({
   // The role guide says what this project lets a Reviewer do, so it reads the Process settings.
   const [setting, setSetting] = useState<ReviewerSetting>();
   const reviewersMayEditAny = reviewersMayEditAnyIn(setting, project.id);
+  const onlyAuthor = onlyAuthorMayEditIn(setting, project.id);
   const sides = showsSides(sidesOffered(), sidesIn(setting, project.id));
   const fetchRef = useRef(getFetch);
   useEffect(() => {
@@ -344,7 +345,7 @@ export function ProjectMembersPanel({
                   {CHOOSABLE_ROLES.map((role) => (
                     <div key={role}>
                       <dt>{projectRoleLabel(role)}</dt>
-                      <dd id={`${roleGuideId}-${role}`}>{projectRoleSummary(role, reviewersMayEditAny)}</dd>
+                      <dd id={`${roleGuideId}-${role}`}>{projectRoleSummary(role, reviewersMayEditAny, onlyAuthor)}</dd>
                     </div>
                   ))}
                 </dl>
@@ -435,7 +436,7 @@ export function ProjectMembersPanel({
                   </form>
                   {/* The chosen role's description again, beside the choice; the select already reads it out. */}
                   <p className="connect-muted" aria-hidden="true">
-                    {projectRoleSummary(inviteRole, reviewersMayEditAny)}
+                    {projectRoleSummary(inviteRole, reviewersMayEditAny, onlyAuthor)}
                   </p>
                 </>
               )}

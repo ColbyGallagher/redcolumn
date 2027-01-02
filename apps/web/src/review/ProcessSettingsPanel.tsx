@@ -65,6 +65,7 @@ import {
   setDefaultDraftVisibility,
   setFlag,
   setReviewersMayEditAny,
+  setOnlyAuthorMayEdit,
   setRouteChecker,
   setRouteKind,
   setRouteRequiresCheck,
@@ -568,10 +569,19 @@ export function ProcessSettingsPanel({ projectId, scopeId, getFetch, onOpenHelp 
                 <input
                   type="radio"
                   name="process-edit-others"
-                  checked={draft.reviewersMayEditAny !== true}
+                  checked={draft.reviewersMayEditAny !== true && draft.onlyAuthorMayEdit !== true}
                   onChange={() => edit((s) => setReviewersMayEditAny(s, false))}
                 />
                 <span>{msg('Only project admins')}</span>
+              </label>
+              <label className="process-check">
+                <input
+                  type="radio"
+                  name="process-edit-others"
+                  checked={draft.onlyAuthorMayEdit === true}
+                  onChange={() => edit(setOnlyAuthorMayEdit)}
+                />
+                <span>{msg('Only the author')}</span>
               </label>
             </div>
           </section>

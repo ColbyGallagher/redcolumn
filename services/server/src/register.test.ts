@@ -928,6 +928,23 @@ test('computeEntryPermissions follows policy for editing/deleting another person
   assert.equal(restricted.replies.get('rep-ada')?.canEdit, false);
   assert.equal(restricted.replies.get('rep-ada')?.canDelete, false);
 
+  // With comments left to their authors, the reason does not offer a project admin.
+  const authorsOnly = computeEntryPermissions({
+    access: { ...baseAccess, onlyAuthorMayEdit: true },
+    statuses: STATUSES,
+    documentId: 'doc-1',
+    markup: adaMarkup,
+    markupRow: row,
+    issue: adaIssue,
+    issueRow: row,
+    laneStatus: { status: 'open', eventId: null },
+    responders: ['u-ada'],
+    replies: [adaReply],
+    responseRows: new Map([[adaReply.id, row]]),
+  });
+  assert.equal(authorsOnly.entry.editMarkupReason, 'only_author');
+  assert.equal(authorsOnly.replies.get('rep-ada')?.editReason, 'only_author');
+
   // Rule that allows editing/deleting another person's comment & reply (policy grants comment.edit/delete any).
   const allowed = computeEntryPermissions({
     access: { ...baseAccess, role: 'project_admin' },

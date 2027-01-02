@@ -120,6 +120,7 @@ function on(name: string, settings: ProcessSettings, laneName: string): Place {
 
 const oneSide = preset('one_side');
 const oneSideLocked = { ...oneSide, reviewersMayEditAny: false };
+const oneSideAuthors = { ...oneSide, reviewersMayEditAny: false, onlyAuthorMayEdit: true };
 const twoSides = preset('two_sides');
 const threeSides = preset('three_sides');
 /** A list of named people in place of the preset's closers. */
@@ -131,6 +132,7 @@ const TEAM = oneSide.lanes[0]!.name;
 const PLACES: Place[] = [
   on('one side', oneSide, TEAM),
   on('one side (locked edits)', oneSideLocked, TEAM),
+  on('one side (only the author)', oneSideAuthors, TEAM),
   { ...on('one side, the same group as the author', oneSide, TEAM), sameGroup: true },
   on('one side, the member named to close', closedBy('u1'), TEAM),
   on('one side, someone else named to close', closedBy('u9'), TEAM),
@@ -187,7 +189,9 @@ function mayEditOthers(role: ProjectRole, place: Place): boolean {
     laneId: place.laneId,
     closing: place.settings.closing,
     reviewersMayEditAny: place.settings.lanes.length === 1 && place.settings.reviewersMayEditAny === true,
+    onlyAuthorMayEdit: place.settings.lanes.length === 1 && place.settings.onlyAuthorMayEdit === true,
   };
+  if (policyConfig(here, DEFAULT_STATUSES).process.onlyAuthorMayEdit) return false;
   const grants = grantsOf(policyConfig(here, DEFAULT_STATUSES).project);
   return ['comment.edit', 'comment.delete'].every((action) => grants.some((g) => g.action === action && g.scope === 'any'));
 }

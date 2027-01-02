@@ -419,6 +419,7 @@ export interface ScopesTable {
   tick_closes_issue: Generated<boolean>;
   allow_amendment_while_open: Generated<boolean>;
   reviewers_may_edit_any: Generated<boolean>;
+  only_author_may_edit: Generated<boolean>;
   closing_json: Generated<unknown>;
   session_state: 'open' | 'locked' | 'closed' | null;
   created_at: Generated<Date>;

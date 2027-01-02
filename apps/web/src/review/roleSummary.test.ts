@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectRoleSummary, reviewerSetting, reviewersMayEditAnyIn } from './roleSummary.ts';
+import { onlyAuthorMayEditIn, projectRoleSummary, reviewerSetting, reviewersMayEditAnyIn } from './roleSummary.ts';
 
 test("what a Reviewer is said to do with other people's comments follows the project's setting", () => {
   assert.match(projectRoleSummary('reviewer', true), /Can also change and delete the comments of other people\./);
@@ -26,4 +26,13 @@ test("one project's setting is not shown for another", () => {
   const known = reviewerSetting('one', { reviewersMayEditAny: true, lanes: [{}] });
   assert.equal(reviewersMayEditAnyIn(known, 'two'), undefined);
   assert.equal(reviewersMayEditAnyIn(undefined, 'two'), undefined);
+});
+
+test('with "Only the author", neither an Admin nor a Reviewer is said to change the comments of other people', () => {
+  const known = reviewerSetting('one', { onlyAuthorMayEdit: true, reviewersMayEditAny: false, lanes: [{}] });
+  assert.equal(onlyAuthorMayEditIn(known, 'one'), true);
+  assert.equal(onlyAuthorMayEditIn(known, 'two'), false);
+  assert.match(projectRoleSummary('project_admin', false, true), /Cannot change or delete the comments of other people\./);
+  assert.match(projectRoleSummary('reviewer', false, true), /Cannot change the comments of other people/);
+  assert.doesNotMatch(projectRoleSummary('project_admin', false), /Cannot change or delete/);
 });

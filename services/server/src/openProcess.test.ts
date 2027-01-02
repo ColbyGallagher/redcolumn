@@ -7,7 +7,7 @@ import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser, type UserProfile } from './auth.ts';
 import { loadConfig, type ServerConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
-import { resolveProjectAccess } from './documentAccess.ts';
+import { resolveProjectAccess, statusRules } from './documentAccess.ts';
 import { runMigrations } from './migrate.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { createDocumentFixture } from './testSupport.ts';
@@ -920,6 +920,112 @@ describe('open process ("Everyone sees everything") (Postgres 17)', { skip: !DAT
       ).ok,
       true,
     );
+  });
+
+  it('with "Only the author", nobody else rewords, moves, restyles or deletes, admins included', async () => {
+    const ada = await person('Ada Admin');
+    const rey = await person('Rey Reviewer');
+    const sam = await person('Sam Second');
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user, [
+      { userId: rey.user.id, role: 'reviewer' },
+      { userId: sam.user.id, role: 'reviewer' },
+    ]);
+    const path = `/api/projects/${fixture.projectId}/process`;
+    const read = async () => (await (await call(ada, 'GET', path)).json()) as { version: string; settings: Record<string, unknown> };
+    const save = async (change: Record<string, unknown>) => {
+      const view = await read();
+      const res = await call(ada, 'PUT', path, { settings: { ...view.settings, ...change }, baseVersion: view.version });
+      assert.equal(res.status, 200);
+      return ((await res.json()) as { settings: { reviewersMayEditAny: boolean; onlyAuthorMayEdit: boolean } }).settings;
+    };
+
+    const markupId = randomUUID();
+    const placementId = randomUUID();
+    const issueId = randomUUID();
+    const replyId = randomUUID();
+    const batchId = `b-${randomUUID()}`;
+    const send = (op: Record<string, unknown>, who: Person) =>
+      server.pipeline.submitOperation({ schemaVersion: PROTOCOL_VERSION, opId: randomUUID(), ...op } as unknown as Operation, actor(who.user.id));
+    const made = await server.pipeline.submitBatch(
+      [
+        {
+          schemaVersion: PROTOCOL_VERSION,
+          opId: randomUUID(),
+          batchId,
+          batchSize: 2,
+          streamId: fixture.documentId,
+          type: 'markup.create',
+          entityId: markupId,
+          payload: { scopeId: fixture.scopeId, type: 'cloud', content: { comment: 'As Rey wrote it', style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 } } },
+        },
+        {
+          schemaVersion: PROTOCOL_VERSION,
+          opId: randomUUID(),
+          batchId,
+          batchSize: 2,
+          streamId: fixture.documentId,
+          type: 'placement.create',
+          entityId: placementId,
+          payload: {
+            markupId,
+            revisionId: fixture.revisionId,
+            pageId: fixture.pageIds[0]!,
+            geometry: { points: [[10, 10], [80, 60]] },
+            method: 'original',
+            state: 'confirmed',
+            confidence: 1,
+          },
+        },
+      ],
+      actor(rey.user.id),
+    );
+    assert.equal(made.ok, true, JSON.stringify(made));
+    const issue = { streamId: fixture.projectId, type: 'issue.create', entityId: issueId, payload: { scopeId: fixture.scopeId, title: 'Drainage', markupIds: [markupId], status: 'open' } };
+    assert.equal((await send(issue, rey)).ok, true);
+    const reply = { streamId: fixture.projectId, type: 'response.create', entityId: replyId, payload: { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'reply', body: 'Rey reply', answersRev: 1 } };
+    assert.equal((await send(reply, rey)).ok, true);
+
+    const saved = await save({ onlyAuthorMayEdit: true, reviewersMayEditAny: true });
+    assert.equal(saved.onlyAuthorMayEdit, true);
+    assert.equal(saved.reviewersMayEditAny, false, 'the two choices exclude each other');
+    assert.equal((await read()).settings.onlyAuthorMayEdit, true);
+    for (const who of [ada, sam]) {
+      const access = await resolveProjectAccess(dbHandle.db, who.user.id, fixture.projectId);
+      assert.equal(statusRules(access!).editAny, false);
+      assert.equal(statusRules(access!).changeStatus, true);
+    }
+
+    const changes = [
+      { streamId: fixture.documentId, type: 'markup.patch', entityId: markupId, basedOn: { comment: 0 }, payload: { set: { comment: 'Reworded' } } },
+      { streamId: fixture.documentId, type: 'markup.patch', entityId: markupId, basedOn: { style: 0 }, payload: { set: { style: { stroke: '#000000', fill: null, width: 3, opacity: 1 } } } },
+      { streamId: fixture.documentId, type: 'placement.patch', entityId: placementId, basedOn: { geometry: 0 }, payload: { geometry: { points: [[20, 20], [90, 70]] } } },
+      { streamId: fixture.projectId, type: 'response.patch', entityId: replyId, basedOn: { body: 0 }, payload: { body: 'Reworded reply' } },
+      { streamId: fixture.projectId, type: 'response.delete', entityId: replyId, payload: {} },
+      { streamId: fixture.documentId, type: 'markup.delete', entityId: markupId, payload: {} },
+    ];
+    for (const who of [ada, sam]) {
+      for (const change of changes) {
+        const ack = await send(change, who);
+        assert.equal(ack.ok ? 'accepted' : ack.rejection.code, 'forbidden', `${who.user.name} ${change.type} ${JSON.stringify(ack)}`);
+      }
+      // Replying, ticking and statuses keep their own rules.
+      const answer = { streamId: fixture.projectId, type: 'response.create', entityId: randomUUID(), payload: { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'reply', body: 'Noted', answersRev: 1 } };
+      assert.equal((await send(answer, who)).ok, true, `${who.user.name} reply`);
+    }
+    const tick = { streamId: fixture.projectId, type: 'issue.patch', entityId: issueId, basedOn: { checked: 0 }, payload: { checked: true } };
+    const ticked = await send(tick, ada);
+    assert.equal(ticked.ok, true, JSON.stringify(ticked));
+
+    // The author still can.
+    for (const change of changes) {
+      const ack = await send(change, rey);
+      assert.equal(ack.ok, true, `author ${change.type} ${JSON.stringify(ack)}`);
+    }
+
+    // Admins can still change the setting itself.
+    const back = await save({ onlyAuthorMayEdit: false, reviewersMayEditAny: true });
+    assert.deepEqual([back.onlyAuthorMayEdit, back.reviewersMayEditAny], [false, true]);
+    assert.equal(statusRules((await resolveProjectAccess(dbHandle.db, sam.user.id, fixture.projectId))!).editAny, true);
   });
 
   it('lets reviewers change each other’s comments only while the project has one side', async () => {
