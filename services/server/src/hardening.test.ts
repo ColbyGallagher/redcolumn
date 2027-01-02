@@ -862,12 +862,12 @@ describe('auth hardening on Postgres', { skip: !DATABASE_URL }, () => {
       assert.ok(token);
       assert.doesNotMatch(step1.body, /type="password"/);
 
-      const wrong = await env.post('/auth/desktop/authorize', form({ challenge_token: token, code: '000000' }), headers);
+      const wrong = await env.post('/auth/desktop/authorize/mfa', form({ challenge_token: token, code: '000000' }), headers);
       assert.equal(wrong.statusCode, 401);
       assert.match(wrong.body, /not accepted/);
       assert.ok(wrong.body.includes(`value="${token}"`), 'the same challenge stays open for another try');
 
-      const step2 = await env.post('/auth/desktop/authorize', form({ challenge_token: token, code: codeFor(secret) }), headers);
+      const step2 = await env.post('/auth/desktop/authorize/mfa', form({ challenge_token: token, code: codeFor(secret) }), headers);
       assert.equal(step2.statusCode, 302);
       const location = new URL(String(step2.headers.location));
       assert.equal(location.origin, 'http://127.0.0.1:54321');

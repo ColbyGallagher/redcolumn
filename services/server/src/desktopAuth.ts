@@ -663,7 +663,7 @@ function renderDesktopSignInPage(params: {
   <h1>Sign in to redcolumn Desktop</h1>
   <p class="sub">Sign in with your server account to connect the redcolumn desktop app.</p>
   ${errBlock}
-  <form method="POST" action="/auth/desktop/authorize">
+  <form method="POST" action="${params.challengeToken ? '/auth/desktop/authorize/mfa' : '/auth/desktop/authorize'}">
     <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}">
     <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}">
     <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}">
@@ -779,6 +779,53 @@ export function registerDesktopAuthRoutes(
     },
   );
 
+  const finishDesktopSignIn = async (
+    request: { headers: Record<string, unknown>; ip: string },
+    reply: {
+      code: (status: number) => { send: (body: string) => unknown };
+      header: (name: string, value: string) => unknown;
+      redirect: (url: string) => unknown;
+    },
+    params: AuthorizeParams,
+    signIn: {
+      userId: string;
+      proof: SignInProof;
+      /** No second factor was checked, so the account must still have none. */
+      passwordOnly: boolean;
+      refusal: { email?: string; error: string };
+    },
+  ) => {
+    const redirectOrigin = new URL(params.redirectUri).origin;
+    const { userId, proof, passwordOnly, refusal } = signIn;
+    const signedIn = await withSignInAccount(db, userId, proof, async (trx) => {
+      if (passwordOnly && (await isTotpEnabled(trx, userId))) return null;
+      return {
+        webSession: await createSession(trx, userId, config.sessionTtlMs, {
+          userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : undefined,
+          ipAddress: request.ip,
+        }),
+        issued: await issueDesktopAuthCode(trx, {
+          userId,
+          redirectUri: params.redirectUri,
+          codeChallenge: params.codeChallenge,
+        }),
+      };
+    });
+    if (!signedIn) {
+      setAuthPageHeaders(reply as Parameters<typeof setAuthPageHeaders>[0], redirectOrigin);
+      return reply.code(401).send(renderDesktopSignInPage({ ...params, ...refusal }));
+    }
+    reply.header(
+      'Set-Cookie',
+      formatSessionCookie(config.sessionCookieName, signedIn.webSession.token, {
+        secure: config.cookieSecure,
+        maxAgeSeconds: Math.floor(config.sessionTtlMs / 1000),
+      }),
+    );
+    reply.header('Cache-Control', 'no-store');
+    return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code: signedIn.issued.code, state: params.state }));
+  };
+
   app.post<{ Body: Record<string, unknown> }>(
     '/auth/desktop/authorize',
     { config: authRateLimit(config) },
@@ -792,118 +839,103 @@ export function registerDesktopAuthRoutes(
 
       const cookieToken = extractCookieToken(request.headers, config.sessionCookieName);
       const existing = cookieToken ? await lookupSession(db, cookieToken) : null;
-      let code = existing ? (await codeForSession(existing, params))?.code : undefined;
-
-      if (!code) {
-        // Who signed in, what that rests on, and what to answer if it has changed since.
-        let signIn: {
-          userId: string;
-          proof: SignInProof;
-          /** No second factor was checked, so the account must still have none. */
-          passwordOnly: boolean;
-          refusal: { email?: string; error: string };
-        };
-        const redirectOrigin = new URL(params.redirectUri).origin;
-        const challengeToken = typeof body.challenge_token === 'string' ? body.challenge_token : '';
-        if (challengeToken) {
-          // The second step: the page rendered after a correct password.
-          const code = typeof body.code === 'string' ? body.code : '';
-          const checked = totpKeys
-            ? await verifyMfaChallenge(db, totpKeys, lockoutPolicyOf(config), challengeToken, code)
-            : null;
-          if (!checked?.ok) {
-            setAuthPageHeaders(reply, redirectOrigin);
-            const stillOpen = checked?.ok === false && checked.reason === 'invalid_code';
-            return reply.code(401).send(
-              renderDesktopSignInPage({
-                ...params,
-                ...(stillOpen ? { challengeToken } : {}),
-                error: stillOpen
-                  ? 'That code was not accepted. Try again.'
-                  : 'Your sign-in expired. Enter your email address and password again.',
-              }),
-            );
-          }
-          signIn = {
-            userId: checked.userId,
-            proof: checked.proof,
-            passwordOnly: false,
-            refusal: { error: 'Your sign-in expired. Enter your email address and password again.' },
-          };
-        } else {
-          const email = typeof body.email === 'string' ? body.email : '';
-          const password = typeof body.password === 'string' ? body.password : '';
-          if (!email || !password) {
-            setAuthPageHeaders(reply, redirectOrigin);
-            return reply.code(400).send(
-              renderDesktopSignInPage({
-                ...params,
-                email,
-                error: 'Enter both your email address and password.',
-              }),
-            );
-          }
-
-          const step = await beginPasswordSignIn(db, config, totpKeys, email, password);
-          if (step.kind === 'mfa_required') {
-            setAuthPageHeaders(reply, redirectOrigin);
-            return reply.code(200).send(renderDesktopSignInPage({ ...params, challengeToken: step.challengeToken }));
-          }
-          if (step.kind !== 'signed_in') {
-            setAuthPageHeaders(reply, redirectOrigin);
-            if (step.kind === 'invalid' && step.locked) {
-              request.log.warn({ event: 'login_locked' }, 'Desktop sign-in refused: account is locked');
-            }
-            return reply.code(step.kind === 'mfa_unavailable' ? 503 : 401).send(
-              renderDesktopSignInPage({
-                ...params,
-                email,
-                error:
-                  step.kind === 'mfa_unavailable'
-                    ? 'Two-factor sign-in is not available on this server. Ask your administrator.'
-                    : 'Invalid email or password.',
-              }),
-            );
-          }
-          signIn = {
-            userId: step.user.id,
-            proof: step.passwordHash,
-            passwordOnly: true,
-            refusal: { email, error: 'Invalid email or password.' },
-          };
-        }
-
-        const { userId, proof, passwordOnly, refusal } = signIn;
-        const signedIn = await withSignInAccount(db, userId, proof, async (trx) => {
-          if (passwordOnly && (await isTotpEnabled(trx, userId))) return null;
-          return {
-            webSession: await createSession(trx, userId, config.sessionTtlMs, {
-              userAgent: request.headers['user-agent'],
-              ipAddress: request.ip,
-            }),
-            issued: await issueDesktopAuthCode(trx, {
-              userId,
-              redirectUri: params.redirectUri,
-              codeChallenge: params.codeChallenge,
-            }),
-          };
-        });
-        if (!signedIn) {
-          setAuthPageHeaders(reply, redirectOrigin);
-          return reply.code(401).send(renderDesktopSignInPage({ ...params, ...refusal }));
-        }
-        reply.header(
-          'Set-Cookie',
-          formatSessionCookie(config.sessionCookieName, signedIn.webSession.token, {
-            secure: config.cookieSecure,
-            maxAgeSeconds: Math.floor(config.sessionTtlMs / 1000),
-          }),
-        );
-        code = signedIn.issued.code;
+      const existingCode = existing ? (await codeForSession(existing, params))?.code : undefined;
+      if (existingCode) {
+        reply.header('Cache-Control', 'no-store');
+        return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code: existingCode, state: params.state }));
       }
 
-      reply.header('Cache-Control', 'no-store');
-      return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code, state: params.state }));
+      const redirectOrigin = new URL(params.redirectUri).origin;
+      const email = typeof body.email === 'string' ? body.email : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!email || !password) {
+        setAuthPageHeaders(reply, redirectOrigin);
+        return reply.code(400).send(
+          renderDesktopSignInPage({
+            ...params,
+            email,
+            error: 'Enter both your email address and password.',
+          }),
+        );
+      }
+
+      const step = await beginPasswordSignIn(db, config, totpKeys, email, password);
+      if (step.kind === 'mfa_required') {
+        setAuthPageHeaders(reply, redirectOrigin);
+        return reply.code(200).send(renderDesktopSignInPage({ ...params, challengeToken: step.challengeToken }));
+      }
+      if (step.kind !== 'signed_in') {
+        setAuthPageHeaders(reply, redirectOrigin);
+        if (step.kind === 'invalid' && step.locked) {
+          request.log.warn({ event: 'login_locked' }, 'Desktop sign-in refused: account is locked');
+        }
+        return reply.code(step.kind === 'mfa_unavailable' ? 503 : 401).send(
+          renderDesktopSignInPage({
+            ...params,
+            email,
+            error:
+              step.kind === 'mfa_unavailable'
+                ? 'Two-factor sign-in is not available on this server. Ask your administrator.'
+                : 'Invalid email or password.',
+          }),
+        );
+      }
+
+      return finishDesktopSignIn(request, reply, params, {
+        userId: step.user.id,
+        proof: step.passwordHash,
+        passwordOnly: true,
+        refusal: { email, error: 'Invalid email or password.' },
+      });
+    },
+  );
+
+  app.post<{ Body: Record<string, unknown> }>(
+    '/auth/desktop/authorize/mfa',
+    { config: authRateLimit(config) },
+    async (request, reply) => {
+      const body = request.body && typeof request.body === 'object' ? request.body : {};
+      const params = parseAuthorizeParams(body);
+      if (!params) {
+        setAuthPageHeaders(reply);
+        return reply.code(400).send(renderDesktopErrorPage('Missing or invalid redirect_uri, PKCE challenge, or state.'));
+      }
+
+      const cookieToken = extractCookieToken(request.headers, config.sessionCookieName);
+      const existing = cookieToken ? await lookupSession(db, cookieToken) : null;
+      const existingCode = existing ? (await codeForSession(existing, params))?.code : undefined;
+      if (existingCode) {
+        reply.header('Cache-Control', 'no-store');
+        return reply.redirect(buildLoopbackRedirect(params.redirectUri, { code: existingCode, state: params.state }));
+      }
+
+      const redirectOrigin = new URL(params.redirectUri).origin;
+      const challengeToken = typeof body.challenge_token === 'string' ? body.challenge_token : '';
+      const totpCode = typeof body.code === 'string' ? body.code : '';
+      const checked =
+        challengeToken && totpKeys
+          ? await verifyMfaChallenge(db, totpKeys, lockoutPolicyOf(config), challengeToken, totpCode)
+          : null;
+      if (!checked?.ok) {
+        setAuthPageHeaders(reply, redirectOrigin);
+        const stillOpen = checked?.ok === false && checked.reason === 'invalid_code';
+        return reply.code(401).send(
+          renderDesktopSignInPage({
+            ...params,
+            ...(stillOpen ? { challengeToken } : {}),
+            error: stillOpen
+              ? 'That code was not accepted. Try again.'
+              : 'Your sign-in expired. Enter your email address and password again.',
+          }),
+        );
+      }
+
+      return finishDesktopSignIn(request, reply, params, {
+        userId: checked.userId,
+        proof: checked.proof,
+        passwordOnly: false,
+        refusal: { error: 'Your sign-in expired. Enter your email address and password again.' },
+      });
     },
   );
 

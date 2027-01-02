@@ -723,13 +723,15 @@ export function executeAction(
         const recordRelease = (st: PolicyState, ref: ItemRef): PolicyState => {
           let meta = metaOf(st, ref.kind, ref.id)!;
           const gate = gateFor(ref.kind);
-          const releasesByLane: Record<string, ReleasedVersionRecord[]> = {};
-          for (const [l, list] of Object.entries(meta.releasesByLane)) releasesByLane[l] = [...list];
+          const releasesMap = new Map<string, ReleasedVersionRecord[]>(
+            Object.entries(meta.releasesByLane).map(([l, list]) => [l, [...list]]),
+          );
           for (const targetLane of action.toLaneIds) {
-            const list = releasesByLane[targetLane] ?? [];
+            const list = releasesMap.get(targetLane) ?? [];
             list.push({ releaseId: relId, rev: ref.rev, fromLaneId: laneId!, gateId: gate?.id ?? action.gateId, at: now, by: actor! });
-            releasesByLane[targetLane] = list;
+            releasesMap.set(targetLane, list);
           }
+          const releasesByLane: Record<string, ReleasedVersionRecord[]> = Object.fromEntries(releasesMap);
           // Checker powers come only from a gate leaving the item's own origin lane.
           const checkerGate = gate?.checkerPowers && gate.fromLaneId === meta.originLaneId ? gate : undefined;
           meta = appendHistory(

@@ -199,9 +199,14 @@
   }
 
   function slug(text) {
-    return text
-      .toLowerCase()
-      .replace(/<[^>]+>|[`*[\]{}]/g, '')
+    let s = text.toLowerCase();
+    let prev;
+    do {
+      prev = s;
+      s = s.replace(/<[^>]+>/g, '');
+    } while (s !== prev);
+    return s
+      .replace(/[`*[\]{}]/g, '')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
   }

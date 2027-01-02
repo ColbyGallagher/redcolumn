@@ -1,4 +1,3 @@
-import { readLocal, writeLocal } from '../local';
 import { newIdentity, type Identity, type SessionSecret } from './keys';
 
 /**
@@ -6,24 +5,95 @@ import { newIdentity, type Identity, type SessionSecret } from './keys';
  *
  * - this person's identity, in IndexedDB as non-extractable keys: page scripts can use them while
  *   the app is open but cannot copy them out;
- * - each encrypted session's link secret and the later keys unwrapped for this person, in local
- *   storage beside the rest of what the browser remembers about the session;
+ * - each encrypted session's link secret and the later keys unwrapped for this person, in IndexedDB
+ *   (migrated out of localStorage from older builds);
  * - a host's own keys for a session, in the host's app folder (not the shared session folder), so
- *   the host can manage the session from another browser too.
+ *   the host can manage the session from another browser too, with an IndexedDB fallback.
  */
 
 const DB = 'nb-keys';
+const DB_VERSION = 2;
 const STORE = 'identity';
+const SECRETS_STORE = 'secrets';
+const HOST_KEYS_STORE = 'hostKeys';
 
 let mine: Promise<Identity> | null = null;
+let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      if (!db.objectStoreNames.contains(SECRETS_STORE)) db.createObjectStore(SECRETS_STORE);
+      if (!db.objectStoreNames.contains(HOST_KEYS_STORE)) db.createObjectStore(HOST_KEYS_STORE);
+    };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
   });
+  return dbPromise;
+}
+
+async function idbGet<T>(store: string, key: string): Promise<T | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  try {
+    const db = await openDb();
+    return await new Promise<T | null>((resolve, reject) => {
+      const req = db.transaction(store).objectStore(store).get(key);
+      req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbPut(store: string, key: string, value: unknown): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Kept in memory for this visit only.
+  }
+}
+
+async function idbDelete(store: string, key: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/** One-time migration of legacy localStorage entries into IndexedDB, then removing them from localStorage. */
+function takeLegacyLocal<T>(storageKey: string): Record<string, T> | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return null;
+    localStorage.removeItem(storageKey);
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, T>) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** This browser's identity, made on first use. Kept in memory where IndexedDB is not available. */
@@ -53,7 +123,7 @@ export function myIdentity(): Promise<Identity> {
   return mine;
 }
 
-const SECRETS_KEY = 'nb.drive.secrets';
+const LEGACY_SECRETS_KEY = 'nb.drive.secrets';
 
 /** An encrypted session's keys as this browser knows them. */
 export interface KnownKeys extends SessionSecret {
@@ -61,22 +131,41 @@ export interface KnownKeys extends SessionSecret {
   epochs?: Record<string, string>;
 }
 
-export function sessionKeys(sessionId: string): KnownKeys | null {
-  return readLocal<Record<string, KnownKeys>>(SECRETS_KEY, {})[sessionId] ?? null;
+const memSecrets = new Map<string, KnownKeys>();
+
+async function migrateLegacySecrets(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const legacy = takeLegacyLocal<KnownKeys>(LEGACY_SECRETS_KEY);
+  if (!legacy) return;
+  for (const [id, keys] of Object.entries(legacy)) {
+    if (!memSecrets.has(id)) memSecrets.set(id, keys);
+    await idbPut(SECRETS_STORE, id, keys);
+  }
 }
 
-export function rememberSessionKeys(sessionId: string, keys: KnownKeys) {
-  const all = readLocal<Record<string, KnownKeys>>(SECRETS_KEY, {});
-  const before = all[sessionId];
+export async function sessionKeys(sessionId: string): Promise<KnownKeys | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  await migrateLegacySecrets();
+  const cached = memSecrets.get(sessionId);
+  if (cached) return cached;
+  const stored = await idbGet<KnownKeys>(SECRETS_STORE, sessionId);
+  if (stored) memSecrets.set(sessionId, stored);
+  return stored;
+}
+
+export function rememberSessionKeys(sessionId: string, keys: KnownKeys): Promise<void> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve();
+  const before = memSecrets.get(sessionId);
   // A different link secret for the same folder replaces what was known, epochs included.
   const epochs = before && before.key === keys.key && before.host === keys.host ? { ...before.epochs, ...keys.epochs } : keys.epochs;
-  writeLocal(SECRETS_KEY, { ...all, [sessionId]: { key: keys.key, host: keys.host, ...(epochs ? { epochs } : {}) } });
+  const next: KnownKeys = { key: keys.key, host: keys.host, ...(epochs ? { epochs } : {}) };
+  memSecrets.set(sessionId, next);
+  return idbPut(SECRETS_STORE, sessionId, next);
 }
 
-export function forgetSessionKeys(sessionId: string) {
-  const all = readLocal<Record<string, KnownKeys>>(SECRETS_KEY, {});
-  delete all[sessionId];
-  writeLocal(SECRETS_KEY, all);
+export function forgetSessionKeys(sessionId: string): Promise<void> {
+  memSecrets.delete(sessionId);
+  return idbDelete(SECRETS_STORE, sessionId);
 }
 
 /** A host's keys for one session: its identity (private keys) and every session key it made. */
@@ -93,22 +182,41 @@ export interface HostKeyStore {
 }
 
 const HOST_FILE = 'session-host-keys.json';
-const HOST_LOCAL = 'nb.drive.hostKeys';
+const LEGACY_HOST_LOCAL = 'nb.drive.hostKeys';
+const memHostKeys = new Map<string, HostKeys>();
+
+async function migrateLegacyHostKeys(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const legacy = takeLegacyLocal<HostKeys>(LEGACY_HOST_LOCAL);
+  if (!legacy) return;
+  for (const [id, keys] of Object.entries(legacy)) {
+    if (!memHostKeys.has(id)) memHostKeys.set(id, keys);
+    await idbPut(HOST_KEYS_STORE, id, keys);
+  }
+}
 
 /** Keeps host keys in a file in the host's own app folder (and in this browser, for when that cannot be read). */
 export function appFolderHostKeys(api: { readAppFile?(name: string): Promise<string | null>; writeAppFile?(name: string, text: string): Promise<void> }): HostKeyStore {
-  const local = () => readLocal<Record<string, HostKeys>>(HOST_LOCAL, {});
   return {
     async load(sessionId) {
-      const here = local()[sessionId];
-      if (here) return here;
+      if (typeof indexedDB !== 'undefined') {
+        await migrateLegacyHostKeys();
+        const here = memHostKeys.get(sessionId) ?? (await idbGet<HostKeys>(HOST_KEYS_STORE, sessionId));
+        if (here) {
+          memHostKeys.set(sessionId, here);
+          return here;
+        }
+      }
       if (!api.readAppFile) return null;
       const text = await api.readAppFile(HOST_FILE).catch(() => null);
       const all = text ? (JSON.parse(text) as Record<string, HostKeys>) : {};
       return all[sessionId] ?? null;
     },
     async save(sessionId, keys) {
-      writeLocal(HOST_LOCAL, { ...local(), [sessionId]: keys });
+      if (typeof indexedDB !== 'undefined') {
+        memHostKeys.set(sessionId, keys);
+        await idbPut(HOST_KEYS_STORE, sessionId, keys);
+      }
       if (!api.readAppFile || !api.writeAppFile) return;
       const text = await api.readAppFile(HOST_FILE).catch(() => null);
       const all = text ? (JSON.parse(text) as Record<string, HostKeys>) : {};
