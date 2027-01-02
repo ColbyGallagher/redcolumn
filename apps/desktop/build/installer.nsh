@@ -1,3 +1,6 @@
+; Stopping hosting before the app is replaced or removed.
+!include "${__FILEDIR__}\installer-hosting.nsh"
+
 ; Windows Explorer context-menu entries for redcolumn Stapler / Combine (#594).
 ; Installed per-user under HKCU (no UAC elevation needed, matching perMachine: false).
 ; Two direct items on supported extensions (PDF, pictures, DWG/DXF):
@@ -63,6 +66,8 @@
 !macroend
 
 !macro customUnInstall
+  !insertmacro hostingUninstall
+
   !insertmacro UnregisterRedcolumnContextMenu "pdf"
   !insertmacro UnregisterRedcolumnContextMenu "png"
   !insertmacro UnregisterRedcolumnContextMenu "jpg"

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HostBridge, REQUIRED_FREE_BYTES, type HostView } from './bridge';
 import type { HostState } from './controller';
-import { createQuitGate, createSessionEnd, hostingOn, stopForUpdate } from './lifecycle';
+import { createQuitGate, createSessionEnd, hostingOn, stopForInstaller, stopForUpdate } from './lifecycle';
 import { createResidency, type TrayModel } from './residency';
 
 const english = (s: string) => s;
@@ -264,6 +264,25 @@ test('an update during a restart asks, stops it, and starts again if it is calle
     await w.restarted;
     assert.equal(typeof takeBack, 'function');
     assert.equal(noted, true, 'to be started after the update');
+    assert.equal(w.bridge.current().phase, 'stopped');
+  }
+});
+
+test('the installer’s request during a restart stops it and leaves the note', async () => {
+  for (const at of POINTS) {
+    const w = await restarting(at);
+    let noted = false;
+    const done = stopForInstaller({
+      state: () => w.bridge.state(),
+      mayStillRun: () => w.bridge.mayStillRun(),
+      marker: { set: async () => void (noted = true) },
+      stop: () => w.bridge.stop(),
+    });
+    await settle();
+    await w.done('stopped');
+    await done;
+    await w.restarted;
+    assert.equal(noted, true, `${at}: noted`);
     assert.equal(w.bridge.current().phase, 'stopped');
   }
 });

@@ -16,7 +16,7 @@ import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
 import { installerHooks, questionPending } from './host/lifecycle';
 import { hostLifecycle } from './host/lifecycleGlue';
-import { createLoginItem, HOSTING_ARG, startPlan } from './host/startup';
+import { asksToStop, createLoginItem, HOSTING_ARG, isStopRequest, startPlan, type SecondCopy } from './host/startup';
 import { FolderStore } from './folderDrive';
 import { checkCells, checkFill, checkLive, checkSheets, checkTable, EXCEL_NEEDS, fillWorkbook, loadExcelLinks, readSource, readWorkbookNow, replaceWorkbook, setCellsNow, writeWorkbook } from './excel';
 import { COMBINABLE_EXTENSIONS, PathAllowlist } from './allowlist';
@@ -186,6 +186,10 @@ async function runHeadlessPrint(request: PrintLaunchArgs): Promise<boolean> {
   return ok;
 }
 
+// The installer's request (host/startup.ts). It is handed to the app that is running; where none
+// is, this copy ends at once and opens nothing.
+const second: SecondCopy = { stopHosting: isStopRequest(process.argv, app.isPackaged) };
+
 const printLaunch = printArguments(process.argv);
 if (printLaunch) {
   // Explorer `print` / `printto` shell verbs: print directly without opening a window or touching a running instance.
@@ -196,15 +200,23 @@ if (printLaunch) {
       app.exit(1);
     },
   );
-} else if (!app.requestSingleInstanceLock()) {
+} else if (!app.requestSingleInstanceLock({ ...second })) {
   if (smoke) {
     console.error(lockHeldMessage(app.getPath('userData')));
     app.exit(1);
   } else app.quit();
+} else if (second.stopHosting) {
+  app.exit(0);
 } else {
   // The start command line's join link first: one a listener below brings is newer and replaces it.
   joinLinks.receive(process.argv);
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, _workingDirectory, data) => {
+    // No window is raised or opened for this one. Before hosting is made ready here there is
+    // nothing to stop, and the installer asks again.
+    if (asksToStop(data)) {
+      void lifecycle?.stopForInstaller().catch(() => undefined);
+      return;
+    }
     // Held while hosting stops, the app opens and converts nothing more: what this launch named is
     // kept (host/ipc.ts) for the start that follows.
     if (leaving) return;
