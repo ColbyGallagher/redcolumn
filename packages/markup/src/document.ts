@@ -1,5 +1,5 @@
 import type * as Y from 'yjs';
-import type { GeoRegion, Scale } from '@nb/measure';
+import type { ElevationDatum, GeoRegion, Scale } from '@nb/measure';
 import type { DetectedLink, SheetInfo } from '@nb/sheets';
 import type { AiReviewChange, AiReviewData, ReviewPassSettings } from './aiReview';
 import type { Assembly } from './assemblies';
@@ -67,6 +67,12 @@ export interface DocumentSetup {
   setScale(pageIndexes: Iterable<number>, scale: Scale): void;
   /** A different scale on each of several pages, as one undo step. */
   setScales(entries: Iterable<readonly [number, Scale]>): void;
+  /** The page's elevation reference level (datum), or null when not set. */
+  elevationDatum(pageIndex: number): ElevationDatum | null;
+  /** Every page's elevation datum (stable until the next change). */
+  allElevationDatums(): Readonly<Record<number, ElevationDatum>>;
+  /** Sets or clears a page's elevation reference level (datum). */
+  setElevationDatum(pageIndex: number, datum: ElevationDatum | null): void;
   /** Every viewport (stable until the next change). */
   allViewports(): Viewport[];
   setViewport(v: Viewport): void;

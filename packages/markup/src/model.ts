@@ -205,6 +205,11 @@ export interface ManualRoute {
 /** Count markers (Bluebeam's count styles). */
 export type CountShape = 'circle' | 'check' | 'square' | 'diamond' | 'triangle' | 'cross';
 
+/** CAD elevation marker styles (level triangle, target circle, arrow, filled flag). */
+export type ElevationSymbol = 'triangle' | 'target' | 'arrow' | 'flag';
+
+export const ELEVATION_SYMBOLS: readonly ElevationSymbol[] = ['triangle', 'target', 'arrow', 'flag'];
+
 export type BoxShape = 'ellipse' | 'triangle' | 'hexagon';
 
 export interface MarkupStyle {
@@ -240,6 +245,8 @@ export interface MarkupStyle {
   countShape?: CountShape;
   /** Counts: a custom saved symbol (vector markups or picture) drawn instead of `countShape`. */
   countSymbol?: CountSymbol;
+  /** Elevations: the CAD symbol drawn at the measured point (`triangle` when unset). */
+  elevationSymbol?: ElevationSymbol;
   /** Fill opacity (0..1) multiplied with `opacity`; used for translucent area fills. */
   fillOpacity?: number;
   /** Line style; solid when unset. */
@@ -286,6 +293,8 @@ export interface MarkupStyle {
   /** Measurement label visibility (default shown) and background (default white; null for none). */
   showLabel?: boolean;
   labelBackground?: string | null;
+  /** Measurement label background opacity (0..1; default 0.85). */
+  labelBackgroundOpacity?: number;
   /** Polylengths: label each segment's length as well as the total (default shown; false shows only the total). */
   showSegmentLabels?: boolean;
   /**
@@ -895,12 +904,13 @@ export function segmentCount(m: Pick<Markup, 'type' | 'points'>): number {
 }
 
 /** What a markup's measurement depends on besides its points. */
-export function measureProps(m: Pick<Markup, 'holes' | 'depth' | 'slope' | 'bulges' | 'holeBulges' | 'curves' | 'holeCurves' | 'manual'>): MeasureProps {
+export function measureProps(m: Pick<Markup, 'holes' | 'depth' | 'slope' | 'bulges' | 'holeBulges' | 'curves' | 'holeCurves' | 'manual'>, scale?: Scale): MeasureProps {
   return {
     holes: m.holes,
     depth: m.depth,
     slope: m.slope,
     ...(m.manual ? { manual: m.manual } : {}),
+    ...(scale?.elevationDatum ? { datum: scale.elevationDatum } : {}),
     ...(m.bulges?.some(Boolean) ? { bulges: m.bulges } : {}),
     ...(m.holeBulges ? { holeBulges: m.holeBulges } : {}),
     ...(m.curves?.some(Boolean) ? { curves: m.curves } : {}),
@@ -1113,6 +1123,12 @@ function unrotatedBounds(m: Markup): Rect {
     const b = manualBox(m);
     const pad = m.style.width / 2;
     return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+  }
+  if (m.type === 'elevation' && m.points.length) {
+    const [x, y] = m.points[0]!;
+    const s = Math.max(4, markerSize(m));
+    const pad = m.style.width / 2 + 1;
+    return { x: x - s * 1.4 - pad, y: y - s * 1.4 - pad, w: s * 5.9 + pad * 2, h: s * 2.8 + pad * 2 };
   }
   const circle = circleOf(m);
   // An arc bulges past its three defining points; a circle past its diameter.

@@ -1,4 +1,5 @@
 export * from './scale.ts';
+export * from './elevation.ts';
 export * from './measure.ts';
 export * from './snap.ts';
 export * from './vectorPick.ts';

@@ -88,6 +88,65 @@ function baseShape(m: Markup): ShapePart[] {
     // anchor only shows when the tag is hidden.
     case 'manual':
       return points.map(([x, y]) => ({ path: ellipsePath({ x: x - 2, y: y - 2, w: 4, h: 4 }), stroke: true, fill: style.stroke }));
+    case 'elevation': {
+      const p = points[0];
+      if (!p) return [];
+      const [x, y] = p;
+      const s = Math.max(4, markerSize(m));
+      const sym = style.elevationSymbol ?? 'triangle';
+      const fillCol = style.fill ?? style.stroke;
+      if (sym === 'target') {
+        const r = s * 0.75;
+        const k = r * KAPPA;
+        // Top-right and bottom-left filled quadrants inside the target circle.
+        const tr: PathCmd[] = [
+          ['M', x, y],
+          ['L', x, y - r],
+          ['C', x + k, y - r, x + r, y - k, x + r, y],
+          ['Z'],
+        ];
+        const bl: PathCmd[] = [
+          ['M', x, y],
+          ['L', x, y + r],
+          ['C', x - k, y + r, x - r, y + k, x - r, y],
+          ['Z'],
+        ];
+        return [
+          { path: ellipsePath({ x: x - r, y: y - r, w: r * 2, h: r * 2 }), stroke: true, fill: null },
+          { path: tr, stroke: false, fill: fillCol, decoration: true },
+          { path: bl, stroke: false, fill: fillCol, decoration: true },
+          { path: [['M', x - s * 1.2, y], ['L', x + s * 4.5, y]], stroke: true, fill: null },
+          { path: [['M', x, y - s * 1.2], ['L', x, y + s * 1.2]], stroke: true, fill: null },
+        ];
+      }
+      if (sym === 'arrow') {
+        const lift = style.width * 0.5;
+        return [
+          { path: [['M', x - s * 0.85, y - s], ['L', x, y - lift], ['L', x + s * 0.85, y - s]], stroke: true, fill: null },
+          { path: [['M', x, y - lift], ['L', x, y - s * 1.25], ['L', x + s * 4.2, y - s * 1.25]], stroke: true, fill: null },
+        ];
+      }
+      if (sym === 'flag') {
+        // Fill-only triangle + butt-capped diagonals meeting at (x, y) keep the apex flush on the baseline without miter spikes.
+        return [
+          { path: [['M', x, y], ['L', x - s, y - s], ['L', x + s, y - s], ['Z']], stroke: false, fill: fillCol, decoration: true },
+          { path: [['M', x - s * 1.4, y], ['L', x + s * 1.4, y]], stroke: true, fill: null },
+          { path: [['M', x - s, y - s], ['L', x, y]], stroke: true, fill: null },
+          { path: [['M', x + s, y - s], ['L', x, y]], stroke: true, fill: null },
+          { path: [['M', x - s, y - s], ['L', x + s * 4.5, y - s]], stroke: true, fill: null },
+        ];
+      }
+      // Default: 'triangle' — ISO/Revit half-filled level triangle.
+      // Separate fill-only right half and butt-capped segments at (x, y) prevent miter spikes from poking below the baseline.
+      return [
+        { path: [['M', x, y], ['L', x, y - s], ['L', x + s, y - s], ['Z']], stroke: false, fill: fillCol, decoration: true },
+        { path: [['M', x - s * 1.4, y], ['L', x + s * 1.4, y]], stroke: true, fill: null },
+        { path: [['M', x - s, y - s], ['L', x, y]], stroke: true, fill: null },
+        { path: [['M', x + s, y - s], ['L', x, y]], stroke: true, fill: null },
+        { path: [['M', x, y - s], ['L', x, y]], stroke: true, fill: null },
+        { path: [['M', x - s, y - s], ['L', x + s * 4.5, y - s]], stroke: true, fill: null },
+      ];
+    }
     case 'line':
     case 'arrow':
       return withEnds(m, points.slice(0, 2));
@@ -988,6 +1047,10 @@ export function hitTest(m: Markup, p: Point, tolerance: number): boolean {
   } else if (m.type === 'count') {
     const r = markerSize(m) + tolerance;
     if (m.points.some(([x, y]) => Math.hypot(x - p[0], y - p[1]) <= r)) return true;
+  } else if (m.type === 'elevation' && m.points.length) {
+    const [x, y] = m.points[0]!;
+    const s = Math.max(4, markerSize(m));
+    if (p[0] >= x - s * 1.4 - tolerance && p[0] <= x + s * 4.5 + tolerance && p[1] >= y - s * 1.4 - tolerance && p[1] <= y + s * 1.2 + tolerance) return true;
   } else if (TYPE_INFO[m.type].draw === 'text') {
     // Text markups: anywhere on one of their lines.
     return markupLines(m.points).some((r) => p[0] >= r.x - tolerance && p[0] <= r.x + r.w + tolerance && p[1] >= r.y - tolerance && p[1] <= r.y + r.h + tolerance);

@@ -8213,3 +8213,41 @@ input.m3d-name:focus {
   margin-block-start: 3px;
   color: var(--muted);
 }
+
+/* Floating mode switcher while setting the page's elevation reference line. */
+.elevation-mode-dialog {
+  position: fixed;
+  inset-block-start: 112px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 310px;
+  box-sizing: border-box;
+  padding-block: 10px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  font-size: 12px;
+}
+.elevation-mode-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.elevation-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.elevation-mode-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
