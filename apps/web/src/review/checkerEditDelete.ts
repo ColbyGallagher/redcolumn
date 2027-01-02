@@ -124,6 +124,7 @@ export function describeCheckerError(err: unknown, sides = true): string {
   if (err instanceof ServerClientError) {
     if (err.status === 401) return msg('Your session has expired. Please sign in again.');
     if (err.status === 404) return msg('This item is no longer available to you.');
+    if (err.status === 403 && err.code === 'only_author') return msg('Only the author can edit this.');
     if (err.status === 403) return msg('You are not a checker for this item.');
     if (err.status === 409 && err.code === 'rev_mismatch') {
       return msg('The item changed since you opened it. Close this and try again.');

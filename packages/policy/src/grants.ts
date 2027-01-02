@@ -213,6 +213,9 @@ export type ScopeTarget = Pick<ItemMeta, 'owner' | 'originLaneId' | 'authorUserI
  */
 const ownRightsUserId = (target: ScopeTarget): string => target.authorUserId ?? target.owner.userId;
 
+/** Whether `target` is `member`'s own item. */
+export const isOwnItem = (member: ProjectMember, target: ScopeTarget): boolean => member.userId === ownRightsUserId(target);
+
 /**
  * Whether `grantScope` covers `target` for `member`.
  * Every scope covers the member's own items; `group` matches any of the owner's groups.
@@ -224,7 +227,7 @@ export function scopeCoversTarget(
   target: ScopeTarget,
 ): boolean {
   if (!grantScope) return false;
-  if (member.userId === ownRightsUserId(target)) return true;
+  if (isOwnItem(member, target)) return true;
   switch (grantScope) {
     case 'any':
       return true;

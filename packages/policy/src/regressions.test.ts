@@ -4,6 +4,7 @@ import { PROTOCOL_VERSION } from '@nb/ops';
 import {
   allowedItemActions,
   authorizeAction,
+  authorizeOp,
   canDelegateGrant,
   computeItemAudiences,
   createPolicyState,
@@ -850,4 +851,75 @@ test('where only the author may edit, group and any grants reach nobody else’s
   h.do('nia', { type: 'createIssue', id: 'i1', title: 'Kerb ramp width' });
   h.refused('cora', { type: 'editIssue', id: 'i1', title: 'Reworded' }, 'forbidden');
   h.do('nia', { type: 'editIssue', id: 'i1', title: 'Kerb ramp width at the crossing' });
+});
+
+/** Nia's comment, its markup and a reply, with the named checkers: Rhea, who holds no grant over others' items, and Nia. */
+function withTheChecker(onlyAuthorMayEdit: boolean) {
+  const process = { ...twoSidedProcess({ clientRequiresCheck: true, clientCheckers: [{ kind: 'user', id: 'rhea' }, { kind: 'user', id: 'nia' }] }), onlyAuthorMayEdit };
+  const h = harness(twoSidedProject(), process);
+  const named = [{ kind: 'user', id: 'rhea' }, { kind: 'user', id: 'nia' }] as const;
+  h.do('nia', { type: 'createIssue', id: 'i1', title: 'Kerb ramp width', assignedCheckers: named });
+  h.do('nia', { type: 'createMarkup', id: 'm1', text: 'Ramp too steep', assignedCheckers: named });
+  h.do('nia', { type: 'respond', id: 'r1', parent: { kind: 'issue', id: 'i1' }, body: 'See detail 4' });
+  h.do('nia', { type: 'submit', kind: 'issue', id: 'i1' });
+  h.do('nia', { type: 'submit', kind: 'markup', id: 'm1' });
+  // A scripted reply takes no checkers of its own.
+  const reply = itemKey('response', 'r1');
+  h.state = { ...h.state, meta: { ...h.state.meta, [reply]: { ...h.state.meta[reply]!, assignedCheckers: [...named] } } };
+  const context = (actorUserId: string) => ({ actorUserId, project: twoSidedProject(), process, state: h.state });
+  const items = [['issue', 'i1'], ['markup', 'm1'], ['response', 'r1']] as const;
+  /** For each item: may reword, may delete, is offered the checker's edit and delete, and the two actions behind those. */
+  const may = (who: string) =>
+    items.map(([kind, id]) => {
+      const offered = allowedItemActions(kind, id, context(who))!;
+      return [
+        offered.canEdit,
+        offered.canDelete,
+        offered.canCheckEdit,
+        offered.canCheckDelete,
+        authorizeAction({ type: 'check.edit', itemKind: kind, itemId: id }, context(who)).ok,
+        authorizeAction({ type: 'check.delete', itemKind: kind, itemId: id }, context(who)).ok,
+      ];
+    });
+  const patch = (who: string, type: 'issue.patch' | 'markup.patch' | 'response.patch', entityId: string, payload: object) =>
+    authorizeOp({ opId: 'try', schemaVersion: PROTOCOL_VERSION, streamId: 'rev_larch', type, entityId, basedOn: {}, payload } as never, context(who));
+  return { h, context, may, patch };
+}
+
+const everyItem = (allowed: boolean) => Array.from({ length: 3 }, () => Array.from({ length: 6 }, () => allowed));
+
+test('where only the author may edit, a named checker neither rewords nor deletes another’s comment', () => {
+  const { h, context, may, patch } = withTheChecker(true);
+  assert.deepEqual(may('rhea'), everyItem(false));
+  for (const [type, id, payload] of [['issue.patch', 'i1', { title: 'Reworded' }], ['markup.patch', 'm1', { set: { text: 'Reworded' } }], ['response.patch', 'r1', { body: 'Reworded' }]] as const) {
+    const refused = patch('rhea', type, id, payload);
+    assert.deepEqual(refused, { ok: false, reason: { code: 'forbidden', action: 'comment.edit' } }, type);
+  }
+  h.refused('rhea', { type: 'editIssue', id: 'i1', title: 'Reworded' }, 'forbidden');
+  for (const [kind, id] of [['response', 'r1'], ['markup', 'm1'], ['issue', 'i1']] as const) h.refused('rhea', { type: 'deleteItem', kind, id }, 'forbidden');
+  // Said as an edit or a delete, which is what tells the person that only the author may.
+  const answered = (type: 'check.edit' | 'check.delete') => {
+    const decision = authorizeAction({ type, itemKind: 'issue', itemId: 'i1' }, context('rhea'));
+    return decision.ok ? null : decision.reason.code === 'forbidden' ? decision.reason.action : decision.reason.code;
+  };
+  assert.deepEqual([answered('check.edit'), answered('check.delete')], ['comment.edit', 'comment.delete']);
+});
+
+test('where only the author may edit, a checker still sends back, approves and replies, and the author still edits', () => {
+  const { h, may, patch } = withTheChecker(true);
+  // The author, also a named checker here, keeps everything while it is being checked.
+  assert.deepEqual(may('nia'), everyItem(true));
+  assert.equal(patch('nia', 'markup.patch', 'm1', { set: { text: 'Ramp is 1 in 8' } }).ok, true);
+  h.do('rhea', { type: 'respond', id: 'r2', parent: { kind: 'issue', id: 'i1' }, body: 'Please give the gradient' });
+  h.do('rhea', { type: 'returnItem', kind: 'issue', id: 'i1', note: 'Gradient missing' });
+  h.do('nia', { type: 'editIssue', id: 'i1', title: 'Kerb ramp gradient' });
+  h.do('nia', { type: 'submit', kind: 'issue', id: 'i1' });
+  h.do('rhea', { type: 'approve', kind: 'issue', id: 'i1' });
+  h.do('nia', { type: 'deleteItem', kind: 'response', id: 'r1' });
+});
+
+test('with the other settings, a named checker rewords and deletes as before', () => {
+  const { may, patch } = withTheChecker(false);
+  assert.deepEqual(may('rhea'), everyItem(true));
+  assert.equal(patch('rhea', 'response.patch', 'r1', { body: 'Reworded' }).ok, true);
 });
