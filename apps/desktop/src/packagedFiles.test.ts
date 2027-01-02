@@ -35,13 +35,15 @@ test('the app has the compiled src/host files', () => {
   for (const file of compiled) assert.ok(included(join(desktop, file), { isDirectory: () => false }), file);
 });
 
-test('the Windows app has the bundled server, from a folder tsc does not write to', () => {
+test('the Windows app has the bundled server and virtual-drag addon, outside the asar', () => {
   assert.ok(!readdirSync(join(desktop, 'src')).includes(BUNDLE_DIR), `tsc writes to dist/${BUNDLE_DIR}`);
   assert.deepEqual(config.win.extraResources, [
+    { from: 'dist/win-dragout.node', to: 'win-dragout.node' },
     { from: `dist/${BUNDLE_DIR}`, to: 'host' },
     { from: `dist/${BUNDLE_DIR}/node_modules`, to: 'host/node_modules' },
   ]);
-  // Outside the asar only, or it would be packed twice.
+  // Outside the asar only, or they would be packed twice.
   const included = new FileMatcher(desktop, desktop, (pattern) => pattern, config.files).createFilter();
+  assert.ok(!included(join(desktop, 'dist', 'win-dragout.node'), { isDirectory: () => false }));
   assert.ok(!included(join(desktop, 'dist', BUNDLE_DIR, 'dist', 'hosted.mjs'), { isDirectory: () => false }));
 });

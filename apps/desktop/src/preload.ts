@@ -48,14 +48,24 @@ contextBridge.exposeInMainWorld('redcolumn', {
       return Promise.resolve(null);
     }
   },
-  // Pages dragged out to the file manager: the main process writes the file and starts the drag.
+  // Pages dragged out to the file manager: Windows uses a virtual-file async OLE drag when
+  // available; macOS, Linux, and fallback write a temp file and start Electron's drag.
   dragOut: {
     prepare: (name: string, data: Uint8Array) => call<string | null>('dragout:prepare', name, data),
     start: (id: string) => ipcRenderer.send('dragout:start', id),
+    startVirtual: (name: string) => call<string | null>('dragout:start-virtual', name),
+    finishVirtual: (id: string, data: Uint8Array) => call<boolean>('dragout:finish-virtual', id, data),
+    failVirtual: (id: string) => call<boolean>('dragout:fail-virtual', id),
+    cancelVirtual: (id: string) => call<boolean>('dragout:cancel-virtual', id),
+    onVirtualEvent(cb: (event: { id: string; type: 'drag-ended' | 'end-operation' | 'finished'; result?: 'dropped' | 'cancelled' | 'error'; asyncStarted?: boolean; droppedOnSelf?: boolean; ok?: boolean }) => void) {
+      const listener = (_event: unknown, payload: { id: string; type: 'drag-ended' | 'end-operation' | 'finished'; result?: 'dropped' | 'cancelled' | 'error'; asyncStarted?: boolean; droppedOnSelf?: boolean; ok?: boolean }) => cb(payload);
+      ipcRenderer.on('dragout:virtual-event', listener);
+      return () => unsubscribe('dragout:virtual-event', listener as (...args: unknown[]) => void);
+    },
     isOwn(file: File) {
       try {
         const filePath = webUtils.getPathForFile(file);
-        return !!filePath && ipcRenderer.sendSync('dragout:is-own', filePath) === true;
+        return ipcRenderer.sendSync('dragout:is-own', filePath || '', file.name) === true;
       } catch {
         return false;
       }

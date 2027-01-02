@@ -12,6 +12,7 @@ import { askPage, cancelAssistantCalls, takeAssistantResult } from './assistant/
 import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
 import { registerDragOut } from './dragOut';
+import { defaultVirtualDragIcon, loadWinDragOut } from './winDragOut';
 import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
 import { installerHooks, questionPending } from './host/lifecycle';
@@ -353,6 +354,8 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     return copyPathByToken(allowlist, token, (resolvedPath) => clipboard.writeText(resolvedPath));
   });
   // Pages dragged out of the Thumbnails panel (dragOut.ts).
+  const winDrag = loadWinDragOut(app.isPackaged);
+  const virtualDragIcon = winDrag ? defaultVirtualDragIcon() : null;
   const removeDragOuts = registerDragOut({
     ipc: ipcMain,
     allowed: (event) => windows.has(event.sender) && fromApp(event),
@@ -361,6 +364,8 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
       // startDrag does nothing with an empty picture.
       return found && !found.isEmpty() ? found : nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 128), { width: 32, height: 32 });
     },
+    winDrag,
+    virtualIcon: () => virtualDragIcon,
   });
   app.on('will-quit', removeDragOuts);
   // Every handler below answers the app's own page only: not help windows, not blob previews.

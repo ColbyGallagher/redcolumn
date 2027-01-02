@@ -41,6 +41,8 @@ files:
   - "!dist/host-server/**"
   # keychain-sign is an extra resource on macOS (below): a program, kept out of the asar.
   - "!dist/keychain-sign"
+  # win-dragout.node is an extra resource on Windows (below): a native addon, kept out of the asar.
+  - "!dist/win-dragout.node"
 extraResources:
   - from: ../web/dist
     to: web
@@ -111,6 +113,8 @@ win:
   # it. Windows only until hosting is supported elsewhere. electron-builder drops a node_modules
   # folder at the top of an entry, so that one has its own.
   extraResources:
+    - from: dist/win-dragout.node
+      to: win-dragout.node
     - from: dist/host-server
       to: host
     - from: dist/host-server/node_modules

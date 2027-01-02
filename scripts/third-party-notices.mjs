@@ -111,6 +111,14 @@ const BUNDLED = [
     note: 'Not in the installer: the desktop app downloads it when hosting on a computer is first set up, as a package built from EDB’s Windows binaries by apps/desktop/scripts/package-postgres.mjs. The package has its own licences folder, for PostgreSQL, the libraries beside it (two of them GNU LGPL) and the three Microsoft Visual C++ runtime files.',
     file: 'postgresql.txt',
   },
+  {
+    name: 'windows-rs (windows, windows-core)',
+    version: '0.58.0',
+    licence: 'MIT OR Apache-2.0',
+    homepage: 'https://github.com/microsoft/windows-rs',
+    note: 'Compiled into resources/win-dragout.node on Windows (apps/desktop/native/win-dragout) for OLE virtual-file async drag-and-drop. Dual-licensed MIT or Apache-2.0; redcolumn uses it under MIT.',
+    file: 'windows-rs.txt',
+  },
 ];
 
 const out = [

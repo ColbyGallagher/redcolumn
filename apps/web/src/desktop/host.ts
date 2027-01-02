@@ -482,6 +482,25 @@ export interface RedcolumnDesktop {
   dragOut?: {
     prepare(name: string, data: Uint8Array): Promise<string | null>;
     start(id: string): void;
+    /** Windows virtual-file async drag: starts immediately without waiting for bytes; null when unavailable. */
+    startVirtual?(name: string): Promise<string | null>;
+    /** Supplies the extracted PDF bytes to a pending virtual drag. */
+    finishVirtual?(id: string, data: Uint8Array): Promise<boolean>;
+    /** Marks a pending virtual drag as failed so the drop target aborts cleanly. */
+    failVirtual?(id: string): Promise<boolean>;
+    /** Cancels an active or pending virtual drag. */
+    cancelVirtual?(id: string): Promise<boolean>;
+    /** Lifecycle events from the native virtual drag session. */
+    onVirtualEvent?(
+      cb: (event: {
+        id: string;
+        type: 'drag-ended' | 'end-operation' | 'finished';
+        result?: 'dropped' | 'cancelled' | 'error';
+        asyncStarted?: boolean;
+        droppedOnSelf?: boolean;
+        ok?: boolean;
+      }) => void,
+    ): () => void;
     /** Whether a dropped file is one dragged out of this app. */
     isOwn(file: File): boolean;
   };

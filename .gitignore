@@ -29,3 +29,6 @@ media/tool-gifs/
 # UI benchmark output (pnpm bench:ui)
 e2e/bench/out/
 apps/web/dist-bench/
+
+# Rust build output for the Windows virtual-file drag-out addon (Cargo.lock is committed)
+apps/desktop/native/win-dragout/target/
