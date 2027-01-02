@@ -513,7 +513,7 @@ test('with “Only the author”, an admin can no longer change or delete a revi
   expect(await admin.evaluate(() => (window.__nb.tools as unknown as { handleTargets(): unknown[] }).handleTargets().length)).toBe(0);
 
   // The Register says who may edit, without offering an admin.
-  await admin.locator('.rail').getByRole('button', { name: /^Projects/ }).click();
+  await admin.evaluate(() => window.__nb.commands().get('window.projects')!.run());
   await admin.locator('.server-project-row', { hasText: project }).click();
   await view.getByRole('tab', { name: 'Register' }).click();
   await expect(view.getByRole('table').getByRole('row')).toHaveCount(2, { timeout: 30_000 });
