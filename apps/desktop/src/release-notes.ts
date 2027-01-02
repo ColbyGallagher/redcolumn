@@ -15,26 +15,45 @@ const SKIP_HEADING = /^(?:which file to download|new contributors|downloads?)$/i
 /** Boilerplate lines from the release template or GitHub's generated notes. */
 const SKIP_LINE = /^(?:\*{0,2}full changelog\*{0,2}\s*:|you can ignore\b.*\blatest\.yml\b|redcolumn is free and open source\b)/i;
 
+const ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&#x27;': "'",
+  '&nbsp;': ' ',
+};
+
 function decodeEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&#x27;/g, "'")
-    .replace(/&nbsp;/g, ' ');
+  return text.replace(/&(?:amp|lt|gt|quot|#39|#x27|nbsp);/g, (entity) => ENTITIES[entity] ?? entity);
+}
+
+function stripTags(html: string, spacer = ''): string {
+  let out = '';
+  let inTag = false;
+  for (let i = 0; i < html.length; i++) {
+    const ch = html[i]!;
+    if (ch === '<') {
+      inTag = true;
+      if (spacer) out += spacer;
+    } else if (ch === '>') {
+      inTag = false;
+    } else if (!inTag) {
+      out += ch;
+    }
+  }
+  return out;
 }
 
 function htmlToMarkdown(html: string): string {
-  return decodeEntities(
-    html
-      .replace(/\r\n?/g, '\n')
-      .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, _lvl, inner: string) => `\n## ${inner.replace(/<[^>]+>/g, ' ').trim()}\n`)
-      .replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_m, inner: string) => `\n- ${inner.replace(/<[^>]+>/g, ' ').trim()}\n`)
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(?:p|div|ul|ol)>/gi, '\n')
-      .replace(/<[^>]+>/g, ''),
-  );
+  const structured = html
+    .replace(/\r\n?/g, '\n')
+    .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, _lvl, inner: string) => `\n## ${stripTags(inner, ' ').trim()}\n`)
+    .replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_m, inner: string) => `\n- ${stripTags(inner, ' ').trim()}\n`)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|ul|ol)>/gi, '\n');
+  return decodeEntities(stripTags(structured));
 }
 
 function cleanInline(text: string): string {

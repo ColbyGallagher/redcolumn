@@ -68,6 +68,8 @@ test('parses HTML release notes from electron-updater', () => {
       items: ['Added "Restart to update" hover preview', 'Fixed PDF <form> alignment'],
     },
   ]);
+  // Double-encoded entities are decoded only once.
+  assert.deepEqual(parseReleaseNotes('<ul><li>Literal &amp;lt;tag&amp;gt;</li></ul>'), [{ items: ['Literal &lt;tag&gt;'] }]);
 });
 
 test('parses ReleaseNoteInfo array and untitled bullet lists', () => {
