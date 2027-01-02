@@ -912,10 +912,9 @@ export function registerDesktopAuthRoutes(
       const redirectOrigin = new URL(params.redirectUri).origin;
       const challengeToken = typeof body.challenge_token === 'string' ? body.challenge_token : '';
       const totpCode = typeof body.code === 'string' ? body.code : '';
-      const checked =
-        challengeToken && totpKeys
-          ? await verifyMfaChallenge(db, totpKeys, lockoutPolicyOf(config), challengeToken, totpCode)
-          : null;
+      const checked = totpKeys
+        ? await verifyMfaChallenge(db, totpKeys, lockoutPolicyOf(config), challengeToken, totpCode)
+        : null;
       if (!checked?.ok) {
         setAuthPageHeaders(reply, redirectOrigin);
         const stillOpen = checked?.ok === false && checked.reason === 'invalid_code';
