@@ -38,14 +38,14 @@ import { RevuSettings, revuSettingsRoot } from './revuSettings';
 import { copyPathByToken, revealFileByToken } from './reveal';
 import { pkiRequest } from './pki';
 import { TokenClient } from './token-ipc';
-import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
+import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printPdfFile, printerProperties } from './print';
 import { registerAppProtocol } from './protocol';
 import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
 import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { checkHotFolderTiming, HotFolder } from './hot-folder';
 import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, officeFailureText, showOnce, stopOfficeConversions, type OfficeResult } from './office';
-import { pdfArguments, staplerArguments } from './pdf-args';
+import { pdfArguments, printArguments, staplerArguments, type PrintLaunchArgs } from './pdf-args';
 import { installPdfService, pdfServiceApp } from './pdf-service';
 import { createUpdater } from './updater';
 import { quickActionsApp, refreshQuickActions } from './finder-actions';
@@ -170,7 +170,31 @@ const smoke = isSmokeRun();
 // Before the lock: the lock belongs to the user-data folder, and a smoke run must not share the person's.
 if (smoke) app.setPath('userData', smokeUserData());
 
-if (!app.requestSingleInstanceLock()) {
+async function runHeadlessPrint(request: PrintLaunchArgs): Promise<boolean> {
+  if (!request.files.length) return false;
+  let ok = true;
+  for (const file of request.files) {
+    try {
+      await printPdfFile(file, request.printer);
+    } catch (err) {
+      ok = false;
+      console.error(`Print failed for ${path.basename(file)}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return ok;
+}
+
+const printLaunch = printArguments(process.argv);
+if (printLaunch) {
+  // Explorer `print` / `printto` shell verbs: print directly without opening a window or touching a running instance.
+  void runHeadlessPrint(printLaunch).then(
+    (ok) => app.exit(ok ? 0 : 1),
+    (err) => {
+      console.error(err instanceof Error ? err.message : String(err));
+      app.exit(1);
+    },
+  );
+} else if (!app.requestSingleInstanceLock()) {
   if (smoke) {
     console.error(lockHeldMessage(app.getPath('userData')));
     app.exit(1);
