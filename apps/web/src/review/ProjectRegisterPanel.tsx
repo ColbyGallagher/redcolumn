@@ -785,13 +785,13 @@ export function ProjectRegisterPanel({
       )}
 
       {removedItems.length > 0 && (
-        <section className="checker-removed" aria-label={msg('Removed before release')}>
-          <h4>{msg('Removed before release')}</h4>
+        <section className="checker-removed" aria-label={sides ? msg('Removed before release') : msg('Removed by checkers')}>
+          <h4>{sides ? msg('Removed before release') : msg('Removed by checkers')}</h4>
           <ul className="checker-removed-list">
             {removedItems.map((item) => (
               <li key={`${item.kind}:${item.id}`} className="checker-removed-item">
                 <span className="checker-removed-title">{item.title || item.id}</span>
-                <span className="connect-pill checker-badge">{checkerBadgeLabel(item)}</span>
+                <span className="connect-pill checker-badge">{checkerBadgeLabel(item, sides)}</span>
                 {item.deletedAt && <span className="connect-muted">{formatChangeDate(item.deletedAt)}</span>}
                 {item.checkerNote && <span className="checker-removed-note">{item.checkerNote}</span>}
                 <button type="button" className="link" onClick={() => setCheckerDialog({ item, mode: 'history' })}>
@@ -1025,7 +1025,7 @@ export function ProjectRegisterPanel({
                               {checkerChangeOf(wfItem) !== null && (
                                 <span className="checker-change-note">
                                   <span className="connect-pill checker-badge" title={wfItem.checkerNote ?? undefined}>
-                                    {checkerBadgeLabel(wfItem)}
+                                    {checkerBadgeLabel(wfItem, sides)}
                                   </span>
                                   <button
                                     type="button"
@@ -1098,10 +1098,11 @@ export function ProjectRegisterPanel({
           fetchImpl={workspace.authenticatedFetch()}
           onClose={() => setCheckerDialog(null)}
           onChanged={() => {
+            const deleted = checkerDialog.mode === 'delete';
             setWorkflowNotice(
-              checkerDialog.mode === 'delete'
-                ? msg('Item deleted before release. Its author can still see what happened.')
-                : msg('Wording changed before release. Its author can still see the original.'),
+              sides
+                ? deleted ? msg('Item deleted before release. Its author can still see what happened.') : msg('Wording changed before release. Its author can still see the original.')
+                : deleted ? msg('Item deleted. Its author can still see what happened.') : msg('Wording changed. Its author can still see the original.'),
             );
             void load();
           }}

@@ -29606,7 +29606,19 @@ msgid "Changes before release"
 msgstr ""
 
 #: apps/web/src/review/CheckerEditDialog.tsx
+msgid "Changes by checkers"
+msgstr ""
+
+#: apps/web/src/review/CheckerEditDialog.tsx
 msgid "Changes made before release"
+msgstr ""
+
+#: apps/web/src/review/CheckerEditDialog.tsx
+msgid "Changes made by checkers"
+msgstr ""
+
+#: apps/web/src/review/CheckerEditDialog.tsx
+msgid "Delete as checker"
 msgstr ""
 
 #: apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/processSettings.ts
@@ -29623,6 +29635,10 @@ msgstr ""
 
 #: apps/web/src/review/CheckerEditDialog.tsx
 msgid "Deleting…"
+msgstr ""
+
+#: apps/web/src/review/CheckerEditDialog.tsx
+msgid "Edit as checker"
 msgstr ""
 
 #: apps/web/src/review/CheckerEditDialog.tsx
@@ -29659,6 +29675,10 @@ msgstr ""
 
 #: apps/web/src/review/CheckerEditDialog.tsx
 msgid "Say why this was removed…"
+msgstr ""
+
+#: apps/web/src/review/CheckerEditDialog.tsx
+msgid "The author keeps their original wording in the history. Everyone else sees the edited wording."
 msgstr ""
 
 #: apps/web/src/review/CheckerEditDialog.tsx
@@ -30922,6 +30942,10 @@ msgid "Item deleted before release. Its author can still see what happened."
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Item deleted. Its author can still see what happened."
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Loading register…"
 msgstr "A carregar o registo…"
 
@@ -30967,6 +30991,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Removed before release"
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Removed by checkers"
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/processSettings.ts
@@ -31047,6 +31075,10 @@ msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Wording changed before release. Its author can still see the original."
+msgstr ""
+
+#: apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Wording changed. Its author can still see the original."
 msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
@@ -32142,11 +32174,23 @@ msgid "Editing or deleting as a checker requires a connection to the server."
 msgstr ""
 
 #: apps/web/src/review/checkerEditDelete.ts
+msgid "Removed by a checker"
+msgstr ""
+
+#: apps/web/src/review/checkerEditDelete.ts
 msgid "Removed by a checker before release"
 msgstr ""
 
 #: apps/web/src/review/checkerEditDelete.ts
+msgid "Removed by {name} as checker"
+msgstr ""
+
+#: apps/web/src/review/checkerEditDelete.ts
 msgid "Removed by {name} before release"
+msgstr ""
+
+#: apps/web/src/review/checkerEditDelete.ts
+msgid "Reworded by {name} as checker"
 msgstr ""
 
 #: apps/web/src/review/checkerEditDelete.ts
@@ -32159,6 +32203,10 @@ msgstr ""
 
 #: apps/web/src/review/checkerEditDelete.ts
 msgid "The item changed since you opened it. Close this and try again."
+msgstr ""
+
+#: apps/web/src/review/checkerEditDelete.ts
+msgid "This item can no longer be changed by a checker; it may already be approved or deleted."
 msgstr ""
 
 #: apps/web/src/review/checkerEditDelete.ts
