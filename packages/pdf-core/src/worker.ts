@@ -1164,7 +1164,7 @@ async function redact(bytes: ArrayBuffer, req: RedactRequest, id: number): Promi
   const m = await lib();
   const { malloc, free } = m.pdfium.wasmExports;
   const doc = loadForEdit(m, bytes);
-  const report: RedactReport = { chars: 0, paths: 0, images: 0, skipped: 0 };
+  const report: RedactReport = { chars: 0, paths: 0, images: 0, skipped: 0, crossing: 0, hide: [] };
   const buf = malloc(64);
   const f64 = (i: number) => m.pdfium.HEAPF64[(buf >> 3) + i]!;
   const f32 = (i: number) => m.pdfium.HEAPF32[(buf >> 2) + i]!;
@@ -1258,6 +1258,9 @@ async function redact(bytes: ArrayBuffer, req: RedactRequest, id: number): Promi
           }
         };
         const replaced: [number, number][] = [];
+        // Filled shapes and forms that reach into a region and stay as they are.
+        let crossing = 0;
+        const skippedBefore = report.skipped;
         const n = m.FPDFPage_CountObjects(page);
         for (let i = 0; i < n; i++) {
           const obj = m.FPDFPage_GetObject(page, i);
@@ -1282,8 +1285,8 @@ async function redact(bytes: ArrayBuffer, req: RedactRequest, id: number): Promi
             if (cut !== null) {
               replaced.push([obj, cut]);
               report.paths++;
-            }
-          }
+            } else crossing++;
+          } else if (type === PAGEOBJ_FORM || type === PAGEOBJ_SHADING) crossing++;
         }
         // Forms (inside a region or not) lose the characters of theirs that fall in one.
         for (let i = 0; i < n; i++) {
@@ -1370,6 +1373,11 @@ async function redact(bytes: ArrayBuffer, req: RedactRequest, id: number): Promi
           }
         }
         if (!m.FPDFPage_GenerateContent(page)) throw new Error(`Could not rewrite page ${pageIndex + 1}`);
+        if (req.findCrossing && (crossing || report.skipped > skippedBefore)) {
+          report.crossing += crossing;
+          const outline = ({ box: { l, b, r, t }, poly }: Region): [number, number][] => poly ?? [[l, b], [r, b], [r, t], [l, t]];
+          report.hide.push({ pageIndex, areas: areas.map(outline) });
+        }
       } finally {
         m.FPDF_ClosePage(page);
       }

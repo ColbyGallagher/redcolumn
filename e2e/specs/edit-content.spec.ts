@@ -1,5 +1,6 @@
 import { expect, test, type App } from '../support/app.ts';
 import type { Pt } from '../support/driver.ts';
+import { contentText } from '../support/files.ts';
 
 // Erase Content with an outline removes only what lies inside the outline.
 // On page 1 "DOOR 2" is set at x 420, baseline y 330, 12 pt. The triangle below has the box
@@ -141,6 +142,49 @@ test.describe('erase content', () => {
     await app.clicks([[200, 170], [360, 170], [360, 210], [200, 170]]);
     await expect.poll(() => app.search('SECTIONS'), { timeout: 30_000 }).toEqual([]);
     expect(await app.search('TYPICAL')).toEqual([2]);
+  });
+
+  /** The red channel of the screen pixel at a page point: 0 on black, 255 on white. */
+  const shade = async (app: App, at: Pt) => {
+    const c = await app.at(at);
+    const png = (await app.page.screenshot({ clip: { x: c.x, y: c.y, width: 1, height: 1 } })).toString('base64');
+    return app.page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      const g = new OffscreenCanvas(1, 1).getContext('2d')!;
+      g.drawImage(await createImageBitmap(new Blob([bytes], { type: 'image/png' })), 0, 0);
+      return g.getImageData(0, 0, 1, 1).data[0]!;
+    }, png);
+  };
+
+  // A filled shape and an embedded drawing cannot be cut in two, so their part inside is hidden.
+  for (const command of ['edit.eraseContent', 'edit.cutContent']) {
+    test(`${command} hides a filled bar and an embedded drawing reaching outside the area`, async ({ app }) => {
+      await app.open('crossing.pdf');
+      await expect.poll(() => shade(app, [300, 200])).toBeLessThan(64);
+      await app.cmd(command);
+      // One area over both bars, which run from x 100 to 500.
+      await app.drag([250, 150], [350, 450]);
+      await expect(app.notice()).toContainText('hidden inside it');
+      for (const y of [200, 400]) {
+        await expect.poll(() => shade(app, [300, y])).toBeGreaterThan(192);
+        expect(await shade(app, [180, y])).toBeLessThan(64);
+        expect(await shade(app, [420, y])).toBeLessThan(64);
+      }
+      await app.cmd('edit.undo');
+      await expect.poll(() => shade(app, [300, 200])).toBeLessThan(64);
+    });
+  }
+
+  test('Redaction does not clip the page', async ({ app }) => {
+    await app.open('crossing.pdf');
+    await app.tool('redaction');
+    await app.drag([250, 150], [350, 450]);
+    await app.cmd('tools.applyRedactions');
+    await app.modal().filter({ hasText: 'Apply Redactions' }).locator('button[type=submit]').click();
+    await expect.poll(async () => (await app.markups()).length, { timeout: 30_000 }).toBe(0);
+    await app.cmd('file.saveAs');
+    await expect.poll(async () => (await app.saved()).length).toBe(1);
+    expect(await contentText((await app.saved())[0]!.bytes)).not.toContain('W*');
   });
 
   test('dragging still erases the whole box', async ({ app }) => {

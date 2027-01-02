@@ -3983,6 +3983,9 @@ export function App() {
           imageFill: covering ? fill : [1, 1, 1],
           ...(redacting && options?.text ? { overlayText: options.text, overlayTextColor: contrastOn(hex) } : {}),
           ...(erase?.textOnly ? { textOnly: true } : {}),
+          // Erase Content and Cut (no `erase` settings) also hide what reaches into the area and could
+          // not be removed. Never Redaction: hiding leaves the data in the file.
+          ...(!redacting && !erase ? { findCrossing: true } : {}),
         },
         { signal, onProgress: (done, total) => progress(done, total, `Page ${regions[done]!.pageIndex + 1} (${done + 1} of ${total})`) },
       );
@@ -3992,6 +3995,10 @@ export function App() {
       if (redacting && options?.stripMetadata) {
         const { stripMetadata } = await import('./documents/process');
         bytes = (await stripMetadata(bytes)).slice().buffer;
+      }
+      if (report.hide.length) {
+        const { hideAreas } = await import('./documents/hideAreas');
+        bytes = await hideAreas(bytes, report.hide);
       }
       const overlaps = (m: Markup) => {
         const b = boundsOf(m.points);
@@ -4025,9 +4032,10 @@ export function App() {
       const markupNote = gone.filter((m) => m.type !== 'redaction').length ? msg(', and {count} markup(s) over them', { count: gone.filter((m) => m.type !== 'redaction').length }) : '';
       const onPages = erase ? ` on ${regions.length} page${regions.length === 1 ? '' : 's'}` : '';
       if (left || report.skipped) setError(msg('{value} removed {what}{markupNote}{onPages}, but {value2}{value3}. Check the file before sharing it.', { value: redacting ? msg('Redaction') : msg('Erase'), what, markupNote, onPages, value2: left ? msg('{left} word(s) can still be read inside the areas', { left }) : msg('{skipped} item(s) inside embedded forms could not be removed', { skipped: report.skipped }), value3: covering ? ' ' + msg('(they are covered by the box)') : '' }));
+      const hiddenNote = report.crossing ? ' ' + msg('{count, plural, one {# shape reaching outside the area is hidden inside it; its data stays in the file.} other {# shapes reaching outside the area are hidden inside it; their data stays in the file.}}', { count: report.crossing }) : '';
       // A cut says how to get the copy back, beside any warning about what stayed.
-      if (cut) setNotice(msg('Cut: removed {what}. {paste} pastes it at the pointer; {inPlace} pastes it back in place.', { what, paste: shortcutLabel('edit.paste'), inPlace: shortcutLabel('edit.pasteInPlace') }));
-      else if (!left && !report.skipped) setNotice(msg('{value}: removed {what}{markupNote}{onPages}. Checked: no text is left in the {value2} areas.', { value: redacting || erase ? msg('Redacted') : msg('Erased'), what, markupNote, onPages, value2: redacting || erase ? msg('redacted') : msg('erased') }));
+      if (cut) setNotice(msg('Cut: removed {what}. {paste} pastes it at the pointer; {inPlace} pastes it back in place.', { what, paste: shortcutLabel('edit.paste'), inPlace: shortcutLabel('edit.pasteInPlace') }) + hiddenNote);
+      else if (!left && !report.skipped) setNotice(msg('{value}: removed {what}{markupNote}{onPages}. Checked: no text is left in the {value2} areas.', { value: redacting || erase ? msg('Redacted') : msg('Erased'), what, markupNote, onPages, value2: redacting || erase ? msg('redacted') : msg('erased') }) + hiddenNote);
     },
     [ctl, ctlB, swapDocument],
   );

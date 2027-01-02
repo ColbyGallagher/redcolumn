@@ -52,7 +52,9 @@ If the area cannot be copied, nothing is removed.
 
 - Text, lines, shapes and pictures of the page itself, as described for Erase Content. This includes content hidden under something else.
 - Markups are left alone and are not part of the copy.
-- Filled shapes and embedded drawings that reach outside the area stay on the page.
+- Lines crossing the edge are cut at the edge. Filled shapes and embedded drawings that reach outside the area cannot be cut, so the page is clipped to **hide** their part inside it. The same goes for Erase Content.
+
+> **Warning:** Hidden is not removed. The hidden parts stay in the file, another program can recover them, and snapping still catches on their corners. To take private information out, use [Redaction](#tool-redaction).
 
 One [[Ctrl+Z]] puts the removed content back.
 
