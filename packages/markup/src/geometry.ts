@@ -1,9 +1,10 @@
 import { arcPoints } from './arc';
 import { expandArcs } from '@nb/measure';
+import { boxShapeOf, shapeVertices } from './boxShape';
 import { calloutLanding, calloutLeaders } from './callout';
 import { markupLines } from './textSelect';
 import { wrapParagraph } from './textLists';
-import { boundsOf, expandCurves, flowBar, flowRim, flowSlant, type CubicCurve, type FlowShapeKind, type Rect, outlinePoints, rotatePoint, rotationCentre, capSize, circleOf, cloudRadius, cloudBumps, cloudCorners, hookedCloudSpacing, mapGeometry, type Geometry, contentBox, manualBox, dimensionLine, flagTip, markerSize, markupBounds, unrotate, type CountShape, type Markup, type Point } from './model';
+import { boundsOf, expandCurves, flowBar, flowRim, flowSlant, type CubicCurve, type FlowShapeKind, type Rect, outlinePoints, rotatePoint, rotationCentre, capSize, circleOf, cloudRadius, cloudBumps, cloudCorners, hookedCloudSpacing, mapGeometry, type Geometry, contentBox, manualBox, dimensionLine, flagTip, markerSize, markupBounds, unrotate, type CountShape, type BoxShape, type Markup, type Point } from './model';
 import { TYPE_INFO } from './types';
 import { resolveHatch, type HatchSpec } from './hatches';
 import { lineEnds, type LineEnding } from './style';
@@ -118,7 +119,8 @@ function baseShape(m: Markup): ShapePart[] {
       const r = m.type === 'rect' ? Math.min(style.cornerRadius ?? 0, b.w / 2, b.h / 2) : 0;
       // A rectangle starts at its bottom-left corner and runs along the bottom first, as Revu draws
       // it, so its dashes and line style fall in the same places.
-      const path: PathCmd[] = r > 0 ? roundedRect(b, r) : m.type === 'rect' ? [['M', b.x, b.y + b.h], ['L', b.x + b.w, b.y + b.h], ['L', b.x + b.w, b.y], ['L', b.x, b.y], ['Z']] : rectPath(b);
+      const shape = boxShapeOf(m);
+      const path: PathCmd[] = shape ? shapedPath(shape, b) : r > 0 ? roundedRect(b, r) : m.type === 'rect' ? [['M', b.x, b.y + b.h], ['L', b.x + b.w, b.y + b.h], ['L', b.x + b.w, b.y], ['L', b.x, b.y], ['Z']] : rectPath(b);
       const boxless = style.noBox && m.type === 'text';
       // Without a border the fill still draws.
       return [{ path, stroke: !boxless && !(style.borderless && m.type === 'text') && (m.type === 'rect' || style.width > 0), fill: style.fill }];
@@ -132,11 +134,12 @@ function baseShape(m: Markup): ShapePart[] {
     case 'callout': {
       if (points.length < 4) return withEnds(m, points.slice(0, 2));
       const box = contentBox(m);
+      const shape = boxShapeOf(m);
       const leaders = calloutLeaders(points).flatMap(([tip, knee]) => {
-        const land = calloutLanding(knee, box);
+        const land = calloutLanding(knee, box, shape);
         return withEnds(m, [tip, land.knee, land.attach]);
       });
-      const rect: PathCmd[] = [['M', box.x, box.y], ['L', box.x + box.w, box.y], ['L', box.x + box.w, box.y + box.h], ['L', box.x, box.y + box.h], ['Z']];
+      const rect: PathCmd[] = shape ? shapedPath(shape, box) : [['M', box.x, box.y], ['L', box.x + box.w, box.y], ['L', box.x + box.w, box.y + box.h], ['L', box.x, box.y + box.h], ['Z']];
       return [{ path: rect, stroke: style.width > 0 && !style.noBox && !style.borderless, fill: style.fill }, ...leaders];
     }
     case 'note':
@@ -782,6 +785,11 @@ function ellipsePath(b: { x: number; y: number; w: number; h: number }): PathCmd
     ['C', cx + ox, cy - ry, cx + rx, cy - oy, cx + rx, cy],
     ['Z'],
   ];
+}
+
+/** A text box's or callout's outline in `b`, other than a rectangle. */
+function shapedPath(shape: BoxShape, b: { x: number; y: number; w: number; h: number }): PathCmd[] {
+  return shape === 'ellipse' ? ellipsePath(b) : [...polyline(shapeVertices(shape, b)), ['Z']];
 }
 
 /** An ellipse starting at its bottom and running right first, where Revu starts its dashes. */

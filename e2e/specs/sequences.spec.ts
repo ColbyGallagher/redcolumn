@@ -200,8 +200,16 @@ test.describe('bulk scripts, copies and sequences', () => {
     await expect(s.locator('.print-error')).toHaveText('A Sign & Seal step uses a Digital ID that is no longer on this device: change the step.');
     await s.getByRole('button', { name: /^Change Sign & Seal/ }).click();
     await expect(d.getByRole('button', { name: 'Save step' })).toBeDisabled();
-    // A browser cannot reach time stamp servers: the box is off, not stuck on.
-    await expect(d.getByRole('checkbox', { name: 'Trusted time stamp from' })).not.toBeChecked();
+    const stamp = d.getByRole('checkbox', { name: 'Trusted time stamp from' });
+    if (app.kind === 'desktop') {
+      // The desktop app can reach time stamp servers: the step keeps the one it came with.
+      await expect(stamp).toBeChecked();
+      await expect(stamp).toBeEnabled();
+      await expect(d.getByRole('textbox', { name: 'Time stamp server' })).toHaveValue('https://tsa.example/ts');
+    } else {
+      // A browser cannot reach time stamp servers: the box is off, not stuck on.
+      await expect(stamp).not.toBeChecked();
+    }
   });
 
   test('a sequence does not Auto-Link when an earlier step leaves only one file', async ({ app }) => {

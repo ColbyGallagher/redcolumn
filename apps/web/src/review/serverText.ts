@@ -51,6 +51,11 @@ export function projectNeedsSide(project: ServerProjectSummary): boolean {
 
 /** Plain-language notice for a member who is not on any side of a project yet. */
 export function needsSideNotice(project: ServerProjectSummary): string {
+  if (project.oneSide) {
+    return project.role === 'project_admin'
+      ? msg('You do not have access to this project’s documents yet. Open Process and give yourself access.')
+      : msg('You do not have access to this project’s documents yet. Ask a project Admin to give you access in Process.');
+  }
   if (project.role === 'project_admin') {
     return msg('You are not on a side in this project yet. Open Process and add yourself to a side to see its documents and comments.');
   }

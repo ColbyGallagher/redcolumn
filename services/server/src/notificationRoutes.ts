@@ -7,6 +7,8 @@ import {
   listUserNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  parseNotificationCursor,
+  type NotificationCursor,
 } from './notificationStore.ts';
 
 /*
@@ -21,9 +23,10 @@ async function authenticate(
   reply: FastifyReply,
   db: Kysely<Database>,
   config: ServerConfig,
+  options: { touchLastSeen?: boolean } = {},
 ): Promise<UserProfile | null> {
   const token = extractSessionToken(request.headers, config.sessionCookieName);
-  const session = token ? await lookupSession(db, token) : null;
+  const session = token ? await lookupSession(db, token, options) : null;
   if (!session) {
     reply.code(401).send({ error: 'unauthenticated' });
     return null;
@@ -39,16 +42,22 @@ export interface NotificationRoutesDeps {
 export function registerNotificationRoutes(app: FastifyInstance, deps: NotificationRoutesDeps): void {
   const { db, config } = deps;
 
-  app.get<{ Querystring: { unreadOnly?: string | string[]; limit?: string | string[] } }>(
+  app.get<{ Querystring: { unreadOnly?: string | string[]; limit?: string | string[]; before?: string | string[]; background?: string | string[] } }>(
     '/api/notifications',
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
-      const user = await authenticate(request, reply, db, config);
+      const rawBackground = request.query?.background;
+      if (Array.isArray(rawBackground)) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
+      const isBackground = rawBackground === '1' || rawBackground === 'true';
+      const user = await authenticate(request, reply, db, config, { touchLastSeen: !isBackground });
       if (!user) return;
 
       const rawUnreadOnly = request.query?.unreadOnly;
       const rawLimit = request.query?.limit;
-      if (Array.isArray(rawUnreadOnly) || Array.isArray(rawLimit)) {
+      const rawBefore = request.query?.before;
+      if (Array.isArray(rawUnreadOnly) || Array.isArray(rawLimit) || Array.isArray(rawBefore)) {
         return reply.code(400).send({ error: 'invalid_request' });
       }
 
@@ -61,7 +70,16 @@ export function registerNotificationRoutes(app: FastifyInstance, deps: Notificat
         limit = Math.min(Math.max(Number(rawLimit), 1), 100);
       }
 
-      const result = await listUserNotifications(db, user.id, { unreadOnly, limit });
+      let before: NotificationCursor | undefined;
+      if (rawBefore !== undefined && rawBefore !== '') {
+        const parsed = parseNotificationCursor(rawBefore);
+        if (!parsed) {
+          return reply.code(400).send({ error: 'invalid_request', detail: 'invalid before cursor' });
+        }
+        before = parsed;
+      }
+
+      const result = await listUserNotifications(db, user.id, { unreadOnly, limit, before });
       return reply.code(200).send(result);
     },
   );

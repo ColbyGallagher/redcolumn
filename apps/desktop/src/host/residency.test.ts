@@ -10,9 +10,22 @@ const ids = (view: HostView) => trayModel(view, english).actions.map((a) => a.id
 test('the menu says what hosting is doing and offers what can be done', () => {
   assert.equal(trayModel({ phase: 'running', people: 3 }, english).status, 'Hosting. People connected: 3');
   assert.equal(trayModel({ phase: 'running', people: 0 }, english).status, 'Hosting. Nobody else is connected yet.');
+  // Where nobody is connected, the words are those of the hosting window.
+  for (const [more, expected] of [
+    [{ reachable: false }, 'Hosting. Only this computer can use it.'],
+    [{ others: 'local' }, 'Hosting. Only this computer can use it.'],
+    [{ others: 'shut' }, 'Hosting. Windows may be keeping others out.'],
+    [{ others: 'waiting' }, 'Hosting. Waiting for the first person to connect.'],
+    [{ others: 'nobody' }, 'Hosting. Nobody else is connected yet.'],
+  ] as const) {
+    assert.equal(trayModel({ phase: 'running', people: 0, ...more }, english).status, expected);
+  }
   assert.equal(trayModel({ phase: 'starting', step: 'waiting' }, english).status, 'Hosting stopped unexpectedly. Trying again…');
   assert.deepEqual(ids({ phase: 'running', reachable: true }), ['open', 'invite', 'stop', 'quit']);
   assert.deepEqual(ids({ phase: 'running', reachable: false }), ['open', 'stop', 'quit']);
+  // Nor while Windows may be keeping others out.
+  assert.deepEqual(ids({ phase: 'running', reachable: true, others: 'shut' }), ['open', 'stop', 'quit']);
+  assert.deepEqual(ids({ phase: 'running', reachable: true, others: 'waiting' }), ['open', 'invite', 'stop', 'quit']);
   assert.deepEqual(ids({ phase: 'failed' }), ['open', 'retry', 'quit']);
   assert.deepEqual(ids({ phase: 'stopping' }), ['open', 'quit']);
 });
@@ -220,4 +233,26 @@ test('the icon can be drawn again, for another language', () => {
 
 test('while the app is quitting the icon says so and offers nothing', () => {
   assert.deepEqual(quittingModel(english), { status: 'Stopping…', actions: [] });
+});
+
+test('while a backup is restored the app stays in the notification area, says so, and goes when it is over', async () => {
+  const r = residency();
+  r.to({ phase: 'stopped', busy: 'restore' });
+  assert.equal(r.close(), true);
+  assert.equal(r.tray()!.status, 'Restoring a backup…');
+  assert.deepEqual(r.tray()!.actions.map((a) => [a.id, a.label]), [['open', 'Open redcolumn'], ['stop', 'Stop the restore'], ['quit', 'Quit']]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(r.log, ['background', 'redcolumn is still restoring a backup. It is in the notification area.']);
+  r.to({ phase: 'stopped' });
+  assert.deepEqual(r.log.slice(2), ['quit']);
+  assert.equal(r.tray(), null);
+});
+
+test('a workspace change keeps the app too, with nothing to stop', () => {
+  const r = residency();
+  r.to({ phase: 'stopping', busy: 'workspace' });
+  r.to({ phase: 'stopped', busy: 'workspace' });
+  assert.equal(r.close(), true);
+  assert.equal(r.tray()!.status, 'Moving hosted data…');
+  assert.deepEqual(r.tray()!.actions.map((a) => a.id), ['open', 'quit']);
 });

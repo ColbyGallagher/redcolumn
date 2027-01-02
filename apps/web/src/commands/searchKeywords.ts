@@ -29,6 +29,8 @@ export function commandKeywords(id: string): string {
     case 'file.newPdf': return msg('blank create');
     // translators: words people may type to find Rotate Pages, separated by spaces (not shown).
     case 'document.rotatePages': return msg('turn');
+    // translators: words people may type to find the Collaborate panel, separated by spaces (not shown).
+    case 'window.projects': return msg('projects project');
     default: return '';
   }
 }

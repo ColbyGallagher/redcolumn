@@ -10,7 +10,7 @@ import {
   type StatusDef,
   type StatusEvent,
 } from '@nb/ops';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { readCarryList } from './carry.ts';
 import type { Database } from './db.ts';
 import { loadProjectStatuses, resolveDocumentAccess, resolveProjectAccess } from './documentAccess.ts';
@@ -24,6 +24,7 @@ import {
   type RegisterBuildPage,
   type RegisterBuildRevision,
 } from './register.ts';
+import { findReceived, lastReleased, sharedTicks, type Received, type SharedTick } from './received.ts';
 import { readAsUser } from './syncFeed.ts';
 
 /*
@@ -104,6 +105,8 @@ export interface AudienceFilterInput {
    * Used when `audienceLaneId === callerLaneId` so private drafts without lane access are withheld.
    */
   audienceAccessMaxRev: ReadonlyMap<string, number>;
+  /** See `sharedTicks`. */
+  sharedTicks?: ReadonlyMap<string, readonly SharedTick[]>;
 }
 
 export interface AudienceFilterOutput {
@@ -342,6 +345,9 @@ export function filterReviewDataForAudience(input: AudienceFilterInput): Audienc
     if (rev === null) continue;
     const projected = projectRecordAtRev('issue', iss.record.id, iss.rev, iss.record, rev, itemVersions);
     if (!projected || projected.deleted) continue;
+    // A tick given since by a side it was sent to is the audience's too.
+    const tick = input.sharedTicks?.get(projected.id)?.at(-1);
+    if (tick && tick.rev > rev) projected.checked = tick.checked;
     // Strip any unlinked/hidden markup ids from the projected issue record.
     projected.markupIds = (projected.markupIds ?? []).filter((mid) => includedMarkupIds.has(mid));
     issues.push(projected);
@@ -515,7 +521,37 @@ interface LoadedCallerProjectData {
   responses: { originLaneId: string; rev: number; record: OpsResponse }[];
   releases: AudienceReleaseRow[];
   itemVersions: Map<string, Record<string, unknown>>;
+  sharedTicks: ReadonlyMap<string, readonly SharedTick[]>;
   audienceAccessMaxRev: Map<string, number>;
+}
+
+type MarkupRow = { id: string; stream_id: string; origin_lane_id: string | null; rev: number; record_json: unknown };
+type PlacementRow = { id: string; markup_id: string; origin_lane_id: string | null; rev: number; record_json: unknown };
+type ItemRow = { id: string; origin_lane_id: string; rev: number; record_json: unknown };
+
+/*
+ * What another side released to the caller's side and has amended since is exported as it was
+ * released: each of these adds those to the rows the caller was given.
+ */
+async function withSentMarkups(trx: Transaction<Database>, received: Received, rows: readonly MarkupRow[]): Promise<MarkupRow[]> {
+  const sent = await lastReleased(trx, 'markup', received.markup, rows);
+  return [...rows, ...sent.map((r) => ({ id: r.id, stream_id: r.streamId!, origin_lane_id: r.originLaneId, rev: r.rev, record_json: r.record }))];
+}
+
+async function withSentPlacements(trx: Transaction<Database>, received: Received, rows: readonly PlacementRow[]): Promise<PlacementRow[]> {
+  const sent = await lastReleased(trx, 'placement', received.placement, rows);
+  return [...rows, ...sent.map((r) => ({ id: r.id, markup_id: r.markupId!, origin_lane_id: r.originLaneId, rev: r.rev, record_json: r.record }))];
+}
+
+async function withSentItems(trx: Transaction<Database>, kind: 'issue' | 'response', refs: Received['issue'], rows: readonly ItemRow[]): Promise<ItemRow[]> {
+  const sent = await lastReleased(trx, kind, refs, rows);
+  return [...rows, ...sent.map((r) => ({ id: r.id, origin_lane_id: r.originLaneId, rev: r.rev, record_json: r.record }))];
+}
+
+/** Every shared tick in the project, to be read with the rows it is laid over. */
+async function projectTicks(trx: Transaction<Database>, projectId: string) {
+  const issues = await trx.selectFrom('issues').select('id').where('project_id', '=', projectId).execute();
+  return sharedTicks(trx, issues.map((issue) => issue.id));
 }
 
 /**
@@ -605,10 +641,12 @@ async function loadCallerProjectReviewData(
             .execute()
         : [];
 
+      const received = await findReceived(trx, projectId, access.laneId, docIds);
       // Switch to RLS reader role for all review content tables.
+      const ticks = await projectTicks(trx, projectId);
       await readAsUser(trx, userId);
 
-      const markupRows = docIds.length
+      const currentMarkupRows = docIds.length
         ? await trx
             .selectFrom('markups')
             .select(['id', 'stream_id', 'origin_lane_id', 'rev', 'record_json'])
@@ -616,9 +654,10 @@ async function loadCallerProjectReviewData(
             .where('deleted', '=', false)
             .execute()
         : [];
+      const markupRows = await withSentMarkups(trx, received, currentMarkupRows);
       const visibleMarkupIds = markupRows.map((m) => m.id);
 
-      const placementRows = visibleMarkupIds.length
+      const currentPlacementRows = visibleMarkupIds.length
         ? await trx
             .selectFrom('placements')
             .select(['id', 'markup_id', 'origin_lane_id', 'rev', 'record_json'])
@@ -626,6 +665,7 @@ async function loadCallerProjectReviewData(
             .where('deleted', '=', false)
             .execute()
         : [];
+      const placementRows = await withSentPlacements(trx, received, currentPlacementRows);
       // Every placement version the caller may see, only for where each markup was raised (see
       // `readProjectRegister`). The audience filter then drops those the audience may not see.
       const placementVersionRows = visibleMarkupIds.length
@@ -648,13 +688,14 @@ async function loadCallerProjectReviewData(
             .execute()
         : [];
 
-      const issueRows = await trx
+      const currentIssueRows = await trx
         .selectFrom('issues')
         .select(['id', 'origin_lane_id', 'rev', 'record_json'])
         .where('project_id', '=', projectId)
         .where('scope_id', '=', access.scopeId)
         .where('deleted', '=', false)
         .execute();
+      const issueRows = await withSentItems(trx, 'issue', received.issue, currentIssueRows);
       const visibleIssueIds = issueRows.map((i) => i.id);
 
       const laneRows = visibleIssueIds.length
@@ -674,7 +715,7 @@ async function loadCallerProjectReviewData(
             .execute()
         : [];
 
-      const responseRows =
+      const currentResponseRows =
         visibleMarkupIds.length || visibleIssueIds.length
           ? await trx
               .selectFrom('responses')
@@ -689,6 +730,14 @@ async function loadCallerProjectReviewData(
               })
               .execute()
           : [];
+      const responseRows = await withSentItems(
+        trx,
+        'response',
+        received.response.filter(
+          (ref) => (ref.issueId !== null && visibleIssueIds.includes(ref.issueId)) || (ref.markupId !== null && visibleMarkupIds.includes(ref.markupId)),
+        ),
+        currentResponseRows,
+      );
 
       const allVisibleIds = [
         ...new Set([
@@ -744,6 +793,7 @@ async function loadCallerProjectReviewData(
         statusEventRows,
         responseRows,
         releaseRows,
+        ticks,
         versionRows,
         allVisibleIds,
       };
@@ -824,6 +874,7 @@ async function loadCallerProjectReviewData(
     })),
     itemVersions,
     audienceAccessMaxRev,
+    sharedTicks: raw.ticks,
   };
 }
 
@@ -856,6 +907,7 @@ export async function readAudienceProjectRegister(
     releases: loaded.releases,
     itemVersions: loaded.itemVersions,
     audienceAccessMaxRev: loaded.audienceAccessMaxRev,
+      sharedTicks: loaded.sharedTicks,
   });
 
   // Resolve display names ONLY for users referenced in the audience-filtered output.
@@ -987,6 +1039,7 @@ export async function previewAudienceExport(
       releases: loaded.releases,
       itemVersions: loaded.itemVersions,
       audienceAccessMaxRev: loaded.audienceAccessMaxRev,
+      sharedTicks: loaded.sharedTicks,
     });
     includedIssues = filtered.issues;
     includedMarkups = filtered.markups.map((m) => m.record);
@@ -1052,6 +1105,7 @@ export async function previewAudienceExport(
         releases: loaded.releases,
         itemVersions: loaded.itemVersions,
         audienceAccessMaxRev: loaded.audienceAccessMaxRev,
+      sharedTicks: loaded.sharedTicks,
       });
       const ids = new Set(theirs.markups.map((m) => m.record.id));
       unconfirmed = unconfirmed.filter((i) => ids.has(i.markupId));
@@ -1110,17 +1164,20 @@ export async function readAudienceRevisionSnapshot(
 
       const statuses = await loadProjectStatuses(trx, projectId);
 
+      const received = await findReceived(trx, projectId, access.laneId, [documentId]);
+      const ticks = await projectTicks(trx, projectId);
       await readAsUser(trx, userId);
 
-      const markupRows = await trx
+      const currentMarkupRows = await trx
         .selectFrom('markups')
         .select(['id', 'stream_id', 'origin_lane_id', 'rev', 'record_json'])
         .where('stream_id', '=', documentId)
         .where('deleted', '=', false)
         .execute();
+      const markupRows = await withSentMarkups(trx, received, currentMarkupRows);
       const visibleMarkupIds = markupRows.map((m) => m.id);
 
-      const placementRows = visibleMarkupIds.length
+      const currentPlacementRows = visibleMarkupIds.length
         ? await trx
             .selectFrom('placements')
             .select(['id', 'markup_id', 'origin_lane_id', 'rev', 'record_json'])
@@ -1128,6 +1185,7 @@ export async function readAudienceRevisionSnapshot(
             .where('deleted', '=', false)
             .execute()
         : [];
+      const placementRows = await withSentPlacements(trx, received, currentPlacementRows);
 
       const linkRows = visibleMarkupIds.length
         ? await trx
@@ -1138,7 +1196,7 @@ export async function readAudienceRevisionSnapshot(
         : [];
       const linkedIssueIds = [...new Set(linkRows.map((l) => l.issue_id))];
 
-      const issueRows = linkedIssueIds.length
+      const currentIssueRows = linkedIssueIds.length
         ? await trx
             .selectFrom('issues')
             .select(['id', 'origin_lane_id', 'rev', 'record_json'])
@@ -1146,6 +1204,7 @@ export async function readAudienceRevisionSnapshot(
             .where('deleted', '=', false)
             .execute()
         : [];
+      const issueRows = await withSentItems(trx, 'issue', received.issue.filter((ref) => linkedIssueIds.includes(ref.id)), currentIssueRows);
       const visibleIssueIds = issueRows.map((i) => i.id);
 
       const laneRows = visibleIssueIds.length
@@ -1165,7 +1224,7 @@ export async function readAudienceRevisionSnapshot(
             .execute()
         : [];
 
-      const responseRows =
+      const currentResponseRows =
         visibleMarkupIds.length || visibleIssueIds.length
           ? await trx
               .selectFrom('responses')
@@ -1180,6 +1239,14 @@ export async function readAudienceRevisionSnapshot(
               })
               .execute()
           : [];
+      const responseRows = await withSentItems(
+        trx,
+        'response',
+        received.response.filter(
+          (ref) => (ref.issueId !== null && visibleIssueIds.includes(ref.issueId)) || (ref.markupId !== null && visibleMarkupIds.includes(ref.markupId)),
+        ),
+        currentResponseRows,
+      );
 
       const allVisibleIds = [
         ...new Set([
@@ -1226,6 +1293,7 @@ export async function readAudienceRevisionSnapshot(
         statusEventRows,
         responseRows,
         releaseRows,
+        ticks,
         versionRows,
         allVisibleIds,
       };
@@ -1289,6 +1357,7 @@ export async function readAudienceRevisionSnapshot(
     })),
     itemVersions,
     audienceAccessMaxRev,
+    sharedTicks: raw.ticks,
   });
 
   const markups: Record<string, MarkupRecord> = {};

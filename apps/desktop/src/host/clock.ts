@@ -5,7 +5,7 @@ export interface Clock {
   sleep(ms: number, signal?: AbortSignal): Promise<void>;
 }
 
-export const systemClock: Clock = {
+const system = (keepsAlive: boolean): Clock => ({
   now: () => Date.now(),
   sleep: (ms, signal) =>
     new Promise((resolve) => {
@@ -16,6 +16,11 @@ export const systemClock: Clock = {
         resolve();
       };
       const timer = setTimeout(done, ms);
+      if (!keepsAlive) timer.unref();
       signal?.addEventListener('abort', done);
     }),
-};
+});
+
+export const systemClock: Clock = system(true);
+/** For a wait that is not a reason for the app to stay open. */
+export const idleClock: Clock = system(false);

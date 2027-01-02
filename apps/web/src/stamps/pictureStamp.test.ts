@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STAMP_IMAGE_BUDGET, type StampDef } from '@nb/markup';
-import { addPictureStamps, commitPictureStamps, stampFromImage, type PictureBitmap, type PictureCanvas, type PictureEnv } from './pictureStamp.ts';
+import { addPictureStamps, commitPictureStamps, fitStampPicture, stampFromImage, type PictureBitmap, type PictureCanvas, type PictureEnv } from './pictureStamp.ts';
 
 /** A PNG header claiming `w` x `h` (just enough of a file to be sized). */
 function pngHeader(w: number, h: number): Uint8Array {
@@ -151,4 +151,16 @@ test('a JPEG with a lot of metadata before its size is still sized', async () =>
   parts.push(0xff, 0xc0, 0, 11, 8, 0, 40, 0, 90, 3, 0, 0, 0);
   const stamp = await stampFromImage(file(Uint8Array.from(parts), 'meta.jpg', 'image/jpeg'), env);
   assert.ok(stamp.art);
+});
+
+test('a changed picture is kept as it is while it fits, and made smaller when it does not', async () => {
+  const dataUrl = (bytes: Uint8Array) => `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`;
+  const small = dataUrl(pngHeader(200, 100));
+  const { env, log } = fakeEnv({ alpha: true });
+  assert.equal(await fitStampPicture(small, env), small);
+  assert.deepEqual(log.canvases, [], 'nothing is decoded for a picture that already fits');
+  const long = dataUrl(new Uint8Array([...pngHeader(2000, 1000), ...new Uint8Array(STAMP_IMAGE_BUDGET)]));
+  const fitted = await fitStampPicture(long, env);
+  assert.ok(fitted.length <= STAMP_IMAGE_BUDGET);
+  assert.match(fitted, /^data:image\/png/);
 });

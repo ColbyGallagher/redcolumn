@@ -13,6 +13,7 @@ import { isLocalFolderId } from '../studio/drive/folder';
 import { closeProject, createLocalProject, createProject, localFoldersAvailable, openLocalProject, openProject, openProjects, projectById, projectView, projectsVersion, setProjectView, subscribeProjects } from '../studio/projects/store';
 import { askText } from './AskText';
 import { Dialog } from './sessions/SessionDialogs';
+import { OlderSharingNote } from './studio/OlderSharingNote';
 import { StudioHelp } from './studio/StudioHelp';
 import { DocIcon, FilterButton, FolderIcon, StudioHeader, StudioMenu, StudioRow, StudioTabs, studioIdText, type StudioSort } from './studio/chrome';
 import { offlineReason, useOnline } from '../offline/network';
@@ -22,6 +23,8 @@ interface Props {
   me: string;
   /** Whether this build has a Microsoft client ID (VITE_MICROSOFT_CLIENT_ID). */
   oneDriveAvailable: boolean;
+  /** The older way of sharing, kept for what is here: no new Project is made. */
+  older?: boolean;
   /** A Project from an invite link, waiting for a click to open. */
   invite: string | null;
   onDismissInvite: () => void;
@@ -104,7 +107,7 @@ function useRun() {
   return { busy, error, setError, run };
 }
 
-function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedId, showFiles, onShowFiles }: Props & { selectedId: string | null; showFiles: boolean; onShowFiles: () => void }) {
+function ProjectList({ me, oneDriveAvailable, older = false, invite, onDismissInvite, selectedId, showFiles, onShowFiles }: Props & { selectedId: string | null; showFiles: boolean; onShowFiles: () => void }) {
   const { busy, error, run } = useRun();
   const online = useOnline();
   const open = openProjects();
@@ -156,6 +159,7 @@ function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedI
 
   return (
     <div className="sessions rc-studio projects">
+      {older && <OlderSharingNote />}
       <StudioHeader
         title={msg('All Projects')}
         onRefresh={() => setRefresh((n) => n + 1)}
@@ -165,14 +169,14 @@ function ProjectList({ me, oneDriveAvailable, invite, onDismissInvite, selectedI
             items={[
               ...(oneDriveAvailable
                 ? [
-                    { label: msg('New project'), onClick: () => void make(), disabled: blocked },
+                    ...(older ? [] : [{ label: msg('New project'), onClick: () => void make(), disabled: blocked }]),
                     { label: msg('Open from link…'), onClick: () => void join(), disabled: blocked },
                   ]
                 : []),
               // A folder this computer syncs (OneDrive, Dropbox, a file server): no sign-in, works offline.
               ...(localFoldersAvailable()
                 ? [
-                    { label: msg('New project in a folder on this computer…'), onClick: () => void make(true), disabled: busy },
+                    ...(older ? [] : [{ label: msg('New project in a folder on this computer…'), onClick: () => void make(true), disabled: busy }]),
                     { label: msg('Open a project folder on this computer…'), onClick: () => void run(() => openLocalProject(me)), disabled: busy },
                   ]
                 : []),

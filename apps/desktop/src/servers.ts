@@ -101,6 +101,8 @@ export type AddHostedResult = { result: 'added'; origin: string; state: DesktopS
 export interface HostedInput {
   hostId: string;
   addresses: readonly string[];
+  /** What this computer's own host calls it. An invite says none. */
+  name?: string;
 }
 
 /**
@@ -773,7 +775,8 @@ export class DesktopServers {
     const addresses = this.freeAddresses(hostId, found.addresses).slice(0, MAX_ADDRESSES);
     const address = addresses.find((a) => previous && addressText(a) === addressText(previous.address)) ?? addresses[0];
     if (!address) return { result: 'address-in-use' };
-    return { entry: { hostId, address, addresses, ...(previous?.name ? { name: previous.name } : {}) } };
+    const name = previous?.name ?? (input.name === undefined ? null : shownHostName(input.name));
+    return { entry: { hostId, address, addresses, ...(name ? { name } : {}) } };
   }
 
   /** Stores the entry in place of any with its key, and returns its origin; null when its names are taken by now. */

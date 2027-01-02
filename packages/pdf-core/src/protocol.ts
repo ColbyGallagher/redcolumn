@@ -210,6 +210,11 @@ export interface RedactRequest {
   overlayTextColor?: [number, number, number];
   /** Remove only characters; lines, shapes and pictures in the regions are left as they are. */
   textOnly?: boolean;
+  /**
+   * Report the pages and areas where something reaching into a region is still there, so the caller
+   * can hide it (Cut and Erase Content). Never for redaction: what is hidden stays in the file.
+   */
+  findCrossing?: boolean;
 }
 
 export interface RedactReport {
@@ -224,6 +229,13 @@ export interface RedactReport {
    * partly inside. They stay in the file (under the overlay, if any).
    */
   skipped: number;
+  /** With `findCrossing`: filled shapes and embedded forms reaching into a region that were left. */
+  crossing: number;
+  /**
+   * With `findCrossing`: the pages that still hold content inside a region, and the regions'
+   * outlines in the page's own (user space) coordinates.
+   */
+  hide: { pageIndex: number; areas: [number, number][][] }[];
 }
 
 /** A text object on a page (Edit Text). */

@@ -172,6 +172,8 @@ export interface Settings {
   wheelZoomStep: number;
   /** Wheel up zooms out instead of in. */
   invertWheelZoom: boolean;
+  /** A mouse-wheel notch glides to its zoom over a few frames rather than jumping there. */
+  smoothWheelZoom: boolean;
   /** Zoom buttons and Ctrl +/-: percentage points per press. */
   buttonZoomStep: number;
   /** Drawing tools snap to drawing geometry when a document opens. */
@@ -303,6 +305,8 @@ export interface Settings {
   recentDays: number;
   /** Reopen the documents that were open when the app was last closed. */
   restoreTabs: boolean;
+  /** Opens the project drawings that were open again at the next start (review/serverDrawings.ts). */
+  reopenServerDrawings: boolean;
   /** Opening a document turns the side panel to Thumbnails; off leaves the panel as the user had it. */
   showThumbnailsOnOpen: boolean;
   /** The start screen (no document open) shows a step-by-step tip from the help. */
@@ -563,6 +567,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ctrlWheelZoomStep: 5,
   wheelZoomStep: 10,
   invertWheelZoom: false,
+  smoothWheelZoom: false,
   buttonZoomStep: 10,
   snapToGeometry: true,
   showHyperlinks: true,
@@ -630,6 +635,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recentCount: 10,
   recentDays: 0,
   restoreTabs: false,
+  reopenServerDrawings: false,
   showThumbnailsOnOpen: false,
   startTips: true,
   showOtherCursors: true,

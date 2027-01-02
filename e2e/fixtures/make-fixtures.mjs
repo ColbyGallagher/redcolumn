@@ -703,4 +703,25 @@ writeFileSync(join(here, 'scan.pdf'), await scan());
 writeFileSync(join(here, 'picture.png'), png());
 writeFileSync(join(here, 'notes.txt'), 'Attached notes for the e2e tests.\n');
 writeFileSync(join(here, 'expected.json'), JSON.stringify(expected, null, 2) + '\n');
-console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, expected.json');
+/**
+ * crossing.pdf: a filled black bar from x 100 to 500 at y 180-220, and an embedded drawing (a form)
+ * covering the page that draws another from x 100 to 500 at y 380-420 (positions from the top left).
+ */
+async function crossing() {
+  const doc = await PDFDocument.create();
+  doc.setTitle('E2E crossing');
+  doc.setProducer('redcolumn e2e fixtures');
+  doc.setCreator('redcolumn e2e fixtures');
+  doc.setCreationDate(new Date(0));
+  doc.setModificationDate(new Date(0));
+  const inner = await PDFDocument.create();
+  inner.addPage([W, H]).drawRectangle({ x: 100, y: H - 420, width: 400, height: 40, color: black });
+  const [form] = await doc.embedPdf(await inner.save());
+  const p = doc.addPage([W, H]);
+  p.drawRectangle({ x: 100, y: H - 220, width: 400, height: 40, color: black });
+  p.drawPage(form);
+  return doc.save();
+}
+
+writeFileSync(join(here, 'crossing.pdf'), await crossing());
+console.log('wrote plan.pdf, plan-rev1.pdf, sheets.pdf, forms.pdf, permit-form.pdf, marks.pdf, chainage.pdf, paper.pdf, rotated.pdf, stitch.pdf, crowded.pdf, crowded-rev1.pdf, doors.pdf, scan.pdf, picture.png, notes.txt, crossing.pdf, expected.json');

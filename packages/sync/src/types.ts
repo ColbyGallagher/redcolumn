@@ -109,6 +109,7 @@ export interface UndoOpSpec {
     | 'placement.patch'
     | 'placement.delete'
     | 'placement.restore'
+    | 'status.transition'
     | 'placement.create'
     | 'issue.patch'
     | 'response.delete'

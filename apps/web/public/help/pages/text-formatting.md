@@ -15,6 +15,12 @@ Pick the text tool (or select a text markup). The **Markup Format** tab shows:
 
 The **Line** colour sets the box outline. To fill the box, use **Fill**.
 
+## Box shape
+
+A text box or callout can be a **Rectangle**, **Circle**, **Triangle** or **Hexagon**. Pick it under **Box shape**, on the toolbar or in the Properties panel, before you draw or with markups selected. The text is kept inside the shape, and a callout's arrow meets the shape's outline.
+
+The shape is saved in the PDF and other PDF viewers show it. Editing the markup in another program may turn it back into a rectangle.
+
 ## In the Properties panel
 
 Select the text markup and open the [Properties panel](#properties) for more:

@@ -6,6 +6,7 @@ import { forgetRecentSession, recentSessions, restoreRecentSession, type Session
 import { allows, policyOf, sameName, type RecordEntry, type SessionMeta } from '../studio/protocol';
 import { attendeeColor, myAccess, type CollabSession, type StudioSnapshot } from '../studio/types';
 import { ACCESS_SHORT } from './sessions/AccessEditor';
+import { OlderSharingNote } from './studio/OlderSharingNote';
 import { StudioHelp } from './studio/StudioHelp';
 import { Caret, DocIcon, FilterButton, KebabIcon, PersonIcon, StudioHeader, StudioMenu, StudioRow, StudioTabs, studioIdText, type StudioSort } from './studio/chrome';
 import { desktop } from '../desktop/host';
@@ -49,6 +50,8 @@ interface Props {
   onDismissInvite: () => void;
   /** Opens the Start dialog with these documents (a tab's Add to Session → Start New Session). */
   startRequest?: { token: number; fileIds: string[] } | null;
+  /** The older way of sharing, kept for what is here: no new session is started. */
+  older?: boolean;
   /** Resolve true on success so the dialog closes. */
   onStart: (req: StartRequest) => Promise<boolean>;
   /** Joins a session. */
@@ -182,6 +185,7 @@ function SessionList({
   onFocus,
   onStartDialog,
   onJoinDialog,
+  older = false,
 }: Props & { onStartDialog: () => void; onJoinDialog: () => void }) {
   const [refresh, setRefresh] = useState(0);
   const online = useOnline();
@@ -210,6 +214,7 @@ function SessionList({
 
   return (
     <div className="sessions rc-studio">
+      {older && <OlderSharingNote />}
       <StudioHeader
         title={msg('All Sessions')}
         onRefresh={() => setRefresh((n) => n + 1)}
@@ -217,7 +222,7 @@ function SessionList({
           <StudioMenu
             label={msg('New session')}
             items={[
-              { label: msg('Start session'), onClick: onStartDialog, disabled: busy || !online },
+              ...(older ? [] : [{ label: msg('Start session'), onClick: onStartDialog, disabled: busy || !online }]),
               { label: msg('Join session…'), onClick: onJoinDialog, disabled: busy || !online },
             ]}
           />

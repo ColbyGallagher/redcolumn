@@ -17,6 +17,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createHostKey, issueCertificate } from '../../apps/desktop/src/host/certificate.ts';
 import { base32Decode, totpCode } from '../../services/server/src/totp.ts';
 import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
+import { offerSides } from '../support/sides';
 
 /** The part of the desktop bridge used here (apps/web/src/desktop/host.ts). */
 interface Bridge {
@@ -145,14 +146,6 @@ function browserSignsIn(app: Awaited<ReturnType<typeof launch>>['app'], port: nu
 const synced = (page: Page) => page.locator('.sync-status[data-sync-state="synced"]');
 const markupCount = (page: Page) => page.evaluate(() => window.__nb.tools.store.all().length);
 
-async function openRevision(page: Page, project: string): Promise<void> {
-  await page.getByRole('button', { name: 'Show projects' }).click();
-  await page.locator('.server-project-row', { hasText: project }).click();
-  await page.getByRole('region', { name: /^Documents in / }).getByRole('button', { name: 'Open' }).click();
-  await expect(page.locator('.sync-status')).toBeVisible({ timeout: 30_000 });
-  await page.waitForFunction(() => !!window.__nb.tools.store);
-}
-
 async function drawRect(page: Page, at: number): Promise<void> {
   const before = await markupCount(page);
   await page.evaluate(() => window.__nb.tools.setTool('rect'));
@@ -244,7 +237,11 @@ test('a hosted server changes address with changes waiting: each is sent once, b
 
     running = await launch(profile);
     ({ app, page } = running);
-    await openRevision(page, project);
+    // The project's view tab was behind the drawing, which is not opened again: it is the one selected.
+    await expect(page.locator('.doc-tab.view-tab', { hasText: project })).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    await page.getByRole('region', { name: /^Documents in / }).getByRole('button', { name: 'Open' }).click();
+    await expect(page.locator('.sync-status')).toBeVisible({ timeout: 30_000 });
+    await page.waitForFunction(() => !!window.__nb.tools.store);
     await expect(synced(page)).toBeVisible({ timeout: 90_000 });
     await expect.poll(() => markupCount(page)).toBe(4);
     await expect(page.locator('.sync-rejected-toggle')).toHaveCount(0);
@@ -320,6 +317,8 @@ test('on a server, a project’s Process tab, Notifications and members answer f
     const { app, page } = running;
     await browserSignsIn(app, server.port, email);
     await page.evaluate((o) => (window as unknown as Bridge).redcolumn.servers.signIn(o), origin);
+    // Sides are drafted below, so this run offers them.
+    await offerSides(page);
     await page.reload();
     await page.waitForSelector('.menubar');
     await page.getByRole('button', { name: 'Show projects' }).click();
@@ -337,9 +336,14 @@ test('on a server, a project’s Process tab, Notifications and members answer f
 
     await view.getByRole('tab', { name: 'Process' }).click();
     await expect(view.getByRole('heading', { name: 'How is this project reviewed?' })).toBeVisible({ timeout: 15_000 });
-    // Checked and previewed by the server too.
+    // Checked and previewed by the server too. A new project lets everyone see everything, which has
+    // nothing to preview, so another process is drafted: one side whose drafts are private.
+    await view.getByRole('radio', { name: /Firm and client \(2 sides\)/ }).click();
+    await view.getByRole('button', { name: 'Remove Client' }).click();
+    await view.getByRole('checkbox', { name: 'The author of the comment' }).check();
     await view.getByRole('button', { name: 'Show', exact: true }).click();
     await expect(view.getByRole('heading', { name: 'Can send' })).toBeVisible();
+    await view.getByRole('button', { name: 'Discard changes' }).click();
 
     // A second member, invited here and accepted in their own browser.
     await view.getByRole('button', { name: 'Members' }).click();
@@ -416,7 +420,7 @@ test('a browser sign-in left waiting does not leave the next server’s button w
     });
     const card = page.locator('.connect-card');
     const prompt = page.locator('.server-projects-prompt').first();
-    await page.getByRole('button', { name: /^Projects/ }).first().click();
+    await page.getByRole('button', { name: /^Collaborate/ }).first().click();
     const waiting = { name: 'Waiting for browser sign-in…' };
     const ready = { name: 'Sign in in browser' };
     const switchTo = async (origin: string) => {
@@ -425,7 +429,7 @@ test('a browser sign-in left waiting does not leave the next server’s button w
       await page.locator('.servers-prefs-item', { hasText: origin }).getByRole('button', { name: 'Connect', exact: true }).click();
       await expect(page.locator('.servers-prefs-item.active')).toContainText(origin);
       await page.getByRole('dialog', { name: 'Preferences' }).getByRole('button', { name: 'Cancel' }).click();
-      await expect(card.locator('.connect-badge')).toHaveText(new URL(origin).host, { timeout: 30_000 });
+      await expect(card.getByRole('heading', { name: `Sign in to ${new URL(origin).host}` })).toBeVisible({ timeout: 30_000 });
     };
     await card.getByRole('button', ready).click();
     await expect(card.getByRole('button', waiting)).toBeDisabled();
@@ -485,7 +489,8 @@ test('a hosted server that does not allow sign-in from the app is never offered 
     running = await launch(profile);
     page = running.page;
     card = page.locator('.connect-card');
-    await expect(card.getByRole('heading', { name: 'Sign in to redcolumn' })).toBeVisible({ timeout: 30_000 });
+    // The sign-in names the server: by its address, where the app has no name for it.
+    await expect(card.getByRole('heading', { name: `Sign in to 127.0.0.1:${port}` })).toBeVisible({ timeout: 30_000 });
     await expect(card.getByRole('alert')).toHaveText(refusal);
     await expect(card.getByLabel('Email')).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Sign in in browser' })).toHaveCount(0);
@@ -495,7 +500,7 @@ test('a hosted server that does not allow sign-in from the app is never offered 
     const prefs = page.locator('.servers-prefs');
     await prefs.getByRole('button', { name: 'Sign in', exact: true }).click();
     const note = prefs.locator('p[role="status"]');
-    await expect.soft(note).toHaveText('Close Preferences, open the Projects panel and choose Sign in.');
+    await expect.soft(note).toHaveText('Close Preferences, open the Collaborate panel and choose Sign in.');
     await prefs.getByRole('button', { name: 'Disconnect' }).click();
     await expect(prefs.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
     await expect.soft(note).toHaveCount(0);
@@ -584,13 +589,13 @@ test('a hosted server that takes a password: signed in on its own screen in the 
     running = await launch(profile);
     await expect(running.page.locator('.connect-card').getByText(`Signed in as Alex Example (${email})`)).toBeVisible({ timeout: 30_000 });
 
-    // And from the Projects panel, after signing out.
+    // And from the Collaborate panel, after signing out.
     const again = running.page;
     await again.locator('.connect-card').getByRole('button', { name: 'Sign out' }).click();
     await expect(again.locator('.connect-card').getByLabel('Email')).toBeVisible();
     const prompt = again.locator('.server-projects-prompt').first();
     // The panel may be open already, where choosing it again would close it.
-    if (!(await prompt.isVisible())) await again.getByRole('button', { name: /^Projects/ }).first().click();
+    if (!(await prompt.isVisible())) await again.getByRole('button', { name: /^Collaborate/ }).first().click();
     await prompt.getByRole('button', { name: 'Sign in', exact: true }).click();
     await prompt.getByLabel('Email').fill(email);
     await prompt.getByLabel('Password', { exact: true }).fill(PASSWORD);

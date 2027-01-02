@@ -12,6 +12,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { driver } from '../support/driver.ts';
 import { makeTempDir } from '../../scripts/lib/safe-node.mjs';
 import { freePort } from '../support/freePort.ts';
+import { descendants, running } from '../support/processes.ts';
 import { reapIfKilled } from '../support/reap.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -104,7 +105,8 @@ const updater = async <T>(app: ElectronApplication, work: (u: Updater) => T): Pr
 const downloaded = (app: ElectronApplication) => updater(app, (u) => u.emit('update-downloaded', { version: '99.0.0' }));
 const restartToUpdate = (page: Page) => page.evaluate(() => (window as unknown as { redcolumn: { installUpdate: () => Promise<{ ok: boolean; reason?: string }> } }).redcolumn.installUpdate());
 
-const RUNNING = expect.objectContaining({ status: 'Hosting. Nobody else is connected yet.' });
+// Hosting that was never opened to the network, which is what these tests leave it.
+const RUNNING = expect.objectContaining({ status: 'Hosting. Only this computer can use it.' });
 const secondStart = (app: ElectronApplication, ...args: string[]) => app.evaluate(({ app }, argv) => void app.emit('second-instance', {}, ['redcolumn.exe', ...argv], process.cwd()), args);
 /** Windows says it may shut down, or that it is, to every window that listens. */
 const sessionSays = (app: ElectronApplication, ...events: string[]) =>
@@ -112,22 +114,6 @@ const sessionSays = (app: ElectronApplication, ...events: string[]) =>
     for (const win of BaseWindow.getAllWindows()) for (const name of names) (win.emit as (event: string, details: unknown) => void)(name, { reasons: ['shutdown'] });
   }, events);
 
-/** The processes started by `pid`, and by those, as Windows lists them now. */
-async function descendants(pid: number): Promise<number[]> {
-  const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'], { maxBuffer: 4 * 1024 * 1024 });
-  const rows = stdout.trim().split(/\r?\n/).map((line) => line.split(' ').map(Number) as [number, number]);
-  const found = [pid];
-  for (let i = 0; i < found.length; i++) for (const [child, parent] of rows) if (parent === found[i] && !found.includes(child)) found.push(child);
-  return found;
-}
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 const exited = (app: ElectronApplication) => procs.get(app)!.exitCode !== null;
 const pid = (app: ElectronApplication) => procs.get(app)!.pid!;
 const kill = (app: ElectronApplication) => void procs.get(app)!.kill();
@@ -194,9 +180,37 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     await dialog.getByLabel('Your email').fill('alex@example.test');
     await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await dialog.getByLabel('Password again').fill(PASSWORD);
+    // Stands in for PowerShell, which an end-to-end run never reaches: there is no rule, and the
+    // question Windows would ask is answered with No. The server must not end up on the network here.
+    // The clipboard is stood in for too: whoever runs this keeps theirs.
+    await app.evaluate(({ clipboard }) => {
+      clipboard.writeText = async (text: string) => void ((globalThis as unknown as { __rcCopied: string }).__rcCopied = text);
+      const fake = globalThis as unknown as { __rcAsked: number; __rcPowerShell: (file: string, args: string[]) => Promise<unknown> };
+      fake.__rcAsked = 0;
+      fake.__rcPowerShell = async (_file, args) => {
+        fake.__rcAsked++;
+        const script = Buffer.from(args.at(-1)!, 'base64').toString('utf16le');
+        return script.includes("'runas'") ? { code: 20, stdout: '', stderr: '' } : { code: 0, stdout: 'none|False|False|False\r\n', stderr: '' };
+      };
+    });
     await dialog.getByRole('button', { name: 'Set up hosting' }).click();
-    await expect(dialog.getByRole('heading', { name: 'Hosting is ready' })).toBeVisible({ timeout: 300_000 });
-    await expect.poll(() => menu(app!)).toEqual(expect.objectContaining({ status: 'Hosting. Nobody else is connected yet.' }));
+    // Backups come first, and can be put off.
+    await expect(dialog.getByRole('heading', { name: 'Set up backups' })).toBeVisible({ timeout: 300_000 });
+    await dialog.getByRole('button', { name: 'Later' }).click();
+    // The last step, through the real main process.
+    await expect(dialog.getByRole('heading', { name: 'Let others connect' })).toBeVisible({ timeout: 300_000 });
+    await expect(dialog).toContainText('Windows Firewall needs a rule for redcolumn.');
+    expect(await app.evaluate(() => (globalThis as unknown as { __rcAsked: number }).__rcAsked), 'the stand-in is the one asked').toBeGreaterThan(0);
+    await dialog.getByRole('button', { name: 'Allow on this network' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Windows did not get permission, so nothing has changed.');
+    await dialog.getByRole('button', { name: 'Copy details for IT' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('Copied.');
+    const details = await app.evaluate(() => (globalThis as unknown as { __rcCopied: string }).__rcCopied);
+    expect(details).toContain(`TCP ${env.RECOLUMN_HOST_PORT}`);
+    expect(details).toContain('redcolumn host');
+    await dialog.getByRole('button', { name: 'Only this computer for now' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Hosting is ready' })).toBeVisible();
+    await expect.poll(() => menu(app!)).toEqual(RUNNING);
     expect((await menu(app))!.actions.map((a) => a.id)).toEqual(['open', 'stop', 'quit']);
     await expect.poll(() => holds(app!), { message: 'the computer is held awake while hosting' }).toBe(1);
 
@@ -296,13 +310,14 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     await expectWindows(app, 0, 'the last window closes');
     await new Promise((done) => setTimeout(done, 3000));
     expect(exited(app)).toBe(false);
-    const running = await descendants(pid(app));
-    expect(running.length).toBeGreaterThan(3);
+    const hosting = await descendants(pid(app));
+    expect(hosting.length).toBeGreaterThan(3);
     expect(existsSync(join(pgdata, 'postmaster.pid'))).toBe(true);
 
     // Opened again from the icon, then, closed again, by starting the app a second time.
     await click(app, 'open');
     await onlyWindow(app, 'the icon opens a window');
+
     await closeWindow(app);
     await expectWindows(app, 0, 'closed again');
     await secondStart(app);
@@ -321,7 +336,7 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     // The server and the database take a moment to stop, and the icon says so meanwhile.
     await expect.poll(() => menu(app!), { intervals: [50] }).toEqual({ status: 'Stopping…', actions: [] });
     await expect.poll(() => exited(app!), { timeout: 100_000 }).toBe(true);
-    await expect.poll(() => all.filter(alive), { timeout: 30_000 }).toEqual([]);
+    await expect.poll(() => running(all), { timeout: 30_000 }).toEqual([]);
     expect(existsSync(join(pgdata, 'postmaster.pid'))).toBe(false);
 
     // Started with hosting not running: closing the window quits.
@@ -348,7 +363,7 @@ test('closing the window keeps hosting, quitting asks and leaves no process, and
     expect(exited(app)).toBe(false);
     await app.evaluate(({ app }) => void setImmediate(() => app.quit())).catch(() => {});
     await expect.poll(() => exited(app!), { timeout: 100_000 }).toBe(true);
-    await expect.poll(() => started.filter(alive), { timeout: 30_000 }).toEqual([]);
+    await expect.poll(() => running(started), { timeout: 30_000 }).toEqual([]);
 
     // Stopped from the icon just as Windows asks, with no window: once the wait is over the app,
     // with nothing to stay for, ends.

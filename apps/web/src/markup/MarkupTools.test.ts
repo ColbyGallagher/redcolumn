@@ -766,6 +766,105 @@ test('two selected lines hanging over a page edge move together from the next pa
   });
 });
 
+test('dragging a markup onto another page moves its pageIndex, clears pdfAnnot, and keeps it selectable', async () => {
+  const h = await setup();
+  await drawWith(h, 'rect');
+  const [a] = h.store.all();
+  h.store.update(a!.id, { points: [[100, 600], [200, 700]], pdfAnnot: { index: 0, digest: '' } });
+  const v = viewer as unknown as { mapPoint: (from: number, to: number, p: Point) => Point; pageUnder: (from: number, p: Point) => number | null };
+  const wasMap = v.mapPoint;
+  const wasUnder = v.pageUnder;
+  v.mapPoint = (from, to, p) => (from === to ? p : from === 1 ? [p[0], p[1] + 816] : [p[0], p[1] - 816]);
+  v.pageUnder = (from, p) => {
+    const y0 = from === 0 ? p[1] : p[1] + 816;
+    if (p[0] < 0 || p[0] > 612) return null;
+    if (y0 >= 0 && y0 <= 792) return 0;
+    if (y0 >= 816 && y0 <= 1608) return 1;
+    return null;
+  };
+  try {
+    h.tools.setTool('select');
+    h.tools.select([a!.id]);
+    h.store.checkpoint();
+    // Grab on the left stroke away from the midpoint handle at (100, 650).
+    // Drag into the gap: stays on page 0.
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 779], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 779], 0);
+    assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'dropping in the gap keeps page 0');
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 754], [200, 854]]);
+    h.store.undo();
+
+    // Drag onto page 1: moves to page 1 in page 1 space and clears pdfAnnot.
+    h.store.checkpoint();
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 925], 0);
+    assert.equal(h.store.get(a!.id)?.pageIndex, 1, 'moved onto page 1');
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 84], [200, 184]], 'mapped into page 1 space');
+    assert.equal(h.store.get(a!.id)?.pdfAnnot, undefined, 'pdfAnnot cleared when changing pages');
+    h.tools.select([]);
+    h.tools.pointerDown(pointer(), [100, 109], 1);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 109], 1);
+    assert.deepEqual([...h.tools.getState().selected], [a!.id], 'selectable by clicking on page 1');
+    h.store.undo();
+    assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'undo restores page 0');
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 600], [200, 700]], 'undo restores page 0 points');
+    assert.equal(h.store.get(a!.id)?.pdfAnnot?.index, 0, 'undo restores pdfAnnot');
+
+    // Ctrl-drag copy onto page 1 leaves original on page 0 and places copy on page 1.
+    h.tools.select([a!.id]);
+    h.tools.pointerDown(pointer({ ctrlKey: true }), [100, 625], 0);
+    h.tools.pointerMove(pointer({ ctrlKey: true }), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0, ctrlKey: true }), [100, 925], 0);
+    assert.equal(h.store.all().length, 2, 'Ctrl-drag created a copy');
+    const copy = h.store.all().find((m) => m.id !== a!.id)!;
+    assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'original stays on page 0');
+    assert.equal(copy.pageIndex, 1, 'copy lands on page 1');
+    assert.deepEqual(copy.points, [[100, 84], [200, 184]], 'copy mapped into page 1 space');
+
+    // Grouped markups move onto page 1 together.
+    const groupId = 'cross-page-group';
+    h.store.update(a!.id, { groupId, points: [[100, 600], [200, 700]] });
+    h.store.update(copy.id, { groupId, pageIndex: 0, points: [[220, 600], [320, 700]] });
+    h.tools.select([a!.id]);
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 925], 0);
+    assert.equal(h.store.get(a!.id)?.pageIndex, 1, 'first group member moved to page 1');
+    assert.equal(h.store.get(copy.id)?.pageIndex, 1, 'second group member moved to page 1');
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 84], [200, 184]]);
+    assert.deepEqual(h.store.get(copy.id)?.points, [[220, 84], [320, 184]]);
+  } finally {
+    v.mapPoint = wasMap;
+    v.pageUnder = wasUnder;
+    await h.store.destroy();
+  }
+});
+
+test('an unselected markup straddling two pages can be hovered, selected, and right-clicked from the other page', async () => {
+  await withOverhang(async (h, a, onPage) => {
+    h.tools.select([]);
+    assert.equal(h.tools.hover([100, 10], 1), 'pointer', 'hovering unselected overhang shows pointer cursor');
+    assert.equal(h.tools.markupAt([100, 10], 1)?.id, a.id, 'markupAt finds unselected overhang');
+    onPage('down', [100, 10]);
+    onPage('up', [100, 10]);
+    assert.deepEqual([...h.tools.getState().selected], [a.id], 'clicking unselected overhang selects it');
+    assert.equal(h.tools.hover([100, 10], 1), 'move', 'hovering selected overhang shows move cursor');
+
+    // A markup belonging to page 1 drawn over the overhang wins when clicked.
+    await drawWith(h, 'line');
+    const b = h.store.all().find((m) => m.id !== a.id)!;
+    h.store.update(b.id, { pageIndex: 1, points: [[80, 10], [120, 10]] });
+    h.tools.setTool('select');
+    h.tools.select([]);
+    assert.equal(h.tools.markupAt([100, 10], 1)?.id, b.id, 'page 1 markup wins in markupAt');
+    onPage('down', [100, 10]);
+    onPage('up', [100, 10]);
+    assert.deepEqual([...h.tools.getState().selected], [b.id], 'page 1 markup wins on click');
+  });
+});
+
 test('nudgeScreen gives each page its own offset', async () => {
   const h = await setup();
   await drawWith(h, 'rect');
@@ -3555,4 +3654,49 @@ test('double-clicking a length measurement invokes onEditMeasure unless locked o
   h.tools.doubleClick([200, 400], 0);
   assert.equal(edited.length, 4);
   await h.store.destroy();
+});
+
+/** A markup sent to another side, opened on the revision it was carried to or on the one it was drawn on. */
+async function sentMarkup(revisionId: 'revision-1' | 'revision-2') {
+  const { FakeSyncServer, SyncDocument } = await import('@nb/sync');
+  const server = new FakeSyncServer({ statuses: [{ id: 'open', name: 'Open', category: 'open' as const }] });
+  const actor = { userId: 'ben', partyId: null, groupId: null };
+  const open = async (revision: string, page: string) => {
+    const transport = server.createTransport(actor);
+    const doc = await SyncDocument.open({ streamId: 'doc-1', projectStreamId: 'project-1', scopeId: 'scope-1', revisionId: revision, pages: [page], actor, context: { actor: { id: 'ben', name: 'ben' } }, transport, persistence: false });
+    await doc.connect();
+    return { doc, transport };
+  };
+  const first = await open('revision-1', 'page-1');
+  first.doc.add({ id: 'm1', type: 'rect', pageIndex: 0, points: [[10, 10], [90, 60]], style: { stroke: '#d00000', fill: null, width: 2, opacity: 1 }, status: 'none', author: 'ben', createdAt: 1, modifiedAt: 1 });
+  first.transport.send([{ opId: 'carry-m1', schemaVersion: 1, streamId: 'doc-1', type: 'placement.create', entityId: 'carried', payload: { markupId: 'm1', revisionId: 'revision-2', pageId: 'page-2', geometry: { points: [[14, 11], [94, 61]] }, method: 'aligned', confidence: 0.9, state: 'confirmed' } }]);
+  const { doc } = revisionId === 'revision-1' ? first : await open('revision-2', 'page-2');
+  doc.setReleased({ ids: ['m1'], amend: false });
+  const tools = new MarkupTools(viewer, { author: () => 'ben', onEditText() {}, onCalibrate() {}, onFollowLink() {}, onCreated() {}, defaultStamp: () => DEFAULT_STAMPS[0]!, manualQuantity: () => ({ manual: { kind: 'area', value: 24 } }), stampValues: () => ({ file: 'A-101.pdf', page: '1' }) });
+  tools.setStore(doc as never);
+  tools.select(['m1']);
+  return { doc, tools };
+}
+
+test('whether Delete is offered matches what the Del key does to a markup sent to another side', async () => {
+  // Carried to this revision: it can be taken off it.
+  const carried = await sentMarkup('revision-2');
+  assert.equal(carried.tools.canDeleteSelected(), true);
+  carried.tools.deleteSelected();
+  assert.equal(carried.doc.get('m1'), undefined);
+
+  // Where it was drawn: it stays.
+  const drawn = await sentMarkup('revision-1');
+  assert.equal(drawn.tools.canDeleteSelected(), false);
+  drawn.tools.deleteSelected();
+  assert.ok(drawn.doc.get('m1'));
+
+  // Locked: it stays, carried or not.
+  const locked = await sentMarkup('revision-2');
+  locked.doc.setReleased(null);
+  locked.doc.update('m1', { locked: true });
+  locked.doc.setReleased({ ids: ['m1'], amend: false });
+  assert.equal(locked.tools.canDeleteSelected(), false);
+  locked.tools.deleteSelected();
+  assert.ok(locked.doc.get('m1'));
 });

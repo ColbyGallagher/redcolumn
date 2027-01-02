@@ -501,3 +501,21 @@ test("other single shapes (a line, a rectangle) saved in Drawing mode place as s
   const properties = (await set('properties')).items;
   assert.deepEqual(properties.map((t) => [t.type, t.mode, t.template]), [['line', undefined, undefined], ['rect', undefined, undefined]]);
 });
+
+test('a stamp with a drawing and no wording places the drawing, with no border in its /C (issue 1013)', async () => {
+  const drawn = withStream('/Subtype/Form/Type/XObject/BBox[0 0 80 40]', Buffer.from('0 0 1 rg 10 5 60 30 re f'));
+  const empty = withStream('/Subtype/Form/Type/XObject/BBox[0 0 80 40]', Buffer.from('q Q'));
+  const stamp = (name: string, form: Buffer) =>
+    `<ToolChestItem Version="1"><Name>${name}</Name><Type>Bluebeam.PDF.Annotations.AnnotationStamp</Type><Raw>${hexZ('<</Subtype/Stamp/Subj(Logo)/Rect[0 0 80 40]/C[1 0 0]/AP<</N/BBObjPtr_AP>>>>')}</Raw>${resource('AP', form)}<Mode>properties</Mode></ToolChestItem>`;
+  const xml = `<BluebeamRevuToolSet Version="1"><Title>T</Title>${stamp('Logo', drawn)}${stamp('Blank', empty)}</BluebeamRevuToolSet>`;
+  const [logo, blank] = (await parseBtx(xml)).items;
+  const placed = logo!.template![0]!;
+  assert.deepEqual([logo!.type, logo!.style.width, logo!.mode, placed.type, placed.style.width], ['image', 0, 'copy', 'image', 0]);
+  assert.ok(hasVector(placed), 'kept as its vector drawing');
+  assert.deepEqual(placed.points, [[0, 0], [80, 40]]);
+  assert.equal(placed.stamp, undefined);
+  // Unchanged, it is written back to Revu as the stamp it was.
+  assert.deepEqual([logo!.source!.revuType, logo!.source!.type], ['Bluebeam.PDF.Annotations.AnnotationStamp', 'image']);
+  // Nothing to draw: the name in a frame, as before.
+  assert.deepEqual([blank!.type, blank!.template![0]!.stamp], ['stamp', { lines: ['Logo'], frame: 'rounded' }]);
+});

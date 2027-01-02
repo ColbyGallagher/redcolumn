@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
-import { parseOperation, PROTOCOL_VERSION, type Operation } from '@nb/ops';
+import { applyOp, parseOperation, PROTOCOL_VERSION, type Operation } from '@nb/ops';
 import { buildServer, type ServerInstance } from './app.ts';
 import { createLocalUser, createSession } from './auth.ts';
 import { loadConfig } from './config.ts';
 import { createDb, createPool, type DbHandle } from './db.ts';
 import { createLogger } from './logger.ts';
 import { runMigrations } from './migrate.ts';
-import { previewAudienceExport } from './audienceExport.ts';
-import type { CarryList } from './carry.ts';
+import { previewAudienceExport, readAudienceProjectRegister, readAudienceRevisionSnapshot } from './audienceExport.ts';
+import WebSocket from 'ws';
+import { loadReleasedOnStream, resolveDocumentAccess } from './documentAccess.ts';
+import { readCarryList, type CarryList } from './carry.ts';
 
 import type { JobRunner } from './pdfJob.ts';
 import {
@@ -26,7 +28,9 @@ import {
   type WorkflowItemSummary,
   type WorkflowOverview,
 } from './releaseStore.ts';
-import { ensureReaderRole, readAsUser, readFeed } from './syncFeed.ts';
+import { ensureReaderRole, readAsUser, readFeed, type FeedRead } from './syncFeed.ts';
+import { readCommentCounts } from './commentCounts.ts';
+import type { OpsState } from '@nb/ops';
 import { retryTransient } from './txRetry.ts';
 
 const DATABASE_URL = process.env.DATABASE_URL?.trim();
@@ -1299,9 +1303,1028 @@ describe('checking & release workflow (Postgres 17)', { skip: !DATABASE_URL ? 'D
     // The sending side is told the other one has it; the receiving side, which cannot change it, is not.
     assert.equal((await read(authorCookie)).items[0]?.placement?.sentAcross, true);
     assert.equal((await read(recipientCookie)).items[0]?.placement?.sentAcross, false);
+    // Without amendments its own side is told beforehand that it cannot be moved.
+    const movable = async () => {
+      const item = (await read(authorCookie)).items[0]!;
+      return [item.canPlace, !!item.placement?.held];
+    };
+    assert.deepEqual(await movable(), [true, false]);
+    await handle.pool.query('UPDATE scopes SET allow_amendment_while_open = false WHERE id = $1', [scopeId]);
+    try {
+      assert.deepEqual(await movable(), [false, true]);
+    } finally {
+      await handle.pool.query('UPDATE scopes SET allow_amendment_while_open = true WHERE id = $1', [scopeId]);
+    }
+  });
+
+  it('holds what has been sent to another side to the amendment and withdrawal rules on its own side', async () => {
+    const issueId = randomUUID();
+    const markupId = randomUUID();
+    const placementId = randomUUID();
+    const responseId = randomUUID();
+    const documentId = `doc-${randomUUID()}`;
+    const [revA, revB, pageA, pageB, sheetId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const owner = { userId: authorId, partyId: null, groupId: null };
+    const stamps = { createdBy: 'op-seed', createdAt: Date.now(), modifiedAt: Date.now(), clientTime: null, rev: 1, deleted: false, versions: {} };
+    await handle.pool.query(`INSERT INTO streams (id, kind, seq, project_id) VALUES ($1, 'document', 0, $2)`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, 'M4-1', 'Abutment details')`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO sheets (id, document_id, sheet_number) VALUES ($1, $2, 'S-401')`, [sheetId, documentId]);
+    for (const [revisionId, pageId, label, day] of [[revA, pageA, 'A', '2026-01-01'], [revB, pageB, 'B', '2026-02-01']]) {
+      await handle.pool.query(
+        `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status, created_at)
+         VALUES ($1, $2, $3, $4, 1, 1, 'ready', $5)`,
+        [revisionId, documentId, label, 'c'.repeat(64), day],
+      );
+      await handle.pool.query(`INSERT INTO pages (id, revision_id, sheet_id, position, width, height, rotation) VALUES ($1, $2, $3, 0, 842, 595, 0)`, [pageId, revisionId, sheetId]);
+    }
+    await handle.pool.query(
+      `INSERT INTO markups (id, stream_id, scope_id, type, rev, owner_user_id, record_json, project_id, origin_lane_id)
+       VALUES ($1, $2, $3, 'cloud', 1, $4, $5::jsonb, $6, $7)`,
+      [markupId, documentId, scopeId, authorId, JSON.stringify({ id: markupId, scopeId, type: 'cloud', content: { comment: 'Drain behind abutment', style: { color: '#ff0000' } }, owner, ...stamps }), projectId, laneA],
+    );
+    await handle.pool.query(
+      `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+       VALUES ($1, $2, $3, $7, $8, 1, $4::jsonb, $5, $6)`,
+      [placementId, documentId, markupId, JSON.stringify({ id: placementId, markupId, revisionId: revA, pageId: pageA, geometry: { points: [[10, 10], [60, 40]] }, method: 'original', confidence: null, state: 'confirmed', ...stamps }), scopeId, laneA, revA, pageA],
+    );
+    for (const [kind, id] of [['markup', markupId], ['placement', placementId]]) {
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ($1, $2, 1, 'user', $3)`, [kind, id, authorId]);
+    }
+    await seedIssue({ id: issueId, title: 'Drain behind abutment', originLaneId: laneA, ownerUserId: authorId });
+    await handle.pool.query(`UPDATE issues SET record_json = jsonb_set(record_json, '{markupIds}', $2::jsonb) WHERE id = $1`, [issueId, JSON.stringify([markupId])]);
+    await handle.pool.query(`INSERT INTO issue_links (issue_id, markup_id) VALUES ($1, $2)`, [issueId, markupId]);
+
+    const submit = (streamId: string, type: string, entityId: string, payload: Record<string, unknown>, basedOn?: Record<string, number>) =>
+      server.pipeline.submitOperation(
+        { opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) } as Operation,
+        owner,
+        undefined,
+        { clientWrite: true },
+      );
+    const accepted = async (...args: Parameters<typeof submit>) => {
+      const ack = await submit(...args);
+      assert.equal(ack.ok, true, `${args[1]}: ${JSON.stringify(ack)}`);
+    };
+    const refused = async (expected: RegExp, ...args: Parameters<typeof submit>) => {
+      const ack = await submit(...args);
+      assert.equal(ack.ok, false, `${args[1]} was accepted`);
+      assert.match(JSON.stringify(ack), expected, args[1]);
+    };
+    await accepted(projectId, 'response.create', responseId, { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'formal', body: 'Agreed, add a weep hole' });
+    await submitAndApprove(issueId);
+    for (const step of [[authorCookie, 'submit'], [checkerCookie, 'approve']] as const) {
+      await api(step[0], 'POST', `${base()}/checking/${step[1]}`, { items: [{ kind: 'response', id: responseId }] });
+    }
+    const sent = await release(newBatchId(), [{ kind: 'issue', id: issueId }, { kind: 'response', id: responseId } as never]);
+    assert.deepEqual(sent.results.map((r) => r.ok), [true, true], JSON.stringify(sent.results));
+
+    const amendments = (on: boolean) => handle.pool.query('UPDATE scopes SET allow_amendment_while_open = $2 WHERE id = $1', [scopeId, on]);
+    const replyPermissions = async () => {
+      const res = await api(authorCookie, 'GET', `/api/projects/${projectId}/register`);
+      assert.equal(res.status, 200);
+      const entry = (res.json.entries as { issueId: string; permissions: Record<string, unknown>; replies: { id: string; canEdit: boolean; canDelete: boolean; editReason?: string; deleteReason?: string }[] }[]).find((e) => e.issueId === issueId)!;
+      const reply = entry.replies.find((r) => r.id === responseId)!;
+      return { entry: [entry.permissions.editMarkup, entry.permissions.editMarkupReason, entry.permissions.tick], reply: [reply.canEdit, reply.editReason, reply.canDelete, reply.deleteReason] };
+    };
+    let carried = '';
+    try {
+      // What the app is told it has sent, on the document it has open; the receiving side is told of nothing.
+      const sentOn = async (userId: string) => {
+        const access = await resolveDocumentAccess(handle.db, userId, documentId);
+        return loadReleasedOnStream(handle.db, access!, documentId);
+      };
+      assert.deepEqual(await sentOn(authorId), [markupId, issueId, responseId].sort());
+      assert.deepEqual(await sentOn(recipientId), []);
+
+      // And it arrives with what the open document may do, to its own side only.
+      const toldOnOpen = async (cookie: string) => {
+        const socket = new WebSocket(`${baseUrl.replace(/^http/, 'ws')}/ws`, { headers: { cookie, origin: baseUrl } });
+        try {
+          return await new Promise<{ ids: string[]; amend: boolean } | undefined>((resolve, reject) => {
+            socket.on('error', reject);
+            socket.on('open', () => {
+              socket.send(JSON.stringify({ type: 'hello', protocol: { min: 1, max: PROTOCOL_VERSION } }));
+              socket.send(JSON.stringify({ type: 'open', streamId: documentId, cursor: null, pendingOpIds: [] }));
+            });
+            socket.on('message', (data) => {
+              const frame = JSON.parse(String(data)) as { type: string; rules?: { released?: { ids: string[]; amend: boolean } } };
+              if (frame.type === 'access') resolve(frame.rules?.released);
+            });
+          });
+        } finally {
+          socket.close();
+        }
+      };
+      assert.deepEqual(await toldOnOpen(authorCookie), { ids: [markupId, issueId, responseId].sort(), amend: true });
+      assert.equal(await toldOnOpen(recipientCookie), undefined);
+
+      // Amendments allowed: rewording goes through, deleting does not, by any route.
+      await accepted(documentId, 'markup.patch', markupId, { set: { comment: 'Drain behind the abutment' } }, { comment: 0 });
+      await refused(/Released items/, documentId, 'markup.delete', markupId, {});
+      // A position alone may still be taken off, as carrying a comment to a new page does.
+      await accepted(documentId, 'placement.delete', placementId, {});
+      await accepted(documentId, 'placement.restore', placementId, {});
+      await refused(/Released items/, projectId, 'response.delete', responseId, {});
+      assert.deepEqual(await replyPermissions(), { entry: [true, undefined, true], reply: [true, undefined, false, 'released_no_delete'] });
+
+      // Amendments not allowed: no rewording or moving either. Ticking is not an amendment.
+      await amendments(false);
+      await refused(/"code":"forbidden"/, documentId, 'markup.patch', markupId, { set: { comment: 'Changed after sending' } });
+      await refused(/"code":"forbidden"/, documentId, 'placement.patch', placementId, { geometry: { points: [[1, 1], [2, 2]] } });
+      await refused(/"code":"forbidden"/, projectId, 'issue.patch', issueId, { title: 'Changed after sending' });
+      await refused(/"code":"forbidden"/, projectId, 'response.patch', responseId, { body: 'Changed after sending' });
+      await accepted(projectId, 'issue.patch', issueId, { checked: true }, { checked: 0 });
+      assert.deepEqual(await replyPermissions(), { entry: [false, 'released', true], reply: [false, 'released', false, 'released_no_delete'] });
+
+      // Moving a comment to another place is an amendment too, however it is put together.
+      const pageA2 = randomUUID();
+      await handle.pool.query(`INSERT INTO pages (id, revision_id, sheet_id, position, width, height, rotation) VALUES ($1, $2, $3, 1, 842, 595, 0)`, [pageA2, revA, sheetId]);
+      const batch = async (ops: [string, string, Record<string, unknown>, Record<string, number>?][]) => {
+        const batchId = randomUUID();
+        return server.pipeline.submitBatch(
+          ops.map(([type, entityId, payload, basedOn]) => ({ opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, batchId, batchSize: ops.length, streamId: documentId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) }) as Operation),
+          owner,
+          undefined,
+          { clientWrite: true },
+        );
+      };
+      const elsewhere = (revisionId: string, pageId: string, method: string) => ({ markupId, revisionId, pageId, geometry: { points: [[5, 5], [40, 40]] }, method, confidence: null, state: 'confirmed' });
+      for (const [name, ops] of [
+        ['off, back and reshaped', [['placement.delete', placementId, {}], ['placement.restore', placementId, {}], ['placement.patch', placementId, { geometry: { points: [[1, 1], [2, 2]] } }, { geometry: 0 }]]],
+        ['off and made again on its page', [['placement.delete', placementId, {}], ['placement.create', randomUUID(), elsewhere(revA, pageA, 'original')]]],
+        ['off and made again on another page', [['placement.delete', placementId, {}], ['placement.create', randomUUID(), elsewhere(revA, pageA2, 'manual')]]],
+        ['the position it was raised with taken off', [['placement.delete', placementId, {}]]],
+        ['a second position it was raised with', [['placement.create', randomUUID(), elsewhere(revB, pageB, 'original')]]],
+      ] as [string, [string, string, Record<string, unknown>, Record<string, number>?][]][]) {
+        const ack = await batch(ops);
+        assert.equal(ack.ok, false, `${name} was accepted`);
+        assert.match(JSON.stringify(ack), /"code":"(forbidden|invalid)"/, name);
+      }
+
+      // A carried position that was never sent is still moved and taken off freely.
+      const loose = randomUUID();
+      await accepted(documentId, 'placement.create', loose, elsewhere(revB, pageB, 'manual'));
+      await accepted(documentId, 'placement.delete', loose, {});
+      await accepted(documentId, 'placement.restore', loose, {});
+      const moved = await batch([['placement.delete', loose, {}], ['placement.create', randomUUID(), elsewhere(revB, pageB, 'manual')]]);
+      assert.equal(moved.ok, true, JSON.stringify(moved));
+      await handle.pool.query('DELETE FROM placements WHERE markup_id = $1 AND revision_id = $2', [markupId, revB]);
+
+      // Restoring is no way round: only what was sent comes back.
+      const neverSent = randomUUID();
+      await handle.pool.query(
+        `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+         VALUES ($1, $2, $3, $4, $5, 1, $6::jsonb, $7, $8)`,
+        [neverSent, documentId, markupId, revA, pageA2, JSON.stringify({ id: neverSent, markupId, revisionId: revA, pageId: pageA2, geometry: { points: [[3, 3], [4, 4]] }, method: 'original', confidence: null, state: 'confirmed', ...stamps, deleted: true }), scopeId, laneA],
+      );
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ('placement', $1, 1, 'user', $2)`, [neverSent, authorId]);
+      await amendments(true);
+      await accepted(documentId, 'placement.delete', placementId, {});
+      await amendments(false);
+      await refused(/"code":"(forbidden|invalid)"/, documentId, 'placement.restore', neverSent, {});
+      await refused(/"code":"(forbidden|invalid)"/, documentId, 'placement.create', randomUUID(), elsewhere(revA, pageA2, 'manual'));
+      await accepted(documentId, 'placement.restore', placementId, {});
+
+      // With amendments allowed it is moved like any other.
+      await amendments(true);
+      const amended = await batch([['placement.delete', placementId, {}], ['placement.create', randomUUID(), elsewhere(revA, pageA2, 'original')]]);
+      assert.equal(amended.ok, true, JSON.stringify(amended));
+      await handle.pool.query('DELETE FROM placements WHERE markup_id = $1 AND id <> $2', [markupId, placementId]);
+      await handle.pool.query(`UPDATE placements SET record_json = jsonb_set(record_json, '{deleted}', 'false') WHERE id = $1`, [placementId]);
+      await amendments(false);
+
+      // A position added since, and not yet sent, can still be confirmed: carry-over goes on.
+      carried = randomUUID();
+      await accepted(documentId, 'placement.create', carried, { markupId, revisionId: revB, pageId: pageB, geometry: { points: [[1, 1], [9, 9]] }, method: 'aligned', confidence: 0.9, state: 'suggested' });
+      await accepted(documentId, 'placement.patch', carried, { placed: { state: 'confirmed' } }, { state: 0 });
+
+      // Something never sent is the author's to reword and delete.
+      const draftReply = randomUUID();
+      await accepted(projectId, 'response.create', draftReply, { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'formal', body: 'Internal note' });
+      await accepted(projectId, 'response.patch', draftReply, { body: 'Internal note, reworded' }, { body: 0 });
+      await accepted(projectId, 'response.delete', draftReply, {});
+
+      // Once withdrawn from the other side it is no longer sent, and both are open again.
+      await handle.pool.query('UPDATE releases SET withdrawn_at = now() WHERE item_id = ANY($1::text[])', [[markupId, placementId, issueId, responseId]]);
+      const commentVersion = (await handle.pool.query(`SELECT record_json #>> '{versions,comment,v}' AS v FROM markups WHERE id = $1`, [markupId])).rows[0].v;
+      await accepted(documentId, 'markup.patch', markupId, { set: { comment: 'Reworded after withdrawing' } }, { comment: Number(commentVersion) });
+      await accepted(projectId, 'response.delete', responseId, {});
+      await handle.pool.query('UPDATE releases SET withdrawn_at = NULL WHERE item_id = ANY($1::text[])', [[markupId, placementId, issueId, responseId]]);
+      const theirs = await readFeed(handle.db, recipientId, documentId, null);
+      assert.equal(theirs.kind, 'snapshot');
+      assert.doesNotMatch(JSON.stringify(theirs.kind === 'snapshot' && theirs.state), /Drain behind the abutment|Changed after|Reworded|Internal note/, 'nothing written since sending reaches the other side');
+      assert.equal(theirs.kind === 'snapshot' && !!theirs.state.placements[carried], false);
+    } finally {
+      await amendments(true);
+    }
+  });
+
+  it('shows the receiving side the last released version of what has been amended, until the change is released too', async () => {
+    const issueId = randomUUID();
+    const markupId = randomUUID();
+    const placementId = randomUUID();
+    const responseId = randomUUID();
+    const documentId = `doc-${randomUUID()}`;
+    const [revisionId, pageId, sheetId] = [randomUUID(), randomUUID(), randomUUID()];
+    const owner = { userId: authorId, partyId: null, groupId: null };
+    const stamps = { createdBy: 'op-seed', createdAt: Date.now(), modifiedAt: Date.now(), clientTime: null, rev: 1, deleted: false, versions: {} };
+    await handle.pool.query(`INSERT INTO streams (id, kind, seq, project_id) VALUES ($1, 'document', 0, $2)`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, 'M4-2', 'Pier details')`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO sheets (id, document_id, sheet_number) VALUES ($1, $2, 'S-402')`, [sheetId, documentId]);
+    await handle.pool.query(
+      `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status) VALUES ($1, $2, 'A', $3, 1, 1, 'ready')`,
+      [revisionId, documentId, 'd'.repeat(64)],
+    );
+    await handle.pool.query(`INSERT INTO pages (id, revision_id, sheet_id, position, width, height, rotation) VALUES ($1, $2, $3, 0, 842, 595, 0)`, [pageId, revisionId, sheetId]);
+    await handle.pool.query(
+      `INSERT INTO markups (id, stream_id, scope_id, type, rev, owner_user_id, record_json, project_id, origin_lane_id)
+       VALUES ($1, $2, $3, 'cloud', 1, $4, $5::jsonb, $6, $7)`,
+      [markupId, documentId, scopeId, authorId, JSON.stringify({ id: markupId, scopeId, type: 'cloud', content: { comment: 'Sent comment', style: { color: '#ff0000' } }, owner, ...stamps }), projectId, laneA],
+    );
+    // A later revision, onto which the comment has not been carried.
+    const nextRevisionId = randomUUID();
+    await handle.pool.query(
+      `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status, created_at) VALUES ($1, $2, 'B', $3, 1, 1, 'ready', now() + interval '1 day')`,
+      [nextRevisionId, documentId, 'e'.repeat(64)],
+    );
+    await handle.pool.query(`INSERT INTO pages (id, revision_id, sheet_id, position, width, height, rotation) VALUES ($1, $2, $3, 0, 842, 595, 0)`, [randomUUID(), nextRevisionId, sheetId]);
+    const position = { id: placementId, markupId, revisionId, pageId, geometry: { points: [[10, 10], [60, 40]] }, method: 'original', confidence: null, state: 'confirmed', ...stamps };
+    await handle.pool.query(
+      `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+       VALUES ($1, $2, $3, $4, $5, 1, $6::jsonb, $7, $8)`,
+      [placementId, documentId, markupId, revisionId, pageId, JSON.stringify(position), scopeId, laneA],
+    );
+    for (const [kind, id] of [['markup', markupId], ['placement', placementId]]) {
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ($1, $2, 1, 'user', $3)`, [kind, id, authorId]);
+    }
+    await seedIssue({ id: issueId, title: 'Sent title', originLaneId: laneA, ownerUserId: authorId });
+    await handle.pool.query(`UPDATE issues SET record_json = jsonb_set(record_json, '{markupIds}', $2::jsonb) WHERE id = $1`, [issueId, JSON.stringify([markupId])]);
+    await handle.pool.query(`INSERT INTO issue_links (issue_id, markup_id) VALUES ($1, $2)`, [issueId, markupId]);
+
+    const submit = async (streamId: string, type: string, entityId: string, payload: Record<string, unknown>, basedOn?: Record<string, number>) => {
+      const ack = await server.pipeline.submitOperation(
+        { opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, streamId, type, entityId, payload, ...(basedOn ? { basedOn } : {}) } as Operation,
+        owner,
+        undefined,
+        { clientWrite: true },
+      );
+      assert.equal(ack.ok, true, `${type}: ${JSON.stringify(ack)}`);
+    };
+    const send = async () => {
+      await submitAndApprove(issueId);
+      for (const step of [[authorCookie, 'submit'], [checkerCookie, 'approve']] as const) {
+        await api(step[0], 'POST', `${base()}/checking/${step[1]}`, { items: [{ kind: 'response', id: responseId }] });
+      }
+      const sent = await release(newBatchId(), [{ kind: 'issue', id: issueId }, { kind: 'response', id: responseId } as never]);
+      assert.deepEqual(sent.results.map((r) => r.ok), [true, true], JSON.stringify(sent.results));
+    };
+    await submit(projectId, 'response.create', responseId, { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'formal', body: 'First wording' });
+    // A change made before it was sent, which is part of the history that goes with it.
+    await submit(projectId, 'response.patch', responseId, { body: 'Sent reply' }, { body: 0 });
+    await send();
+
+    type Seen = { comment?: string; points?: number[][]; title?: string; body?: string };
+    const seenIn = (state: OpsState): Seen[] =>
+      Object.values(state.markups).map((m) => ({
+        comment: m.content.comment,
+        points: (Object.values(state.placements).filter((p) => p.markupId === m.id && !p.deleted).map((p) => (p.geometry as { points: number[][] }).points[0])) as number[][],
+        title: Object.values(state.issues).find((i) => i.markupIds.includes(m.id))?.title,
+        body: Object.values(state.responses)[0]?.body,
+      }));
+    const snapshot = async () => {
+      const feed = await readFeed(handle.db, recipientId, documentId, null);
+      assert.equal(feed.kind, 'snapshot');
+      return feed as Extract<FeedRead, { kind: 'snapshot' }>;
+    };
+    /** Everything the receiving side can read: the open document, the register, the comment count and the history. */
+    const theirs = async () => {
+      const register = await api(recipientCookie, 'GET', `/api/projects/${projectId}/register`);
+      assert.equal(register.status, 200);
+      const entries = (register.json.entries as { documentId: string }[]).filter((e) => e.documentId === documentId);
+      const history = await api(recipientCookie, 'GET', `/api/projects/${projectId}/documents/${documentId}/history?markupId=${markupId}`);
+      const counts = await readCommentCounts(handle.db, recipientId, projectId, [documentId]);
+      const carry = await readCarryList(handle.db, recipientId, { projectId, documentId, revisionId: nextRevisionId });
+      const listed = await readAudienceProjectRegister(handle.db, recipientId, projectId, laneB);
+      const exported = await readAudienceRevisionSnapshot(handle.db, recipientId, projectId, documentId, laneB);
+      assert.equal(listed.kind, 'register', JSON.stringify(listed));
+      assert.equal(exported.kind, 'snapshot', JSON.stringify(exported));
+      return {
+        carry: JSON.stringify(carry),
+        audienceRegister: JSON.stringify(listed.kind === 'register' && (listed.register.entries as { documentId: string }[]).filter((e) => e.documentId === documentId)),
+        audienceDocument: JSON.stringify(exported),
+        open: seenIn((await snapshot()).state),
+        register: JSON.stringify(entries),
+        total: counts!.get(documentId)!.total,
+        history: [history.status, JSON.stringify(history.json)] as const,
+      };
+    };
+    const released = [{ comment: 'Sent comment', points: [[10, 10]], title: 'Sent title', body: 'Sent reply' }];
+    const assertReleased = async (when: string) => {
+      const now = await theirs();
+      assert.deepEqual(now.open, released, `open document, ${when}`);
+      assert.ok(now.register.includes('Sent comment'), `register, ${when}: ${now.register}`);
+      assert.equal(now.total, 1, `comment count, ${when}`);
+      for (const [where, text] of [['carry list', now.carry], ['register export', now.audienceRegister], ['revision export', now.audienceDocument]] as const) {
+        assert.ok(text.includes('Sent comment'), `${where}, ${when}: ${text}`);
+      }
+      assert.equal(now.history[0], 200, `history, ${when}`);
+      const replies = (JSON.parse(now.history[1]) as { entries: { type: string }[] }).entries.filter((e) => e.type.startsWith('response.'));
+      assert.deepEqual(replies.map((e) => e.type), ['response.patch'], `history of the reply, ${when}`);
+      assert.doesNotMatch(JSON.stringify(now), /Amended|\[\[?300,300\]/, `nothing unreleased, ${when}`);
+    };
+    await assertReleased('as sent');
+    const before = (await snapshot()).head;
+
+    await submit(documentId, 'markup.patch', markupId, { set: { comment: 'Amended comment' } }, { comment: 0 });
+    await assertReleased('the comment amended');
+    await submit(documentId, 'placement.patch', placementId, { geometry: { points: [[300, 300], [360, 340]] } }, { geometry: 0 });
+    await assertReleased('the position moved');
+    await submit(projectId, 'issue.patch', issueId, { title: 'Amended title' }, { title: 0 });
+    await assertReleased('the title amended');
+    await submit(projectId, 'response.patch', responseId, { body: 'Amended reply' }, { body: 1 });
+    await assertReleased('the reply amended');
+
+    // A change of status on the received issue still reaches a reader who is catching up.
+    const caught = await readFeed(handle.db, recipientId, documentId, before);
+    assert.equal(caught.kind, 'events');
+    assert.doesNotMatch(JSON.stringify(caught), /Amended/);
+
+    await send();
+    const later = await readFeed(handle.db, recipientId, documentId, (caught as Extract<FeedRead, { kind: 'events' }>).head);
+    // Someone who had read past the changes is brought what has now been sent.
+    assert.equal(later.kind, 'snapshot');
+    assert.deepEqual(seenIn((later as Extract<FeedRead, { kind: 'snapshot' }>).state), [{ comment: 'Amended comment', points: [[300, 300]], title: 'Amended title', body: 'Amended reply' }]);
+    const amended = [{ comment: 'Amended comment', points: [[300, 300]], title: 'Amended title', body: 'Amended reply' }];
+    assert.deepEqual((await theirs()).open, amended, 'once released again');
+
+    // A position taken off and put elsewhere, as a comment moved to another page is: the released one
+    // stays until the comment is released again.
+    const moved = randomUUID();
+    await submit(documentId, 'placement.delete', placementId, {});
+    await submit(documentId, 'placement.create', moved, { markupId, revisionId, pageId, geometry: { points: [[500, 500], [560, 540]] }, method: 'manual', confidence: null, state: 'confirmed' });
+    assert.deepEqual((await theirs()).open, amended, 'the position replaced and not yet released');
+    await send();
+    assert.deepEqual((await theirs()).open, [{ ...amended[0]!, points: [[500, 500]] }], 'the replacement released');
+
+    // A removal that has been sent is stored here directly: a new version, marked deleted, released.
+    const sendRemoval = async (table: 'markups' | 'responses', kind: 'markup' | 'response', id: string) => {
+      const { rows } = await handle.pool.query(`UPDATE ${table} SET rev = rev + 1, deleted = true WHERE id = $1 RETURNING rev`, [id]);
+      const rev = rows[0].rev as number;
+      await handle.pool.query(
+        `INSERT INTO item_versions SELECT (jsonb_populate_record(v, jsonb_build_object('version_rev', $3::int, 'record_json', v.record_json || '{"deleted": true}'))).*
+         FROM item_versions v WHERE item_kind = $1 AND item_id = $2 AND version_rev = $3::int - 1`,
+        [kind, id, rev],
+      );
+      await handle.pool.query(`INSERT INTO item_access (item_kind, item_id, version_rev, lane_id, kind) VALUES ($1, $2, $3, $4, 'released')`, [kind, id, rev, laneB]);
+      await handle.pool.query(
+        `INSERT INTO releases SELECT (jsonb_populate_record(r, jsonb_build_object('id', $4::text, 'version_rev', $3::int, 'released_at', now()))).*
+         FROM releases r WHERE item_kind = $1 AND item_id = $2 AND to_lane_id = $5 ORDER BY version_rev DESC LIMIT 1`,
+        [kind, id, rev, randomUUID(), laneB],
+      );
+    };
+    /** Brought back by its own side, and not sent since. */
+    const restore = (table: 'markups' | 'responses', id: string) => handle.pool.query(`UPDATE ${table} SET rev = rev + 1, deleted = false WHERE id = $1`, [id]);
+    const historyText = async () => (await theirs()).history[1];
+
+    await sendRemoval('responses', 'response', responseId);
+    assert.doesNotMatch(await historyText(), /First wording|Sent reply|Amended reply/, 'history of a removed reply');
+    await restore('responses', responseId);
+    assert.doesNotMatch(await historyText(), /First wording|Sent reply|Amended reply/, 'and once brought back, until sent');
+
+    await sendRemoval('markups', 'markup', markupId);
+    const count = async () => (await readCommentCounts(handle.db, recipientId, projectId, [documentId]))!.get(documentId)!.total;
+    assert.equal(await count(), 0, 'a removed comment is not counted');
+    await restore('markups', markupId);
+    assert.equal(await count(), 0, 'nor once brought back, until sent');
+    const gone = await theirs();
+    assert.deepEqual([gone.register, gone.audienceRegister, gone.carry.includes('Sent comment')], ['[]', '[]', false]);
+  });
+
+  let third: Promise<{ laneC: string; certifier: Person; colleague: Person }> | undefined;
+  type Person = { id: string; cookie: string };
+  type Op = { streamId: string; type: string; entityId: string; payload: Record<string, unknown>; basedOn?: Record<string, number | string> };
+  /** A third side that is sent the same things, and a colleague of the author who is no checker. */
+  const thirdSide = () =>
+    (third ??= (async () => {
+      const laneC = randomUUID();
+      const person = async (email: string, name: string, laneId: string): Promise<Person> => {
+        const user = await createLocalUser(handle.db, { email, name, password: 'Password123456!', role: 'user' });
+        await handle.pool.query(`INSERT INTO project_members (project_id, user_id, role, state) VALUES ($1, $2, 'reviewer', 'active')`, [projectId, user.id]);
+        await handle.pool.query(`INSERT INTO lane_members (lane_id, subject_kind, subject_id) VALUES ($1, 'user', $2)`, [laneId, user.id]);
+        return { id: user.id, cookie: `${sessionCookieName}=${(await createSession(handle.db, user.id, 3_600_000)).token}` };
+      };
+      await handle.pool.query(`INSERT INTO lanes (id, project_id, scope_id, name, position) VALUES ($1, $2, $3, 'Certifier', 2)`, [laneC, projectId, scopeId]);
+      await handle.pool.query(`INSERT INTO gate_targets (gate_id, to_lane_id) VALUES ($1, $2)`, [gateAB, laneC]);
+      return { laneC, certifier: await person('certifier@northbridge.example', 'Gil Certifier', laneC), colleague: await person('colleague@northbridge.example', 'Amy Colleague', laneA) };
+    })());
+
+  /** A comment with its issue and a reply, released by one side to the two others. */
+  async function sidedIssue() {
+    const issueId = randomUUID();
+    const markupId = randomUUID();
+    const placementId = randomUUID();
+    const responseId = randomUUID();
+    const documentId = `doc-${randomUUID()}`;
+    const [revisionId, pageId, sheetId] = [randomUUID(), randomUUID(), randomUUID()];
+    const stamps = { createdBy: 'op-seed', createdAt: Date.now(), modifiedAt: Date.now(), clientTime: null, rev: 1, deleted: false, versions: {} };
+    const person = async (email: string, name: string, laneId: string) => {
+      const user = await createLocalUser(handle.db, { email, name, password: 'Password123456!', role: 'user' });
+      await handle.pool.query(`INSERT INTO project_members (project_id, user_id, role, state) VALUES ($1, $2, 'reviewer', 'active')`, [projectId, user.id]);
+      await handle.pool.query(`INSERT INTO lane_members (lane_id, subject_kind, subject_id) VALUES ($1, 'user', $2)`, [laneId, user.id]);
+      return { id: user.id, cookie: `${sessionCookieName}=${(await createSession(handle.db, user.id, 3_600_000)).token}` };
+    };
+    const { laneC, certifier, colleague } = await thirdSide();
+    await handle.pool.query(`INSERT INTO streams (id, kind, seq, project_id) VALUES ($1, 'document', 0, $2)`, [documentId, projectId]);
+    await handle.pool.query(`INSERT INTO documents (id, project_id, number, title) VALUES ($1, $2, $3, 'Deck details')`, [documentId, projectId, `M4-${documentId.slice(4, 12)}`]);
+    await handle.pool.query(`INSERT INTO sheets (id, document_id, sheet_number) VALUES ($1, $2, 'S-403')`, [sheetId, documentId]);
+    await handle.pool.query(
+      `INSERT INTO revisions (id, document_id, label, file_sha256, file_size, page_count, processing_status) VALUES ($1, $2, 'A', $3, 1, 1, 'ready')`,
+      [revisionId, documentId, 'f'.repeat(64)],
+    );
+    await handle.pool.query(`INSERT INTO pages (id, revision_id, sheet_id, position, width, height, rotation) VALUES ($1, $2, $3, 0, 842, 595, 0)`, [pageId, revisionId, sheetId]);
+    const owner = { userId: authorId, partyId: null, groupId: null };
+    await handle.pool.query(
+      `INSERT INTO markups (id, stream_id, scope_id, type, rev, owner_user_id, record_json, project_id, origin_lane_id)
+       VALUES ($1, $2, $3, 'cloud', 1, $4, $5::jsonb, $6, $7)`,
+      [markupId, documentId, scopeId, authorId, JSON.stringify({ id: markupId, scopeId, type: 'cloud', content: { comment: 'Sent comment', style: { color: '#ff0000' } }, owner, ...stamps }), projectId, laneA],
+    );
+    await handle.pool.query(
+      `INSERT INTO placements (id, stream_id, markup_id, revision_id, page_id, rev, record_json, scope_id, origin_lane_id)
+       VALUES ($1, $2, $3, $4, $5, 1, $6::jsonb, $7, $8)`,
+      [placementId, documentId, markupId, revisionId, pageId, JSON.stringify({ id: placementId, markupId, revisionId, pageId, geometry: { points: [[10, 10], [60, 40]] }, method: 'original', confidence: null, state: 'confirmed', ...stamps }), scopeId, laneA],
+    );
+    for (const [kind, id] of [['markup', markupId], ['placement', placementId]]) {
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ($1, $2, 1, 'user', $3)`, [kind, id, authorId]);
+    }
+    await seedIssue({ id: issueId, title: 'Sent title', originLaneId: laneA, ownerUserId: authorId });
+    await handle.pool.query(`UPDATE issues SET record_json = jsonb_set(record_json, '{markupIds}', $2::jsonb) WHERE id = $1`, [issueId, JSON.stringify([markupId])]);
+    await handle.pool.query(`INSERT INTO issue_links (issue_id, markup_id) VALUES ($1, $2)`, [issueId, markupId]);
+
+    const submit = (userId: string, op: Op) =>
+      server.pipeline.submitOperation({ opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, ...op } as Operation, { userId, partyId: null, groupId: null }, undefined, { clientWrite: true });
+    const accepted = async (userId: string, op: Op) => {
+      const ack = await submit(userId, op);
+      assert.equal(ack.ok, true, `${op.type}: ${JSON.stringify(ack)}`);
+    };
+    const send = async () => {
+      await submitAndApprove(issueId);
+      for (const step of [[authorCookie, 'submit'], [checkerCookie, 'approve']] as const) {
+        await api(step[0], 'POST', `${base()}/checking/${step[1]}`, { items: [{ kind: 'response', id: responseId }] });
+      }
+      const batchId = newBatchId();
+      const res = await api(authorCookie, 'POST', `${base()}/releases`, { batchId, gateId: gateAB, targetLaneIds: [laneB, laneC], items: [{ kind: 'issue', id: issueId }, { kind: 'response', id: responseId }] });
+      assert.equal(res.status, 202, JSON.stringify(res.json));
+      await server.jobRunner.drain();
+      const sent = (await api(authorCookie, 'GET', `${base()}/releases/batches/${batchId}`)).json as unknown as ReleaseBatchView;
+      assert.deepEqual(sent.results.map((r) => r.ok), [true, true], JSON.stringify(sent.results));
+    };
+    await accepted(authorId, { streamId: projectId, type: 'response.create', entityId: responseId, payload: { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'formal', body: 'Sent reply' } });
+    await send();
+
+    const snapshot = async (userId: string) => {
+      const feed = await readFeed(handle.db, userId, documentId, null);
+      assert.equal(feed.kind, 'snapshot');
+      return feed as Extract<FeedRead, { kind: 'snapshot' }>;
+    };
+    const ofIssue = <T extends { issueId?: string | null }>(entries: unknown): T => (entries as T[]).find((e) => e.issueId === issueId)!;
+    /** What one person is shown: the open document, the register, and for another side its exports. */
+    const shown = async (who: { id: string; cookie: string }, lane: string) => {
+      const state = (await snapshot(who.id)).state;
+      const register = await api(who.cookie, 'GET', `/api/projects/${projectId}/register`);
+      assert.equal(register.status, 200);
+      const entry = ofIssue<{ issueId: string; checked: boolean }>(register.json.entries);
+      const history = await api(who.cookie, 'GET', `/api/projects/${projectId}/documents/${documentId}/history?markupId=${markupId}`);
+      const counts = await readCommentCounts(handle.db, who.id, projectId, [documentId]);
+      const own = await readAudienceProjectRegister(handle.db, who.id, projectId, lane);
+      assert.equal(own.kind, 'register', JSON.stringify(own));
+      const forThem = await readAudienceProjectRegister(handle.db, authorId, projectId, lane);
+      assert.equal(forThem.kind, 'register', JSON.stringify(forThem));
+      const revision = await readAudienceRevisionSnapshot(handle.db, who.id, projectId, documentId, lane);
+      assert.equal(revision.kind, 'snapshot', JSON.stringify(revision));
+      const exportedTick = (read: typeof own) => (read.kind === 'register' ? ofIssue<{ issueId: string; checked: boolean }>(read.register.entries)?.checked : undefined);
+      return {
+        title: state.issues[issueId]?.title,
+        ticked: [state.issues[issueId]?.checked, entry?.checked, exportedTick(own), exportedTick(forThem)],
+        total: counts!.get(documentId)!.total,
+        all: JSON.stringify([state, register.json.entries, history.json, own, forThem, revision]),
+      };
+    };
+    const receivers = [
+      [{ id: recipientId, cookie: recipientCookie }, laneB],
+      [certifier, laneC],
+    ] as const;
+    const everyone = async (title: string, ticked: boolean, when: string) => {
+      for (const [who, lane] of receivers) {
+        const now = await shown(who, lane);
+        assert.deepEqual([now.title, now.ticked, now.total], [title, [ticked, ticked, ticked, ticked], 1], when);
+        if (title === 'Sent title') assert.doesNotMatch(now.all, /Unsent/, when);
+      }
+      const theirs = await readFeed(handle.db, colleague.id, documentId, null);
+      // The author's unsent amendment is a private draft, so a colleague sees no issue until it is sent.
+      const amended = (await handle.pool.query(`SELECT record_json ->> 'title' AS title FROM issues WHERE id = $1`, [issueId])).rows[0].title !== title;
+      assert.equal(theirs.kind === 'snapshot' && theirs.state.issues[issueId]?.checked, amended ? undefined : ticked, `the author's side, ${when}`);
+    };
+    const version = async () => (await handle.pool.query(`SELECT coalesce((record_json #>> '{versions,checked,v}')::int, 0) AS v FROM issues WHERE id = $1`, [issueId])).rows[0].v as number;
+    /** Ticks as that side's app would, from the version it was shown. */
+    const tick = async (userId: string, checked: boolean) => {
+      const seen = (await snapshot(userId)).state.issues[issueId]!.versions.checked?.v ?? 0;
+      assert.equal(seen, await version());
+      await accepted(userId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { checked }, basedOn: { checked: seen } });
+    };
+    const rowsBeyondSent = async () =>
+      (await handle.pool.query(
+        `SELECT count(*)::int AS n FROM item_access a JOIN item_versions v USING (item_kind, item_id, version_rev)
+          WHERE a.item_id = ANY($1::text[]) AND a.lane_id = ANY($2::text[]) AND v.record_json::text LIKE '%Unsent%'`,
+        [[issueId, markupId, responseId], [laneB, laneC]],
+      )).rows[0].n as number;
+    return { issueId, markupId, placementId, responseId, documentId, revisionId, pageId, stamps, laneC, certifier, colleague, submit, accepted, send, snapshot, ofIssue, shown, everyone, version, tick, rowsBeyondSent };
+  }
+
+  it('gives a receiving side its tick on what it was sent, and every side the same one, with nothing unsent alongside', async () => {
+    const { issueId, markupId, responseId, documentId, revisionId, laneC, certifier, colleague, submit, accepted, send, snapshot, ofIssue, shown, everyone, version, tick, rowsBeyondSent, placementId, pageId, stamps } = await sidedIssue();
+    // The side that certifies may close, so that ticking and closing together is among what it may do.
+    await handle.pool.query(`UPDATE scopes SET closing_json = $1 WHERE project_id = $2`, [JSON.stringify({ allowedClosers: [{ kind: 'lane', id: laneB }] }), projectId]);
+    await everyone('Sent title', false, 'as sent');
+    await tick(recipientId, true);
+    await everyone('Sent title', true, 'ticked by a receiving side');
+
+    const commentVersion = 0;
+    await accepted(authorId, { streamId: documentId, type: 'markup.patch', entityId: markupId, payload: { set: { comment: 'Unsent comment' } }, basedOn: { comment: commentVersion } });
+    // A position moved as well, which is what has the issue checked and sent again.
+    await accepted(authorId, { streamId: documentId, type: 'placement.patch', entityId: placementId, payload: { geometry: { points: [[300, 300], [360, 340]] } }, basedOn: { geometry: 0 } });
+    await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Unsent title' }, basedOn: { title: 0 } });
+    await accepted(authorId, { streamId: projectId, type: 'response.patch', entityId: responseId, payload: { body: 'Unsent reply' }, basedOn: { body: 0 } });
+    await everyone('Sent title', true, 'amended after the tick');
+
+    const caught = (await snapshot(recipientId)).head;
+    await tick(recipientId, false);
+    // Their own app is brought the tick, though they may not read the version it was written on.
+    const after = await readFeed(handle.db, recipientId, documentId, caught);
+    assert.equal(after.kind, 'snapshot');
+    await everyone('Sent title', false, 'unticked while amended');
+    await tick(certifier.id, true);
+    await everyone('Sent title', true, 'ticked by the third side while amended');
+    assert.equal(await rowsBeyondSent(), 0);
+
+    // Everything else a receiving side may try on what it was sent.
+    // A markup of its own, to try linking to the issue it was sent.
+    const ownMarkup = randomUUID();
+    await handle.pool.query(
+      `INSERT INTO markups (id, stream_id, scope_id, type, rev, owner_user_id, record_json, project_id, origin_lane_id)
+       VALUES ($1, $2, $3, 'cloud', 1, $4, $5::jsonb, $6, $7)`,
+      [ownMarkup, documentId, scopeId, recipientId, JSON.stringify({ id: ownMarkup, scopeId, type: 'cloud', content: { comment: 'Own', style: { color: '#ff0000' } }, ...stamps, owner: { userId: recipientId, partyId: null, groupId: null } }), projectId, laneB],
+    );
+    assert.equal((await submit(recipientId, { streamId: projectId, type: 'issue.link', entityId: issueId, payload: { markupId: ownMarkup } })).ok, false, 'linking');
+    await handle.pool.query('DELETE FROM markups WHERE id = $1', [ownMarkup]);
+    await accepted(recipientId, { streamId: projectId, type: 'response.create', entityId: randomUUID(), payload: { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'reply', body: 'Noted' } });
+    await accepted(recipientId, { streamId: projectId, type: 'status.transition', entityId: randomUUID(), payload: { issueId, from: 'open', to: 'answered' } });
+    const batchId = randomUUID();
+    const together = await server.pipeline.submitBatch(
+      [
+        { type: 'issue.patch', entityId: issueId, payload: { checked: false }, basedOn: { checked: await version() } },
+        { type: 'status.transition', entityId: randomUUID(), payload: { issueId, from: 'answered', to: 'closed', revisionSeenId: revisionId } },
+      ].map((op) => ({ opId: randomUUID(), schemaVersion: PROTOCOL_VERSION, batchId, batchSize: 2, streamId: projectId, ...op }) as Operation),
+      { userId: recipientId, partyId: null, groupId: null },
+      undefined,
+      { clientWrite: true },
+    );
+    for (const op of [
+      { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Theirs' }, basedOn: { title: 1 } },
+      { streamId: projectId, type: 'issue.delete', entityId: issueId, payload: {} },
+      { streamId: projectId, type: 'issue.unlink', entityId: issueId, payload: { markupId } },
+      { streamId: documentId, type: 'markup.patch', entityId: markupId, payload: { set: { comment: 'Theirs' } }, basedOn: { comment: 1 } },
+      { streamId: documentId, type: 'markup.delete', entityId: markupId, payload: {} },
+      { streamId: documentId, type: 'placement.patch', entityId: placementId, payload: { geometry: { points: [[1, 1], [2, 2]] } }, basedOn: { geometry: 0 } },
+      { streamId: projectId, type: 'response.patch', entityId: responseId, payload: { body: 'Theirs' }, basedOn: { body: 1 } },
+      { streamId: projectId, type: 'response.delete', entityId: responseId, payload: {} },
+    ] as Op[]) {
+      assert.equal((await submit(recipientId, op)).ok, false, op.type);
+    }
+    for (const step of ['submit', 'approve', 'return']) {
+      for (const item of [{ kind: 'issue', id: issueId }, { kind: 'markup', id: markupId }, { kind: 'response', id: responseId }]) {
+        const res = await api(recipientCookie, 'POST', `${base()}/checking/${step}`, { items: [item] });
+        assert.doesNotMatch(JSON.stringify(res.json), /Unsent/, `${step} ${item.kind}`);
+      }
+    }
+    assert.equal(together.ok, true, JSON.stringify(together));
+    await everyone('Sent title', false, 'ticked and closed by a receiving side');
+    assert.equal(await rowsBeyondSent(), 0);
+
+    // Sent again, the change arrives, with the tick as it then stands.
+    await tick(recipientId, true);
+    await send();
+    await everyone('Unsent title', true, 'sent again');
   });
 
   /** A batch row as a server that stopped part-way through it would leave it. */
+  it('tells a side nothing more of an issue once it is withdrawn from it', async () => {
+    const { issueId, documentId, certifier, snapshot, tick } = await sidedIssue();
+    const ids = [issueId];
+    await handle.pool.query('UPDATE releases SET withdrawn_at = now() WHERE item_id = ANY($1::text[]) AND to_lane_id = $2', [ids, laneB]);
+    const before = (await snapshot(recipientId)).head;
+    await tick(certifier.id, true);
+    const after = await readFeed(handle.db, recipientId, documentId, before);
+    assert.equal(after.kind, 'events');
+    assert.equal(after.kind === 'events' && after.units.length, 0);
+    const { rows } = await handle.pool.query('SELECT count(*)::int AS n FROM item_access WHERE item_id = $1 AND lane_id = $2 AND version_rev > (SELECT max(version_rev) FROM releases WHERE item_id = $1)', [issueId, laneB]);
+    assert.equal(rows[0].n, 0, 'no later version is readable by it');
+  });
+
+  it('shows a receiving side nothing of a tick it has not been sent, and accepts its own from what it was shown', async () => {
+    const { issueId, documentId, certifier, snapshot, submit, accepted } = await sidedIssue();
+    const shownTo = async (userId: string, cookie: string) => {
+      const issue = (await snapshot(userId)).state.issues[issueId]!;
+      const register = await api(cookie, 'GET', `/api/projects/${projectId}/register`);
+      const entry = (register.json.entries as { issueId: string; checked: boolean; versions: { checked?: number } }[]).find((e) => e.issueId === issueId)!;
+      return { checked: issue.checked, version: issue.versions.checked, entry: [entry.checked, entry.versions.checked ?? 0] };
+    };
+    const sent = await shownTo(recipientId, recipientCookie);
+    const before = (await snapshot(recipientId)).head;
+    const tick = (userId: string, checked: boolean, base: number | string) =>
+      submit(userId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { checked }, basedOn: { checked: base } });
+
+    assert.equal((await tick(authorId, true, 0)).ok, true);
+    assert.deepEqual(await shownTo(recipientId, recipientCookie), sent);
+    const live = await readFeed(handle.db, recipientId, documentId, before);
+    assert.equal(live.kind === 'events' && live.units.length, 0, live.kind);
+
+    // What it was shown is what its app bases the tick on, by number or by operation.
+    assert.equal((await tick(recipientId, true, 0)).ok, true);
+    const ticked = await shownTo(recipientId, recipientCookie);
+    assert.deepEqual([ticked.checked, ticked.version?.v, ticked.entry], [true, 1, [true, 1]]);
+    assert.equal((await shownTo(certifier.id, certifier.cookie)).version?.v, 1);
+    // A side that has not caught up with that is told so, as it can see why.
+    const stale = await tick(certifier.id, false, 0);
+    assert.equal(!stale.ok && stale.rejection.code, 'conflict');
+    await accepted(certifier.id, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { checked: false }, basedOn: { checked: ticked.version!.op } });
+    assert.deepEqual((await shownTo(recipientId, recipientCookie)).entry, [false, 2]);
+    // The author's side is brought the ticks of the others.
+    assert.equal((await snapshot(authorId)).state.issues[issueId]!.checked, false);
+  });
+
+  it('leaves a sent issue with the colleagues of its author when it is only ticked', async () => {
+    const { issueId, certifier, colleague, snapshot, accepted } = await sidedIssue();
+    const seenBy = async (userId: string) => (await snapshot(userId)).state.issues[issueId];
+    assert.equal((await seenBy(colleague.id))?.checked, false);
+    await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { checked: true }, basedOn: { checked: 0 } });
+    assert.equal((await seenBy(colleague.id))?.checked, true);
+    // The other sides have it once it is sent.
+    assert.equal((await seenBy(recipientId))?.checked, false);
+    assert.equal((await seenBy(certifier.id))?.checked, false);
+  });
+
+  it('knows the ticks of receiving sides that were stored before the side was', async () => {
+    const { issueId, documentId, laneC, certifier, snapshot, accepted, version } = await sidedIssue();
+    /** A tick as it was stored before: no side on the version, which only the side that made it may read. */
+    const stored = async (userId: string, lane: string | null, checked: boolean) => {
+      const op = randomUUID();
+      const { rows } = await handle.pool.query(
+        `UPDATE issues SET rev = rev + 1, ticked = $3, record_json = record_json || jsonb_build_object('rev', rev + 1, 'checked', $3::boolean,
+           'versions', coalesce(record_json -> 'versions', '{}') || jsonb_build_object('checked', jsonb_build_object('v', $4::int, 'op', $2::text)))
+         WHERE id = $1 RETURNING rev, record_json`,
+        [issueId, op, checked, (await version()) + 1],
+      );
+      const { rev, record_json: record } = rows[0];
+      await handle.pool.query(
+        `INSERT INTO item_versions SELECT (jsonb_populate_record(v, jsonb_build_object('version_rev', $2::int, 'record_json', $3::jsonb, 'op_id', $4::text, 'author_user_id', $5::text))).*
+         FROM item_versions v WHERE item_kind = 'issue' AND item_id = $1 AND version_rev = $2::int - 1`,
+        [issueId, rev, JSON.stringify(record), op, userId],
+      );
+      // Its author could always read a draft of it.
+      await handle.pool.query(`INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id) VALUES ('issue', $1, $2, 'user', $3)`, [issueId, rev, authorId]);
+      if (lane) await handle.pool.query(`INSERT INTO item_access (item_kind, item_id, version_rev, lane_id, kind) VALUES ('issue', $1, $2, $3, 'released')`, [issueId, rev, lane]);
+    };
+    const exported = async (lane: string) => {
+      const read = await readAudienceProjectRegister(handle.db, authorId, projectId, lane);
+      assert.equal(read.kind, 'register');
+      return read.kind === 'register' && (read.register.entries as { issueId: string; checked: boolean }[]).find((e) => e.issueId === issueId)!.checked;
+    };
+    const seenBy = async (userId: string) => (await snapshot(userId)).state.issues[issueId]!.checked;
+
+    await stored(recipientId, laneB, true);
+    assert.deepEqual([await exported(laneB), await exported(laneC), await seenBy(certifier.id)], [true, true, true]);
+    await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Unsent title' }, basedOn: { title: 0 } });
+    assert.deepEqual([await seenBy(recipientId), await seenBy(certifier.id), await exported(laneB)], [true, true, true]);
+    // One by the issue's own side looks different, and is not given to anyone.
+    await stored(authorId, null, false);
+    assert.deepEqual([await seenBy(recipientId), await seenBy(certifier.id), await exported(laneC)], [true, true, true]);
+    assert.equal((await readFeed(handle.db, certifier.id, documentId, null)).kind, 'snapshot');
+  });
+
+  it('gives every side that holds an issue the history of a receiving side ticking it, amended or not', async () => {
+    const { issueId, documentId, markupId, certifier, colleague, accepted, tick, send } = await sidedIssue();
+    const history = async (cookie: string, query: string) => {
+      const res = await api(cookie, 'GET', `/api/projects/${projectId}/documents/${documentId}/history${query}`);
+      assert.equal(res.status, 200);
+      return res.json.entries as { type: string; issueId: string | null; detail: Record<string, unknown> }[];
+    };
+    const ticks = async (cookie: string) => {
+      const [all, ofMarkup] = [await history(cookie, ''), await history(cookie, `?markupId=${markupId}`)];
+      const of = (entries: typeof all) => entries.filter((e) => e.type === 'issue.patch' && e.issueId === issueId && 'checked' in e.detail).map((e) => e.detail);
+      assert.deepEqual(of(ofMarkup), of(all));
+      return of(all);
+    };
+    const holders = [recipientCookie, certifier.cookie, authorCookie];
+    const everyHolder = async (expected: boolean[], when: string) => {
+      for (const cookie of holders) assert.deepEqual((await ticks(cookie)).map((d) => d.checked), expected, when);
+    };
+
+    await tick(recipientId, true);
+    await everyHolder([true], 'ticked as sent');
+    await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Unsent title' }, basedOn: { title: 0 } });
+    const before = await history(recipientCookie, '');
+    await accepted(recipientId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { checked: false }, basedOn: { checked: 1 } });
+    await everyHolder([false, true], 'unticked while amended');
+    // Nothing but the tick is added to what a receiving side had, and the colleague who cannot read the issue gets none of it.
+    const after = await history(recipientCookie, '');
+    assert.deepEqual(after.slice(1), before);
+    assert.doesNotMatch(JSON.stringify(after), /Unsent/);
+    assert.deepEqual((await ticks(colleague.cookie)).map((d) => d.checked), [true]);
+    await handle.pool.query('UPDATE releases SET withdrawn_at = now() WHERE item_id = $1 AND to_lane_id = $2', [issueId, laneB]);
+    assert.deepEqual((await history(recipientCookie, '')).filter((e) => e.issueId === issueId && 'checked' in e.detail && e.detail.checked === false), [], 'not once withdrawn');
+    await handle.pool.query('UPDATE releases SET withdrawn_at = NULL WHERE item_id = $1 AND to_lane_id = $2', [issueId, laneB]);
+  });
+
+  it('keeps what was approved approved when a receiving side ticks it', async () => {
+    const { issueId, documentId, placementId, accepted, tick, snapshot } = await sidedIssue();
+    await accepted(authorId, { streamId: documentId, type: 'placement.patch', entityId: placementId, payload: { geometry: { points: [[300, 300], [360, 340]] } }, basedOn: { geometry: 0 } });
+    await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Approved title' }, basedOn: { title: 0 } });
+    await submitAndApprove(issueId);
+    await tick(recipientId, true);
+    const sent = await release(newBatchId(), [{ kind: 'issue', id: issueId }]);
+    assert.deepEqual(sent.results.map((r) => r.ok), [true], JSON.stringify(sent.results));
+    const issue = (await snapshot(recipientId)).state.issues[issueId]!;
+    assert.deepEqual([issue.title, issue.checked], ['Approved title', true]);
+  });
+
+  it('lets an issue and a reply whose wording alone was amended be checked and sent again', async () => {
+    const { issueId, responseId, accepted, send, snapshot } = await sidedIssue();
+    await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Reworded title' }, basedOn: { title: 0 } });
+    await accepted(authorId, { streamId: projectId, type: 'response.patch', entityId: responseId, payload: { body: 'Reworded reply' }, basedOn: { body: 0 } });
+    for (const item of [{ kind: 'issue', id: issueId }, { kind: 'response', id: responseId }]) {
+      const res = await api(authorCookie, 'POST', `${base()}/checking/submit`, { items: [item] });
+      assert.equal((res.json.results as CheckingItemResult[])[0]?.ok, true, JSON.stringify(res.json));
+      const approved = await api(checkerCookie, 'POST', `${base()}/checking/approve`, { items: [item] });
+      assert.equal((approved.json.results as CheckingItemResult[])[0]?.ok, true, JSON.stringify(approved.json));
+    }
+    const sent = await release(newBatchId(), [{ kind: 'issue', id: issueId }, { kind: 'response', id: responseId } as never]);
+    assert.deepEqual(sent.results.map((r) => r.ok), [true, true], JSON.stringify(sent.results));
+    const state = (await snapshot(recipientId)).state;
+    assert.deepEqual([state.issues[issueId]!.title, state.responses[responseId]!.body], ['Reworded title', 'Reworded reply']);
+    // Sent as it now is, there is nothing to submit.
+    const again = await api(authorCookie, 'POST', `${base()}/checking/submit`, { items: [{ kind: 'issue', id: issueId }] });
+    assert.equal((again.json.results as CheckingItemResult[])[0]?.ok, false, JSON.stringify(again.json));
+  });
+
+  it('lets a receiving side answer a reply it was sent, and no other', async () => {
+    const { issueId, responseId, snapshot, submit } = await sidedIssue();
+    const answer = (inReplyTo: string, entityId = randomUUID()) =>
+      submit(recipientId, { streamId: projectId, type: 'response.create', entityId, payload: { parent: { kind: 'issue', id: issueId }, inReplyTo, kind: 'reply', body: 'Answered' } });
+    const refusal = async (inReplyTo: string) => {
+      const ack = await answer(inReplyTo);
+      return ack.ok ? 'taken' : ack.rejection.code;
+    };
+    // Written by the author's side and not sent.
+    const unsent = randomUUID();
+    assert.equal((await submit(authorId, { streamId: projectId, type: 'response.create', entityId: unsent, payload: { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'reply', body: 'Unsent reply' } })).ok, true);
+    assert.equal(await refusal(unsent), 'not_found');
+
+    const replyId = randomUUID();
+    const ack = await answer(responseId, replyId);
+    assert.equal(ack.ok, true, JSON.stringify(ack));
+    assert.equal((await snapshot(recipientId)).state.responses[replyId]?.inReplyTo, responseId);
+    // Answering it does not make it theirs to change.
+    for (const type of ['response.patch', 'response.delete']) {
+      const refused = await submit(recipientId, { streamId: projectId, type, entityId: responseId, payload: type === 'response.patch' ? { body: 'Theirs' } : {}, basedOn: { body: 0 } });
+      assert.equal(refused.ok, false, type);
+    }
+
+    await handle.pool.query('UPDATE releases SET withdrawn_at = now() WHERE item_id = $1 AND to_lane_id = $2', [responseId, laneB]);
+    assert.equal(await refusal(responseId), 'not_found');
+  });
+
+  it('shows each person on three sides the same through the live feed, a reload, the register, exports, history and counts', async () => {
+    const { issueId, markupId, placementId, responseId, documentId, laneC, certifier, colleague, accepted, send } = await sidedIssue();
+    const people = {
+      author: { id: authorId, cookie: authorCookie, lane: laneA },
+      colleague: { ...colleague, lane: laneA },
+      recipient: { id: recipientId, cookie: recipientCookie, lane: laneB },
+      certifier: { ...certifier, lane: laneC },
+    };
+    type Who = keyof typeof people;
+    const laneOf = new Map(Object.values(people).map((p) => [p.id, p.lane]));
+
+    /** What a person's app holds, kept up to date from the live feed as the app does it. */
+    const apps = new Map<Who, { head: Extract<FeedRead, { kind: 'snapshot' }>['head']; state: OpsState }>();
+    const reload = async (who: Who) => {
+      const feed = await readFeed(handle.db, people[who].id, documentId, null);
+      assert.equal(feed.kind, 'snapshot');
+      return feed as Extract<FeedRead, { kind: 'snapshot' }>;
+    };
+    const catchUp = async (who: Who) => {
+      const app = apps.get(who)!;
+      const feed = await readFeed(handle.db, people[who].id, documentId, app.head);
+      if (feed.kind === 'snapshot') return { head: feed.head, state: feed.state };
+      assert.equal(feed.kind, 'events');
+      let state = app.state;
+      for (const unit of feed.kind === 'events' ? feed.units : []) {
+        const actor = { userId: unit.actorId, partyId: null, groupId: null };
+        for (const op of unit.ops) {
+          const applied = applyOp(state, op, { actor, laneId: laneOf.get(unit.actorId)!, now: unit.serverTime });
+          if (applied.ok) state = applied.state;
+        }
+      }
+      return { head: feed.kind === 'events' ? feed.head : app.head, state };
+    };
+    const view = (state: OpsState) => {
+      const issue = state.issues[issueId];
+      return issue ? [issue.title, issue.checked, issue.versions.checked?.v ?? 0, state.markups[markupId]?.content.comment, state.responses[responseId]?.body] : null;
+    };
+    for (const who of Object.keys(people) as Who[]) {
+      const { head, state } = await reload(who);
+      apps.set(who, { head, state });
+    }
+
+    type Tick = [Who, boolean];
+    const names = new Map(Object.entries(people).map(([name, p]) => [p.id, name as Who]));
+    /** Each person's view: null where they are shown no issue. `ticks` is what their history holds, oldest first. */
+    const check = async (when: string, expected: Record<Who, { view: [string, boolean, number] | null; ticks?: Tick[]; total: number }>) => {
+      for (const who of Object.keys(people) as Who[]) {
+        const want = expected[who];
+        const person = people[who];
+        const at = `${who}, ${when}`;
+        const full = want.view && [...want.view, ...(want.view[0] === 'Sent title' ? ['Sent comment', 'Sent reply'] : ['Unsent comment', 'Unsent reply'])];
+        const app = await catchUp(who);
+        apps.set(who, app);
+        const fresh = await reload(who);
+        assert.deepEqual(view(fresh.state), full, `reload: ${at}`);
+        // A colleague who is shown no amended private draft keeps the copy from before until they reload.
+        if (full) assert.deepEqual(view(app.state), full, `live feed: ${at}`);
+        assert.equal((await readCommentCounts(handle.db, person.id, projectId, [documentId]))!.get(documentId)?.total ?? 0, want.total, `count: ${at}`);
+
+        const register = await api(person.cookie, 'GET', `/api/projects/${projectId}/register`);
+        assert.equal(register.status, 200);
+        const entry = (register.json.entries as { issueId: string | null; checked: boolean; versions: { checked?: number } }[]).find((e) => e.issueId === issueId);
+        assert.deepEqual(entry ? [entry.checked, entry.versions.checked ?? 0] : null, want.view && [want.view[1], want.view[2]], `register: ${at}`);
+
+        const history = await api(person.cookie, 'GET', `/api/projects/${projectId}/documents/${documentId}/history?markupId=${markupId}`);
+        const entries = (history.json.entries ?? []) as { issueId: string | null; actor: { userId: string }; detail: { checked?: boolean } }[];
+        if (want.ticks) {
+          const ticks = entries.filter((e) => e.issueId === issueId && e.detail.checked !== undefined).map((e) => [names.get(e.actor.userId), e.detail.checked]).reverse();
+          assert.deepEqual(ticks, want.ticks, `history: ${at}`);
+        }
+
+        if (person.lane === laneA) {
+          if (!want.view) assert.doesNotMatch(JSON.stringify([app.state.issues, register.json.entries, history.json]), /Unsent title/, at);
+          continue;
+        }
+        const own = await readAudienceProjectRegister(handle.db, person.id, projectId, person.lane);
+        const forThem = await readAudienceProjectRegister(handle.db, authorId, projectId, person.lane);
+        const revision = await readAudienceRevisionSnapshot(handle.db, person.id, projectId, documentId, person.lane);
+        for (const exported of [own, forThem]) {
+          assert.equal(exported.kind, 'register', JSON.stringify(exported));
+          const row = exported.kind === 'register' ? (exported.register.entries as { issueId: string | null; checked: boolean }[]).find((e) => e.issueId === issueId) : undefined;
+          assert.equal(row?.checked, want.view?.[1], `export: ${at}`);
+        }
+        assert.equal(revision.kind, 'snapshot', JSON.stringify(revision));
+        if (!want.view || want.view[0] === 'Sent title') assert.doesNotMatch(JSON.stringify([app.state, entry, history.json, ...[own, forThem].map((read) => read.kind === 'register' && (read.register.entries as { issueId: string | null }[]).filter((e) => e.issueId === issueId)), revision]), /Unsent/, at);
+      }
+    };
+    /** Everyone on the author's side alike, and every receiving side alike. */
+    const sides = (ours: { view: [string, boolean, number] | null; ticks?: Tick[] }, theirs: { view: [string, boolean, number]; ticks: Tick[] }) => ({
+      author: { ...ours, total: 1 },
+      colleague: { ...ours, total: 1 },
+      recipient: { ...theirs, total: 1 },
+      certifier: { ...theirs, total: 1 },
+    });
+    /** Ticks as that person's app would, on the version it holds. */
+    const tick = async (who: Who, checked: boolean) => {
+      const base = apps.get(who)!.state.issues[issueId]!.versions.checked?.v ?? 0;
+      await accepted(people[who].id, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { checked }, basedOn: { checked: base } });
+    };
+
+    await check('as sent', sides({ view: ['Sent title', false, 0], ticks: [] }, { view: ['Sent title', false, 0], ticks: [] }));
+
+    await tick('author', true);
+    await check('ticked by the author', sides({ view: ['Sent title', true, 1], ticks: [['author', true]] }, { view: ['Sent title', false, 0], ticks: [] }));
+
+    await tick('recipient', true);
+    let theirs: Tick[] = [['recipient', true]];
+    let ours: Tick[] = [['author', true], ['recipient', true]];
+    await check('ticked by a receiving side', sides({ view: ['Sent title', true, 2], ticks: ours }, { view: ['Sent title', true, 1], ticks: theirs }));
+
+    await accepted(authorId, { streamId: documentId, type: 'markup.patch', entityId: markupId, payload: { set: { comment: 'Unsent comment' } }, basedOn: { comment: 0 } });
+    await accepted(authorId, { streamId: documentId, type: 'placement.patch', entityId: placementId, payload: { geometry: { points: [[300, 300], [360, 340]] } }, basedOn: { geometry: 0 } });
+    await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Unsent title' }, basedOn: { title: 0 } });
+    await accepted(authorId, { streamId: projectId, type: 'response.patch', entityId: responseId, payload: { body: 'Unsent reply' }, basedOn: { body: 0 } });
+    // A colleague of the author is shown no amended wording of a private draft until it is sent.
+    const amended = (theirView: [string, boolean, number], ourView: [string, boolean, number]) => ({
+      ...sides({ view: ourView, ticks: ours }, { view: theirView, ticks: theirs }),
+      colleague: { view: null, total: 1 },
+    });
+    await check('amended', amended(['Sent title', true, 1], ['Unsent title', true, 2]));
+
+    await tick('certifier', false);
+    theirs = [...theirs, ['certifier', false]];
+    ours = [...ours, ['certifier', false]];
+    await check('unticked while amended', amended(['Sent title', false, 2], ['Unsent title', false, 3]));
+
+    await send();
+    await check('sent again', sides({ view: ['Unsent title', false, 3], ticks: ours }, { view: ['Unsent title', false, 3], ticks: theirs }));
+
+    // As a withdrawal leaves it: the release marked, and the access it gave taken away.
+    const sentItems = [issueId, markupId, placementId, responseId];
+    await handle.pool.query('UPDATE releases SET withdrawn_at = now() WHERE item_id = ANY($1::text[]) AND to_lane_id = $2', [sentItems, laneB]);
+    await handle.pool.query('DELETE FROM item_access WHERE item_id = ANY($1::text[]) AND lane_id = $2', [sentItems, laneB]);
+    await tick('author', true);
+    await tick('certifier', true);
+    ours = [...ours, ['author', true], ['certifier', true]];
+    theirs = [...theirs, ['certifier', true]];
+    await check('ticked after it was withdrawn from one side', {
+      ...sides({ view: ['Unsent title', true, 5], ticks: ours }, { view: ['Unsent title', true, 4], ticks: theirs }),
+      recipient: { view: null, ticks: [], total: 0 },
+    });
+  });
+
+  for (const removed of ['reply', 'issue', 'markup', 'issue wording'] as const) {
+    it(`answers a receiving side by what it was sent, where ${removed === 'issue wording' ? 'the issue has been changed' : `the ${removed} has been removed`} and that not sent`, async () => {
+      const attempt = async (remove: boolean) => {
+        const { issueId, markupId, responseId, documentId, snapshot, submit, accepted } = await sidedIssue();
+        if (remove && removed === 'issue wording') {
+          await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Unsent title' }, basedOn: { title: 0 } });
+        } else if (remove) {
+          const [table, id] = removed === 'reply' ? ['responses', responseId] : removed === 'issue' ? ['issues', issueId] : ['markups', markupId];
+          // Removed as stored, with nothing releasing the removal. No route does this to a released
+          // item today, so it is written directly, as older or repaired data could hold it.
+          await handle.pool.query(
+            `UPDATE ${table} SET rev = rev + 1, deleted = TRUE, record_json = record_json || jsonb_build_object('deleted', true, 'rev', rev + 1) WHERE id = $1`,
+            [id],
+          );
+        }
+        const rev = (await snapshot(recipientId)).state.issues[issueId]!.rev;
+        const reply = (extra: Record<string, unknown>) => ({ streamId: projectId, type: 'response.create', entityId: randomUUID(), payload: { parent: { kind: 'issue', id: issueId }, inReplyTo: null, kind: 'reply', body: 'Answered', ...extra } });
+        const outcomes: string[] = [];
+        const mine: string[] = [];
+        for (const [name, op] of [
+          ['answer the reply', reply({ inReplyTo: responseId })],
+          ['answer the issue', reply({})],
+          ['answer the version shown', reply({ answersRev: rev })],
+          ['answer a version not shown', reply({ answersRev: rev + 1 })],
+          ['change status', { streamId: projectId, type: 'status.transition', entityId: randomUUID(), payload: { issueId, from: 'open', to: 'answered' } }],
+          ['tick', { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { checked: true }, basedOn: { checked: 0 } }],
+          ['reword the issue', { streamId: projectId, type: 'issue.patch', entityId: issueId, payload: { title: 'Theirs' }, basedOn: { title: 0 } }],
+          ['remove the issue', { streamId: projectId, type: 'issue.delete', entityId: issueId, payload: {} }],
+          ['reword the reply', { streamId: projectId, type: 'response.patch', entityId: responseId, payload: { body: 'Theirs' }, basedOn: { body: 0 } }],
+        ] as [string, Op][]) {
+          const ack = await submit(recipientId, op);
+          outcomes.push(`${name}: ${ack.ok ? 'taken' : ack.rejection.code}`);
+          if (ack.ok && op.type === 'response.create') mine.push(op.entityId);
+        }
+        const state = (await snapshot(recipientId)).state;
+        // What it was sent stays, with its own answers under it.
+        assert.equal(state.issues[issueId]?.checked, true);
+        assert.deepEqual(mine.map((id) => state.responses[id]?.body), mine.map(() => 'Answered'));
+        // The sending side still reads its document and register.
+        await snapshot(authorId);
+        assert.equal((await api(authorCookie, 'GET', `/api/projects/${projectId}/register`)).status, 200);
+        assert.doesNotMatch(JSON.stringify(state), /Unsent/);
+        if (remove && removed !== 'issue wording') {
+          const table = removed === 'reply' ? 'responses' : removed === 'issue' ? 'issues' : 'markups';
+          const id = removed === 'reply' ? responseId : removed === 'issue' ? issueId : markupId;
+          const { rows } = await handle.pool.query(`SELECT deleted FROM ${table} WHERE id = $1`, [id]);
+          assert.equal(rows[0].deleted, true, 'what was removed stays removed');
+        }
+        return outcomes;
+      };
+      assert.deepEqual(await attempt(true), await attempt(false));
+    });
+  }
+
+  it('does not count a tick by a receiving side as a change to what was sent without a check', async () => {
+    const { issueId, accepted } = await sidedIssue();
+    // A second issue, released through the gate while it asks for no check.
+    const unchecked = randomUUID();
+    await seedIssue({ id: unchecked, title: 'Level at the joint', originLaneId: laneA, ownerUserId: authorId });
+    await handle.pool.query(`UPDATE issues SET record_json = jsonb_set(record_json, '{markupIds}', (SELECT record_json -> 'markupIds' FROM issues WHERE id = $2)) WHERE id = $1`, [unchecked, issueId]);
+    await handle.pool.query(`INSERT INTO issue_links (issue_id, markup_id) SELECT $1, markup_id FROM issue_links WHERE issue_id = $2`, [unchecked, issueId]);
+    const submit = async (id: string) =>
+      (await api(authorCookie, 'POST', `${base()}/checking/submit`, { items: [{ kind: 'issue', id }] })).json.results as CheckingItemResult[];
+    await handle.pool.query(`UPDATE gates SET requires_check = FALSE WHERE id = $1`, [gateAB]);
+    try {
+      const sent = await release(newBatchId(), [{ kind: 'issue', id: unchecked }]);
+      assert.deepEqual(sent.results.map((r) => r.ok), [true], JSON.stringify(sent.results));
+    } finally {
+      await handle.pool.query(`UPDATE gates SET requires_check = TRUE WHERE id = $1`, [gateAB]);
+    }
+    const stored = async () => (await handle.pool.query(`SELECT approved_rev, record_json -> 'versions' -> 'checked' AS checked FROM issues WHERE id = $1`, [unchecked])).rows[0];
+    assert.equal((await stored()).approved_rev, null);
+    assert.equal((await submit(unchecked))[0]?.ok, false, 'as sent');
+    await accepted(recipientId, { streamId: projectId, type: 'issue.patch', entityId: unchecked, payload: { checked: true }, basedOn: { checked: (await stored()).checked?.v ?? 0 } });
+    assert.equal((await submit(unchecked))[0]?.ok, false, 'ticked by the receiving side');
+    await accepted(authorId, { streamId: projectId, type: 'issue.patch', entityId: unchecked, payload: { title: 'Level at the joint, again' }, basedOn: { title: 0 } });
+    assert.equal((await submit(unchecked))[0]?.ok, true, 'amended');
+  });
+
   async function seedRunningBatch(batchId: string, items: { kind: 'issue'; id: string; expectedRev: number }[], age: string) {
     const requestHash = normalizeReleaseRequestHash({ scopeId, gateId: gateAB, targetLaneIds: [laneB], items });
     await handle.pool.query(

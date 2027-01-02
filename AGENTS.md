@@ -49,6 +49,15 @@ pnpm verify:fast         # client-data + the check:* guards + typecheck + test
 pnpm verify              # everything, including both e2e projects
 ```
 
+Some slow tests do not run on every change:
+
+- **Drive session timing** (`apps/web/src/studio/drive/folder.realtime.test.ts`, over a minute). If your change
+  touches the Drive session or folder code (`apps/web/src/studio`, `apps/desktop/src/folderDrive.ts`), run
+  `pnpm --filter @nb/web test` with `RUN_REALTIME_TESTS=1` set. The release workflow always runs it.
+- **3D end-to-end specs** (`e2e/specs/model3d*.spec.ts`). CI runs them when a change touches a path listed in
+  `scripts/touches-3d.mjs`, and every release runs them. Add new 3D folders to that list. If you change shared
+  code that the 3D views depend on, run `pnpm e2e:web model3d` yourself.
+
 Package test scripts list their files with globs. `src/*.test.ts` is **not recursive**: a test in
 `src/sub/x.test.ts` never runs unless the file is listed or the glob is `"src/**/*.test.ts"`, in double
 quotes (unquoted, the Linux shell does not recurse).

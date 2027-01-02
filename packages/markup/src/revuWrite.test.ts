@@ -287,3 +287,12 @@ test('.btx: Label and Comment round trip, also when edited after import', async 
   assert.equal(again.items[0]!.markupLabel, 'Tile 2');
   assert.equal(again.items[0]!.comment, undefined);
 });
+
+test('.btx: a sequence keeps its start and increment, and says its prefix, suffix and digits are not written', async () => {
+  const items: ToolChestItem[] = [{ id: 't', name: 'Wall', subject: 'Wall', type: 'callout', revuType: '', style: defaults.callout, sequence: { start: 3, increment: 2, prefix: 'FW-', digits: 3 } }];
+  const dropped: Dropped[] = [];
+  const xml = await writeBtx({ title: 'Walls', items }, dropped);
+  assert.deepEqual(dropped.map((d) => d.reason), ['the sequence is written without its prefix, suffix and digits']);
+  assert.ok(!xml.includes('FW-'));
+  assert.match(xml, /<Start>3<\/Start>\s*<Increment>2<\/Increment>/);
+});

@@ -20,6 +20,8 @@ import { loadConfig, type ServerConfig } from './config.ts';
 import { createDb, type DbHandle } from './db.ts';
 import { runMigrations } from './migrate.ts';
 import { buildProjectRegister, type ProjectRegisterData } from './register.ts';
+import { computeEntryPermissions } from './registerPermissions.ts';
+import { statusRules, type ProjectAccess, type StoredItemRow } from './documentAccess.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 import { createDocumentFixture } from './testSupport.ts';
 import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
@@ -836,6 +838,158 @@ test('buildProjectRegister clears hidden/missing reply parentId, respects laneSt
   assert.equal(noEvent.closedAt, null);
 });
 
+test('computeEntryPermissions follows policy for editing/deleting another person’s comment and reply without assuming own-only', () => {
+  const baseAccess: ProjectAccess = {
+    userId: 'u-ben',
+    projectId: 'proj-1',
+    role: 'reviewer',
+    scopeId: 'scope-1',
+    scopeKind: 'review',
+    scopeName: 'Review',
+    laneId: 'lane-1',
+    laneName: 'Team',
+    partyId: null,
+    partyVisibility: 'open',
+    visibleParties: [],
+    draftVisibility: 'lane',
+    autoRelease: true,
+    numberingMode: 'on_create',
+    tickClosesIssue: false,
+    allowAmendmentWhileOpen: true,
+    sessionState: 'open',
+    closing: { allowedClosers: [{ kind: 'role', role: 'project_admin' }] },
+  };
+  const adaMarkup: MarkupRecord = {
+    id: 'm-ada',
+    rev: 1,
+    scopeId: 'scope-1',
+    type: 'cloud',
+    owner: actor('u-ada'),
+    content: { subject: 'Steel', comment: 'Ada comment', style: { stroke: '#dc2626', fill: 'none', width: 2, opacity: 1 } },
+    createdAt: 100,
+    modifiedAt: 100,
+    deleted: false,
+    versions: {},
+    createdBy: 'u-ada',
+    clientTime: null,
+  };
+  const adaIssue: Issue = {
+    id: 'iss-ada',
+    rev: 1,
+    scopeId: 'scope-1',
+    originatingReviewId: 'scope-1',
+    number: 1,
+    title: 'Ada comment',
+    owner: actor('u-ada'),
+    raisedBy: actor('u-ada'),
+    markupIds: ['m-ada'],
+    checked: false,
+    createdAt: 100,
+    modifiedAt: 100,
+    deleted: false,
+    versions: {},
+    createdBy: 'u-ada',
+    clientTime: null,
+  };
+  const adaReply: OpsResponse = {
+    id: 'rep-ada',
+    rev: 1,
+    parent: { kind: 'issue', id: 'iss-ada' },
+    inReplyTo: null,
+    answersRev: null,
+    kind: 'reply',
+    body: 'Ada reply',
+    owner: actor('u-ada'),
+    createdAt: 200,
+    modifiedAt: 200,
+    deleted: false,
+    versions: {},
+    createdBy: 'u-ada',
+    clientTime: null,
+  };
+  const row: StoredItemRow = { originLaneId: 'lane-1', draftVisibility: 'lane', released: true };
+
+  // Rule that disallows editing/deleting another person's comment & reply.
+  const restricted = computeEntryPermissions({
+    access: baseAccess,
+    statuses: STATUSES,
+    documentId: 'doc-1',
+    markup: adaMarkup,
+    markupRow: row,
+    issue: adaIssue,
+    issueRow: row,
+    laneStatus: { status: 'open', eventId: null },
+    responders: ['u-ada'],
+    replies: [adaReply],
+    responseRows: new Map([[adaReply.id, row]]),
+  });
+  assert.equal(restricted.entry.editMarkup, false);
+  assert.equal(restricted.entry.editMarkupReason, 'not_author');
+  assert.equal(restricted.replies.get('rep-ada')?.canEdit, false);
+  assert.equal(restricted.replies.get('rep-ada')?.canDelete, false);
+
+  // With comments left to their authors, the reason does not offer a project admin.
+  const authorsOnly = computeEntryPermissions({
+    access: { ...baseAccess, onlyAuthorMayEdit: true },
+    statuses: STATUSES,
+    documentId: 'doc-1',
+    markup: adaMarkup,
+    markupRow: row,
+    issue: adaIssue,
+    issueRow: row,
+    laneStatus: { status: 'open', eventId: null },
+    responders: ['u-ada'],
+    replies: [adaReply],
+    responseRows: new Map([[adaReply.id, row]]),
+  });
+  assert.equal(authorsOnly.entry.editMarkupReason, 'only_author');
+  assert.equal(authorsOnly.replies.get('rep-ada')?.editReason, 'only_author');
+
+  // The drawing offers Reply by what it was sent, `statusRules`: the same answer as the register gives,
+  // for every role, session state, setting of who may change comments, and a closed comment.
+  for (const role of ['project_admin', 'reviewer', 'viewer'] as const) {
+    for (const sessionState of [null, 'open', 'locked', 'closed'] as const) {
+      for (const setting of [{}, { reviewersMayEditAny: true }, { onlyAuthorMayEdit: true }]) {
+        for (const status of ['open', 'closed']) {
+          const access: ProjectAccess = { ...baseAccess, role, sessionState, ...setting };
+          const register = computeEntryPermissions({
+            access,
+            statuses: STATUSES,
+            documentId: 'doc-1',
+            markup: adaMarkup,
+            markupRow: row,
+            issue: adaIssue,
+            issueRow: row,
+            laneStatus: { status, eventId: null },
+            responders: ['u-ada'],
+            replies: [],
+            responseRows: new Map(),
+          });
+          assert.equal(register.entry.reply, statusRules(access).changeStatus, `${role} ${sessionState} ${JSON.stringify(setting)} ${status}`);
+        }
+      }
+    }
+  }
+
+  // Rule that allows editing/deleting another person's comment & reply (policy grants comment.edit/delete any).
+  const allowed = computeEntryPermissions({
+    access: { ...baseAccess, role: 'project_admin' },
+    statuses: STATUSES,
+    documentId: 'doc-1',
+    markup: adaMarkup,
+    markupRow: row,
+    issue: adaIssue,
+    issueRow: row,
+    laneStatus: { status: 'open', eventId: null },
+    responders: ['u-ada'],
+    replies: [adaReply],
+    responseRows: new Map([[adaReply.id, row]]),
+  });
+  assert.equal(allowed.entry.editMarkup, true);
+  assert.equal(allowed.replies.get('rep-ada')?.canEdit, true);
+  assert.equal(allowed.replies.get('rep-ada')?.canDelete, true);
+});
+
 const PASSWORD = 'fictional-pass-246810';
 
 interface Person {
@@ -1338,5 +1492,325 @@ describe('project register & snapshot routes (Postgres 17)', { skip: !DATABASE_U
       [newer.revisionLabel, newer.revisionRaisedOnLabel, newer.revisionCheckedId, newer.revisionCheckedLabel, newer.closedByName],
       ['1', '1', revision2, '2', 'Ada Admin'],
     );
+  });
+
+  it('evaluates register edit permissions and enforces ops rights for admin, reviewer, viewer, other side, locked session, and removed member', async () => {
+    const ada = await person('Ada Admin');
+    const ben = await person('Ben Reviewer');
+    const cara = await person('Cara Viewer');
+    const dan = await person('Dan OtherSide');
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user, [
+      { userId: ben.user.id, role: 'reviewer' },
+      { userId: cara.user.id, role: 'viewer' },
+    ]);
+
+    const postOps = async (who: { cookie: string }, streamId: string, ops: Operation[]) =>
+      server.app.inject({
+        method: 'POST',
+        url: `/api/projects/${fixture.projectId}/streams/${streamId}/ops`,
+        headers: { cookie: who.cookie, 'content-type': 'application/json' },
+        payload: { ops },
+      });
+
+    const envelope = (
+      streamId: string,
+      type: Operation['type'],
+      entityId: string,
+      payload: unknown,
+      extra: Partial<Operation> = {},
+    ): Operation =>
+      ({
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        streamId,
+        type,
+        entityId,
+        payload,
+        ...extra,
+      }) as Operation;
+
+    // Ada creates markup mAda (no issue yet) and Ben creates markup mBen (with an issue).
+    const mAda = randomUUID();
+    const mBen = randomUUID();
+    const createMarkup = async (who: { cookie: string }, markupId: string, comment: string) => {
+      const batchId = randomUUID();
+      const res = await postOps(who, fixture.documentId, [
+        envelope(
+          fixture.documentId,
+          'markup.create',
+          markupId,
+          {
+            scopeId: fixture.scopeId,
+            type: 'cloud',
+            content: { subject: 'Steel', comment, style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 } },
+          },
+          { batchId, batchSize: 2 },
+        ),
+        envelope(
+          fixture.documentId,
+          'placement.create',
+          randomUUID(),
+          {
+            markupId,
+            revisionId: fixture.revisionId,
+            pageId: fixture.pageIds[0]!,
+            geometry: { points: [[10, 10], [40, 40]] },
+            method: 'original',
+            state: 'confirmed',
+            confidence: 1,
+          },
+          { batchId, batchSize: 2 },
+        ),
+      ]);
+      assert.equal(res.statusCode, 200);
+    };
+
+    await createMarkup(ada, mAda, 'Ada comment');
+    await createMarkup(ben, mBen, 'Ben comment');
+
+    // A new project lets every reviewer edit and close. The rows say so, and follow a lock-down.
+    const benBefore = (await (await api(ben, `/api/projects/${fixture.projectId}/register`)).json()) as ProjectRegisterData;
+    const adaRowBefore = benBefore.entries.find((e) => e.markupId === mAda)!;
+    assert.equal(adaRowBefore.permissions?.editMarkup, true);
+    assert.ok(adaRowBefore.permissions?.allowedStatuses.includes('closed'));
+    // Who may close, as the drawing is told it, so both can give the same reason.
+    assert.equal(benBefore.rules?.close, 'any');
+    assert.deepEqual(benBefore.rules?.closers, [{ kind: 'role', role: 'project_admin' }, { kind: 'role', role: 'reviewer' }]);
+    await dbHandle.db
+      .updateTable('scopes')
+      .set({
+        closing_json: JSON.stringify({ allowedClosers: [{ kind: 'role', role: 'project_admin' }] }),
+        reviewers_may_edit_any: false,
+      })
+      .where('id', '=', fixture.scopeId)
+      .execute();
+
+    // Check permissions returned by GET /register for admin, reviewer, viewer.
+    const regAda = (await (await api(ada, `/api/projects/${fixture.projectId}/register`)).json()) as ProjectRegisterData;
+    const regBen = (await (await api(ben, `/api/projects/${fixture.projectId}/register`)).json()) as ProjectRegisterData;
+    const regCara = (await (await api(cara, `/api/projects/${fixture.projectId}/register`)).json()) as ProjectRegisterData;
+
+    const adaOnBen = regAda.entries.find((e) => e.markupId === mBen)!;
+    assert.equal(adaOnBen.permissions?.editMarkup, true);
+    assert.equal(adaOnBen.permissions?.changeStatus, true);
+    assert.ok(adaOnBen.permissions?.allowedStatuses.includes('closed'));
+    assert.equal(adaOnBen.permissions?.tick, true);
+    assert.equal(adaOnBen.permissions?.reply, true);
+
+    const benOnOwn = regBen.entries.find((e) => e.markupId === mBen)!;
+    const benOnAda = regBen.entries.find((e) => e.markupId === mAda)!;
+    assert.equal(benOnOwn.permissions?.editMarkup, true);
+    assert.equal(benOnAda.permissions?.editMarkup, false);
+    assert.equal(regBen.rules?.close, 'none');
+    assert.deepEqual(regBen.rules?.closers, [{ kind: 'role', role: 'project_admin' }]);
+    assert.equal(benOnAda.permissions?.editMarkupReason, 'not_author');
+    assert.equal(benOnOwn.permissions?.allowedStatuses.includes('closed'), false);
+    assert.equal(benOnOwn.permissions?.closeReason, 'cannot_close');
+    assert.equal(benOnOwn.permissions?.tick, true);
+    assert.equal(benOnOwn.permissions?.reply, true);
+
+    const caraOnBen = regCara.entries.find((e) => e.markupId === mBen)!;
+    assert.equal(caraOnBen.permissions?.editMarkup, false);
+    assert.equal(caraOnBen.permissions?.editMarkupReason, 'viewer');
+    assert.equal(caraOnBen.permissions?.changeStatus, false);
+    assert.equal(caraOnBen.permissions?.tick, false);
+    assert.equal(caraOnBen.permissions?.reply, false);
+
+    // Ben edits his own comment with basedOn -> 200; stale basedOn -> 409 conflict without overwriting.
+    const editOk = await postOps(ben, fixture.documentId, [
+      envelope(fixture.documentId, 'markup.patch', mBen, { set: { comment: 'Ben edited comment' } }, { basedOn: { comment: benOnOwn.versions?.comment ?? 0 } }),
+    ]);
+    assert.equal(editOk.statusCode, 200);
+
+    const staleEdit = await postOps(ada, fixture.documentId, [
+      envelope(fixture.documentId, 'markup.patch', mBen, { set: { comment: 'Stale overwrite' } }, { basedOn: { comment: benOnOwn.versions?.comment ?? 0 } }),
+    ]);
+    assert.equal(staleEdit.statusCode, 409);
+
+    // Ben cannot edit Ada's markup -> 403.
+    const benEditAda = await postOps(ben, fixture.documentId, [
+      envelope(fixture.documentId, 'markup.patch', mAda, { set: { comment: 'Hijack' } }, { basedOn: { comment: 0 } }),
+    ]);
+    assert.equal(benEditAda.statusCode, 403);
+
+    // Viewer Cara cannot edit, tick, or reply -> 403.
+    const caraEdit = await postOps(cara, fixture.documentId, [
+      envelope(fixture.documentId, 'markup.patch', mBen, { set: { subject: 'Nope' } }, { basedOn: { subject: 0 } }),
+    ]);
+    assert.equal(caraEdit.statusCode, 403);
+
+    // Ben raises an issue on mBen atomically by adding a reply, then tries to close -> 403; Ada closes -> 200.
+    const issBen = randomUUID();
+    const repBen = randomUUID();
+    const batchReply = randomUUID();
+    const replyRes = await postOps(ben, fixture.projectId, [
+      envelope(
+        fixture.projectId,
+        'issue.create',
+        issBen,
+        { scopeId: fixture.scopeId, title: 'Ben edited comment', status: 'open', markupIds: [mBen] },
+        { batchId: batchReply, batchSize: 2 },
+      ),
+      envelope(
+        fixture.projectId,
+        'response.create',
+        repBen,
+        { parent: { kind: 'issue', id: issBen }, inReplyTo: null, kind: 'reply', body: 'Initial reply' },
+        { batchId: batchReply, batchSize: 2 },
+      ),
+    ]);
+    assert.equal(replyRes.statusCode, 200);
+
+    const benClose = await postOps(ben, fixture.projectId, [
+      envelope(fixture.projectId, 'status.transition', randomUUID(), {
+        issueId: issBen,
+        from: 'open',
+        to: 'closed',
+        revisionSeenId: fixture.revisionId,
+      }),
+    ]);
+    assert.equal(benClose.statusCode, 403);
+
+    const adaClose = await postOps(ada, fixture.projectId, [
+      envelope(fixture.projectId, 'status.transition', randomUUID(), {
+        issueId: issBen,
+        from: 'open',
+        to: 'closed',
+        revisionSeenId: fixture.revisionId,
+      }),
+    ]);
+    assert.equal(adaClose.statusCode, 200);
+
+    // Add a second lane (other side) with Dan, and verify Dan cannot see or edit Ada's unreleased markup.
+    const lane2Id = randomUUID();
+    await dbHandle.db
+      .insertInto('project_members')
+      .values({ project_id: fixture.projectId, user_id: dan.user.id, role: 'reviewer', state: 'active' })
+      .execute();
+    await dbHandle.db
+      .insertInto('lanes')
+      .values({ id: lane2Id, project_id: fixture.projectId, scope_id: fixture.scopeId, name: 'Client', position: 2, default_draft_visibility: 'lane' })
+      .execute();
+    await dbHandle.db
+      .insertInto('lane_members')
+      .values({ lane_id: lane2Id, subject_kind: 'user', subject_id: dan.user.id })
+      .execute();
+    const regDan = (await (await api(dan, `/api/projects/${fixture.projectId}/register`)).json()) as ProjectRegisterData;
+    assert.equal(regDan.entries.length, 0);
+    const danTouchAda = await postOps(dan, fixture.documentId, [
+      envelope(fixture.documentId, 'markup.patch', mAda, { set: { comment: 'Cross-side probe' } }),
+    ]);
+    assert.equal(danTouchAda.statusCode, 400); // not_found (uniform with nonexistent markup)
+
+    // Locked session denies all edits in register permissions and ops endpoint.
+    await dbHandle.db
+      .updateTable('scopes')
+      .set({ session_state: 'locked' })
+      .where('id', '=', fixture.scopeId)
+      .execute();
+    const regLocked = (await (await api(ada, `/api/projects/${fixture.projectId}/register`)).json()) as ProjectRegisterData;
+    const lockedEntry = regLocked.entries.find((e) => e.markupId === mBen)!;
+    assert.equal(lockedEntry.permissions?.editMarkup, false);
+    assert.equal(lockedEntry.permissions?.editMarkupReason, 'session_locked');
+    assert.equal(lockedEntry.permissions?.changeStatus, false);
+    assert.equal(lockedEntry.permissions?.tick, false);
+    assert.equal(lockedEntry.permissions?.reply, false);
+    const lockedWrite = await postOps(ada, fixture.documentId, [
+      envelope(fixture.documentId, 'markup.patch', mBen, { set: { subject: 'While locked' } }),
+    ]);
+    assert.equal(lockedWrite.statusCode, 403);
+
+    // Removed member gets 404 on register and ops endpoint.
+    await dbHandle.db
+      .updateTable('project_members')
+      .set({ state: 'removed' })
+      .where('project_id', '=', fixture.projectId)
+      .where('user_id', '=', ben.user.id)
+      .execute();
+    const removedReg = await api(ben, `/api/projects/${fixture.projectId}/register`);
+    assert.equal(removedReg.status, 404);
+    const removedOp = await postOps(ben, fixture.documentId, [
+      envelope(fixture.documentId, 'markup.patch', mBen, { set: { comment: 'After removal' } }),
+    ]);
+    assert.equal(removedOp.statusCode, 404);
+  });
+
+  it('rejects a second concurrent issue.create on the same markup with 409 conflict', async () => {
+    const ada = await person('Ada Admin');
+    const ben = await person('Ben Reviewer');
+    const fixture = await createDocumentFixture(dbHandle.db, ada.user, [{ userId: ben.user.id, role: 'reviewer' }]);
+
+    const postOps = async (who: { cookie: string }, streamId: string, ops: Operation[]) =>
+      server.app.inject({
+        method: 'POST',
+        url: `/api/projects/${fixture.projectId}/streams/${streamId}/ops`,
+        headers: { cookie: who.cookie, 'content-type': 'application/json' },
+        payload: { ops },
+      });
+
+    const envelope = (
+      streamId: string,
+      type: Operation['type'],
+      entityId: string,
+      payload: unknown,
+      extra: Partial<Operation> = {},
+    ): Operation =>
+      ({
+        schemaVersion: PROTOCOL_VERSION,
+        opId: randomUUID(),
+        streamId,
+        type,
+        entityId,
+        payload,
+        ...extra,
+      }) as Operation;
+
+    const markupId = randomUUID();
+    const b0 = randomUUID();
+    const mk = await postOps(ada, fixture.documentId, [
+      envelope(fixture.documentId, 'markup.create', markupId, {
+        scopeId: fixture.scopeId,
+        type: 'cloud',
+        content: { comment: 'Race target', style: { stroke: '#dc2626', fill: null, width: 2, opacity: 1 } },
+      }, { batchId: b0, batchSize: 2 }),
+      envelope(fixture.documentId, 'placement.create', randomUUID(), {
+        markupId,
+        revisionId: fixture.revisionId,
+        pageId: fixture.pageIds[0]!,
+        geometry: { points: [[10, 10], [40, 40]] },
+        method: 'original',
+        state: 'confirmed',
+        confidence: 1,
+      }, { batchId: b0, batchSize: 2 }),
+    ]);
+    assert.equal(mk.statusCode, 200);
+
+    // Ada and Ben both try to raise the first issue on markupId concurrently.
+    const iss1 = randomUUID();
+    const iss2 = randomUUID();
+    const [r1, r2] = await Promise.all([
+      postOps(ada, fixture.projectId, [
+        envelope(fixture.projectId, 'issue.create', iss1, {
+          scopeId: fixture.scopeId,
+          title: 'Race target',
+          status: 'open',
+          markupIds: [markupId],
+        }),
+      ]),
+      postOps(ben, fixture.projectId, [
+        envelope(fixture.projectId, 'issue.create', iss2, {
+          scopeId: fixture.scopeId,
+          title: 'Race target',
+          status: 'open',
+          markupIds: [markupId],
+        }),
+      ]),
+    ]);
+    const statuses = [r1.statusCode, r2.statusCode].sort();
+    assert.deepEqual(statuses, [200, 409]);
+    const loser = r1.statusCode === 409 ? r1 : r2;
+    const loserBody = loser.json() as { error: string; rejection?: { code: string } };
+    assert.equal(loserBody.error, 'conflict');
+    assert.equal(loserBody.rejection?.code, 'conflict');
   });
 });

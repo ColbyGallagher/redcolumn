@@ -152,13 +152,27 @@ export interface AiReviewFacet {
  * without it keeps its replies on the markup, and they are changed with `update`.
  */
 export interface ReplyFacet {
+  /** Whether this person may reply here at all. A hint for the interface. */
+  mayReply(): boolean;
   /** Adds a reply to a markup, or under one of its replies (`parentId`). */
   addReply(markupId: string, reply: Reply): void;
   editReply(markupId: string, replyId: string, text: string): void;
   /** Deletes a reply. The replies under it stay, shown under the nearest reply still there. */
   deleteReply(markupId: string, replyId: string): void;
-  /** Whether this person may change or delete the reply. A hint for the interface. */
+  /** Whether this person may change the reply. A hint for the interface. */
   mayChangeReply(markupId: string, replyId: string): boolean;
+  /** Whether this person may delete the reply. */
+  mayDeleteReply(markupId: string, replyId: string): boolean;
+  /**
+   * For a markup or reply already released to another side: `edit` when it can be neither changed
+   * nor deleted, `delete` when only deleting is stopped, otherwise null.
+   */
+  releaseHold(id: string): 'edit' | 'delete' | null;
+  /**
+   * Whether the markup may be deleted from what is on screen. A position carried here can be, even
+   * where its comment can no longer be changed. A hint for the interface.
+   */
+  mayRemove(id: string): boolean;
 }
 
 /** Portals: regions of pages kept in step with each other. */
