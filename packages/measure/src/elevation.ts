@@ -70,11 +70,14 @@ export function formatElevation(meters: number, scale: Scale): string {
   return meters > 0 ? `+${magnitude}` : `-${magnitude}`;
 }
 
+const MAX_SIGNED_LENGTH = 64;
+
 /**
  * Parses a signed length (positive, negative, or zero) into `unit`s. Accepts `+5.00`, `-2.5`,
  * `0`, `±0.00`, `-10'-6"`, `+12' 3 1/2"`, `500mm`, etc.
  */
 export function parseSignedLength(text: string, unit: LengthUnit): number | null {
+  if (text.length > MAX_SIGNED_LENGTH) return null;
   let raw = text.trim();
   if (!raw) return null;
   let sign = 1;
@@ -89,13 +92,13 @@ export function parseSignedLength(text: string, unit: LengthUnit): number | null
   if (!raw) return null;
   const positive = parseLength(raw, unit);
   if (positive !== null) return sign * positive;
-  // parseLength rejects zero; accept explicit zero forms like `0`, `0.00`, `0 m`, `0'-0"`, `0"`.
+  // parseLength rejects zero; accept explicit zero forms like `0`, `0.00`, `0 m`, `0'-0"`, `0"`
+  // by replacing zero runs with `1` and letting parseLength validate the units and syntax.
   const normalized = normalizeNumberText(raw)
     .toLowerCase()
     .replace(/[“”″]/g, '"')
     .replace(/[‘’′]/g, "'");
-  if (/^0+(?:\.0+)?(?:\s*(?:"|''|'|[a-z]+\.?))?(?:\s*-?\s*0+(?:\.0+)?\s*(?:"|''|[a-z]+\.?))?$/.test(normalized)) {
-    // Validate any trailing unit tokens by probing with 1 instead of 0.
+  if (!/[1-9]/.test(normalized) && normalized.includes('0')) {
     const probe = normalized.replace(/0+(?:\.0+)?/g, '1');
     if (parseLength(probe, unit) !== null) return 0;
   }
@@ -104,6 +107,7 @@ export function parseSignedLength(text: string, unit: LengthUnit): number | null
 
 /** The unit named in a signed length string (e.g. `ft` from `-10'-6"`, `mm` from `+500mm`), or null. */
 export function typedSignedLengthUnit(text: string): LengthUnit | null {
+  if (text.length > MAX_SIGNED_LENGTH) return null;
   let raw = text.trim();
   if (raw.startsWith('±') || raw.startsWith('+') || raw.startsWith('-')) raw = raw.slice(1).trim();
   if (!raw) return null;
