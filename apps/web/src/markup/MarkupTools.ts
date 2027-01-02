@@ -158,7 +158,7 @@ import {
   type Side,
   type ToolSequence,
 } from '@nb/markup';
-import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Scale, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
+import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatElevation, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Scale, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
 import { nextStampNumber, numberTemplate } from './sequence';
 import { pageGray, scanFillPrefs, scanScale } from './pageGray';
@@ -174,6 +174,7 @@ import { markupName, cadToolName, otherToolName } from '../i18n/names';
 import { cadClick, cadPickTarget, cadPreview, cadPrompt, isCadTool, type CadChanges, type CadContext, type CadPick, type CadTool } from './cadTools';
 import { screenMarkup } from './measureLabels';
 import { pickAsForOrigin, type PickOrigin } from './pickLineOrigin';
+import { applyMeasureOverride, type MeasureUnitOverride } from '../measure/measureUnits';
 
 /** A CAD Modify tool in use: its page, the points picked so far, and where the pointer is. */
 type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: Point | null; shift: boolean };
@@ -184,14 +185,14 @@ type CadSession = { tool: CadTool; pageIndex: number; picks: CadPick[]; hover: P
  * markups inside a free-form outline; `painter` (Format Painter) copies one markup's look onto
  * the markups clicked next.
  */
-export type Tool = 'select' | MarkupType | 'calibrate' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | 'printWindow' | CadTool;
+export type Tool = 'select' | MarkupType | 'calibrate' | 'calibrateElevation' | 'labelRegion' | 'lasso' | 'painter' | 'cloudPlus' | 'eraser' | 'offset' | 'cutout' | 'viewport' | 'dynamicFill' | 'pickLine' | 'visualSearch' | 'cropArea' | 'cropImage' | 'eraseContent' | 'selectText' | 'editText' | 'formField' | 'pan' | 'zoomBox' | 'dynamicZoom' | 'snapshot' | 'cutContent' | 'scaleLength' | 'matchLine' | 'stitchRegion' | 'stitchPolygon' | 'stitchMove' | 'portalPolygon' | 'printWindow' | CadTool;
 
 /** Tools that draw a markup (not select, calibrate, a label region, lasso or format painter). */
 export const isMarkupTool = (t: Tool): t is MarkupType => !OTHER_TOOLS.has(t) && !isCadTool(t);
 
 /** Tools that do not draw a markup, apart from the CAD tools (their names: `otherToolName`). */
 export type OtherTool = Exclude<Tool, MarkupType | CadTool>;
-const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true, printWindow: true } satisfies Record<OtherTool, true>));
+const OTHER_TOOLS: ReadonlySet<string> = new Set(Object.keys({ select: true, calibrate: true, calibrateElevation: true, labelRegion: true, lasso: true, painter: true, cloudPlus: true, eraser: true, offset: true, cutout: true, viewport: true, dynamicFill: true, pickLine: true, visualSearch: true, cropArea: true, cropImage: true, eraseContent: true, selectText: true, editText: true, formField: true, snapshot: true, cutContent: true, scaleLength: true, matchLine: true, stitchRegion: true, stitchPolygon: true, portalPolygon: true, stitchMove: true, pan: true, zoomBox: true, dynamicZoom: true, printWindow: true } satisfies Record<OtherTool, true>));
 
 /** Region tools that also take a polygon: press-and-drag is a box, clicking corners outlines a polygon. Only Snapshot's box snaps; the corners of an outline snap for all. */
 const POLYGON_REGION_TOOLS: ReadonlySet<Tool> = new Set<Tool>(['snapshot', 'eraseContent', 'cutContent']);
@@ -485,6 +486,7 @@ export interface ToolDefaults {
   layer?: string;
   assemblyId?: string;
   assemblyInputs?: Record<string, number>;
+  measureUnit?: MeasureUnitOverride;
 }
 
 export interface ToolsState {
@@ -513,6 +515,8 @@ export interface ToolsState {
   pickAs: PickLineType;
   /** Preferred selection step for Pick Line (Tab cycles through available steps). */
   pickMode: VectorPickKind;
+  /** How Set Elevation Datum selects the reference line: pick a PDF vector line (falling back to draw) or draw two points. */
+  elevationCalibrateMode: 'pick' | 'draw';
   /** Draw to Size: the next segment (click-drawn tools) or box (after a click) can be typed. */
   sketch: SketchState | null;
   /** The cells selected in the one selected table, if any. */
@@ -597,6 +601,8 @@ export interface MarkupToolsOptions {
   onEditText: (id: string) => void;
   /** The user drew a calibration line `lengthPoints` long on `pageIndex`, starting at `at`. */
   onCalibrate: (pageIndex: number, lengthPoints: number, at: Point, delta: Point) => void;
+  /** The user picked or drew a reference line for the page's elevation datum. */
+  onCalibrateElevation?: (pageIndex: number, p0: Point, p1: Point) => void;
   /**
    * Scale to Length: the reference points are picked; ask what length they should be, then call
    * `scaleSelectionBy`, `pickScaleTarget` (pick two points on the page instead) or `cancel`.
@@ -731,12 +737,12 @@ const NO_LINES = new SnapIndex(new Float32Array(0));
 
 /** Tools whose result is a real-world size, so they need the page's scale (angles and counts do not). */
 function needsScale(tool: Tool): boolean {
-  return tool === 'scaleLength' || (isMeasureKind(tool) && tool !== 'angle' && tool !== 'count' && tool !== 'manual');
+  return tool === 'scaleLength' || tool === 'calibrateElevation' || (isMeasureKind(tool) && tool !== 'angle' && tool !== 'count' && tool !== 'manual');
 }
 
 /** Click-by-click point rules for a tool: measurements, calibration and click-drawn shapes. */
 function clickSpec(tool: Tool): { min: number; fixed?: number; closes?: boolean } | null {
-  if (tool === 'calibrate') return { min: 2, fixed: 2 };
+  if (tool === 'calibrate' || tool === 'calibrateElevation') return { min: 2, fixed: 2 };
   if (tool === 'matchLine') return { min: 2, fixed: 2 };
   if (tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'cloudPlus' || POLYGON_REGION_TOOLS.has(tool)) return { min: 3, closes: true };
   // Draw to Size: lines go point to point (a drag still works), so the second point can be typed.
@@ -767,11 +773,13 @@ export class MarkupTools implements ViewerOverlay {
   private fadedLayers: ReadonlySet<string> = new Set();
   /** The user picked "Create as" themselves, so the tab Pick Line starts from no longer changes it. */
   private pickAsChosen = false;
-  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), defaults: loadToolDefaults(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
+  private state: ToolsState = { tool: 'select', selected: new Set(), styles: loadToolStyles(), defaults: loadToolDefaults(), snap: settings.get().snapToGeometry, measuring: false, arc: 'off', showLinks: settings.get().showHyperlinks, preset: null, toolFields: {}, painterSource: null, fillAs: 'area', pickAs: 'line', pickMode: 'single', elevationCalibrateMode: 'pick', sketch: null, tableCells: null, countItems: null, cad: null, flowShape: 'process', connectorRoute: 'elbow', textSelection: null, activeLayer: null };
   /** Pick Line hover candidate and active Tab-cycle index. */
   private vectorPick: { pageIndex: number; at: Point; result: VectorPickResult; index: number } | null = null;
   /** Last pointer position while Pick Line is waiting for a page's snap index to load. */
   private pickHoverPos: { pageIndex: number; at: Point } | null = null;
+  /** Live hover position while the Elevation tool is armed (for ghost preview + live readout). */
+  private elevationHover: { pageIndex: number; at: Point } | null = null;
   /** The lines of the selected PDF text (see `ToolsState.textSelection`). */
   private pickedText: Markup | null = null;
   /** Where a Tool Library copy would land, previewed under the pointer. */
@@ -1240,6 +1248,14 @@ export class MarkupTools implements ViewerOverlay {
     this.ghost = null;
     this.vectorPick = null;
     this.pickHoverPos = null;
+    this.elevationHover = null;
+    if ((tool === 'elevation' || tool === 'calibrateElevation') && this.store && !this.store.hasScale(this.page) && !this.store.allViewports().some((v) => v.pageIndex === this.page)) {
+      this.options.onScaleRequired?.(this.page, tool);
+    }
+    if (tool === 'elevation' && this.store && !this.store.elevationDatum(this.page)) {
+      this.options.onNotice?.(msg('Set a reference elevation level first: select a PDF line or draw a line'));
+      tool = 'calibrateElevation';
+    }
     this.cad = isCadTool(tool) ? { tool, pageIndex: this.page, picks: [], hover: null, shift: false } : null;
     if (tool === 'offset') {
       // Offset copies the one selected line or shape; with nothing suitable selected, the first click picks it.
@@ -1829,7 +1845,8 @@ export class MarkupTools implements ViewerOverlay {
     if (!this.store) return undefined;
     const page = this.viewer.pageNearClient(clientX, clientY);
     this.page = page;
-    return this.hitAt(toPoint(this.viewer.clientToPage(clientX, clientY, page)));
+    const p = toPoint(this.viewer.clientToPage(clientX, clientY, page));
+    return this.hitAt(p) ?? this.overhangMarkupAt(p, page)?.markup;
   }
 
   /** Selects markups, together with the rest of any group they belong to. */
@@ -2257,7 +2274,7 @@ export class MarkupTools implements ViewerOverlay {
    * Saves a markup's style and metadata (subject, label, layer, and for measurements its assembly)
    * as the default for new markups of its tool, without touching existing markups.
    */
-  setDefaultFromMarkup(m: Pick<Markup, 'type' | 'style' | 'subject' | 'label' | 'text' | 'layer' | 'assemblyId' | 'assemblyInputs'>) {
+  setDefaultFromMarkup(m: Pick<Markup, 'type' | 'style' | 'subject' | 'label' | 'text' | 'layer' | 'assemblyId' | 'assemblyInputs' | 'measureScale'>) {
     this.setDefaultStyle(m.type, { ...m.style });
     const key = defaultTypeFor(m.type);
     const subject = (m.subject ?? '').trim() || undefined;
@@ -2265,12 +2282,25 @@ export class MarkupTools implements ViewerOverlay {
     const layer = m.layer || undefined;
     const assemblyId = isMeasureKind(m.type) && m.type !== 'angle' && m.type !== 'manual' && m.assemblyId ? m.assemblyId : undefined;
     const assemblyInputs = assemblyId && m.assemblyInputs && Object.keys(m.assemblyInputs).length ? { ...m.assemblyInputs } : undefined;
+    const ms = isMeasureKind(m.type) && m.type !== 'count' && m.type !== 'angle' && m.type !== 'manual' ? m.measureScale : undefined;
+    const measureUnit: MeasureUnitOverride | undefined = ms
+      ? {
+          unit: ms.unit,
+          feetInches: ms.feetInches,
+          precision: ms.precision,
+          ...(ms.areaUnit !== undefined ? { areaUnit: ms.areaUnit } : {}),
+          ...(ms.areaPrecision !== undefined ? { areaPrecision: ms.areaPrecision } : {}),
+          ...(ms.volumeUnit !== undefined ? { volumeUnit: ms.volumeUnit } : {}),
+          ...(ms.volumePrecision !== undefined ? { volumePrecision: ms.volumePrecision } : {}),
+        }
+      : undefined;
     const meta: ToolDefaults = {
       ...(subject ? { subject } : {}),
       ...(label ? { label } : {}),
       ...(layer ? { layer } : {}),
       ...(assemblyId ? { assemblyId } : {}),
       ...(assemblyInputs ? { assemblyInputs } : {}),
+      ...(measureUnit ? { measureUnit } : {}),
     };
     const next = { ...this.state.defaults };
     if (Object.keys(meta).length) next[key] = meta;
@@ -2331,7 +2361,7 @@ export class MarkupTools implements ViewerOverlay {
 
   /** The markup a click at a point on a page would take (for right-click menus). */
   markupAt(pt: PagePoint, pageIndex: number): Markup | undefined {
-    return this.hitAt(pt as Point, pageIndex);
+    return this.hitAt(pt as Point, pageIndex) ?? this.overhangMarkupAt(pt, pageIndex)?.markup;
   }
 
   /** Copies of the selected markups, for the clipboard. */
@@ -2709,6 +2739,10 @@ export class MarkupTools implements ViewerOverlay {
       return;
     }
     if (g.calibrate) {
+      if (this.state.tool === 'calibrateElevation') {
+        if (points.length >= 2) this.options.onCalibrateElevation?.(g.markup.pageIndex, points[0]!, points[1]!);
+        return;
+      }
       if (points.length >= 2) this.options.onCalibrate(g.markup.pageIndex, pathLength(points.slice(0, 2)), points[0]!, [points[1]![0] - points[0]![0], points[1]![1] - points[0]![1]]);
       return;
     }
@@ -2810,8 +2844,15 @@ export class MarkupTools implements ViewerOverlay {
     return base;
   }
 
+  /** Sets how Set Elevation Datum picks its reference line: vector line pick or 2-point draw. */
+  setElevationCalibrateMode(mode: 'pick' | 'draw') {
+    this.vectorPick = null;
+    this.setState({ elevationCalibrateMode: mode });
+    this.viewer.invalidate();
+  }
+
   /** Updates the Pick Line hover preview at `(pageIndex, at)` using the cached snap index. */
-  private updateVectorPickHover(pageIndex: number, at: Point): boolean {
+  private updateVectorPickHover(pageIndex: number, at: Point, singleOnly = false): boolean {
     this.pickHoverPos = { pageIndex, at };
     const index = this.snapIndexFor(pageIndex);
     if (!index) {
@@ -2831,7 +2872,9 @@ export class MarkupTools implements ViewerOverlay {
       return false;
     }
     let idx = 0;
-    if (this.vectorPick && this.vectorPick.pageIndex === pageIndex && this.vectorPick.result.seed === result.seed) {
+    if (singleOnly) {
+      idx = 0;
+    } else if (this.vectorPick && this.vectorPick.pageIndex === pageIndex && this.vectorPick.result.seed === result.seed) {
       idx = Math.min(this.vectorPick.index, result.candidates.length - 1);
     } else {
       const preferred = result.candidates.findIndex((c) => c.kind === this.state.pickMode);
@@ -3285,6 +3328,7 @@ export class MarkupTools implements ViewerOverlay {
     this.drawPickTargets(ctx, pageIndex, zoom);
     this.drawConnectionPoints(ctx, pageIndex, zoom);
     this.drawCad(ctx, pageIndex, zoom);
+    this.drawElevationOverlay(ctx, pageIndex, zoom, scale);
     this.drawVectorPick(ctx, pageIndex, zoom);
     if (g?.kind === 'box' && pageIndex === this.page) drawSelectionOutline(ctx, [g.start, [g.end[0], g.start[1]], g.end, [g.start[0], g.end[1]]], zoom, isCrossing(g));
     if (g?.kind === 'lasso' && g.pageIndex === pageIndex) drawSelectionOutline(ctx, g.path, zoom, true);
@@ -3297,9 +3341,39 @@ export class MarkupTools implements ViewerOverlay {
     }
   }
 
+  /** Draws the page's elevation datum guide line and live spot-elevation hover preview. */
+  private drawElevationOverlay(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number, scale: Scale) {
+    const tool = this.state.tool;
+    if (tool !== 'elevation' && tool !== 'calibrateElevation') return;
+    const datum = this.store?.elevationDatum(pageIndex);
+    if (datum?.line) {
+      const [a, b] = datum.line;
+      ctx.save();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 1.5 / zoom;
+      ctx.setLineDash([6 / zoom, 4 / zoom]);
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const mid: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      drawSnapTip(ctx, msg('Datum {elevation}', { elevation: formatElevation(datum.elevation, scale) }), mid, zoom);
+      ctx.restore();
+    }
+    if (tool === 'elevation' && datum && this.elevationHover?.pageIndex === pageIndex && !this.gesture) {
+      const preview = this.newMarkup('elevation', pageIndex, [this.elevationHover.at]);
+      const previewScale = preview.measureScale ? { ...preview.measureScale, elevationDatum: datum } : scale;
+      ctx.save();
+      ctx.globalAlpha = 0.7;
+      drawMarkup(ctx, this.onScreen(preview), zoom, previewScale);
+      ctx.restore();
+    }
+  }
+
   /** Highlights the hovered PDF vector line, chain, or loop for Pick Line, with a Tab-cycle tip. */
   private drawVectorPick(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number) {
-    if (this.state.tool !== 'pickLine') return;
+    if (this.state.tool !== 'pickLine' && this.state.tool !== 'calibrateElevation') return;
     const vp = this.vectorPick;
     if (!vp || vp.pageIndex !== pageIndex) return;
     const cand = vp.result.candidates[vp.index];
@@ -3342,6 +3416,11 @@ export class MarkupTools implements ViewerOverlay {
       ctx.stroke();
     }
     ctx.restore();
+
+    if (this.state.tool === 'calibrateElevation') {
+      drawSnapTip(ctx, msg('Click to set elevation reference line'), vp.at, zoom);
+      return;
+    }
 
     // Compact tooltip showing the active step, next Tab step (if any), and live measurement when scaled.
     const kindLabel = (k: VectorPickKind) => (k === 'single' ? msg('Line') : k === 'chain' ? msg('Chain') : msg('Loop'));
@@ -3834,13 +3913,49 @@ export class MarkupTools implements ViewerOverlay {
     return hit;
   }
 
-  /** Where a press on `pageIndex` lands on a selected markup that hangs over onto it, in that markup's page. */
-  private overhangTarget(pt: PagePoint, pageIndex: number): { pt: PagePoint; pageIndex: number } | null {
-    if (!this.store || this.state.tool !== 'select' || this.gesture) return null;
+  /**
+   * Finds the topmost visible markup belonging to another placed page whose shape or label reaches
+   * `pt` on `pageIndex` (for example, a markup straddling two pages in continuous view).
+   */
+  private overhangMarkupAt(pt: PagePoint, pageIndex: number): { markup: Markup; pt: PagePoint } | null {
+    const store = this.store;
+    if (!store || !this.viewer.isPlaced(pageIndex)) return null;
+    const mapped = new Map<number, { q: Point; tol: number; size: { width: number; height: number } | null }>();
+    const stitched = this.viewer.isStitched;
+    const candidates: Markup[] = [];
+    for (const m of store.all()) {
+      if (m.pageIndex === pageIndex || !this.viewer.isPlaced(m.pageIndex)) continue;
+      let entry = mapped.get(m.pageIndex);
+      if (!entry) {
+        const next = {
+          q: toPoint(this.viewer.mapPoint(pageIndex, m.pageIndex, pt)),
+          tol: this.hitPx / this.viewer.zoomFor(m.pageIndex),
+          size: this.viewer.pageSize(m.pageIndex),
+        };
+        mapped.set(m.pageIndex, next);
+        entry = next;
+      }
+      const { q, tol, size } = entry;
+      // Outside stitched views, pages do not overlap, so a hit on another page's markup lies outside
+      // that page's own bounds. (This also avoids false cross-page hits when a test viewer maps
+      // every point to itself.)
+      if (!stitched && size && q[0] >= 0 && q[0] <= size.width && q[1] >= 0 && q[1] <= size.height) continue;
+      if (hitTest(m, q, tol) || labelHit(this.onScreen(m), q, store.scaleOf(m), tol / 2)) candidates.push(m);
+    }
+    if (!candidates.length) return null;
+    const top = this.shownMarkups(candidates).at(-1);
+    return top ? { markup: top, pt: mapped.get(top.pageIndex)!.q } : null;
+  }
+
+  /** Where a press on `pageIndex` lands on a markup that hangs over onto it, in that markup's page. */
+  private overhangTarget(pt: PagePoint, pageIndex: number): { pt: PagePoint; pageIndex: number; selected: boolean } | null {
+    const { tool } = this.state;
+    if (!this.store || (tool !== 'select' && tool !== 'pan' && tool !== 'selectText') || this.gesture) return null;
+    const onPage = this.hitAt(toPoint(pt), pageIndex);
     const single = this.handleTargets();
     // Several selected markups on one page move together by their strokes (the group frame's own handles stay on its page).
-    const targets = single.length ? single : [...this.state.selected].map((id) => this.store!.get(id)).filter((m): m is Markup => !!m);
-    if (!single.length && (targets.length < 2 || targets.some((m) => m.pageIndex !== targets[0]!.pageIndex))) return null;
+    const selectedTargets = single.length ? single : tool === 'select' ? [...this.state.selected].map((id) => this.store!.get(id)).filter((m): m is Markup => !!m) : [];
+    const targets = single.length || (selectedTargets.length >= 2 && selectedTargets.every((m) => m.pageIndex === selectedTargets[0]!.pageIndex)) ? selectedTargets : [];
     for (const m of targets) {
       // Only between two pages the view lays out together (otherwise a point maps to itself), and never
       // for a locked markup, which has no handles to grab.
@@ -3860,9 +3975,55 @@ export class MarkupTools implements ViewerOverlay {
         })())
       );
       // A handle wins; a stroke only when no markup on the pressed page is drawn over that spot.
-      if (onHandle || (hitTest(m, toPoint(q), tol) && !this.hitAt(toPoint(pt), pageIndex))) return { pt: q, pageIndex: m.pageIndex };
+      if (onHandle || (hitTest(m, toPoint(q), tol) && !onPage)) return { pt: q, pageIndex: m.pageIndex, selected: true };
+    }
+    // Unselected markups hanging over onto this page are selectable too, unless a markup on this page sits on top.
+    if (!onPage) {
+      const over = this.overhangMarkupAt(pt, pageIndex);
+      if (over && !(this.state.selected.has(over.markup.id) && this.frozen(over.markup))) {
+        return { pt: over.pt, pageIndex: over.markup.pageIndex, selected: this.state.selected.has(over.markup.id) };
+      }
     }
     return null;
+  }
+
+  /**
+   * The page a moved markup (or group of markups) lands on when its centre drops on another sheet
+   * placed with `from`. Returns `null` when it stays on `from` (or falls in a gap between sheets).
+   */
+  private dropPage(from: number, movedMarkups: readonly Markup[]): number | null {
+    if (!movedMarkups.length || !this.viewer.isPlaced(from)) return null;
+    const rects = movedMarkups.map(shapeBounds);
+    const x0 = Math.min(...rects.map((r) => r.x));
+    const y0 = Math.min(...rects.map((r) => r.y));
+    const x1 = Math.max(...rects.map((r) => r.x + r.w));
+    const y1 = Math.max(...rects.map((r) => r.y + r.h));
+    const target = this.viewer.pageUnder(from, [(x0 + x1) / 2, (y0 + y1) / 2]);
+    return target !== null && target !== from && this.viewer.isPlaced(target) ? target : null;
+  }
+
+  /**
+   * The affine mapping from page `from` into page `to`, derived from `viewer.mapPoint`.
+   * Handles continuous vertical offsets, side-by-side layouts, and stitched sheet rotations/scales.
+   */
+  private pageAffine(from: number, to: number): MarkupAffine {
+    const o = this.viewer.mapPoint(from, to, [0, 0]);
+    const ex = this.viewer.mapPoint(from, to, [1, 0]);
+    const ey = this.viewer.mapPoint(from, to, [0, 1]);
+    return { a: ex[0] - o[0], b: ex[1] - o[1], c: ey[0] - o[0], d: ey[1] - o[1], e: o[0], f: o[1] };
+  }
+
+  /** Moves `m` by `(dx, dy)` in its own page space, and onto `to` if dropped on another page. */
+  private movedPatch(m: Markup, dx: number, dy: number, to: number | null): Partial<Omit<Markup, 'id'>> {
+    const shifted = moved(m, dx, dy);
+    if (to === null || to === m.pageIndex) return shifted;
+    const t = this.pageAffine(m.pageIndex, to);
+    const isTranslation = Math.abs(t.a - 1) < 1e-9 && Math.abs(t.b) < 1e-9 && Math.abs(t.c) < 1e-9 && Math.abs(t.d - 1) < 1e-9;
+    const geometry: Partial<Markup> = isTranslation ? moved(m, dx + t.e, dy + t.f) : transformMarkup({ ...m, ...shifted }, t);
+    const { id: _id, ...rest } = geometry;
+    // Clearing `pdfAnnot` prevents the moved markup from falsely matching an annotation at the same
+    // index on the destination page; the old page's annotation is removed on save.
+    return { ...rest, pageIndex: to, ...(m.pdfAnnot ? { pdfAnnot: undefined } : {}) };
   }
 
   pointerDown(e: PointerEvent, pt: PagePoint, pageIndex: number): boolean {
@@ -4031,6 +4192,27 @@ export class MarkupTools implements ViewerOverlay {
       return true;
     }
 
+    if (tool === 'calibrateElevation' && e.button === 0 && !this.gesture && this.state.elevationCalibrateMode === 'pick') {
+      const vp = this.vectorPick?.pageIndex === pageIndex ? this.vectorPick : null;
+      const cand = vp?.result.candidates[0];
+      if (cand && cand.points.length >= 2) {
+        const p0: Point = [cand.points[0]![0], cand.points[0]![1]];
+        const p1: Point = [cand.points[cand.points.length - 1]![0], cand.points[cand.points.length - 1]![1]];
+        this.vectorPick = null;
+        this.viewer.invalidate();
+        this.options.onCalibrateElevation?.(pageIndex, p0, p1);
+      } else {
+        this.options.onNotice?.(msg('No PDF line found there — switch to Draw Line to draw your own reference line'));
+      }
+      return true;
+    }
+
+    if (tool === 'elevation' && e.button === 0 && !this.store.elevationDatum(pageIndex)) {
+      this.options.onNotice?.(msg('Set a reference elevation level first: select a PDF line or draw a line'));
+      this.setTool('calibrateElevation');
+      return true;
+    }
+
     const template = this.state.preset?.template;
     if (template && tool !== 'select') {
       if (e.button !== 0) return false;
@@ -4121,12 +4303,12 @@ export class MarkupTools implements ViewerOverlay {
       const markup =
         tool === 'cloudPlus'
           ? { ...this.newMarkup('cloud', pageIndex, [p]), type: 'polygonCloud' as const }
-          : this.newMarkup(tool === 'calibrate' || tool === 'matchLine' ? 'line' : tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' ? 'polygon' : (tool as MarkupType), pageIndex, [p]);
-      if (tool === 'calibrate') markup.style = { ...CALIBRATE_STYLE };
+          : this.newMarkup(tool === 'calibrate' || tool === 'calibrateElevation' || tool === 'matchLine' ? 'line' : tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' ? 'polygon' : (tool as MarkupType), pageIndex, [p]);
+      if (tool === 'calibrate' || tool === 'calibrateElevation') markup.style = { ...CALIBRATE_STYLE };
       if (tool === 'matchLine') markup.style = { ...MATCH_LINE_STYLE };
       if (tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon') markup.style = { ...CALIBRATE_STYLE, dash: 'dashed' };
-      // A match line, like a calibration line, is two points and makes no markup.
-      this.setGesture({ kind: 'multi', markup, hover: p, down: p, calibrate: tool === 'calibrate' || tool === 'matchLine' });
+      // A match line or elevation datum line, like a calibration line, is two points and makes no markup.
+      this.setGesture({ kind: 'multi', markup, hover: p, down: p, calibrate: tool === 'calibrate' || tool === 'calibrateElevation' || tool === 'matchLine' });
       // A manual quantity is one point: the click places it.
       this.completeIfFixed();
       return true;
@@ -4153,7 +4335,7 @@ export class MarkupTools implements ViewerOverlay {
     }
 
     // Calibration is click-by-click and handled above.
-    if (tool !== 'select' && tool !== 'calibrate') {
+    if (tool !== 'select' && tool !== 'calibrate' && tool !== 'calibrateElevation') {
       // Highlight marks the words under the pointer. Ctrl draws a free stroke, including over text.
       if (tool === 'highlighter' && this.startHighlighter(e, pageIndex, toPoint(pt))) return true;
       // Callout: first click places the arrow tip, second click places the text box (Bluebeam workflow).
@@ -4821,25 +5003,53 @@ export class MarkupTools implements ViewerOverlay {
           // Ctrl-drag: the originals stay and copies land at the drop point, selected.
           const copies = this.copySelected().filter((m) => !this.frozen(m));
           if (copies.length) {
-            const b = boundsOf(copies.flatMap((m) => m.points));
-            this.paste(copies, copies[0]!.pageIndex, [b.x + g.dx, b.y + g.dy]);
+            const allOnOrigin = copies.every((m) => m.pageIndex === pageIndex);
+            const to = allOnOrigin ? this.dropPage(pageIndex, copies.map((m) => ({ ...m, ...moved(m, g.dx, g.dy) }))) : null;
+            if (to !== null) {
+              const placed = copies.map((m) => ({ ...m, ...this.movedPatch(m, g.dx, g.dy, to) }));
+              this.paste(placed, to, 'inPlace');
+            } else {
+              const b = boundsOf(copies.flatMap((m) => m.points));
+              this.paste(copies, copies[0]!.pageIndex, [b.x + g.dx, b.y + g.dy]);
+            }
           }
         } else {
           // Turned group boxes moved whole keep their turn.
           const turned = [...this.groupAngles].flatMap(([groupId, { angle }]) => {
             const ms = store.all().filter((m) => m.groupId === groupId);
             const whole = ms.every((m) => this.state.selected.has(m.id) && !this.frozen(m));
-            return ms.length && whole && this.groupAngle(groupId, ms) === angle ? [{ groupId, angle, ids: ms.map((m) => m.id) }] : [];
+            return ms.length && whole && this.groupAngle(groupId, ms) === angle ? [{ groupId, angle, fromPage: ms[0]!.pageIndex, ids: ms.map((m) => m.id) }] : [];
           });
-          store.batch(() => {
-            for (const id of this.state.selected) {
-              const m = store.get(id);
-              if (m && !this.frozen(m)) store.update(id, moved(m, g.dx, g.dy));
+          // Markups dropped onto another page move into that page's space and pageIndex.
+          // Grouped markups stay together on the page under their combined centre.
+          const targets = new Map<string, number | null>();
+          const moving = [...this.state.selected].map((id) => store.get(id)).filter((m): m is Markup => !!m && !this.frozen(m));
+          const groups = new Map<string, Markup[]>();
+          for (const m of moving) {
+            if (m.pageIndex !== pageIndex) continue;
+            const shifted = { ...m, ...moved(m, g.dx, g.dy) };
+            if (m.groupId) {
+              const list = groups.get(m.groupId) ?? [];
+              list.push(shifted);
+              groups.set(m.groupId, list);
+            } else {
+              targets.set(m.id, this.dropPage(m.pageIndex, [shifted]));
             }
+          }
+          for (const list of groups.values()) {
+            const to = this.dropPage(pageIndex, list);
+            for (const m of list) targets.set(m.id, to);
+          }
+          store.batch(() => {
+            for (const m of moving) store.update(m.id, this.movedPatch(m, g.dx, g.dy, targets.get(m.id) ?? null));
           });
-          for (const { groupId, angle, ids } of turned) {
+          for (const { groupId, angle, fromPage, ids } of turned) {
             const after = ids.map((id) => store.get(id)).filter((m): m is Markup => !!m);
-            this.groupAngles.set(groupId, { angle, sig: groupSig(after) });
+            const nextPage = after[0]?.pageIndex;
+            const turn = nextPage !== undefined && nextPage !== fromPage && this.viewer.isPlaced(fromPage) && this.viewer.isPlaced(nextPage)
+              ? (() => { const t = this.pageAffine(fromPage, nextPage); return (Math.atan2(t.b, t.a) * 180) / Math.PI; })()
+              : 0;
+            this.groupAngles.set(groupId, { angle: angle + turn, sig: groupSig(after) });
           }
         }
       } else if (g.toggle) {
@@ -4923,13 +5133,15 @@ export class MarkupTools implements ViewerOverlay {
       this.finish();
       return;
     }
-    const hit = this.state.tool === 'select' ? this.hitAt(toPoint(pt)) : undefined;
+    const onPage = this.state.tool === 'select' ? this.hitAt(toPoint(pt)) : undefined;
+    const over = this.state.tool === 'select' && !onPage ? this.overhangMarkupAt(pt, pageIndex) : null;
+    const hit = onPage ?? over?.markup;
     // Ctrl+double-click on a selected elbow connector (away from its text) adds a bend there; a plain one edits its text.
     if (hit && lastModifiers.ctrlKey && this.state.selected.has(hit.id) && this.reroutable(hit)) {
-      const p = toPoint(pt);
+      const p = toPoint(over ? over.pt : pt);
       const label = connectorLabel(hit);
       const onLabel = label && Math.abs(p[0] - label.at[0]) <= label.size * Math.max(2, label.text.length * 0.35) && Math.abs(p[1] - label.at[1]) <= label.size;
-      const bends = onLabel ? null : addBend(hit.points, p, this.hitPx / this.viewer.zoomFor(pageIndex));
+      const bends = onLabel ? null : addBend(hit.points, p, this.hitPx / this.viewer.zoomFor(hit.pageIndex));
       if (bends) {
         this.store?.checkpoint();
         this.setBends(hit, bends);
@@ -4982,7 +5194,7 @@ export class MarkupTools implements ViewerOverlay {
     if (tool !== 'pan' && tool !== 'selectText') return false;
     const prev = this.page;
     this.page = pageIndex;
-    const hit = !!this.hitAt(toPoint(pt));
+    const hit = !!this.hitAt(toPoint(pt)) || !!this.overhangMarkupAt(pt, pageIndex);
     this.page = prev;
     return hit;
   }
@@ -5033,8 +5245,9 @@ export class MarkupTools implements ViewerOverlay {
     }
     this.updatePickTargets(pageIndex, toPoint(pt));
     if (this.linkPick) return this.pickIds.length ? 'copy' : 'grab';
-    // A selected markup hanging over onto this page can be grabbed here.
-    if (tool === 'select' && !this.gesture && this.overhangTarget(pt, pageIndex)) return 'move';
+    // A markup hanging over onto this page can be grabbed or selected here.
+    const over = tool === 'select' && !this.gesture ? this.overhangTarget(pt, pageIndex) : null;
+    if (over) return over.selected ? 'move' : 'pointer';
     if (tool === 'stitchMove') return this.viewer.isStitched ? 'move' : 'not-allowed';
     if ((tool === 'select' || tool === 'matchLine') && this.gesture?.kind !== 'multi' && this.guideEndAt(toPoint(pt), pageIndex)) return 'grab';
     if (tool === 'painter') return this.hitAt(toPoint(pt)) ? 'copy' : 'not-allowed';
@@ -5057,6 +5270,11 @@ export class MarkupTools implements ViewerOverlay {
     }
     if (tool === 'pickLine') {
       const hit = this.updateVectorPickHover(pageIndex, toPoint(pt));
+      return hit ? 'pointer' : 'crosshair';
+    }
+    if (tool === 'calibrateElevation' && !this.gesture && this.state.elevationCalibrateMode === 'pick') {
+      const hit = this.updateVectorPickHover(pageIndex, toPoint(pt), true);
+      this.snapHit = null;
       return hit ? 'pointer' : 'crosshair';
     }
     if (tool === 'editText') return 'text';
@@ -5119,8 +5337,9 @@ export class MarkupTools implements ViewerOverlay {
       this.resolve(pt, mods, null);
       snaps = true;
     } else if (anchor && anchor.pageIndex === pageIndex) { anchor.hover = this.resolve(pt, mods, anchor.at); snaps = true; }
-    else if (tool === 'calibrate' || tool === 'matchLine' || tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'snapshot' || tool === 'callout' || (isMarkupTool(tool) && snapsWhileDrawing(tool))) {
-      this.resolve(pt, mods, null);
+    else if (tool === 'calibrate' || tool === 'calibrateElevation' || tool === 'matchLine' || tool === 'cutout' || tool === 'stitchPolygon' || tool === 'portalPolygon' || tool === 'snapshot' || tool === 'callout' || (isMarkupTool(tool) && snapsWhileDrawing(tool))) {
+      const resolved = this.resolve(pt, mods, null);
+      if (tool === 'elevation') this.elevationHover = { pageIndex, at: resolved };
       snaps = true;
     }
     this.viewer.invalidate();
@@ -5246,9 +5465,10 @@ export class MarkupTools implements ViewerOverlay {
     const now = Date.now();
     const fields = this.options.defaultFields?.();
     const drawnDefaults = isMeasureKind(type) && type !== 'manual' && !preset?.template ? this.options.measureDefaults?.() : undefined;
+    const baseScale = this.store ? (points[0] ? this.store.scaleAt(pageIndex, points[0]) : this.store.scaleFor(pageIndex)) : undefined;
     const measureScale =
       isMeasureKind(type) && type !== 'count' && type !== 'angle' && type !== 'manual' && !preset?.template
-        ? this.options.measureScale?.(pageIndex, points[0])
+        ? (this.options.measureScale?.(pageIndex, points[0]) ?? (toolDef?.measureUnit && baseScale ? applyMeasureOverride(baseScale, toolDef.measureUnit) : undefined))
         : undefined;
     const typed = type === 'manual' ? this.options.manualQuantity?.() : null;
     const toolAsmId =
@@ -5660,8 +5880,8 @@ export class MarkupTools implements ViewerOverlay {
         .then((index) => {
           if (this.snapSource === source) {
             this.snapIndexes.set(pageIndex, index);
-            if (this.state.tool === 'pickLine' && this.pickHoverPos?.pageIndex === pageIndex) {
-              this.updateVectorPickHover(pageIndex, this.pickHoverPos.at);
+            if ((this.state.tool === 'pickLine' || (this.state.tool === 'calibrateElevation' && this.state.elevationCalibrateMode === 'pick')) && this.pickHoverPos?.pageIndex === pageIndex) {
+              this.updateVectorPickHover(pageIndex, this.pickHoverPos.at, this.state.tool === 'calibrateElevation');
             }
           }
         })
@@ -7120,6 +7340,18 @@ function loadToolDefaults(): Partial<Record<MarkupType, ToolDefaults>> {
           }
           if (Object.keys(inputs).length) meta.assemblyInputs = inputs;
         }
+      }
+      if (r.measureUnit && typeof r.measureUnit === 'object') {
+        const mu = r.measureUnit as Record<string, unknown>;
+        const outMu: MeasureUnitOverride = {};
+        if (typeof mu.unit === 'string') outMu.unit = mu.unit as MeasureUnitOverride['unit'];
+        if (typeof mu.feetInches === 'boolean') outMu.feetInches = mu.feetInches;
+        if (typeof mu.precision === 'number' && Number.isFinite(mu.precision)) outMu.precision = mu.precision;
+        if (typeof mu.areaUnit === 'string') outMu.areaUnit = mu.areaUnit as MeasureUnitOverride['areaUnit'];
+        if (typeof mu.areaPrecision === 'number' && Number.isFinite(mu.areaPrecision)) outMu.areaPrecision = mu.areaPrecision;
+        if (typeof mu.volumeUnit === 'string') outMu.volumeUnit = mu.volumeUnit as MeasureUnitOverride['volumeUnit'];
+        if (typeof mu.volumePrecision === 'number' && Number.isFinite(mu.volumePrecision)) outMu.volumePrecision = mu.volumePrecision;
+        if (Object.keys(outMu).length) meta.measureUnit = outMu;
       }
       if (Object.keys(meta).length) out[type] = meta;
     }

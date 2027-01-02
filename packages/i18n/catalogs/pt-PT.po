@@ -329,6 +329,10 @@ msgstr "{operation} em lote"
 msgid "Calibrate"
 msgstr "Calibrar"
 
+#: apps/web/src/App.tsx apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/ElevationDatumDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/ToolSequenceDialog.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RemoveScreen.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/RegisterCells.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ReviewSessionDialog.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+msgid "Cancel"
+msgstr "Cancelar"
+
 #: apps/web/src/App.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/MenuBar.tsx
 msgid "Capture"
 msgstr "Capturar"
@@ -400,6 +404,14 @@ msgstr "Escolha um projeto onde guardar."
 #: apps/web/src/App.tsx
 msgid "Clear every field of this form?"
 msgstr "Limpar todos os campos deste formulário?"
+
+#: apps/web/src/App.tsx
+msgid "Click an existing PDF line to use as the reference level."
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Click two points on the drawing to draw the reference line."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Click where the {value} note goes."
@@ -784,6 +796,10 @@ msgstr ""
 #: apps/web/src/App.tsx
 msgid "Drag to resize, click to collapse"
 msgstr "Arraste para redimensionar, clique para recolher"
+
+#: apps/web/src/App.tsx
+msgid "Draw Line"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Drop a PDF here or File → Open Recent"
@@ -1706,6 +1722,10 @@ msgstr "Reduzir tamanho do ficheiro"
 msgid "Reduced from {mb} to {mb2}{value}."
 msgstr "Reduzido de {mb} para {mb2}{value}."
 
+#: apps/web/src/App.tsx
+msgid "Reference line mode"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/components/Library.tsx
 msgid "Remove \"{name}\" from this device? Its markups are kept and return if you open it again."
 msgstr "Remover \"{name}\" deste dispositivo? As marcações são mantidas e regressam se o abrir novamente."
@@ -2023,6 +2043,10 @@ msgid "Select All Markups"
 msgstr "Selecionar todas as marcações"
 
 #: apps/web/src/App.tsx
+msgid "Select Line"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Select an area first, then draw the cutout inside it."
 msgstr "Selecione primeiro uma área e desenhe depois o recorte dentro dela."
 
@@ -2083,6 +2107,10 @@ msgid "Sessions"
 msgstr "Sessões"
 
 #: apps/web/src/App.tsx
+msgid "Set Elevation Reference Line"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Set Status"
 msgstr "Definir estado"
 
@@ -2093,6 +2121,10 @@ msgstr ""
 #: apps/web/src/App.tsx
 msgid "Set as Default"
 msgstr "Definir como predefinição"
+
+#: apps/web/src/App.tsx
+msgid "Set elevation reference line"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Set the scale on {done, plural, one {# page} other {# pages}}{value}."
@@ -4496,10 +4528,6 @@ msgstr "Ajusta a imagem selecionada. Anular repõe-na."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Aplica-se às {count} imagens selecionadas; é mostrada a primeira."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/ToolSequenceDialog.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RemoveScreen.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/RegisterCells.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/ReviewSessionDialog.tsx apps/web/src/review/ReviewSessionsSection.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
-msgid "Cancel"
-msgstr "Cancelar"
-
 #: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/SheetScaleReview.tsx
 msgid "Current"
 msgstr "Atual"
@@ -5032,7 +5060,7 @@ msgstr "Este navegador não guardou As minhas composições (janela privada ou a
 msgid "This document is read-only; assemblies can be viewed and exported but not changed."
 msgstr "Este documento é só de leitura; as composições podem ser vistas e exportadas, mas não alteradas."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/ElevationDatumDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/QuantitiesDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/takeoff/reports.ts
 msgid "Unit"
 msgstr "Unidade"
 
@@ -8372,6 +8400,38 @@ msgstr ""
 
 #: apps/web/src/components/DocumentPropertiesDialog.tsx
 msgid "{size} MB"
+msgstr ""
+
+#: apps/web/src/components/ElevationDatumDialog.tsx
+msgid "Enter a valid elevation (e.g. 0.00, +5.00, -2.50)."
+msgstr ""
+
+#: apps/web/src/components/ElevationDatumDialog.tsx
+msgid "Enter the elevation at the reference line. Measurements above and below this line will show relative height."
+msgstr ""
+
+#: apps/web/src/components/ElevationDatumDialog.tsx
+msgid "Reference elevation"
+msgstr ""
+
+#: apps/web/src/components/ElevationDatumDialog.tsx
+msgid "Reference level: {elevation}"
+msgstr ""
+
+#: apps/web/src/components/ElevationDatumDialog.tsx
+msgid "Set elevation reference level"
+msgstr ""
+
+#: apps/web/src/components/ElevationDatumDialog.tsx
+msgid "Set reference level"
+msgstr ""
+
+#: apps/web/src/components/ElevationDatumDialog.tsx
+msgid "e.g. 0.00, +10'-0\", or -4'-6\""
+msgstr ""
+
+#: apps/web/src/components/ElevationDatumDialog.tsx
+msgid "e.g. 0.00, +5.00, or -2.50"
 msgstr ""
 
 #: apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/ScaleRegionsPanel.tsx
@@ -12770,7 +12830,7 @@ msgstr "{count, plural, one {Definir a etiqueta da página} other {Definir as et
 msgid "{label} — double-click the label to rename"
 msgstr "{label} — faça duplo clique na etiqueta para mudar o nome"
 
-#: apps/web/src/components/PhotoViewer.tsx
+#: apps/web/src/components/PhotoViewer.tsx apps/web/src/components/ToolBar.tsx
 msgid "Arrow"
 msgstr ""
 
@@ -15697,10 +15757,6 @@ msgstr "Tamanho do arco"
 msgid "Arcs"
 msgstr "Arcos"
 
-#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/model3d/DisplayPanel.tsx
-msgid "Background"
-msgstr "Fundo"
-
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Blend mode"
 msgstr "Modo de mistura"
@@ -15910,10 +15966,6 @@ msgid "Keep this value and stop following the linked markups"
 msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
-msgid "Label background"
-msgstr "Fundo da etiqueta"
-
-#: apps/web/src/components/PropertiesPanel.tsx
 msgid "Label text"
 msgstr "Texto da etiqueta"
 
@@ -15988,10 +16040,6 @@ msgstr "Medição"
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Mirror across the centre of the selection"
 msgstr "Espelhar em torno do centro da seleção"
-
-#: apps/web/src/components/PropertiesPanel.tsx
-msgid "No background"
-msgstr "Sem fundo"
 
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "No fill"
@@ -16160,6 +16208,14 @@ msgstr "Opacidade do preenchimento da caixa de texto"
 #: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
 msgid "Text box line width"
 msgstr "Espessura da linha da caixa de texto"
+
+#: apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Text fill"
+msgstr ""
+
+#: apps/web/src/components/PropertiesPanel.tsx
+msgid "Text fill opacity"
+msgstr ""
 
 #: apps/web/src/components/PropertiesPanel.tsx
 msgid "Text slide"
@@ -21198,12 +21254,20 @@ msgid "Assembly the selected measurements are taken off as"
 msgstr "Composição segundo a qual as medições selecionadas são feitas"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Background fill color behind the measurement label text"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Bubble size"
 msgstr "Tamanho do balão"
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Bubbles"
 msgstr "Balões"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "CAD symbol style for elevation markers"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx apps/web/src/markup/MarkupTools.ts
 msgid "Chain"
@@ -21246,12 +21310,32 @@ msgid "Drag to move this toolbar: drop it in the top toolbar or on the left or r
 msgstr "Arraste para mover esta barra de ferramentas: largue-a na barra de ferramentas superior ou no limite esquerdo ou direito"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Draw line"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Elevation"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Elevation Datum"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Fill %"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Fill as"
 msgstr "Preencher como"
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Fill color: the inside of the shape"
 msgstr "Cor de preenchimento: o interior da forma"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Filled Flag"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Filled arrow"
@@ -21298,6 +21382,10 @@ msgid "Lengths"
 msgstr "Comprimentos"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Level Triangle"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Line color: the outline of the shape, or the line itself"
 msgstr "Cor da linha: o contorno da forma, ou a própria linha"
 
@@ -21338,6 +21426,10 @@ msgid "Opacity of the outer line"
 msgstr "Opacidade da linha exterior"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Opacity of the text background fill (%)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Opacity of the text box fill alone"
 msgstr "Opacidade apenas do preenchimento da caixa de texto"
 
@@ -21352,6 +21444,10 @@ msgstr ""
 #: apps/web/src/components/ToolBar.tsx
 msgid "Pick Line"
 msgstr "Escolher linha"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Pick or draw a new reference elevation line for this page"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Polylength"
@@ -21372,6 +21468,18 @@ msgstr "Guardar este assunto, etiqueta, camada e estilo de volta na ferramenta d
 #: apps/web/src/components/ToolBar.tsx
 msgid "Save to Tool Chest"
 msgstr "Guardar na caixa de ferramentas"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Select PDF line"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Select a PDF vector line or draw two points for the reference elevation line"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Set Datum"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Show each edge's length on the edge"
@@ -21402,6 +21510,10 @@ msgid "Size of the count marker (pt)"
 msgstr "Tamanho do marcador de contagem (pt)"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Size of the elevation symbol (pt)"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Smart Fill"
 msgstr "Preenchimento inteligente"
 
@@ -21414,8 +21526,16 @@ msgid "Subject the next markups from this tool get"
 msgstr "Assunto que as próximas marcações desta ferramenta recebem"
 
 #: apps/web/src/components/ToolBar.tsx
+msgid "Symbol"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
 msgid "Tables & Areas"
 msgstr "Tabelas e áreas"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "Target Circle"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "Text alignment"
@@ -21468,6 +21588,14 @@ msgstr "escolha um ficheiro e clique para colocar o respetivo clipe"
 #: apps/web/src/components/ToolBar.tsx
 msgid "choose a picture, then click or drag to place it"
 msgstr "escolha uma imagem e clique ou arraste para a colocar"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "click a PDF line or click two points to draw a reference elevation line"
+msgstr ""
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "click a point to place an elevation relative to the page datum"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx
 msgid "click a point, the vertex, then another point"
@@ -27618,6 +27746,11 @@ msgstr "Editar texto"
 
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"
+msgid "Elevation"
+msgstr ""
+
+#: apps/web/src/i18n/names.ts
+msgctxt "tool"
 msgid "Ellipse"
 msgstr "Elipse"
 
@@ -27838,6 +27971,11 @@ msgstr "Selecionar texto"
 
 #: apps/web/src/i18n/names.ts
 msgctxt "tool"
+msgid "Set Elevation Datum"
+msgstr ""
+
+#: apps/web/src/i18n/names.ts
+msgctxt "tool"
 msgid "Signature"
 msgstr "Assinatura"
 
@@ -27996,8 +28134,16 @@ msgid "Apparent Intersection"
 msgstr "Interseção aparente"
 
 #: apps/web/src/markup/MarkupTools.ts
+msgid "Click to set elevation reference line"
+msgstr ""
+
+#: apps/web/src/markup/MarkupTools.ts
 msgid "Could not read the drawing on this page."
 msgstr "Não foi possível ler o desenho desta página."
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "Datum {elevation}"
+msgstr ""
 
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Endpoint"
@@ -28022,6 +28168,10 @@ msgstr "Mover folha funciona na Vista unida: ative-a no painel Junção."
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Nearest"
 msgstr "Mais próximo"
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "No PDF line found there — switch to Draw Line to draw your own reference line"
+msgstr ""
 
 #: apps/web/src/markup/MarkupTools.ts
 msgid "No document is open."
@@ -28050,6 +28200,10 @@ msgstr "Prima Tab para selecionar um contorno fechado para medir a área."
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Quadrant"
 msgstr "Quadrante"
+
+#: apps/web/src/markup/MarkupTools.ts
+msgid "Set a reference elevation level first: select a PDF line or draw a line"
+msgstr ""
 
 #: apps/web/src/markup/MarkupTools.ts
 msgid "Smart Fill cannot read the gap size: type a number of screen pixels, or a length with a unit on a page with a scale."
@@ -28422,6 +28576,10 @@ msgstr "Ambiente {value}"
 #: apps/web/src/model3d/DisplayPanel.tsx
 msgid "Appearance & Overlays"
 msgstr "Aspeto e sobreposições"
+
+#: apps/web/src/model3d/DisplayPanel.tsx
+msgid "Background"
+msgstr "Fundo"
 
 #: apps/web/src/model3d/DisplayPanel.tsx
 msgid "Background colour"

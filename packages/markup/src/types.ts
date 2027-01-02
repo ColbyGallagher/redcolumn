@@ -335,6 +335,18 @@ export const TYPE_INFO: Readonly<Record<MarkupType, MarkupTypeInfo>> = {
     measure: true,
     caps: { ...MEASURE, fill: true, dash: false, arcRadius: 'Marker size' },
   },
+  // A spot elevation marker relative to the page's calibrated reference level (datum).
+  elevation: {
+    label: 'Elevation',
+    style: { stroke: '#0284c7', fill: '#0284c7', width: 1, opacity: 1, arcRadius: 8 },
+    draw: 'click',
+    click: { min: 1, fixed: 1 },
+    closed: false,
+    handles: 'vertices',
+    solid: false,
+    measure: true,
+    caps: { ...MEASURE, fill: true, dash: false, arcRadius: 'Marker size' },
+  },
   // A quantity typed in, not drawn: a tag at one point (placed by the Manual Quantity command).
   manual: {
     label: 'Manual',

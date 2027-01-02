@@ -177,6 +177,7 @@ import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, to
 import { Ribbon, RIBBON_ICONS, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
 import { shareFile } from './documents/shareFile';
+import { dragOut, dragOutName } from './documents/dragOut';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
 import { commandForCombo, comboOf, formatCombo, keyMap, removeKey } from './commands/keys';
@@ -256,6 +257,7 @@ import type { PageText, SheetInfo } from '@nb/sheets';
 import type { IncomingPage } from './documents/slipSheet';
 import { migrateLegacyToolSets } from './toolchest/toolSets';
 import { CalibrateDialog } from './components/CalibrateDialog';
+import { ElevationDatumDialog } from './components/ElevationDatumDialog';
 import { ScaleToLengthDialog } from './components/ScaleToLengthDialog';
 import { SetScaleDialog } from './components/SetScaleDialog';
 import { ScaleRequiredDialog } from './components/ScaleRequiredDialog';
@@ -976,6 +978,13 @@ async function recompressJpeg(jpeg: Uint8Array, quality: number): Promise<Uint8A
   }
 }
 
+/** These pages as a PDF of their own, with their markups and layers: Extract Pages, and dragging pages out. */
+async function extractedPdf(cur: OpenFile, pages: readonly number[]): Promise<Uint8Array> {
+  const { splitPdf } = await import('./documents/pageTools');
+  const [part] = await splitPdf(await annotatedBytes(cur), [pages]);
+  return part!;
+}
+
 /**
  * The document with its markups written as PDF annotations. With `keepSigned`, a digitally signed
  * file keeps every byte: the markups are appended as an incremental update (none to write leaves
@@ -1310,6 +1319,7 @@ export function App() {
   /** Scale to Length or a measuring tool was used on a page with no scale. */
   const [scaleNeeded, setScaleNeeded] = useState<{ pane: Pane; pageIndex: number; tool: Tool } | null>(null);
   const [calibration, setCalibration] = useState<{ pageIndex: number; lengthPoints: number; at: [number, number]; delta: [number, number] } | null>(null);
+  const [elevationCalibration, setElevationCalibration] = useState<{ pageIndex: number; line: [[number, number], [number, number]] } | null>(null);
   /** Scale to Length: the reference points picked, waiting for the length they should be. */
   const [scaleAsk, setScaleAsk] = useState<{ pane: Pane; pageIndex: number; points: [[number, number], [number, number]] } | null>(null);
   /** Subject, label and assembly the Measurements panel gives the next measurement. */
@@ -2115,6 +2125,7 @@ export function App() {
       author: () => authorRef.current,
       onEditText: setEditingText,
       onCalibrate: (pageIndex, lengthPoints, at, delta) => setCalibration({ pageIndex, lengthPoints, at, delta }),
+      onCalibrateElevation: (pageIndex, p0, p1) => setElevationCalibration({ pageIndex, line: [p0, p1] }),
       onScaleToLength: (pageIndex, points) => setScaleAsk({ pane, pageIndex, points }),
       onScaleRequired: (pageIndex, tool) => setScaleNeeded({ pane, pageIndex, tool }),
       measureDefaults: () => {
@@ -5315,15 +5326,13 @@ export function App() {
       };
       switch (spec.kind) {
         case 'extract': {
-          // With their markups.
-          const bytes = await annotatedBytes(cur);
           if (spec.oneFilePerPage) {
-            const parts = await tools.splitPdf(bytes, spec.pages.map((p) => [p]));
+            const parts = await tools.splitPdf(await annotatedBytes(cur), spec.pages.map((p) => [p]));
             await zipDownload(`${base} (pages).zip`, parts, (i) => `${base} p${spec.pages[i]! + 1}.pdf`);
           } else {
-            const [part] = await tools.splitPdf(bytes, [spec.pages]);
+            const part = await extractedPdf(cur, spec.pages);
             const label = spec.pages.length === 1 ? `page ${spec.pages[0]! + 1}` : `${spec.pages.length} pages`;
-            download(`${base} (${label}).pdf`, new Blob([part! as BlobPart], { type: 'application/pdf' }));
+            download(`${base} (${label}).pdf`, new Blob([part as BlobPart], { type: 'application/pdf' }));
           }
           if (spec.deleteAfter && spec.pages.length < cur.doc.pages.length) await applyPageOps([{ type: 'delete', pages: spec.pages }]);
           return;
@@ -5381,6 +5390,30 @@ export function App() {
       job.end();
     }
   }, [ctl]);
+
+  /** A thumbnail drag leaving the window: the pages go with it as a PDF (desktop app). */
+  const dragPagesOut = (cur: OpenFile, pages: number[], onStarted: () => void) => {
+    // Only where Extract Pages is allowed.
+    if (!commandsRef.current.get('document.extractPages')?.enabled) return null;
+    const host = desktop()!.dragOut!;
+    const sorted = [...pages].sort((a, b) => a - b);
+    return dragOut(
+      {
+        build: async () => {
+          const job = startJob(`Extract · ${cur.file.name}`, PAGES_JOB);
+          try {
+            return await extractedPdf(cur, sorted);
+          } finally {
+            job.end();
+          }
+        },
+        prepare: (data) => host.prepare(dragOutName(cur.file.name, sorted), data),
+        start: (id) => host.start(id),
+      },
+      onStarted,
+      (err) => setError(msg('Extract failed: {value}', { value: err instanceof Error ? err.message : String(err) })),
+    );
+  };
 
   /**
    * Save writes the document with its markups as PDF annotations over the file it was opened from
@@ -9411,7 +9444,7 @@ export function App() {
         : []),
       ...(one && templateable(first) ? [{ label: msg('Save as Template…'), disabled: ro, onClick: () => void saveAsTemplate(first) }] : []),
       SEP,
-      { label: msg('Set as Default'), disabled: !one, onClick: () => c.tools.setDefaultFromMarkup(first) },
+      { label: msg('Set as Default'), disabled: !one, onClick: () => { c.tools.setDefaultFromMarkup(first); if (isMeasureKind(first.type)) setMeasureUnitOverride(null); } },
       {
         label: msg('Apply to Pages…'),
         disabled: ro || allLocked || pageCount < 2,
@@ -11875,6 +11908,7 @@ export function App() {
             onCopyPages={(pages) => void copyPages(pages)}
             onPastePages={pastePages}
             onSelectionChange={(pages) => void (thumbSelectionRef.current = pages)}
+            onDragOut={activeOpen && desktop()?.dragOut ? (pages, onStarted) => dragPagesOut(activeOpen, pages, onStarted) : null}
           />
         ) : tab === 'forms' ? (
           <FormsPanel
@@ -13068,9 +13102,11 @@ export function App() {
               };
             }
 
-            const effective = applyMeasureOverride(pageScale, measureUnitOverride) ?? pageScale;
+            const activeDefaultUnit = isMeasureKind(toolsState.tool) ? (toolsState.defaults[toolsState.tool]?.measureUnit ?? null) : null;
+            const activeOverride = measureUnitOverride ?? activeDefaultUnit;
+            const effective = applyMeasureOverride(pageScale, activeOverride) ?? pageScale;
             const unitSystem = systemOf(effective.unit);
-            const unitValue: LengthUnit | 'default' = measureUnitOverride ? quantityUnitOf(effective, quantity) : 'default';
+            const unitValue: LengthUnit | 'default' = activeOverride ? quantityUnitOf(effective, quantity) : 'default';
             const precision = quantityPrecisionValue(effective, quantity);
             const fracOk = quantity === 'length' && (effective.unit === 'ft' || effective.unit === 'in');
             return {
@@ -14773,6 +14809,52 @@ export function App() {
             else setPageScale(scale, allPages);
             setCalibration(null);
             activeTools?.setTool('length');
+          }}
+        />
+      )}
+      {toolsState.tool === 'calibrateElevation' && activeOpen && !elevationCalibration && !scaleNeeded && (
+        <div className="elevation-mode-dialog" role="dialog" aria-label={msg('Set elevation reference line')}>
+          <div className="elevation-mode-header">
+            <strong>{msg('Set Elevation Reference Line')}</strong>
+            <button type="button" className="btn" onClick={() => activeTools?.setTool('select')}>
+              {msg('Cancel')}
+            </button>
+          </div>
+          <div className="elevation-mode-toggle" role="group" aria-label={msg('Reference line mode')}>
+            <button
+              type="button"
+              className={`btn${toolsState.elevationCalibrateMode === 'pick' ? ' primary' : ''}`}
+              aria-pressed={toolsState.elevationCalibrateMode === 'pick'}
+              onClick={() => activeTools?.setElevationCalibrateMode('pick')}
+            >
+              {msg('Select Line')}
+            </button>
+            <button
+              type="button"
+              className={`btn${toolsState.elevationCalibrateMode === 'draw' ? ' primary' : ''}`}
+              aria-pressed={toolsState.elevationCalibrateMode === 'draw'}
+              onClick={() => activeTools?.setElevationCalibrateMode('draw')}
+            >
+              {msg('Draw Line')}
+            </button>
+          </div>
+          <p className="elevation-mode-hint">
+            {toolsState.elevationCalibrateMode === 'pick'
+              ? msg('Click an existing PDF line to use as the reference level.')
+              : msg('Click two points on the drawing to draw the reference line.')}
+          </p>
+        </div>
+      )}
+      {elevationCalibration && activeOpen && (
+        <ElevationDatumDialog
+          line={elevationCalibration.line}
+          scale={activeOpen.store.scaleFor(elevationCalibration.pageIndex)}
+          initialElevation={activeOpen.store.elevationDatum(elevationCalibration.pageIndex)?.elevation}
+          onCancel={() => setElevationCalibration(null)}
+          onApply={(datum) => {
+            activeOpen.store.setElevationDatum(elevationCalibration.pageIndex, datum);
+            setElevationCalibration(null);
+            activeTools?.setTool('elevation');
           }}
         />
       )}

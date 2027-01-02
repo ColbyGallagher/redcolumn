@@ -472,6 +472,13 @@ export interface RedcolumnDesktop {
   /** The organisation's policy, read by the main process at startup (read it through desktop/policy.ts). Absent in desktop apps from before managed policy. */
   policy?: unknown;
   tokenForFile(file: File): Promise<string | null>;
+  /** Dragging pages out to the file manager (apps/desktop/src/dragOut.ts). Absent in older desktop apps. */
+  dragOut?: {
+    prepare(name: string, data: Uint8Array): Promise<string | null>;
+    start(id: string): void;
+    /** Whether a dropped file is one dragged out of this app. */
+    isOwn(file: File): boolean;
+  };
   /** `kind` narrows the dialog to pictures or opens it to any file; the default is PDFs and pictures. */
   pickOpen(kind?: 'document' | 'image' | 'any'): Promise<DesktopToken[] | null>;
   pickSave(suggestedName: string): Promise<DesktopToken | null>;

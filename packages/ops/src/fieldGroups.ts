@@ -162,6 +162,6 @@ export const MARKUP_TYPE_IDS = [
   'pen', 'highlighter', 'textHighlight', 'underline', 'strikeout', 'squiggly', 'text', 'callout', 'typewriter',
   'note', 'image', 'signature', 'stamp', 'legend', 'table', 'hyperlink', 'space', 'redaction', 'dimension',
   'attachment', 'flag', 'flagLabel', 'replaceText', 'flowShape', 'connector',
-  'length', 'polylength', 'area', 'perimeter', 'count', 'angle', 'diameter', 'radius', 'arcLength', 'volume', 'manual',
+  'length', 'polylength', 'area', 'perimeter', 'count', 'angle', 'diameter', 'radius', 'arcLength', 'volume', 'elevation', 'manual',
 ] as const satisfies readonly MarkupType[];
 
