@@ -1,4 +1,4 @@
-import { expect, openRibbonGroup, test, type App } from '../support/app.ts';
+import { expect, openRibbonGroup, test, type App, clickThatCloses } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 import { boxInSetup, openSetup, setupStep, startStandard } from '../support/setup.ts';
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib';
@@ -890,7 +890,7 @@ test.describe('page labels and scales from regions', () => {
     await expect(wizard.locator('.sw-samples td').filter({ hasText: S.labels[2]! })).toHaveCount(1);
     // Saved as it goes: the standard is in the profile with its title box.
     await expect.poll(() => app.page.evaluate(() => JSON.stringify(localStorage).includes('Room sheets'))).toBe(true);
-    await Promise.all([win.waitForEvent('close'), wizard.getByRole('button', { name: 'Close the setup' }).click()]);
+    await clickThatCloses(win, wizard.getByRole('button', { name: 'Close the setup' }));
   });
 
   test("document.drawingStandards opens the setup's review: the boxes read every sheet, its own fields too, and None goes back to the text", async ({ app }) => {
@@ -918,7 +918,7 @@ test.describe('page labels and scales from regions', () => {
     const fields = await app.page.evaluate(() => Object.values((window.__nb.tools as unknown as { store: { allSheets(): Record<number, { fields?: Record<string, string> }> } }).store.allSheets()).map((s) => s.fields));
     expect(fields).toEqual(S.scales.map((scale) => ({ Scale: scale })));
     await expect(app.notice()).toHaveText(/with Rooms client: 3 of 3 sheet numbers/);
-    await Promise.all([win.waitForEvent('close'), wizard.getByRole('button', { name: 'Close the setup' }).click()]);
+    await clickThatCloses(win, wizard.getByRole('button', { name: 'Close the setup' }));
 
     // Document › Drawing Standards opens the setup at its review, on the standard the document is read with.
     const again = await openSetup(app, 'document.drawingStandards');
@@ -929,7 +929,7 @@ test.describe('page labels and scales from regions', () => {
     await expect.poll(() => sheetNumbers(app, 3)).toEqual([null, null, null]);
     // The standard stays in the profile for the next set.
     await expect(choice.locator('option')).toContainText(['None (read from the text)', 'Rooms client']);
-    await Promise.all([again.win.waitForEvent('close'), again.wizard.getByRole('button', { name: 'Close the setup' }).click()]);
+    await clickThatCloses(again.win, again.wizard.getByRole('button', { name: 'Close the setup' }));
   });
 
   test('a saved drawing standard is offered when a set it fits comes to the front', async ({ app }) => {
@@ -941,7 +941,7 @@ test.describe('page labels and scales from regions', () => {
     await wizard.locator('.sw-checklist').getByRole('button', { name: 'Drawing numbers' }).click();
     await wizard.getByLabel('Drawing number template').fill('ROOM###');
     // Saved as it goes, and closed: this document is not read with it yet.
-    await Promise.all([win.waitForEvent('close'), wizard.getByRole('button', { name: 'Close the setup' }).click()]);
+    await clickThatCloses(win, wizard.getByRole('button', { name: 'Close the setup' }));
     await app.open('plan.pdf');
     await app.open('sheets.pdf');
     const offer = app.page.locator('.standard-suggestion');
@@ -954,7 +954,7 @@ test.describe('page labels and scales from regions', () => {
     await again.wizard.getByLabel('Drawing standard for this document').selectOption('');
     await expect.poll(() => sheetNumbers(app, 3)).toEqual([null, null, null]);
     await expect.poll(() => app.page.evaluate(() => (window.__nb.tools.store as unknown as { declinedStandards(): string[] }).declinedStandards().length)).toBe(1);
-    await Promise.all([again.win.waitForEvent('close'), again.wizard.getByRole('button', { name: 'Close the setup' }).click()]);
+    await clickThatCloses(again.win, again.wizard.getByRole('button', { name: 'Close the setup' }));
     await app.open('plan.pdf');
     await app.open('sheets.pdf');
     await expect(offer).toHaveCount(0);
