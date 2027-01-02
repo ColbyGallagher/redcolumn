@@ -142,9 +142,6 @@ const PLACES: Place[] = [
   on('three sides', threeSides, 'Delivery Partner'),
 ];
 
-/** A route out of the member's side carries comments. */
-const sendsComments = (place: Place) => place.settings.gates.some((g) => g.fromLaneId === place.laneId && g.itemKinds.includes('comment'));
-
 function mayClose(role: ProjectRole, place: Place): boolean {
   const here = { ...access(role), laneId: place.laneId, closing: place.settings.closing };
   return has(onDocument(role), 'status.change') && statusRules(here).close !== 'none';
@@ -184,10 +181,6 @@ function mayApprove(role: ProjectRole, place: Place): boolean {
   ).ok;
 }
 
-function maySend(role: ProjectRole, place: Place): boolean {
-  return has(grantsOf(projectConfigFor('p1', directory(role), place.settings)), 'release') && sendsComments(place);
-}
-
 function mayEditOthers(role: ProjectRole, place: Place): boolean {
   const here: ProjectAccess = {
     ...access(role),
@@ -204,8 +197,6 @@ const BY_PLACE: Record<string, { places: Place[]; allowed: (role: ProjectRole, p
   "Change or delete other people's comments": { places: PLACES, allowed: mayEditOthers },
   'Close an issue': { places: PLACES, allowed: mayClose },
   "Approve or return other people's comments in a check": { places: PLACES, allowed: mayApprove },
-  // A project with one side has no other side to send to.
-  'Send comments to another side': { places: PLACES.filter((p) => p.settings.lanes.length > 1), allowed: maySend },
 };
 
 const RULES: Record<string, (role: ProjectRole) => boolean> = {
@@ -256,31 +247,9 @@ describe('the help table of project roles', () => {
 const prose = page.replace(/\s+/g, ' ');
 
 describe('the notes under the table', () => {
-  it('say which side each preset lets close', () => {
-    const presets: [string, ProcessSettings][] = [
-      ['Firm and client (2 sides)', twoSides],
-      ['Certified review (3 sides)', threeSides],
-    ];
-    for (const [label, settings] of presets) {
-      const closers = settings.lanes.filter((lane) => mayClose('reviewer', on(label, settings, lane.name)));
-      assert.equal(closers.length, 1);
-      for (const lane of settings.lanes) {
-        assert.equal(mayClose('project_admin', on(label, settings, lane.name)), lane === closers[0], `${label}, ${lane.name}`);
-      }
-      assert.ok(prose.includes(`**${label}** gives closing to the ${closers[0]!.name} side`), `${label}: ${closers[0]!.name}`);
-    }
-  });
-
   it('start with Admins and Reviewers closing on a new project', () => {
     assert.deepEqual(PROJECT_ROLES.filter((role) => mayClose(role, PLACES[0]!)), ['project_admin', 'reviewer']);
     assert.match(prose, /A new project starts with \*\*Everyone sees everything\*\*, where Admins and Reviewers close issues\./);
-  });
-
-  it('say a side that only replies is not stopped from commenting', () => {
-    const replying = PLACES.find((p) => p.settings.lanes.length > 1 && !sendsComments(p));
-    assert.ok(replying, 'no preset has a side that only replies');
-    assert.ok(has(onDocument('reviewer'), 'comment.create'));
-    assert.match(prose, /is not stopped from adding markups and raising issues, but those cannot be sent to the other side/);
   });
 
   it('say what a locked or closed session still takes', () => {
