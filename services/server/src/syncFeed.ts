@@ -14,6 +14,7 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import type pg from 'pg';
 import { resolveDocumentAccess, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
+import { findReceived, lastReleased, type Received } from './received.ts';
 import { statusEventFromRow } from './issueRows.ts';
 import { withoutPlacementApproval } from './placementApproval.ts';
 
@@ -70,15 +71,15 @@ export async function ensureReaderRole(pool: pg.Pool): Promise<void> {
 
 /**
  * A digest of what row-level security looks at about a reader: their lanes, the party they act for
- * in each, how each lane separates parties, and their groups. A position stands only while this is
+ * in each, how each lane separates parties, their groups, and what has been released to or from
+ * their lanes, with the ticks of receiving sides on it. A position stands only while this is
  * unchanged, because a change can show a reader events that an earlier read passed over, and a
- * snapshot is what brings those. It does not cover access added to an item version after the
- * version was written, as a release would: the server takes no operation that does that. One that
- * did would have to be counted here.
+ * snapshot is what brings those. A release does: it gives access to versions written earlier, to
+ * the other side and to colleagues who could not read a private draft.
  *
  * Also names the user for the rest of `trx`.
  */
-async function sightOf(trx: Transaction<Database>, userId: string): Promise<string> {
+async function sightOf(trx: Transaction<Database>, userId: string, projectId: string): Promise<string> {
   await sql`SELECT set_config('app.user_id', ${userId}, true)`.execute(trx);
   const result = await sql<{ sight: string }>`
     WITH mine AS (SELECT lane_id, party_id FROM app_user_lanes())
@@ -87,7 +88,15 @@ async function sightOf(trx: Transaction<Database>, userId: string): Promise<stri
          FROM mine m JOIN lanes l ON l.id = m.lane_id),
       (SELECT jsonb_agg(g.group_id ORDER BY g.group_id) FROM group_members g WHERE g.user_id = ${userId}),
       (SELECT jsonb_agg(jsonb_build_array(v.lane_id, v.owner_party_id) ORDER BY v.lane_id, v.owner_party_id)
-         FROM party_visibility v JOIN mine m ON m.lane_id = v.lane_id AND m.party_id = v.viewer_party_id)
+         FROM party_visibility v JOIN mine m ON m.lane_id = v.lane_id AND m.party_id = v.viewer_party_id),
+      (SELECT jsonb_build_array(count(*), max(r.released_at), count(r.withdrawn_at), max(r.withdrawn_at))
+         FROM releases r JOIN mine m ON m.lane_id IN (r.to_lane_id, r.from_lane_id)
+        WHERE r.project_id = ${projectId} AND r.from_lane_id <> r.to_lane_id),
+      (SELECT jsonb_build_array(count(*), max(v.received_at))
+         FROM item_versions v
+        WHERE v.project_id = ${projectId} AND v.item_kind = 'issue' AND v.edited_in_lane_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM releases r JOIN mine m ON m.lane_id IN (r.to_lane_id, r.from_lane_id)
+                       WHERE r.item_kind = 'issue' AND r.item_id = v.item_id AND r.from_lane_id <> r.to_lane_id AND r.withdrawn_at IS NULL))
     )::text) AS sight`.execute(trx);
   return result.rows[0]!.sight;
 }
@@ -136,21 +145,38 @@ export type FeedRead =
   | { kind: 'events'; access: DocumentAccess; head: FeedPosition; units: FeedUnit[] }
   | { kind: 'snapshot'; access: DocumentAccess; head: FeedPosition; state: OpsState; appliedOpIds: string[] };
 
-/** The issues linked to the document's markups, as a subquery. Row-level security filters it. */
-export function issuesOfDocument(trx: Transaction<Database>, documentId: string) {
+/**
+ * The issues linked to the document's markups, those the reader has as released included, as a
+ * subquery. Row-level security filters it.
+ */
+export function issuesOfDocument(trx: Transaction<Database>, documentId: string, received: Received) {
+  const sent = received.markup.filter((ref) => ref.streamId === documentId).map((ref) => ref.id);
   return trx
     .selectFrom('issue_links')
-    .innerJoin('markups', 'markups.id', 'issue_links.markup_id')
     .select('issue_links.issue_id')
-    .where('markups.stream_id', '=', documentId);
+    .where((eb) =>
+      eb.or([
+        eb('issue_links.markup_id', 'in', eb.selectFrom('markups').select('markups.id').where('markups.stream_id', '=', documentId)),
+        sql<boolean>`issue_links.markup_id = ANY(${sent}::text[])`,
+      ]),
+    );
 }
 
 /** The issue an event of a project's stream is about, as an expression over the `events` table. */
-export const ISSUE_OF_EVENT = sql<string | null>`CASE
+const ISSUE_OF_EVENT = sql<string | null>`CASE
     WHEN op_type = 'status.transition' THEN payload_json->'payload'->>'issueId'
     WHEN op_type = 'response.create' THEN payload_json->'payload'->'parent'->>'id'
     WHEN op_type LIKE 'response.%' THEN (SELECT r.issue_id FROM responses r WHERE r.id = events.entity_id)
     ELSE entity_id END`;
+
+/**
+ * `ISSUE_OF_EVENT` for a reader who is sent things. A reply amended since it was released cannot be
+ * read as it stands, so which issue it answers comes from what was sent to them.
+ */
+export const issueOfEvent = (received: Received) => {
+  const answered = Object.fromEntries(received.response.flatMap((ref) => (ref.issueId ? [[ref.id, ref.issueId]] : [])));
+  return sql<string | null>`COALESCE(${ISSUE_OF_EVENT}, ${JSON.stringify(answered)}::jsonb ->> entity_id)`;
+};
 
 interface EventRow {
   seq: string;
@@ -188,6 +214,7 @@ async function visibleUnits(
   after: FeedPosition,
   head: FeedPosition,
   limit: number,
+  received: Received,
 ): Promise<FeedUnit[] | null> {
   const eventsOf = (streamId: string, from: number, to: number) =>
     trx
@@ -218,12 +245,12 @@ async function visibleUnits(
     after.project === head.project
       ? []
       : await eventsOf(projectId, after.project, head.project)
-          .select(sql<string | null>`${ISSUE_OF_EVENT}`.as('issue_id'))
+          .select(issueOfEvent(received).as('issue_id'))
           .execute();
   const named = [...new Set(candidates.flatMap((row) => (row.issue_id === null ? [] : [row.issue_id])))];
   const linkedHere = new Set<string>();
   if (named.length) {
-    const links = await issuesOfDocument(trx, documentId)
+    const links = await issuesOfDocument(trx, documentId, received)
       // One array parameter: more ids may be named than a query takes parameters.
       .where(sql<boolean>`issue_links.issue_id = ANY(${named}::text[])`)
       .execute();
@@ -239,18 +266,63 @@ async function visibleUnits(
   ];
 }
 
-async function visibleState(trx: Transaction<Database>, streamId: string): Promise<OpsState> {
-  const markupRows = await trx.selectFrom('markups').select(['id', 'record_json']).where('stream_id', '=', streamId).execute();
-  const placementRows = await trx
+function stripCrossSideAttribution<T extends { id: string; rev: number; owner: { userId: string }; wordingModifiedBy?: string | null; wordingModifiedAt?: number | null }>(
+  record: T,
+  originLaneId: string | null,
+  readerLaneId: string,
+  visibleRevs?: ReadonlySet<string>,
+): T {
+  const sameSide = originLaneId === readerLaneId;
+  const revVisible = !visibleRevs || !record.wordingModifiedBy || record.wordingModifiedBy === record.owner.userId || visibleRevs.has(`${record.id}:${record.rev}`);
+  if (sameSide && revVisible) return record;
+  if (record.wordingModifiedBy === undefined && record.wordingModifiedAt === undefined) return record;
+  const { wordingModifiedBy: _by, wordingModifiedAt: _at, ...rest } = record;
+  return rest as T;
+}
+
+async function visibleState(trx: Transaction<Database>, streamId: string, readerLaneId: string, received: Received): Promise<OpsState> {
+  const currentMarkups = await trx
+    .selectFrom('markups')
+    .select(['id', 'origin_lane_id', 'record_json'])
+    .where('stream_id', '=', streamId)
+    .execute();
+  const markupRows = [
+    ...currentMarkups,
+    ...(await lastReleased(trx, 'markup', received.markup, currentMarkups)).map((r) => ({ id: r.id, origin_lane_id: r.originLaneId, record_json: r.record })),
+  ];
+  const attributedMarkupIds = markupRows
+    .filter((r) => {
+      if (r.origin_lane_id !== readerLaneId) return false;
+      const rec = r.record_json as MarkupRecord;
+      return Boolean(rec.wordingModifiedBy && rec.wordingModifiedBy !== rec.owner.userId);
+    })
+    .map((r) => r.id);
+  const visibleMarkupRevs = new Set<string>();
+  if (attributedMarkupIds.length) {
+    const verRows = await trx
+      .selectFrom('item_versions')
+      .select(['item_id', 'version_rev'])
+      .where('item_kind', '=', 'markup')
+      .where('item_id', 'in', attributedMarkupIds)
+      .execute();
+    for (const v of verRows) visibleMarkupRevs.add(`${v.item_id}:${v.version_rev}`);
+  }
+  const currentPlacements = await trx
     .selectFrom('placements')
     .select(['id', 'record_json'])
     .where('stream_id', '=', streamId)
     .execute();
+  const placementRows = [
+    ...currentPlacements,
+    ...(await lastReleased(trx, 'placement', received.placement, currentPlacements)).map((r) => ({ id: r.id, record_json: r.record })),
+  ];
   const markups: Record<string, MarkupRecord> = {};
-  for (const row of markupRows) markups[row.id] = row.record_json as MarkupRecord;
+  for (const row of markupRows) {
+    markups[row.id] = stripCrossSideAttribution(row.record_json as MarkupRecord, row.origin_lane_id, readerLaneId, visibleMarkupRevs);
+  }
   const placements: Record<string, Placement> = {};
   for (const row of placementRows) placements[row.id] = withoutPlacementApproval(row.record_json as Placement);
-  return { ...emptyState(), markups, placements, ...(await visibleIssues(trx, streamId)) };
+  return { ...emptyState(), markups, placements, ...(await visibleIssues(trx, Object.keys(markups), readerLaneId, received)) };
 }
 
 /**
@@ -260,13 +332,14 @@ async function visibleState(trx: Transaction<Database>, streamId: string): Promi
  */
 async function visibleIssues(
   trx: Transaction<Database>,
-  streamId: string,
+  shownMarkupIds: readonly string[],
+  readerLaneId: string,
+  received: Received,
 ): Promise<Pick<OpsState, 'issues' | 'statusEvents' | 'laneStatus' | 'responses'>> {
   const links = await trx
     .selectFrom('issue_links')
-    .innerJoin('markups', 'markups.id', 'issue_links.markup_id')
-    .select(['issue_links.issue_id', 'issue_links.markup_id'])
-    .where('markups.stream_id', '=', streamId)
+    .select(['issue_id', 'markup_id'])
+    .where(sql<boolean>`markup_id = ANY(${[...shownMarkupIds]}::text[])`)
     .execute();
   const linked = new Map<string, Set<string>>();
   for (const link of links) {
@@ -281,7 +354,12 @@ async function visibleIssues(
   const ids = [...linked.keys()];
   if (!ids.length) return { issues, statusEvents, laneStatus, responses };
 
-  const issueRows = await trx.selectFrom('issues').select(['id', 'record_json']).where('id', 'in', ids).execute();
+  const currentIssues = await trx.selectFrom('issues').select(['id', 'record_json']).where('id', 'in', ids).execute();
+  const sentIssues = received.issue.filter((ref) => linked.has(ref.id));
+  const issueRows = [
+    ...currentIssues,
+    ...(await lastReleased(trx, 'issue', sentIssues, currentIssues)).map((r) => ({ id: r.id, record_json: r.record })),
+  ];
   for (const row of issueRows) {
     const record = row.record_json as Issue;
     issues[row.id] = { ...record, markupIds: record.markupIds.filter((id) => linked.get(row.id)!.has(id)) };
@@ -296,8 +374,19 @@ async function visibleIssues(
   for (const row of laneRows) {
     (laneStatus[row.issue_id] ??= {})[row.lane_id] = { status: row.status, eventId: row.status_event_id };
   }
-  const responseRows = await trx.selectFrom('responses').select(['id', 'record_json']).where('issue_id', 'in', ids).execute();
-  for (const row of responseRows) responses[row.id] = row.record_json as Response;
+  const currentResponses = await trx
+    .selectFrom('responses')
+    .select(['id', 'origin_lane_id', 'record_json'])
+    .where('issue_id', 'in', ids)
+    .execute();
+  const sentResponses = received.response.filter((ref) => ref.issueId !== null && linked.has(ref.issueId));
+  const responseRows = [
+    ...currentResponses,
+    ...(await lastReleased(trx, 'response', sentResponses, currentResponses)).map((r) => ({ id: r.id, origin_lane_id: r.originLaneId, record_json: r.record })),
+  ];
+  for (const row of responseRows) {
+    responses[row.id] = stripCrossSideAttribution(row.record_json as Response, row.origin_lane_id, readerLaneId);
+  }
   return { issues, statusEvents, laneStatus, responses };
 }
 
@@ -333,16 +422,18 @@ export async function readFeed(
       const head: FeedPosition = {
         document: await headOf(trx, streamId),
         project: await headOf(trx, access.projectId),
-        sight: await sightOf(trx, userId),
+        sight: await sightOf(trx, userId, access.projectId),
       };
+      // Before the switch of role, which hides rows changed since they were released.
+      const received = await findReceived(trx, access.projectId, access.laneId, [streamId]);
       await readAsReader(trx);
       const usable =
         after !== null && after.sight === head.sight && after.document <= head.document && after.project <= head.project;
       if (usable && eventsBetween(after, head) <= maxScan) {
-        const units = await visibleUnits(trx, streamId, access.projectId, after, head, maxCatchUp);
+        const units = await visibleUnits(trx, streamId, access.projectId, after, head, maxCatchUp, received);
         if (units) return { kind: 'events', access, head, units };
       }
-      const state = await visibleState(trx, streamId);
+      const state = await visibleState(trx, streamId, access.laneId, received);
       // Asked only now: every write the snapshot holds had been submitted before it was taken.
       const pending = [...(typeof pendingOpIds === 'function' ? pendingOpIds() : pendingOpIds)];
       const applied = pending.length

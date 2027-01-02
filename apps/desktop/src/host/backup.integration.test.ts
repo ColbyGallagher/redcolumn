@@ -165,13 +165,16 @@ describe('a backup of a real database and its files', { skip, timeout: 900_000 }
     console.log(`backed up with ${during} writes during it; ${rows.length} of ${20 + written} files in the dump`);
   });
 
-  test('is refused when a file the database lists is missing', async () => {
+  test('names a file the database lists that is missing everywhere, and is made without it', async () => {
     const data = randomBytes(500);
     const hash = await store(data);
     const file = path.join(paths.blobs, 'projects', 'p1', hash);
     await fs.rm(file);
-    await assert.rejects(client.backUp(request()), { message: 'files_missing' });
+    await assert.rejects(client.backUp(request({ kind: 'before-update' })), { message: 'files_lost' });
+    const { status } = await client.backUp(request());
+    assert.deepEqual([status.lostFiles, status.leftOut.map((lost) => [lost.sha256, lost.uses.length, lost.accepted])], [1, [[hash, 1, false]]]);
     await fs.writeFile(file, data);
+    assert.deepEqual((await client.backUp(request())).status.leftOut, []);
     assert.deepEqual(await fs.readdir(paths.staging), []);
   });
 

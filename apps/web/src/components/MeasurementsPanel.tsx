@@ -1,5 +1,5 @@
 import { msg, msgParts, msgc } from '@nb/i18n';
-import { markupName } from '../i18n/names';
+import { lengthUnitName, markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
 import { AssemblyInputFields, useAssemblyChoice } from './AssemblyInputs';
 import { takesAssembly } from '../assemblies/assemblyChoice';
@@ -15,10 +15,13 @@ import {
   type Viewport,
 } from '@nb/markup';
 import {
+  AREA_LABELS,
   DECIMAL_PRECISIONS,
   FRACTION_PRECISIONS,
   LENGTH_UNITS,
   SCALE_PRESETS,
+  VOLUME_LABELS,
+  areaUnitOf,
   formatMeasure,
   formatScaleNumber,
   measureValue,
@@ -26,6 +29,7 @@ import {
   scaleEquation,
   scaleFromParts,
   scaleParts,
+  volumeUnitOf,
   yScaleLabel,
   type LengthUnit,
   type MeasureKind,
@@ -36,7 +40,8 @@ import { toolLabel, type Tool } from '../markup/MarkupTools';
 import { MEASURE_TOOLS } from './ToolBar';
 import { panelToolIcon, type PanelMeasureTool } from './measurePanelTools';
 import { shortcutLabel } from '../commands/shortcuts';
-import { SCALE_GROUPS, unitsFor, useSettings, type UnitSystem } from '../settings/settings';
+import { DEFAULT_UNIT_CHOICES, SCALE_GROUPS, systemOf, unitsFor, useSettings, type UnitSystem } from '../settings/settings';
+import { scaleWithPageUnits } from '../measure/measureUnits';
 import { formatNumber } from '../columns/listColumns';
 import type { RollupRow } from '../assemblies/quantities';
 import { PAPER_UNITS, closeScale, loadPresets, committedFormat, matchPreset, pagesOf, precisionText, precisionValue, writePresets, type SavedPreset } from '../measure/scalePresets';
@@ -179,7 +184,12 @@ function PageScale({
   onApplyScale: ((pages: number[]) => void) | null;
   onCalibrate: (() => void) | null;
 }) {
-  const system = useSettings().unitSystem;
+  const prefs = useSettings();
+  const system = prefs.unitSystem;
+  const pageSystem: UnitSystem = scale ? systemOf(scale.unit) : system;
+  const pageLengthUnit: LengthUnit = scale ? scale.unit : prefs.lengthUnit;
+  const pageAreaUnit: LengthUnit = scale ? areaUnitOf(scale) : prefs.areaUnit;
+  const pageVolumeUnit: LengthUnit = scale ? volumeUnitOf(scale) : prefs.volumeUnit;
   const groups = SCALE_GROUPS[system];
   const [saved, setSaved] = useState<SavedPreset[]>(loadPresets);
   const [mode, setMode] = useState<'preset' | 'custom'>(scale && matchPreset(scale, saved) ? 'preset' : 'custom');
@@ -281,6 +291,11 @@ function PageScale({
       y = yPaperN && yPu && yRealN && yRu ? scaleFromParts(yPaperN, yPu, yRealN, yRu)?.metersPerPoint : scale?.yMetersPerPoint;
     }
     commitBuilt(scaleFromParts(paperN, pu, realN, ru, { feetInches, precision }), y);
+  };
+
+  const onPageUnits = (patch: { unitSystem?: UnitSystem; lengthUnit?: LengthUnit; areaUnit?: LengthUnit; volumeUnit?: LengthUnit }) => {
+    if (!scale || !onScale) return;
+    onScale(scaleWithPageUnits(scale, patch));
   };
 
   const onPrecision = (value: string) => {
@@ -516,6 +531,71 @@ function PageScale({
         <label className="ms-check">
           {keyed(msgParts('{input}Separate Y Scale', { input: <input type="checkbox" checked={separateY} disabled={!onScale} onChange={(e) => { const on = e.target.checked; setSeparateY(on); if (!scale || !onScale) return; skip.current = true; if (on) onScale({ ...scale, yMetersPerPoint: scale.yMetersPerPoint ?? scale.metersPerPoint }); else { const next = { ...scale }; delete next.yMetersPerPoint; onScale(next); } }} /> }))}
         </label>
+      </div>
+      <div className="ms-line">
+        <span className="ms-k">{msg('Units:')}</span>
+        <select
+          className="ms-precision"
+          aria-label={msg('Page default units')}
+          value={pageSystem}
+          disabled={!onScale || !scale}
+          title={!scale ? msg('Set a scale on this page first') : msg('Default measurement unit system for this page')}
+          onChange={(e) => onPageUnits({ unitSystem: e.target.value as UnitSystem })}
+        >
+          <option value="metric">{msg('Metric')}</option>
+          <option value="imperial">{msg('Imperial')}</option>
+        </select>
+      </div>
+      <div className="ms-line">
+        <span className="ms-k">{msg('Length:')}</span>
+        <select
+          className="ms-precision"
+          aria-label={msg('Page default length unit')}
+          value={pageLengthUnit}
+          disabled={!onScale || !scale}
+          title={!scale ? msg('Set a scale on this page first') : msg('Default length unit for measurements on this page')}
+          onChange={(e) => onPageUnits({ lengthUnit: e.target.value as LengthUnit })}
+        >
+          {DEFAULT_UNIT_CHOICES[pageSystem].length.map((u) => (
+            <option key={u} value={u}>
+              {lengthUnitName(u)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="ms-line">
+        <span className="ms-k">{msg('Area:')}</span>
+        <select
+          className="ms-precision"
+          aria-label={msg('Page default area unit')}
+          value={pageAreaUnit}
+          disabled={!onScale || !scale}
+          title={!scale ? msg('Set a scale on this page first') : msg('Default area unit for measurements on this page')}
+          onChange={(e) => onPageUnits({ areaUnit: e.target.value as LengthUnit })}
+        >
+          {DEFAULT_UNIT_CHOICES[pageSystem].area.map((u) => (
+            <option key={u} value={u}>
+              {AREA_LABELS[u]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="ms-line">
+        <span className="ms-k">{msg('Volume:')}</span>
+        <select
+          className="ms-precision"
+          aria-label={msg('Page default volume unit')}
+          value={pageVolumeUnit}
+          disabled={!onScale || !scale}
+          title={!scale ? msg('Set a scale on this page first') : msg('Default volume unit for measurements on this page')}
+          onChange={(e) => onPageUnits({ volumeUnit: e.target.value as LengthUnit })}
+        >
+          {DEFAULT_UNIT_CHOICES[pageSystem].volume.map((u) => (
+            <option key={u} value={u}>
+              {VOLUME_LABELS[u]}
+            </option>
+          ))}
+        </select>
       </div>
       <div className="ms-line">
         <span className="ms-k">{msg('Precision:')}</span>

@@ -29,6 +29,8 @@ import type { HostParts } from './controller';
 import { childEnv, choosePort, Postgres, readDatabasePort, writeDatabasePort } from './postgres';
 import { runProcess } from './run';
 import { runAdminTask, serverLogWriter, startServerProcess } from './server';
+import { finishRemoval, removalUnfinished } from './removal';
+import { finishRestore, lockAndFinish, restoreUnfinished, stopLeftStaging } from './restore-switch';
 import { isServerProcess } from './serverProcess';
 import { toolPath } from './toolPath';
 
@@ -134,11 +136,28 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     return Number.isSafeInteger(pid) && pid > 0 ? { pid, startedAt: Number(lines[2]) } : null;
   }
 
-  return {
+  const parts: HostParts = {
     clock,
     paths,
     build: component.build,
-    lock: () => acquireInstanceLock(paths),
+    // Whoever takes the instance first finishes a removal, or what a restore was doing, when the app ended.
+    lock: () =>
+      lockAndFinish(
+        () => acquireInstanceLock(paths),
+        async () => {
+          if (await removalUnfinished(paths)) return finishRemoval(paths);
+          await finishRestore(paths, {
+            stopStaging: (at) =>
+              stopLeftStaging(at, cipher, async (password, port) => {
+                const binDir = await parts.installed();
+                if (!binDir) throw new HostError('stop_failed');
+                await parts.database(binDir, password, port, at).stop();
+              }),
+          });
+        },
+      ),
+    restoreUnfinished: () => restoreUnfinished(paths),
+    removalUnfinished: () => removalUnfinished(paths),
     readConfig: () => readHostConfig(paths),
     writeConfig: (config) => writeHostConfig(paths, config),
     instanceExists: () => instanceExists(paths),
@@ -156,7 +175,7 @@ export function createHostParts(options: HostPartsOptions): HostParts {
     install: ({ full, signal, onProgress }) =>
       installPostgres({ installDir, stagingDir: paths.staging, fetch: options.fetch, allowUrl: options.allowUrl, component, full, signal, onProgress }),
     installed: () => checkPostgres(installDir, { component }).catch(() => null),
-    database: (binDir, password, port) => new Postgres({ binDir, paths, password, port }),
+    database: (binDir, password, port, at = paths) => new Postgres({ binDir, paths: at, password, port }),
     readDatabasePort: () => readDatabasePort(paths),
     writeDatabasePort: (port) => writeDatabasePort(paths, port),
     chooseDatabasePort: choosePort,
@@ -176,14 +195,17 @@ export function createHostParts(options: HostPartsOptions): HostParts {
         return (err as NodeJS.ErrnoException).code === 'EPERM';
       }
     },
-    startServer: async (binDir, settings, tls, identity) => startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls, identity, ownUser: options.ownUserId }),
+    startServer: async (binDir, settings, tls, identity, projectCreation) =>
+      startServerProcess({ ...(await program(binDir, 'hosted.mjs')), settings, tls, identity, projectCreation, ownUser: options.ownUserId }),
     runAdmin: async (binDir, request, { signal, timeoutMs }) =>
       runAdminTask({ ...(await program(binDir, 'host-admin.mjs')), request, signal, timeoutMs }),
     probe: probeReady,
-    network: async () => ({
+    network: async (starting) => ({
       candidates: options.testAddress ? [options.testAddress] : candidateAddresses(),
-      listen: (await options.listenOnNetwork?.()) ?? false,
+      // Looked at as the server starts only: nothing changes where it listens afterwards.
+      listen: starting ? ((await options.listenOnNetwork?.()) ?? false) : false,
       ...(options.testAddress ? { reachable: true } : {}),
     }),
   };
+  return parts;
 }

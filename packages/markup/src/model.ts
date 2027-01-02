@@ -459,6 +459,17 @@ export interface FieldLink {
   broken?: true;
 }
 
+/** Per-paragraph layout override for text markups (index matches `text.split('\n')`). */
+export interface ParagraphStyle {
+  textAlign?: TextAlign;
+  /** Line spacing as a multiple of the font size. */
+  lineHeight?: number;
+  /** Left indent in points (`margin-left` / `padding-left`). */
+  indent?: number;
+  /** First-line indent in points (`text-indent`). */
+  firstIndent?: number;
+}
+
 export interface Markup {
   id: string;
   /**
@@ -484,6 +495,8 @@ export interface Markup {
    * colour). `text` stays the plain string, so /Contents and other tools read it unchanged.
    */
   spans?: TextSpan[];
+  /** Text markups: per-paragraph layout overrides (alignment, line height, indents), indexed by paragraph. */
+  paragraphs?: (ParagraphStyle | null)[];
   /** Free-form comment shown in the markup list. */
   comment?: string;
   /** Replies to the markup. A reply's `parentId` points at the reply it answers, when it answers one. */
@@ -871,9 +884,9 @@ export function mapGeometry(m: Geometry, f: (p: Point) => Point): Geometry {
   };
 }
 
-/** How many segments a measurement's path has: an area's or volume's closes back to its start. */
+/** How many segments a measurement's path has: a closed shape's (area, volume, perimeter) closes back to its start. */
 export function segmentCount(m: Pick<Markup, 'type' | 'points'>): number {
-  return m.type === 'area' || m.type === 'volume' ? m.points.length : m.points.length - 1;
+  return m.type === 'area' || m.type === 'volume' || m.type === 'perimeter' ? m.points.length : m.points.length - 1;
 }
 
 /** What a markup's measurement depends on besides its points. */

@@ -3,7 +3,7 @@ import type { CustomColumn, Markup, MarkupStatusDef, Reply, StatusChange } from 
 import { exportWithAnnotations, type ExportOptions } from '@nb/markup/export';
 import type { OpsState } from '@nb/ops';
 import { projectMarkups } from '@nb/sync';
-import { defaultFetch, getRevisionFile, type FetchLike, type RevisionTarget } from './documentsApi.ts';
+import { getRevisionFile, type FetchLike, type RevisionTarget } from './documentsApi.ts';
 import { exportableMarkups } from './exportableMarkups.ts';
 import { projectStatusDefs } from './projectRegister.ts';
 import { getRevisionSnapshot, type AudienceQueryOptions } from './registerApi.ts';
@@ -174,10 +174,18 @@ export async function exportProjectedPdf(
 
 /** Safe filename for an exported annotated PDF of a server document revision. */
 export function annotatedPdfExportFileName(documentNumber: string, documentTitle: string, revisionLabel: string): string {
-  const clean = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '_').replace(/\.pdf$/i, '').trim();
+  // Windows also refuses control characters, and drops dots and spaces at the end of a name.
+  const clean = (s: string) =>
+    s
+      .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, '_')
+      .replace(/\.pdf$/i, '')
+      .replace(/[. ]+$/, '')
+      .trim();
   const base = clean(documentNumber) || clean(documentTitle) || 'Document';
   const rev = clean(revisionLabel);
-  return `${base}${rev ? ` Rev ${rev}` : ''}.pdf`;
+  const name = `${base}${rev ? ` Rev ${rev}` : ''}.pdf`;
+  // A device's name is refused as a file's, with any extension.
+  return /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *\./i.test(name) ? `_${name}` : name;
 }
 
 /**
@@ -187,7 +195,7 @@ export function annotatedPdfExportFileName(documentNumber: string, documentTitle
  */
 export async function exportServerRevisionAnnotatedPdf(
   target: RevisionTarget,
-  fetchImpl: FetchLike = defaultFetch,
+  fetchImpl: FetchLike,
   options: AudienceQueryOptions = {},
 ): Promise<{ filename: string; bytes: Uint8Array }> {
   const [snapshot, pdfBytes] = await Promise.all([

@@ -1,4 +1,6 @@
 import { msg } from '@nb/i18n';
+import { markupNote, type MarkupNote } from './markupNote.ts';
+import { releaseHoldMessage } from './releaseHold.ts';
 import {
   EMPTY_AI_REVIEW,
   EMPTY_ESTIMATING,
@@ -27,11 +29,12 @@ import {
 } from '@nb/markup';
 import type { GeoRegion, Scale } from '@nb/measure';
 import type { StatusDef, StatusCategory } from '@nb/ops';
-import type { PresenceUser, StatusRules, SyncDocument, SyncFacet, SyncStatus } from '@nb/sync';
+import type { PointerMove, PointerPlace, PresenceUser, StatusRules, SyncDocument, SyncFacet, SyncStatus } from '@nb/sync';
 import type { SheetInfo } from '@nb/sheets';
 import type { AppDocument, FacetName } from './facets.ts';
+import type { FetchLike } from './documentsApi.ts';
 import { issueTempLabel } from './issueNumbering.ts';
-import type { SharedStatuses } from './statusUi.ts';
+import { closeDisabledReason, type SharedStatuses } from './statusUi.ts';
 import type { ProjectRole } from '../connect/client.ts';
 
 /*
@@ -104,6 +107,10 @@ export interface ReviewTransport {
   onPresence(listener: (users: PresenceUser[]) => void): () => void;
   onAccess(listener: (role: string, rules?: StatusRules) => void): () => void;
   onSessionEnded(listener: () => void): () => void;
+  /** Live cursors, where the transport and the server have them. */
+  setPointer?(at: PointerPlace | null): boolean;
+  readonly pointersSupported?: boolean;
+  onPointers?(listener: (moves: PointerMove[]) => void): () => void;
 }
 
 export interface ReviewDocumentInfo {
@@ -113,6 +120,8 @@ export interface ReviewDocumentInfo {
   documentTitle: string;
   documentNumber: string;
   revisionLabel: string;
+  /** Which revision is open, so that a pointer on another one is not shown on this one. */
+  revisionId?: string;
   userId: string;
   userName: string;
   role: ProjectRole;
@@ -133,6 +142,7 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   private readonly names: Map<string, string>;
   private readonly cleanups: (() => void | Promise<void>)[] = [];
   private readonly statusListeners = new Set<() => void>();
+  private readonly accessDocListeners = new Set<() => void>();
   private _role: ProjectRole;
   private _rules: StatusRules;
   private readonly statusDefs: MarkupStatusDef[];
@@ -143,8 +153,11 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   private _sessionEnded = false;
   private _closing = false;
   private _statusVersion = 0;
+  private _accessVersion = 0;
   /** Whether unsent and refused changes are saved on this device, and so outlast this document. */
   keptOnDevice = false;
+  /** `fetch` on the server this document came from, for what is asked about it after it has opened. */
+  serverFetch?: FetchLike;
   /** When this device saved the copy of the revision it was opened from, when the server could not be reached to read it. */
   openedFromCopySavedAt: number | null = null;
 
@@ -171,8 +184,10 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
         if (role === this._role && JSON.stringify(next) === JSON.stringify(this._rules)) return;
         this._role = role;
         this._rules = next;
+        this._accessVersion += 1;
         this.applyRole();
         this.statusChanged();
+        for (const listener of [...this.accessDocListeners]) listener();
       }),
       transport.onSessionEnded(() => this.endSession()),
     );
@@ -233,6 +248,20 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
     this.transport.retryNow();
   }
 
+  /** Says where this user's pointer is on the drawing, or with `null` that there is none to show. */
+  sendPointer(at: PointerPlace | null): boolean {
+    return this.transport.setPointer?.(at) ?? false;
+  }
+
+  /** Whether the server on the current connection passes pointers on. */
+  get pointersSupported(): boolean {
+    return this.transport.pointersSupported ?? false;
+  }
+
+  onPointers(listener: (moves: PointerMove[]) => void): () => void {
+    return this.transport.onPointers?.(listener) ?? (() => undefined);
+  }
+
   /**
    * Stops syncing and editing, as when the session ends: what is unsent stays as it is. Whoever
    * uses the window now may not be the person it was opened by, so nothing more is added as theirs.
@@ -287,8 +316,11 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
 
   private applyRole(): void {
     this.inner.setReadOnly(this.forcedReadOnly || this._sessionEnded || this._role === 'viewer');
-    // A hint for the tools: the server decides. Admins may change anyone's markups.
-    this.inner.setEditRule(this._role === 'project_admin' ? null : this.ownRule);
+    // A hint for the tools: the server decides. Admins (and reviewers when Process allows) may change anyone's markups.
+    const mayEditAny = this._rules.editAny ?? this._role === 'project_admin';
+    this.inner.setEditRule(mayEditAny ? null : this.ownRule);
+    this.inner.setReleased(this._rules.released ?? null);
+    this.inner.setTickCloses(!!this._rules.tickCloses);
   }
 
   private readonly ownRule: EditRule = (m) => {
@@ -316,7 +348,12 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   }
 
   get editCount(): number {
-    return this.inner.editCount;
+    return this.inner.editCount + this._accessVersion;
+  }
+
+  /** Operation ids currently queued in this document awaiting server confirmation. */
+  pendingOpIds(): readonly string[] {
+    return this.inner.pendingOperations().map((o) => o.opId);
   }
 
   setReadOnly(readOnly: boolean): void {
@@ -333,7 +370,12 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   }
 
   subscribe(listener: () => void): () => void {
-    return this.inner.subscribe(listener);
+    const offInner = this.inner.subscribe(listener);
+    this.accessDocListeners.add(listener);
+    return () => {
+      offInner();
+      this.accessDocListeners.delete(listener);
+    };
   }
 
   all(): Markup[] {
@@ -356,6 +398,14 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
 
   get(id: string): Markup | undefined {
     return this.inner.get(id);
+  }
+
+  /** What hovering over a markup says of it: {@link markupNote}. */
+  hoverNote(id: string): MarkupNote | null {
+    const m = this.get(id);
+    const records = this.inner.viewState().markups;
+    const ownerUserId = Object.hasOwn(records, id) ? records[id]!.owner.userId : undefined;
+    return m ? markupNote({ ownerUserId, userId: this.info.userId, author: m.author, mayEdit: this.mayEdit(m) }) : null;
   }
 
   add(markup: Markup): void {
@@ -385,12 +435,13 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
       this.report(msg('You may not set that status here.'));
       delete rest.status;
     }
-    if ('checked' in rest && (!!rest.checked !== !!current.checked || !!rest.checked !== this.isTicked(id)) && !this.mayTick()) {
+    if ('checked' in rest && (!!rest.checked !== !!current.checked || !!rest.checked !== this.isTicked(id)) && !this.mayTick([id])) {
       this.report(msg('You may not check markups here.'));
       delete rest.checked;
     }
     const replies = rest.replies as readonly Reply[] | undefined;
     delete rest.replies;
+    if (this.inner.releaseHold(id) === 'edit' && Object.keys(rest).some((key) => key !== 'status' && key !== 'checked')) this.report(releaseHoldMessage('edit'));
     if (Object.keys(rest).length) this.inner.update(id, rest as Partial<Omit<Markup, 'id'>>);
     if (replies) this.applyReplies(id, replies);
   }
@@ -419,6 +470,15 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
 
   // ---- Replies: separate records on a server, so changing one never rewrites the others. -----
 
+  /**
+   * Whether this person may reply here, as the register decides it. The server says a role or a
+   * locked or closed session takes no writing by refusing status changes; who may change other
+   * people's comments plays no part.
+   */
+  mayReply(): boolean {
+    return !this.readOnly && this._rules.changeStatus;
+  }
+
   addReply(markupId: string, reply: Reply): void {
     this.inner.addReply(markupId, reply);
   }
@@ -428,7 +488,20 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   }
 
   deleteReply(markupId: string, replyId: string): void {
+    if (this.inner.releaseHold(replyId)) this.report(releaseHoldMessage('delete'));
     this.inner.deleteReply(markupId, replyId);
+  }
+
+  mayDeleteReply(markupId: string, replyId: string): boolean {
+    return this.inner.mayDeleteReply(markupId, replyId);
+  }
+
+  releaseHold(id: string): 'edit' | 'delete' | null {
+    return this.inner.releaseHold(id);
+  }
+
+  mayRemove(id: string): boolean {
+    return this.inner.mayRemove(id);
   }
 
   mayChangeReply(markupId: string, replyId: string): boolean {
@@ -452,13 +525,40 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
     );
   }
 
+  statusDisabledReason(markupIds: readonly string[], statusId: string): string | null {
+    if (this.mayChooseStatus(markupIds, statusId)) return null;
+    if (this.readOnly || !this._rules.changeStatus) {
+      return this._role === 'viewer' ? msg('Viewers cannot change statuses or close comments.') : null;
+    }
+    const def = this.info.statuses.find((s) => s.id === statusId);
+    if (!def || def.category !== 'closed') return null;
+    return closeDisabledReason(this._rules);
+  }
+
   raisedBy(markupId: string): string | null {
     const issue = this.inner.issueFor(markupId);
     return issue ? (this.names.get(issue.raisedBy.userId) ?? msg('Unknown user')) : null;
   }
 
-  mayTick(): boolean {
-    return !this.readOnly && this._rules.tick;
+  editedBy(markupId: string): { name: string; at: number } | null {
+    const records = this.inner.viewState().markups;
+    const rec = Object.hasOwn(records, markupId) ? records[markupId] : undefined;
+    if (!rec?.wordingModifiedBy || rec.wordingModifiedBy === rec.owner.userId) return null;
+    return {
+      name: this.names.get(rec.wordingModifiedBy) ?? msg('Unknown user'),
+      at: rec.wordingModifiedAt ?? rec.modifiedAt,
+    };
+  }
+
+  mayTick(markupIds: readonly string[] = []): boolean {
+    if (this.readOnly || !this._rules.tick) return false;
+    if (!this._rules.tickCloses || this._rules.close === 'any') return true;
+    // A tick also closes here, so it takes the closing rules. Taking one off closes nothing.
+    return markupIds.every((id) => this.inner.isTicked(id) || (this._rules.close === 'own' && this.inner.raiserOf(id)?.userId === this.info.userId));
+  }
+
+  tickDisabledReason(markupIds: readonly string[]): string | null {
+    return !this.readOnly && this._rules.tick && !this.mayTick(markupIds) ? closeDisabledReason(this._rules) : null;
   }
 
   isTicked(markupId: string): boolean {
@@ -472,7 +572,10 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   }
 
   remove(ids: Iterable<string>): void {
-    this.inner.remove(ids);
+    const list = [...ids];
+    this.inner.remove(list);
+    // Said only for what stayed: a carried position is taken off the revision all the same.
+    if (list.some((id) => this.inner.releaseHold(id) && this.inner.get(id))) this.report(releaseHoldMessage('delete'));
   }
 
   batch(fn: () => void): void {

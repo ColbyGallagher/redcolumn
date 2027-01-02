@@ -144,6 +144,8 @@ body,
 
 .error {
   position: absolute;
+  /* Above the start screen, which fills an empty workspace. */
+  z-index: 2;
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
@@ -201,9 +203,12 @@ body,
   border-color: var(--accent);
 }
 
-.btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+/* The main button: white on the accent fill, also where it is a destructive one (.btn.danger comes later). */
+.btn.primary,
+.btn.primary.danger {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: #fff;
 }
 
 .btn.tool {
@@ -610,7 +615,8 @@ body,
 .ribbon .btn.tool.active {
   border-color: var(--accent);
   background: rgba(20, 163, 154, 0.35);
-  color: #fff;
+  /* White in the dark themes; dark on the pale tint of the light one. */
+  color: var(--text-strong);
 }
 
 .ribbon .btn.tool:disabled {
@@ -1381,6 +1387,22 @@ select[size] {
   overflow: hidden;
   overflow-wrap: break-word;
   cursor: text;
+}
+
+.measure-length-editor {
+  padding: 2px 5px;
+  text-align: center;
+  border-style: solid;
+  border-radius: 2px;
+  transform: translate(-50%, -50%);
+  transform-origin: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.measure-length-editor.invalid {
+  border-color: #c0392b;
+  background: #fef2f2;
+  color: #991b1b;
 }
 
 /* List buttons over the text editor. Their mousedown is cancelled so the editor keeps focus (it commits on blur). */
@@ -2197,6 +2219,21 @@ select[size] {
   min-width: 0;
 }
 
+.pages-panel .thumb.dragging {
+  opacity: 0.45;
+}
+
+.thumb-drag-ghost {
+  position: fixed;
+  top: 0;
+  /* logical-css-ignore: positioned from viewport clientX/clientY via translate3d */
+  left: 0;
+  z-index: 1000;
+  pointer-events: none;
+  opacity: 0.78;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+}
+
 .pages-panel .thumb > span {
   max-width: 100%;
   overflow: hidden;
@@ -2369,7 +2406,7 @@ select[size] {
   padding: 3px 12px;
   border: 0;
   border-radius: 4px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #fff;
   font: inherit;
   font-size: 12px;
@@ -2379,7 +2416,7 @@ select[size] {
 }
 
 .update-app-btn:hover:not(:disabled) {
-  filter: brightness(1.12);
+  filter: brightness(0.9);
 }
 
 .update-app-btn.busy {
@@ -3104,6 +3141,8 @@ select[size] {
   /* As wide as its longest name (within limits), so no panel's name is cut to "…". */
   .rail.labelled {
     width: max-content;
+    /* Up to a whole pixel, or the drawing beside it falls between pixels. */
+    width: calc-size(max-content, round(up, size, 1px));
     min-width: 132px;
     max-width: 200px;
   }
@@ -3111,9 +3150,10 @@ select[size] {
   .rail.labelled button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     width: 100%;
-    padding: 0 10px;
+    padding-block: 0;
+    padding-inline: 10px 5px;
     text-align: left;
     font: inherit;
     font-size: 12px;
@@ -5745,37 +5785,220 @@ aside.panel.side > section.dock-stack.collapsed {
   }
 }
 
-.customize-toolbars {
-  width: min(640px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  overflow: auto;
-}
-
-.customize-toolbars fieldset {
-  margin: 10px 0 0;
-}
-
-.ct-commands {
-  display: grid;
-  gap: 6px;
-}
-
-.ct-row {
+.modal.customize-toolbars {
   display: flex;
+  flex-direction: column;
+  width: min(900px, calc(100vw - 32px));
+  height: min(600px, calc(100vh - 48px));
+}
+
+.ct-body {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-height: 0;
+  margin-top: 8px;
+}
+
+.ct-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 170px;
+  padding-inline-end: 12px;
+  border-inline-end: 1px solid var(--border);
+}
+
+.ct-nav button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ct-nav button:hover {
+  background: var(--tint-faint);
+}
+
+.ct-nav button[aria-selected='true'] {
+  background: var(--surface-active);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ct-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ct-transfer {
+  display: flex;
+  flex: 1;
   gap: 8px;
-  margin-top: 6px;
+  min-height: 0;
+}
+
+.ct-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Both columns head their list at the same height: a caption, then a control's row on the left. */
+.ct-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modal .ct-column > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
+  flex: none;
 }
 
 .ct-list {
   flex: 1;
-  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface-sunken);
+}
+
+.ct-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.ct-item:hover {
+  background: var(--tint-faint);
+}
+
+.ct-item[aria-selected='true'] {
+  background: var(--surface-active);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ct-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.ct-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ct-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.ct-icon svg {
+  max-width: 16px;
+  max-height: 16px;
+}
+
+.ct-item.level-2 {
+  padding-inline-start: 30px;
+}
+
+.ct-item.level-3 {
+  padding-inline-start: 56px;
+}
+
+.ct-twist {
+  width: 12px;
+  color: var(--muted);
+}
+
+.ct-check {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.ct-check.on {
+  border-color: var(--accent);
+  color: var(--accent-hi);
+}
+
+.ct-check.fixed {
+  opacity: 0.45;
 }
 
 .ct-buttons {
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 4px;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ct-check-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.modal.customize-toolbars .actions {
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .ct-body {
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .ct-nav {
+    flex-direction: row;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .ct-transfer {
+    flex-direction: column;
+    flex: none;
+  }
+
+  .ct-list {
+    flex: none;
+    height: 180px;
+  }
+
+  .ct-buttons {
+    flex-direction: row;
+  }
 }
 
 /* Capture photos: the Properties panel's thumbnails, the Markups list's badge and column, the viewer */
@@ -6825,12 +7048,6 @@ td > :not(.photo-badge):has(+ .photo-badge) {
   width: min(640px, calc(100vw - 32px));
 }
 
-.modal.rc-light .btn.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-
 .modal.rc-light .dialog-steps button.active {
   border-bottom-color: var(--accent);
   color: var(--accent-hi);
@@ -6956,8 +7173,8 @@ td > :not(.photo-badge):has(+ .photo-badge) {
 }
 
 .modal.rc-share .btn.primary {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-fill);
+  background: var(--accent-fill);
 }
 
 /* Hover preview for the markup and Modify tools: a short animation and one sentence. */
@@ -7332,19 +7549,30 @@ td > :not(.photo-badge):has(+ .photo-badge) {
   overflow-y: auto;
 }
 .font-picker-group {
-  padding: 4px 6px 2px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  height: 22px;
+  padding-block: 0 2px;
+  padding-inline: 6px;
   color: var(--muted);
   font-size: 11px;
+  line-height: 1;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 .font-picker-option {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 6px 3px 8px;
+  height: 28px;
+  padding-block: 0;
+  padding-inline: 8px 6px;
   border-radius: 3px;
   font-size: 14px;
+  line-height: 1.2;
+  overflow: hidden;
   cursor: pointer;
 }
 .font-picker-option-label {
@@ -7963,4 +8191,25 @@ input.m3d-name:focus {
   padding: 12px;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Who made the markup under the pointer. Placed by its transform, from the window's corner. */
+.markup-note {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 120;
+  max-width: 320px;
+  padding-block: 5px;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  pointer-events: none;
+}
+.markup-note-denied {
+  margin-block-start: 3px;
+  color: var(--muted);
 }

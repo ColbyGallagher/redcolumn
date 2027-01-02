@@ -24,7 +24,17 @@ export interface ServerProjectSummary {
   number: string | null;
   description?: string | null;
   role?: ProjectRole | null;
+  /** Whether the project currently has an active admin. Absent on older servers. */
+  hasActiveAdmin?: boolean;
+  /** True only when this server lets this person assign an admin to this project right now. */
+  canAssignAdmin?: boolean;
+  /** True when the signed-in member is not on any side of this project yet. Absent on older servers. */
+  needsSide?: boolean;
+  /** With {@link needsSide}: the project has only one side, so none is named. */
+  oneSide?: boolean;
   createdAt: string;
+  /** In the list of projects, for one the person is on: its admins. */
+  admins?: ProjectContact[];
 }
 
 export interface ServerSessionSummary {
@@ -37,9 +47,21 @@ export interface ServerSessionSummary {
   createdAt: string;
 }
 
+/** Someone to ask when the server cannot be reached. */
+export interface ProjectContact {
+  name: string;
+  email: string;
+}
+
 export interface ServerSessionsResponse {
   projects: ServerProjectSummary[];
   sessions: ServerSessionSummary[];
+  /** On a server hosted on someone's computer: who hosts it, where they are on one of the projects. */
+  hostedBy?: ProjectContact;
+  /** Whether this person may create projects. A server too old to say lets everyone. */
+  canCreateProjects?: boolean;
+  /** A server admin to ask, sent only to somebody who may not. */
+  serverAdminName?: string;
 }
 
 export interface CreateProjectInput {
@@ -89,6 +111,20 @@ export interface CreateProjectInviteResponse {
   invite: PendingProjectInvite;
   token: string;
   inviteUrl: string;
+}
+
+export interface AssignAdminCandidate {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface AssignProjectAdminResponse {
+  ok: true;
+  assigned: {
+    userId: string;
+    name: string;
+  };
 }
 
 /** Two-factor state of the signed-in account. `available` is false when the server has no key for it. */
@@ -177,6 +213,8 @@ export interface ServerClient {
   revokeProjectInvite(projectId: string, inviteId: string): Promise<void>;
   updateProjectMemberRole(projectId: string, userId: string, role: ProjectRole): Promise<ProjectMember>;
   removeProjectMember(projectId: string, userId: string): Promise<void>;
+  listAssignAdminCandidates(projectId: string): Promise<AssignAdminCandidate[]>;
+  assignProjectAdmin(projectId: string, userId: string): Promise<AssignProjectAdminResponse>;
 }
 
 async function readErrorCode(res: Response): Promise<string> {
@@ -200,7 +238,7 @@ async function readErrorCode(res: Response): Promise<string> {
  * Always sends `credentials: 'same-origin'` so session cookies stay HttpOnly and
  * never touches `localStorage` or `sessionStorage`.
  */
-export function createServerClient(fetchImpl: FetchLike = fetch): ServerClient {
+export function createServerClient(fetchImpl: FetchLike): ServerClient {
   async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set('accept', 'application/json');
@@ -407,6 +445,27 @@ export function createServerClient(fetchImpl: FetchLike = fetch): ServerClient {
         `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`,
         {
           method: 'DELETE',
+        },
+      );
+    },
+
+    async listAssignAdminCandidates(projectId: string): Promise<AssignAdminCandidate[]> {
+      const data = await requestJson<{ accounts: AssignAdminCandidate[] }>(
+        `/api/projects/${encodeURIComponent(projectId)}/assign-admin`,
+        {
+          method: 'GET',
+          cache: 'no-store',
+        },
+      );
+      return Array.isArray(data.accounts) ? data.accounts : [];
+    },
+
+    async assignProjectAdmin(projectId: string, userId: string): Promise<AssignProjectAdminResponse> {
+      return requestJson<AssignProjectAdminResponse>(
+        `/api/projects/${encodeURIComponent(projectId)}/assign-admin`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ userId }),
         },
       );
     },

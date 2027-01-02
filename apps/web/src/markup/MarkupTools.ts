@@ -15,6 +15,9 @@ import {
   matchSize,
   boundsOf,
   canOffset,
+  canResizeAngle,
+  canResizeLength,
+  canResizeSegment,
   canExplode,
   canJoin,
   canReverse,
@@ -101,6 +104,7 @@ import {
   labelMoveKnob,
   labelHit,
   segmentCount,
+  segmentLabelHit,
   segmentLabels,
   markupSnapPoints,
   rotateHandle,
@@ -151,7 +155,7 @@ import {
   type FlowShapeKind,
   type Side,
 } from '@nb/markup';
-import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
+import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Scale, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
 import { pageGray, scanFillPrefs, scanScale } from './pageGray';
 import type { PdfDocument } from '@nb/pdf-core';
@@ -164,6 +168,7 @@ import { toolFieldsPatch, type ToolFields } from './selectionFormat';
 import { hasFacet } from '../review/facets';
 import { markupName, cadToolName, otherToolName } from '../i18n/names';
 import { cadClick, cadPickTarget, cadPreview, cadPrompt, isCadTool, type CadChanges, type CadContext, type CadPick, type CadTool } from './cadTools';
+import { screenMarkup } from './measureLabels';
 import { pickAsForOrigin, type PickOrigin } from './pickLineOrigin';
 
 /** A CAD Modify tool in use: its page, the points picked so far, and where the pointer is. */
@@ -651,6 +656,8 @@ export interface MarkupToolsOptions {
   onOpenAttachment?: (m: Markup) => void;
   /** A dimension's text or a Replace Text markup's new wording needs entering or editing. */
   onEditLabel?: (id: string) => void;
+  /** A length or angle measurement was double-clicked: edit it in place (`segment` is set when a segment label was clicked). */
+  onEditMeasure?: (id: string, segment?: number) => void;
   /** The user drew the area to cut from the PDF (copied as a picture, then erased). */
   onCutContent?: (pageIndex: number, rect: PageRect, points?: Point[]) => void;
   /** The user drew the area to copy as a picture (the `snapshot` tool). */
@@ -665,6 +672,8 @@ export interface MarkupToolsOptions {
   stampValues?: (pageIndex: number) => { file: string; page: string };
   /** Subject, label and assembly the Measurements panel applies to the next measurement. */
   measureDefaults?: () => { subject?: string; label?: string; assemblyId?: string; assemblyInputs?: Record<string, number> };
+  /** Per-measurement scale/unit override for newly drawn measurements (undefined: inherit page default). */
+  measureScale?: (pageIndex: number, anchor?: Point) => Scale | undefined;
   /** The typed quantity the Manual Quantity command armed for the next click; null when none (the click places nothing). */
   manualQuantity?: () => { manual: ManualQuantity; subject?: string; assemblyId?: string } | null;
   /** A manual quantity was placed (or the click was refused): the command is done. */
@@ -1320,6 +1329,8 @@ export class MarkupTools implements ViewerOverlay {
     if (!store || this.state.selected.size === 0) return [];
     const ms = [...this.state.selected].map((id) => store.get(id)).filter((m): m is Markup => !!m);
     if (ms.length !== this.state.selected.size) return [];
+    // No handles on what this person may not change.
+    if (!ms.every((m) => store.mayEdit(m))) return [];
     if (ms.length === 1) return ms;
     // A Cloud+ (a cloud and its callout) keeps the handles of both; a callout comes first so its arrow
     // tip wins where it sits on a corner of the cloud.
@@ -2494,11 +2505,32 @@ export class MarkupTools implements ViewerOverlay {
     this.store.update(id, { points: m.points.slice(0, m.points.length - 2) });
   }
 
+  /** The selected markups a Delete takes away: none locked, and only what may be removed. */
+  private deletable(): string[] {
+    const store = this.store;
+    if (!store) return [];
+    const open = this.editable().map((m) => m.id);
+    if (open.length || !hasReplyFacet(store)) return open;
+    // Sent to another side and no longer open to change: a position carried here can still be taken off.
+    return [...this.state.selected].filter((id) => !store.get(id)?.locked && store.mayRemove(id));
+  }
+
+  /** Whether Delete does anything to the selection, for the menus to say the same as the key. */
+  canDeleteSelected(): boolean {
+    return this.deletable().length > 0;
+  }
+
   /** Deletes the selected markups, except locked ones (which stay selected). */
   deleteSelected() {
     if (!this.store || !this.state.selected.size) return;
-    const doomed = this.editable().map((m) => m.id);
-    if (!doomed.length) return;
+    const doomed = this.deletable();
+    if (!doomed.length) {
+      // What was sent to another side cannot go; asking the document to says why.
+      const store = this.store;
+      const held = hasReplyFacet(store) ? [...this.state.selected].filter((id) => !store.get(id)?.locked && store.releaseHold(id)) : [];
+      if (held.length) store.remove(held);
+      return;
+    }
     this.store.checkpoint();
     this.store.remove(doomed);
     this.setState({ selected: new Set([...this.state.selected].filter((id) => !doomed.includes(id))) });
@@ -3076,13 +3108,14 @@ export class MarkupTools implements ViewerOverlay {
         ctx.save();
         ctx.globalAlpha = settings.get().filteredDim / 100;
       }
-      drawMarkup(ctx, shown, zoom, store.scaleOf(shown), legends);
+      const seen = this.onScreen(shown);
+      drawMarkup(ctx, seen, zoom, store.scaleOf(shown), legends);
       if (faint) ctx.restore();
       if (m.replies?.length && settings.get().replyIndicators) drawReplyIndicator(ctx, shown, zoom);
       // A group selected whole shows one box around it (below) instead of a box on each member.
       if (this.state.selected.has(m.id) && !group && !inBox.has(m.id)) {
-        drawSelection(ctx, shown, zoom, this.pointerKind === 'touch' ? 14 : 6);
-        if (editable.has(m.id)) this.drawVertexKnobs(ctx, shown, zoom);
+        drawSelection(ctx, seen, zoom, this.pointerKind === 'touch' ? 14 : 6);
+        if (editable.has(m.id)) this.drawVertexKnobs(ctx, seen, zoom);
         if (editable.has(m.id) && this.reroutable(m)) this.drawSegmentHandles(ctx, shown, zoom);
         if (this.state.tableCells?.id === m.id) this.drawTableCells(ctx, shown, this.state.tableCells, zoom);
       }
@@ -3096,7 +3129,7 @@ export class MarkupTools implements ViewerOverlay {
       for (const m of this.pageMarkups(pageIndex)) {
         if (!this.state.selected.has(m.id) || this.frozen(m)) continue;
         const shown = { ...m, ...moved(m, drag.dx, drag.dy) };
-        drawMarkup(ctx, shown, zoom, store.scaleOf(shown), legends);
+        drawMarkup(ctx, this.onScreen(shown), zoom, store.scaleOf(shown), legends);
       }
       ctx.restore();
     }
@@ -3149,7 +3182,7 @@ export class MarkupTools implements ViewerOverlay {
       ctx.restore();
     }
     if (g?.kind === 'calloutPlace' && g.cloud && g.cloud.pageIndex === pageIndex) drawMarkup(ctx, g.cloud, zoom, store.scaleOf(g.cloud), legends);
-    if ((g?.kind === 'draw' || g?.kind === 'calloutPlace' || g?.kind === 'textMark' || g?.kind === 'pendingHighlight') && g.markup.pageIndex === pageIndex && g.markup.points.length) drawMarkup(ctx, unfinishedLook(g.markup), zoom, store.scaleOf(g.markup), legends);
+    if ((g?.kind === 'draw' || g?.kind === 'calloutPlace' || g?.kind === 'textMark' || g?.kind === 'pendingHighlight') && g.markup.pageIndex === pageIndex && g.markup.points.length) drawMarkup(ctx, this.onScreen(unfinishedLook(g.markup)), zoom, store.scaleOf(g.markup), legends);
     if (g?.kind === 'multi' && g.markup.pageIndex === pageIndex) {
       const { markup, hover } = g;
       let live = g.dragRect ? { ...markup, points: g.dragRect } : hover && markup.type !== 'count' ? { ...markup, points: [...markup.points, hover] } : markup;
@@ -3160,7 +3193,7 @@ export class MarkupTools implements ViewerOverlay {
         const bulge = this.arcBulge(markup.points[n - 1]!, mid, hover);
         if (bulge) live = { ...live, bulges: Array.from({ length: n }, (_, i) => (i === n - 1 ? bulge : (markup.bulges?.[i] ?? 0))) };
       }
-      drawMarkup(ctx, unfinishedLook(live), zoom, store.scaleOf(live));
+      drawMarkup(ctx, this.onScreen(unfinishedLook(live)), zoom, store.scaleOf(live));
       if (this.state.arc !== 'off' && hover) drawArcMarker(ctx, mid ?? hover, zoom, !!mid);
       // Draw to Size: the length and angle of the segment under the pointer (measurements label themselves).
       const from = markup.points.at(-1);
@@ -3178,7 +3211,7 @@ export class MarkupTools implements ViewerOverlay {
     const anchor = this.sketchAnchor;
     if (!g && anchor?.pageIndex === pageIndex && anchor.hover) {
       const [a, b] = [anchor.at, anchor.hover];
-      drawMarkup(ctx, { ...anchor.markup, points: this.sketchBoxPoints(anchor, b) }, zoom, store.scaleOf(anchor.markup));
+      drawMarkup(ctx, this.onScreen({ ...anchor.markup, points: this.sketchBoxPoints(anchor, b) }), zoom, store.scaleOf(anchor.markup));
       const scale = store.scaleAt(pageIndex, a);
       // Widths count across the page, heights up it, a radius along the pointer's own direction.
       const wide = (d: number) => formatLength(realLengthAlong(scale, d, 0), scale);
@@ -3255,7 +3288,7 @@ export class MarkupTools implements ViewerOverlay {
     if (offsetSource && this.ghost?.pageIndex === pageIndex && offsetSource.pageIndex === pageIndex) {
       ctx.save();
       ctx.globalAlpha = 0.5;
-      for (const points of this.offsetCopiesAt(offsetSource, this.ghost.at)) drawMarkup(ctx, { ...offsetSource, points }, zoom, scale);
+      for (const points of this.offsetCopiesAt(offsetSource, this.ghost.at)) drawMarkup(ctx, this.onScreen({ ...offsetSource, points }), zoom, scale);
       ctx.restore();
     }
     this.drawPickTargets(ctx, pageIndex, zoom);
@@ -3268,7 +3301,7 @@ export class MarkupTools implements ViewerOverlay {
     if (template && this.ghost?.pageIndex === pageIndex) {
       ctx.save();
       ctx.globalAlpha = 0.5;
-      for (const m of templateAt(template, this.ghost.at)) drawMarkup(ctx, m, zoom, scale);
+      for (const m of templateAt(template, this.ghost.at)) drawMarkup(ctx, this.onScreen(m), zoom, scale);
       ctx.restore();
     }
   }
@@ -3825,14 +3858,14 @@ export class MarkupTools implements ViewerOverlay {
       const zoom = this.viewer.zoomFor(m.pageIndex);
       const tol = this.hitPx / zoom;
       const near = (at: readonly number[], reach = tol) => Math.abs(at[0]! - q[0]) <= reach && Math.abs(at[1]! - q[1]) <= reach;
-      const text = !this.store.readOnly ? labelHandles(m, zoom) : null;
+      const text = !this.store.readOnly ? labelHandles(this.onScreen(m), zoom) : null;
       const onHandle = single.length > 0 && (
         handlePositions(m).some(([x, y]) => near([x, y])) ||
         (!this.store.readOnly && ((): boolean => {
           const knob = rotateHandle(m, zoom);
-          const total = labelMoveKnob(m);
+          const total = labelMoveKnob(this.onScreen(m));
           return !!(knob && near(knob.at, tol * 1.5)) || !!(text && (near(text.rotate.at, tol * 1.5) || near(text.move, tol * 1.5))) ||
-            !!(total && near(total, tol * 1.5)) || segmentLabels(m).some(({ at }) => near(at)) || curveHandles(m).some((c) => near(c.at, tol * 1.2));
+            !!(total && near(total, tol * 1.5)) || segmentLabels(this.onScreen(m)).some(({ at }) => near(at)) || curveHandles(m).some((c) => near(c.at, tol * 1.2));
         })())
       );
       // A handle wins; a stroke only when no markup on the pressed page is drawn over that spot.
@@ -4166,7 +4199,7 @@ export class MarkupTools implements ViewerOverlay {
       }
     }
     for (const m of this.handleTargets()) {
-      const text = m && !this.frozen(m) && !this.store.readOnly ? labelHandles(m, zoom) : null;
+      const text = m && !this.frozen(m) && !this.store.readOnly ? labelHandles(this.onScreen(m), zoom) : null;
       if (m && text && Math.hypot(text.rotate.at[0] - p[0], text.rotate.at[1] - p[1]) <= tol * 1.5) {
         const rotation = m.style.labelRotation ?? 0;
         this.setGesture({ kind: 'labelRotate', id: m.id, centre: text.move, base: text.angle - rotation, angle: rotation });
@@ -4180,13 +4213,13 @@ export class MarkupTools implements ViewerOverlay {
       // A measurement's label is dragged by the knob under it; a polylength's segment lengths by the knobs
       // on them (Alt still bends the segment, and Shift-click on it adds a vertex).
       const movable = !!m && !this.frozen(m) && !this.store.readOnly;
-      const totalKnob = movable ? labelMoveKnob(m) : null;
+      const totalKnob = movable ? labelMoveKnob(this.onScreen(m)) : null;
       if (m && totalKnob && Math.hypot(totalKnob[0] - p[0], totalKnob[1] - p[1]) <= tol * 1.5) {
         const from: [number, number] = m.style.labelShift ? [m.style.labelShift[0], m.style.labelShift[1]] : [0, 0];
         this.setGesture({ kind: 'labelShift', id: m.id, start: p, from, shift: from });
         return true;
       }
-      const segment = movable && !e.altKey && !e.shiftKey ? segmentLabels(m).findIndex(({ at }) => Math.hypot(at[0] - p[0], at[1] - p[1]) <= tol) : -1;
+      const segment = movable && !e.altKey && !e.shiftKey ? segmentLabels(this.onScreen(m)).findIndex(({ at }) => Math.hypot(at[0] - p[0], at[1] - p[1]) <= tol) : -1;
       if (m && segment >= 0) {
         const own = m.style.segmentLabelShifts?.length === segmentCount(m) ? m.style.segmentLabelShifts[segment] : null;
         const from: [number, number] = own ? [own[0], own[1]] : [0, 0];
@@ -4268,7 +4301,7 @@ export class MarkupTools implements ViewerOverlay {
         return true;
       }
       // A polylength's middle knobs drag its segment lengths (above) while those show: Shift-click adds a vertex.
-      if (m && mid && !segmentLabels(m).length) {
+      if (m && mid && !segmentLabels(this.onScreen(m)).length) {
         // Dragging a midpoint knob adds a vertex there (splitting a curved segment into two straight ones).
         if (mid.hole !== undefined && m.holes?.[mid.hole]) {
           const holes = m.holes.map((h, i) => (i === mid.hole ? [...h.slice(0, mid.index), mid.at, ...h.slice(mid.index)] : h));
@@ -4924,6 +4957,12 @@ export class MarkupTools implements ViewerOverlay {
         this.setState({ selected: new Set([hit.id]), tableCells: { id: hit.id, anchor: cell, focus: cell } });
         this.options.onEditTableCell?.(hit.id, cell.row, cell.col);
       }
+    } else if (hit && (canResizeLength(hit) || canResizeAngle(hit)) && !this.frozen(hit)) {
+      const p = toPoint(pt);
+      const tol = this.hitPx / this.viewer.zoomFor(pageIndex) / 2;
+      const seg = this.store ? segmentLabelHit(this.onScreen(hit), p, this.store.scaleOf(hit), tol) : -1;
+      const canSeg = seg >= 0 && canResizeSegment(hit, seg);
+      this.options.onEditMeasure?.(hit.id, canSeg ? seg : undefined);
     }
   }
 
@@ -5216,6 +5255,10 @@ export class MarkupTools implements ViewerOverlay {
     const now = Date.now();
     const fields = this.options.defaultFields?.();
     const drawnDefaults = isMeasureKind(type) && type !== 'manual' && !preset?.template ? this.options.measureDefaults?.() : undefined;
+    const measureScale =
+      isMeasureKind(type) && type !== 'count' && type !== 'angle' && type !== 'manual' && !preset?.template
+        ? this.options.measureScale?.(pageIndex, points[0])
+        : undefined;
     const typed = type === 'manual' ? this.options.manualQuantity?.() : null;
     const toolAsmId =
       toolDef?.assemblyId &&
@@ -5239,6 +5282,7 @@ export class MarkupTools implements ViewerOverlay {
       modifiedAt: now,
       ...(preset?.subject ? { subject: preset.subject } : drawnDefaults?.subject ? { subject: drawnDefaults.subject } : preset?.stamp ? { subject: preset.stamp.name } : toolDef?.subject ? { subject: toolDef.subject } : {}),
       ...(drawnDefaults?.label ? { text: drawnDefaults.label } : {}),
+      ...(measureScale ? { measureScale } : {}),
       ...(typed ? { manual: typed.manual, subject: typed.subject || 'Manual', ...(typed.assemblyId ? { assemblyId: typed.assemblyId } : {}) } : {}),
       ...(toolAsmId ? { assemblyId: toolAsmId, ...(toolDef?.assemblyInputs ? { assemblyInputs: { ...toolDef.assemblyInputs } } : {}) } : {}),
       ...(drawnDefaults?.assemblyId && type !== 'angle' ? { assemblyId: drawnDefaults.assemblyId, ...(drawnDefaults.assemblyInputs ? { assemblyInputs: { ...drawnDefaults.assemblyInputs } } : {}) } : {}),
@@ -6230,7 +6274,7 @@ export class MarkupTools implements ViewerOverlay {
       ctx.save();
       ctx.globalAlpha = 0.6;
       // At least 2 px wide so the preview reads at any zoom.
-      for (const m of ghosts) drawMarkup(ctx, { ...m, style: { ...m.style, stroke: CAD_PREVIEW, width: Math.max(m.style.width, 2 / zoom) } }, zoom, this.store.scaleOf(m));
+      for (const m of ghosts) drawMarkup(ctx, this.onScreen({ ...m, style: { ...m.style, stroke: CAD_PREVIEW, width: Math.max(m.style.width, 2 / zoom) } }), zoom, this.store.scaleOf(m));
       ctx.restore();
       // Trim: the section that goes, over what stays.
       if (removed.length) {
@@ -6273,6 +6317,11 @@ export class MarkupTools implements ViewerOverlay {
     return stretched ? copies.map((c) => c.map(back)) : copies;
   }
 
+  /** The markup as drawn and picked: without its measurement labels while View > Show Measurement Labels is off. */
+  private onScreen(m: Markup): Markup {
+    return screenMarkup(m, settings.get().showMeasureLabels);
+  }
+
   private hitAt(p: Point, pageIndex = this.page): Markup | undefined {
     const hits = this.hitsAt(p, pageIndex);
     const { tool } = this.state;
@@ -6286,7 +6335,7 @@ export class MarkupTools implements ViewerOverlay {
     const store = this.store;
     return this.pageMarkups(pageIndex)
       .reverse()
-      .filter((m) => hitTest(m, p, tol) || (!!store && labelHit(m, p, store.scaleOf(m), tol / 2)));
+      .filter((m) => hitTest(m, p, tol) || (!!store && labelHit(this.onScreen(m), p, store.scaleOf(m), tol / 2)));
   }
 
   /** The partner markup of a Cloud+ pair (a cloud's callout, or a callout's cloud), or null. */

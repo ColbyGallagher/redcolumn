@@ -327,3 +327,48 @@ test('clipMarkup: a cutout touching the piece boundary stays with that piece', (
   assert.equal(pieces[0]!.holes?.length, 1);
   near(Math.abs(polygonArea(pieces[0]!.holes![0]!)), 400, 1e-3);
 });
+
+test('two reference points that differ only by float noise give no transform (#873)', () => {
+  // 0.1 + 0.2 is 5.5e-17 past 0.3: one point twice.
+  assert.equal(twoPointTransform([[0.3, 0], [0.1 + 0.2, 0]], [[0, 0], [1000, 0]]), null);
+  assert.equal(twoPointTransform([[0, 0], [1000, 0]], [[0.3, 0], [0.1 + 0.2, 0]]), null);
+  assert.equal(twoPointTransform([[0, 0], [1e-7, 0]], [[0, 0], [0, 1e-7]]), null);
+});
+
+test('the scale limit holds both ways, so a usable transform has a usable inverse (#873)', () => {
+  const huge = [1e7, 0, 0, 1e7, 0, 0];
+  assert.equal(usableTransform(huge), false);
+  assert.equal(invertTransform(huge), null);
+  assert.equal(transformMarkup(mk('line', [[0, 0], [1, 0]]), huge), null);
+  // 5000 times up, the inverse of a 1:5000 plot, is well inside the limit.
+  assert.ok(usableTransform([5000, 0, 0, 5000, 0, 0]));
+});
+
+test('a turned three-point arc adds the turn to its pointsTurn (#873)', () => {
+  const quarter = [0, 1, -1, 0, 0, 0]; // 90° clockwise
+  const back = [0, -1, 1, 0, 0, 0]; // 90° the other way
+  const arc = (pointsTurn?: number) => mk('arc', [[0, 0], [10, -5], [20, 0]], pointsTurn === undefined ? {} : { pointsTurn });
+  assert.equal(transformMarkup(arc(30), quarter)!.pointsTurn, 120);
+  assert.equal(transformMarkup(arc(), quarter)!.pointsTurn, 90);
+  assert.equal(transformMarkup(arc(30), back)!.pointsTurn, 300);
+  assert.equal('pointsTurn' in transformMarkup(arc(90), back)!, false);
+  // A plain move keeps it.
+  assert.equal(transformMarkup(arc(30), [1, 0, 0, 1, 5, 5])!.pointsTurn, 30);
+});
+
+test('a turned callout keeps its text box shape and takes the turn as its rotation (#873)', () => {
+  const callout = mk('callout', [[0, 0], [50, 0], [100, 0], [200, 20]]);
+  const turned = transformMarkup(callout, [0, 1, -1, 0, 0, 0])!; // (x, y) → (−y, x)
+  assert.equal(turned.rotation, 90);
+  // The 100 × 20 box keeps its size about its turned middle, (150, 10) → (−10, 150).
+  nearPt(turned.points[2]!, [-60, 140]);
+  nearPt(turned.points[3]!, [40, 160]);
+  // Leader points are in the box's own frame: where the turn puts them, (0, 0) and (0, 50),
+  // turned back 90° about (−10, 150).
+  nearPt(turned.points[0]!, [-160, 140]);
+  nearPt(turned.points[1]!, [-110, 140]);
+  // And back again.
+  const back = transformMarkup(turned, [0, -1, 1, 0, 0, 0])!;
+  assert.equal('rotation' in back, false);
+  back.points.forEach((p, i) => nearPt(p, callout.points[i]!));
+});

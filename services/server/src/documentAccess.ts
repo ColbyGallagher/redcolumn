@@ -58,14 +58,46 @@ export interface ProjectAccess {
   scopeName: string;
   laneId: string;
   laneName: string;
+  /** The member's firm on the project, if they are given one. */
+  partyId: string | null;
+  /** Whether the side lets its firms see each other's work. */
+  partyVisibility: 'open' | 'separated' | 'custom';
+  /** Where it does not: the firms whose work this member's firm may see. */
+  visibleParties: readonly string[];
   draftVisibility: DraftVisibility;
   autoRelease: boolean;
   numberingMode: 'on_create' | 'on_first_crossing';
   tickClosesIssue: boolean;
   allowAmendmentWhileOpen: boolean;
+  /** When true (only on single-side open projects), reviewers may edit, move and delete anyone's markups, comments and replies. */
+  reviewersMayEditAny?: boolean;
+  /** Nobody but the author may change or delete a comment, admins included. */
+  onlyAuthorMayEdit?: boolean;
   sessionState: 'open' | 'locked' | 'closed' | null;
   /** Who may move an issue into a closed status. */
   closing: ClosingConfig;
+}
+
+/**
+ * Whether `viewer` may be shown that `other` is here, and where they point. Both are on the same
+ * side, and on a side that keeps its firms apart, `other`'s firm is one whose work `viewer` may see.
+ * Someone with no firm on such a side sees, and is seen by, only themself.
+ */
+export function maySee(viewer: ProjectAccess, other: ProjectAccess): boolean {
+  if (viewer.laneId !== other.laneId) return false;
+  if (viewer.userId === other.userId || viewer.partyVisibility === 'open') return true;
+  if (viewer.partyId === null || other.partyId === null) return false;
+  return viewer.partyId === other.partyId || viewer.visibleParties.includes(other.partyId);
+}
+
+/** Whether two readings of one member's access answer `maySee` alike. */
+export function sameSight(a: ProjectAccess, b: ProjectAccess): boolean {
+  return (
+    a.laneId === b.laneId &&
+    a.partyId === b.partyId &&
+    a.partyVisibility === b.partyVisibility &&
+    a.visibleParties.join() === b.visibleParties.join()
+  );
 }
 
 /** A project member's access, seen through one of its documents. */
@@ -76,8 +108,16 @@ export interface DocumentAccess extends ProjectAccess {
 /** The document a markup is on, or null for a markup that is not known. */
 export type DocumentOf = (markupId: string) => string | null;
 
-/** Who may close an issue in a project that has not said: its admins. */
+/** Who may close an issue in a legacy project that has not said: its admins. */
 export const DEFAULT_CLOSING: ClosingConfig = { allowedClosers: [{ kind: 'role', role: 'project_admin' }] };
+
+/** Who may close an issue in a new "Everyone sees everything" project: every admin and reviewer (never viewers). */
+export const OPEN_PROCESS_CLOSING: ClosingConfig = {
+  allowedClosers: [
+    { kind: 'role', role: 'project_admin' },
+    { kind: 'role', role: 'reviewer' },
+  ],
+};
 
 /** A scope's stored closing rules. An empty list would leave nobody able to close, so it is the default. */
 function closingOf(stored: unknown): ClosingConfig {
@@ -153,11 +193,17 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
       'scopes.numbering_mode as numbering_mode',
       'scopes.tick_closes_issue as tick_closes_issue',
       'scopes.allow_amendment_while_open as allow_amendment_while_open',
+      'scopes.reviewers_may_edit_any as reviewers_may_edit_any',
+      'scopes.only_author_may_edit as only_author_may_edit',
+      sql<number>`(select count(*)::int from lanes as sides where sides.scope_id = scopes.id)`.as('side_count'),
       'scopes.session_state as session_state',
       'scopes.closing_json as closing_json',
       'lanes.id as lane_id',
       'lanes.name as lane_name',
       'lanes.default_draft_visibility as lane_draft_visibility',
+      'lanes.party_visibility_mode as party_visibility_mode',
+      sql<string[]>`ARRAY(SELECT pv.owner_party_id FROM party_visibility pv
+        WHERE pv.lane_id = lanes.id AND pv.viewer_party_id = ${member.party_id} ORDER BY pv.owner_party_id)`.as('visible_parties'),
     ])
     .where('scopes.project_id', '=', member.project_id)
     .where((eb) =>
@@ -202,11 +248,17 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
     scopeName: lane.scope_name,
     laneId: lane.lane_id,
     laneName: lane.lane_name,
+    partyId: member.party_id,
+    partyVisibility: lane.party_visibility_mode,
+    visibleParties: lane.visible_parties,
     draftVisibility: lane.lane_draft_visibility ?? lane.scope_draft_visibility,
     autoRelease: lane.auto_release_on_create,
     numberingMode: lane.numbering_mode,
     tickClosesIssue: lane.tick_closes_issue,
     allowAmendmentWhileOpen: lane.allow_amendment_while_open,
+    // The setting belongs to a review with one side; with more, only admins change other people's.
+    reviewersMayEditAny: lane.reviewers_may_edit_any === true && lane.side_count === 1,
+    onlyAuthorMayEdit: lane.only_author_may_edit === true && lane.side_count === 1,
     sessionState: lane.session_state,
     closing: closingOf(lane.closing_json),
   };
@@ -218,7 +270,7 @@ export async function resolveProjectAccess(db: Db, userId: string, projectId: st
  * anyone's; viewers change nothing. Linking a markup to an issue, or taking it off one, counts as
  * changing the markup. Moving an issue into a closed status is for the closing list.
  */
-function policyConfig(access: ProjectAccess, statuses: readonly StatusDef[]): { project: ProjectConfig; process: ProcessConfig } {
+export function policyConfig(access: ProjectAccess, statuses: readonly StatusDef[]): { project: ProjectConfig; process: ProcessConfig } {
   const subject = { kind: 'user', id: access.userId } as const;
   const assign = (role: RoleAssignment['role']): RoleAssignment => ({
     subject,
@@ -230,13 +282,13 @@ function policyConfig(access: ProjectAccess, statuses: readonly StatusDef[]): { 
     access.role === 'project_admin'
       ? [assign('project_admin'), assign('reviewer')]
       : [assign(access.role === 'reviewer' ? 'reviewer' : 'viewer')];
-  const grants: Grant[] =
-    access.role === 'project_admin'
-      ? [
-          { subject, level: 'project', action: 'comment.edit', scope: 'any' },
-          { subject, level: 'project', action: 'comment.delete', scope: 'any' },
-        ]
-      : [];
+  const mayEditAny = access.role === 'project_admin' || (access.role === 'reviewer' && access.reviewersMayEditAny === true);
+  const grants: Grant[] = mayEditAny
+    ? [
+        { subject, level: 'project', action: 'comment.edit', scope: 'any' },
+        { subject, level: 'project', action: 'comment.delete', scope: 'any' },
+      ]
+    : [];
 
   const project: ProjectConfig = {
     id: access.projectId,
@@ -258,6 +310,7 @@ function policyConfig(access: ProjectAccess, statuses: readonly StatusDef[]): { 
     numberingMode: access.numberingMode,
     tickClosesIssue: access.tickClosesIssue,
     allowAmendmentWhileOpen: access.allowAmendmentWhileOpen,
+    onlyAuthorMayEdit: access.onlyAuthorMayEdit === true,
     closing: access.closing,
     ...(access.sessionState ? { sessionState: access.sessionState } : {}),
   };
@@ -271,6 +324,8 @@ export interface StoredItemRow {
   released: boolean;
   /** True when the item was released to the actor's lane from another lane. */
   releasedToActorLane?: boolean;
+  /** A reply released to the actor's lane from another: it may be answered, and nothing more. */
+  answerable?: boolean;
   /** True when the record is locked against changes. */
   locked?: boolean;
 }
@@ -282,9 +337,36 @@ export interface ItemRows {
   responses: Map<string, StoredItemRow>;
   /** Per issue, everyone who has made a response to it, deleted ones included. */
   responders: Map<string, string[]>;
+  /**
+   * The other sides each item has been released to and not withdrawn from, by `itemKey`. Kept apart
+   * from the rows so that it decides what may be done and never who sees a version.
+   */
+  released: ReleasedTo;
 }
 
-export const emptyItemRows = (): ItemRows => ({ markups: new Map(), issues: new Map(), responses: new Map(), responders: new Map() });
+export type ReleasedTo = Map<string, string[]>;
+
+export const emptyItemRows = (): ItemRows => ({ markups: new Map(), issues: new Map(), responses: new Map(), responders: new Map(), released: new Map() });
+
+/** The releases of these items to sides other than `laneId` that still stand. */
+export async function loadReleasedTo(db: Db, projectId: string, laneId: string, itemIds: readonly string[]): Promise<ReleasedTo> {
+  const out: ReleasedTo = new Map();
+  if (!itemIds.length) return out;
+  const rows = await db
+    .selectFrom('releases')
+    .select(['item_kind', 'item_id', 'to_lane_id'])
+    .distinct()
+    .where('project_id', '=', projectId)
+    .where(sql<boolean>`item_id = ANY(${[...itemIds]}::text[])`)
+    .where('to_lane_id', '!=', laneId)
+    .where('withdrawn_at', 'is', null)
+    .execute();
+  for (const row of rows) {
+    const key = itemKey(row.item_kind as ItemKind, row.item_id);
+    out.set(key, [...(out.get(key) ?? []), row.to_lane_id]);
+  }
+  return out;
+}
 
 /**
  * The stored sharing state of the markups loaded for an operation, by markup id. The caller has
@@ -345,6 +427,29 @@ export async function loadIssueRows(db: Db, access: ProjectAccess, issueIds: rea
 }
 
 /**
+ * The ids of what this side raised on a document and has released to another side: its markups,
+ * their issues and the replies. The interface uses them to say what can no longer be changed.
+ */
+export async function loadReleasedOnStream(db: Db, access: ProjectAccess, streamId: string): Promise<string[]> {
+  const { rows } = await sql<{ item_id: string }>`
+    WITH linked AS (
+      SELECT DISTINCT l.issue_id FROM issue_links l JOIN markups m ON m.id = l.markup_id WHERE m.stream_id = ${streamId}
+    ), own (item_kind, item_id) AS (
+      SELECT 'markup', id FROM markups WHERE stream_id = ${streamId} AND origin_lane_id = ${access.laneId}
+      UNION ALL
+      SELECT 'issue', i.id FROM issues i JOIN linked ON linked.issue_id = i.id WHERE i.origin_lane_id = ${access.laneId}
+      UNION ALL
+      SELECT 'response', r.id FROM responses r JOIN linked ON linked.issue_id = r.issue_id WHERE r.origin_lane_id = ${access.laneId}
+    )
+    SELECT DISTINCT r.item_id FROM own
+    JOIN releases r ON r.item_kind = own.item_kind AND r.item_id = own.item_id
+    WHERE r.project_id = ${access.projectId} AND r.to_lane_id <> ${access.laneId} AND r.withdrawn_at IS NULL
+    ORDER BY r.item_id
+  `.execute(db);
+  return rows.map((r) => r.item_id);
+}
+
+/**
  * Who has responded to each issue. A closing list that excludes responders needs it whole, so it is
  * read from every response, whether or not the one being written is among those loaded. Deleted
  * responses count, and so do those in lanes the closer cannot see, so a closer cannot tell from the
@@ -368,14 +473,32 @@ export async function loadResponders(db: Db, projectId: string, issueIds: readon
 export async function loadResponseRows(db: Db, access: ProjectAccess, responseIds: readonly string[]): Promise<Map<string, StoredItemRow>> {
   const out = new Map<string, StoredItemRow>();
   if (!responseIds.length) return out;
-  const rows = await db
-    .selectFrom('responses')
-    .select(['id', 'origin_lane_id'])
-    .where('project_id', '=', access.projectId)
-    .where('id', 'in', [...responseIds])
-    .execute();
+  const [rows, releaseRows] = await Promise.all([
+    db
+      .selectFrom('responses')
+      .select(['id', 'origin_lane_id'])
+      .where('project_id', '=', access.projectId)
+      .where('id', 'in', [...responseIds])
+      .execute(),
+    db
+      .selectFrom('releases')
+      .select('item_id')
+      .distinct()
+      .where('project_id', '=', access.projectId)
+      .where('item_kind', '=', 'response')
+      .where('item_id', 'in', [...responseIds])
+      .where('to_lane_id', '=', access.laneId)
+      .where('withdrawn_at', 'is', null)
+      .execute(),
+  ]);
+  const sentToActor = new Set(releaseRows.map((r) => r.item_id));
   for (const row of rows) {
-    out.set(row.id, { originLaneId: row.origin_lane_id, draftVisibility: access.draftVisibility, released: access.autoRelease });
+    out.set(row.id, {
+      originLaneId: row.origin_lane_id,
+      draftVisibility: access.draftVisibility,
+      released: access.autoRelease,
+      ...(sentToActor.has(row.id) && row.origin_lane_id !== access.laneId ? { answerable: true } : {}),
+    });
   }
   return out;
 }
@@ -394,7 +517,7 @@ interface ItemSource {
   documentId: string | null;
 }
 
-function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): ItemMeta {
+function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow, releasedTo?: ReleasedTo): ItemMeta {
   const releasesByLane: Record<string, ItemMeta['releasesByLane'][string]> = {};
   if (row.released) {
     releasesByLane[row.originLaneId] = [
@@ -405,6 +528,14 @@ function metaFor(access: ProjectAccess, item: ItemSource, row: StoredItemRow): I
     releasesByLane[access.laneId] = [
       { releaseId: 'received', rev: item.rev, fromLaneId: row.originLaneId, gateId: null, at: item.modifiedAt, by: item.owner },
     ];
+  }
+  // Only the originating side is held by what it sent; what the others may do is unchanged.
+  if (row.originLaneId === access.laneId) {
+    for (const laneId of releasedTo?.get(itemKey(item.kind, item.id)) ?? []) {
+      releasesByLane[laneId] = [
+        { releaseId: 'sent', rev: item.rev, fromLaneId: row.originLaneId, gateId: null, at: item.modifiedAt, by: item.owner },
+      ];
+    }
   }
   return {
     kind: item.kind,
@@ -469,13 +600,13 @@ function policyState(access: ProjectAccess, state: OpsState, rows: ItemRows, doc
   const meta: Record<string, ItemMeta> = {};
   for (const markup of Object.values(state.markups)) {
     const row = rows.markups.get(markup.id);
-    if (row) meta[itemKey('markup', markup.id)] = metaFor(access, markupSource(markup, documentOf), row);
+    if (row) meta[itemKey('markup', markup.id)] = metaFor(access, markupSource(markup, documentOf), row, rows.released);
   }
   for (const placement of Object.values(state.placements)) {
     const markup = Object.hasOwn(state.markups, placement.markupId) ? state.markups[placement.markupId] : undefined;
     const row = rows.markups.get(placement.markupId);
     if (markup && row) {
-      meta[itemKey('placement', placement.id)] = metaFor(access, placementSource(placement, markup, documentOf), row);
+      meta[itemKey('placement', placement.id)] = metaFor(access, placementSource(placement, markup, documentOf), row, rows.released);
     }
   }
   for (const issue of Object.values(state.issues)) {
@@ -485,7 +616,7 @@ function policyState(access: ProjectAccess, state: OpsState, rows: ItemRows, doc
     const responders = new Set(rows.responders.get(issue.id));
     for (const response of Object.values(state.responses)) if (response.parent.id === issue.id) responders.add(response.owner.userId);
     meta[itemKey('issue', issue.id)] = {
-      ...metaFor(access, issueSource(issue, documentOf), row),
+      ...metaFor(access, issueSource(issue, documentOf), row, rows.released),
       initialStatus: state.laneStatus[issue.id]?.[access.laneId]?.status ?? null,
       responderUserIds: [...responders],
     };
@@ -493,7 +624,7 @@ function policyState(access: ProjectAccess, state: OpsState, rows: ItemRows, doc
   for (const response of Object.values(state.responses)) {
     const row = rows.responses.get(response.id);
     const issue = response.parent.kind === 'issue' && Object.hasOwn(state.issues, response.parent.id) ? state.issues[response.parent.id] : undefined;
-    if (row && issue) meta[itemKey('response', response.id)] = metaFor(access, responseSource(response, issue, documentOf), row);
+    if (row && issue) meta[itemKey('response', response.id)] = metaFor(access, responseSource(response, issue, documentOf), row, rows.released);
   }
   return { ops: state, meta, versions: {}, nextIssueNumber: 1 };
 }
@@ -508,6 +639,11 @@ export function authorizeStreamOp(
   documentOf: DocumentOf,
 ): { ok: true } | { ok: false; reason: PolicyDenyReason } {
   const { project, process } = policyConfig(access, statuses);
+  const answered = op.type === 'response.create' && op.payload.inReplyTo ? rows.responses.get(op.payload.inReplyTo) : undefined;
+  if (op.type === 'response.create' && op.payload.inReplyTo && answered?.answerable) {
+    // Only while asking about the answer: the reply stays out of reach of every other operation.
+    rows = { ...rows, responses: new Map(rows.responses).set(op.payload.inReplyTo, { ...answered, releasedToActorLane: true }) };
+  }
   const decision = authorizeOp(op, {
     actorUserId: access.userId,
     actorLaneId: access.laneId,
@@ -552,7 +688,11 @@ export async function authorizePlacementChange(
     .executeTakeFirst();
   if (!markup || !placement) return missing;
   const record = markup.record_json as MarkupRecord;
-  const rows = { ...emptyItemRows(), markups: await loadMarkupRows(db, [markupId]) };
+  const rows = {
+    ...emptyItemRows(),
+    markups: await loadMarkupRows(db, [markupId]),
+    released: await loadReleasedTo(db, access.projectId, access.laneId, [markupId, placementId]),
+  };
   const row = rows.markups.get(markupId);
   if (row && (await hasRecordLock(db, access.projectId, record.scopeId, [itemKey('markup', markupId), itemKey('placement', placementId)]))) {
     rows.markups.set(markupId, { ...row, locked: true });
@@ -575,8 +715,14 @@ export async function authorizePlacementChange(
 
 /** What this member may do with statuses and ticks, for the interface to show. */
 export function statusRules(access: ProjectAccess): StatusRules {
+  const closers: NonNullable<StatusRules['closers']> = access.closing.allowedClosers.map((ref) => {
+    if (ref.kind === 'role') return { kind: 'role', role: ref.role };
+    if (ref.kind === 'lane') return { kind: 'lane', name: ref.id === access.laneId ? access.laneName : '' };
+    return { kind: ref.kind };
+  });
   const writes = access.role !== 'viewer' && access.sessionState !== 'locked' && access.sessionState !== 'closed';
-  if (!writes) return { changeStatus: false, tick: false, close: 'none' };
+  if (!writes) return { changeStatus: false, tick: false, close: 'none', editAny: false, closers };
+  const editAny = !access.onlyAuthorMayEdit && (access.role === 'project_admin' || (access.role === 'reviewer' && access.reviewersMayEditAny === true));
   const { project, process } = policyConfig(access, DEFAULT_STATUSES);
   const member = project.members[0]!;
   const mayCloseIssueOf = (userId: string) =>
@@ -602,7 +748,7 @@ export function statusRules(access: ProjectAccess): StatusRules {
     ).allowed;
   // No user has an empty id, so this asks about an issue someone else raised.
   const close = mayCloseIssueOf('') ? 'any' : mayCloseIssueOf(access.userId) ? 'own' : 'none';
-  return { changeStatus: true, tick: true, close };
+  return { changeStatus: true, tick: true, close, editAny, closers, ...(access.tickClosesIssue ? { tickCloses: true } : {}) };
 }
 
 /** The sharing state an item made now by this member starts with. */
@@ -684,6 +830,8 @@ export async function writeItemVersion(
   receivedAt: Date,
 ): Promise<void> {
   const { kind, record, source, row } = version;
+  // A side an issue was sent to writes only what is shared, its tick, onto the issue's own record.
+  const theirs = kind === 'issue' && row.originLaneId !== access.laneId;
   const inserted = await trx
     .insertInto('item_versions')
     .values({
@@ -693,7 +841,7 @@ export async function writeItemVersion(
       project_id: access.projectId,
       scope_id: source.scopeId,
       origin_lane_id: row.originLaneId,
-      edited_in_lane_id: null,
+      edited_in_lane_id: theirs ? access.laneId : null,
       author_user_id: access.userId,
       author_party_id: null,
       record_json: sql`${JSON.stringify(record)}::jsonb`,
@@ -705,7 +853,19 @@ export async function writeItemVersion(
     .executeTakeFirst();
   if (!inserted.numInsertedOrUpdatedRows) return;
 
-  const audiences = computeItemAudiences(metaFor(access, source, row));
+  // Such a write changes nobody's view of the wording: whoever could read the version before it can
+  // read this one, and nobody else. The writer's side included, which by now may be behind what its
+  // own side has rewritten, and then reads what it was sent (see `received.ts`).
+  // Nor does a tick by the issue's own side take it from the colleagues who could read the wording
+  // it was made on.
+  if (theirs) await keepReaders(trx, kind, record.id, record.rev);
+  else if (kind === 'issue' && onlyTicks(record as Issue, op.opId)) await keepReaders(trx, kind, record.id, record.rev, row.originLaneId);
+  // A receiving side's tick is nothing its own side has to check again: what was approved just before it
+  // stays approved.
+  if (theirs) {
+    await trx.updateTable('issues').set({ approved_rev: record.rev }).where('id', '=', record.id).where('approved_rev', '=', record.rev - 1).execute();
+  }
+  const audiences = theirs ? { access: [], draftAccess: [] } : computeItemAudiences(metaFor(access, source, row));
   for (const rowAccess of audiences.access) {
     if (rowAccess.versionRev !== record.rev) continue;
     await trx
@@ -756,6 +916,30 @@ export async function writeItemVersion(
       .execute();
   }
 }
+
+/**
+ * Lets those who could read the version before `rev` read `rev`, and nobody else: not a side the item
+ * has since been withdrawn from. With `ofLane`, only those on that side.
+ */
+async function keepReaders(trx: Transaction<Database>, kind: string, itemId: string, rev: number, ofLane?: string): Promise<void> {
+  await sql`
+    INSERT INTO item_access (item_kind, item_id, version_rev, lane_id, kind, owner_party_id)
+    SELECT item_kind, item_id, ${rev}::int, lane_id, kind, owner_party_id
+    FROM item_access a WHERE item_kind = ${kind} AND item_id = ${itemId} AND version_rev = ${rev - 1}
+      ${ofLane === undefined ? sql`` : sql`AND a.lane_id = ${ofLane}`}
+      AND NOT (EXISTS (SELECT 1 FROM releases r WHERE r.item_kind = a.item_kind AND r.item_id = a.item_id AND r.to_lane_id = a.lane_id AND r.withdrawn_at IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM releases r WHERE r.item_kind = a.item_kind AND r.item_id = a.item_id AND r.to_lane_id = a.lane_id AND r.withdrawn_at IS NULL))
+    ON CONFLICT DO NOTHING`.execute(trx);
+  await sql`
+    INSERT INTO item_draft_access (item_kind, item_id, version_rev, subject_kind, subject_id)
+    SELECT item_kind, item_id, ${rev}::int, subject_kind, subject_id
+    FROM item_draft_access WHERE item_kind = ${kind} AND item_id = ${itemId} AND version_rev = ${rev - 1}
+    ON CONFLICT DO NOTHING`.execute(trx);
+}
+
+/** Whether `opId` changed the issue's tick and nothing else. */
+const onlyTicks = (issue: Issue, opId: string): boolean =>
+  issue.versions.checked?.op === opId && Object.entries(issue.versions).every(([group, version]) => group === 'checked' || version.op !== opId);
 
 /** The first operation whose revision or page is not part of this document, if any. */
 export async function findForeignPage(

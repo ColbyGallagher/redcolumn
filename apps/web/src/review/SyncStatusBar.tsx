@@ -1,10 +1,16 @@
 import { msg } from '@nb/i18n';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { ATTEMPT_LIMIT_MS, attempts } from '../connect/attempt';
+import type { Outcome } from '../connect/attempt';
+import { Retry } from '../connect/Retry';
+import { useOnline } from '../offline/network';
 import type { FetchLike } from './documentsApi';
 import { HistoryPanel } from './HistoryPanel';
 import { InboxPanel } from './InboxPanel';
 import type { ReviewDocument } from './ReviewDocument';
 import { syncSummary } from './syncText';
+import { serverWorkspace } from './serverWorkspace';
+import { useServerName, useUnreachableText } from './useUnreachableText';
 import './review.css';
 
 export interface SyncStatusBarProps {
@@ -14,9 +20,32 @@ export interface SyncStatusBarProps {
   /** The one markup selected, whose history can be shown alone. */
   selectedMarkupId?: string | null;
   /** Authenticated server fetch for History requests in desktop mode. */
-  fetchImpl?: FetchLike;
+  fetchImpl: FetchLike;
   /** Exports the open server document as an annotated PDF with projected markups. */
   onExportAnnotatedPdf?: () => Promise<void> | void;
+}
+
+/** Reconnects the open document now, and says whether it got through. The attempt's time limit ends a wait for neither. */
+function reconnectDocument(doc: ReviewDocument): Promise<Outcome> {
+  return new Promise((resolve) => {
+    let tried = false;
+    let off = () => {};
+    const look = () => {
+      const { connection } = doc.sync;
+      if (connection === 'connecting') tried = true;
+      else if (connection === 'connected' || tried) {
+        off();
+        if (connection === 'connected') resolve('connected');
+        else if (doc.sessionEnded) resolve('signed-out');
+        // Turned away by a server that was reached.
+        else resolve(connection === 'revoked' || connection === 'update_required' ? 'error' : 'unreached');
+      }
+    };
+    off = doc.subscribeStatus(look);
+    setTimeout(off, ATTEMPT_LIMIT_MS);
+    doc.retryNow();
+    look();
+  });
 }
 
 /** Whether changes are saved on the server, who else is here, and anything that was not saved. */
@@ -25,6 +54,7 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, fetchIm
     (listener) => doc.subscribeStatus(listener),
     () => doc.statusVersion,
   );
+  const online = useOnline();
   const [showRejected, setShowRejected] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -39,6 +69,10 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, fetchIm
   }
   const summary = syncSummary(connection, pendingCount, doc.sessionEnded);
   const offline = connection === 'disconnected' && !doc.sessionEnded;
+  const unreachable = useUnreachableText(serverWorkspace, doc.info.projectId);
+  const server = useServerName(serverWorkspace);
+  const attemptKey = `document:${serverWorkspace.storageKey}`;
+  const attempt = useSyncExternalStore(attempts.subscribe, () => attempts.get(attemptKey));
 
   return (
     <div className="sync-status" data-sync-state={summary.state}>
@@ -47,10 +81,16 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, fetchIm
           <span className="sync-dot" aria-hidden="true" />
           {summary.text}
         </span>
-        {offline && (
-          <button type="button" className="btn small" onClick={() => doc.retryNow()}>
-            {msg('Reconnect')}
-          </button>
+        {/* Kept while it connects, and for its result. */}
+        {(offline || attempt?.phase === 'busy') && !doc.sessionEnded && (
+          <Retry
+            attemptKey={attemptKey}
+            server={server}
+            label={msg('Reconnect')}
+            className="btn small"
+            reachable={connection === 'connected'}
+            work={() => reconnectDocument(doc)}
+          />
         )}
         {connection === 'update_required' && !doc.sessionEnded && (
           <button type="button" className="btn small" onClick={() => window.location.reload()}>
@@ -89,6 +129,8 @@ export function SyncStatusBar({ doc, pageIndex, selectedMarkupId = null, fetchIm
           ))}
         </ul>
       )}
+      {/* With no network at all it is not the server's doing. */}
+      {offline && online && <p className="sync-copy-note">{unreachable}</p>}
       {offline && doc.openedFromCopySavedAt !== null && (
         <p className="sync-copy-note">
           {msg('Opened from the copy saved on this device. Changes are kept here and sent when the server can be reached.')}

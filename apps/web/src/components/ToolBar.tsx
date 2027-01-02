@@ -4,7 +4,7 @@ import { Children, createContext, useContext, useEffect, useId, useLayoutEffect,
 import { createPortal } from 'react-dom';
 import { BLEND_MODES, effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type BlendMode, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
-import { formatLength, isPixelGap, METERS_PER_UNIT, parseLength, type Scale, type VectorPickKind } from '@nb/measure';
+import { formatLength, isPixelGap, METERS_PER_UNIT, parseLength, type LengthUnit, type Scale, type VectorPickKind } from '@nb/measure';
 import { FILL_TYPES, isMarkupTool, PICK_LINE_TYPES, toolLabel, type FillType, type MarkupTools, type PickLineType, type Tool, type ToolsState } from '../markup/MarkupTools';
 import { ComboField, FONT_SIZES } from './ComboField';
 import { LineStyleSelect } from './LineStyleSelect';
@@ -16,7 +16,7 @@ import { StampMenu } from './StampsDialog';
 import { STYLE_ICONS, TOOL_ICONS } from './toolIcons';
 import { shortcutLabel } from '../commands/shortcuts';
 import { useWorkspace } from '../workspace/profiles';
-import { settings, useSettings } from '../settings/settings';
+import { settings, useSettings, type UnitSystem } from '../settings/settings';
 import { useFloatingPopup } from './useFloatingPopup';
 import { ColorMenu } from './ColorMenu';
 import { commonCapabilities, distinctIdentities, hasFormatDepth, identityOf, identityPatch, isCloudPlusSelection, isMixed, sameDepth, sharedDepth, sharedIdentity, styleMixed, toolDepth, toolIdentity, type IdentityField } from '../markup/selectionFormat';
@@ -285,20 +285,32 @@ const HIGHLIGHT_WIDTHS = [4, 8, 12, 16, 20, 30, 40, 60, 80, 100, 150, 200];
 /** Types with no separate outer line vs interior/content: Line › Opacity dims the whole markup. */
 const WHOLE_OPACITY_TYPES = new Set<MarkupType>(['highlighter', 'textHighlight', 'image', 'signature', 'stamp']);
 
-/** What the Units & Scale group works on: the current page's scale, set the same way the navigation bar's scale list does. */
+/**
+ * What the Markup Format › Units group works on: the selected measurement(s)' own units and
+ * precision, or the override for new measurements while a measure tool is active.
+ */
 export interface UnitsScaleProps {
+  /** Effective scale of the target measurement (or page scale when following the page default). */
   scale: Scale | null;
+  /** The page's default scale, shown in the "Page default (…)" option. */
+  pageScale: Scale;
   disabled: boolean;
-  /** A scale picked from the list. */
-  onPreset: (scale: Scale) => void;
-  /** Opens the custom scale dialog. */
-  onCustom: () => void;
-  /** The default units (Preferences › Units) changed: the page scale is reworded to match. */
-  onUnitsChanged: () => void;
-  /** The page scale's display precision changed. */
-  onPrecision: (feetInches: boolean, precision: number) => void;
   /** What is being measured: areas and volumes show their unit in place of the length unit. */
   quantity?: 'length' | 'area' | 'volume';
+  /** Active unit system ('metric' | 'imperial'), or null when multiple selected measurements differ. */
+  unitSystem: UnitSystem | null;
+  /** Active unit for `quantity`, `'default'` when following the page default, or null when mixed. */
+  unitValue: LengthUnit | 'default' | null;
+  /** Active precision dropdown value (`d2`, `f16`, ...), or null when mixed. */
+  precision: string | null;
+  /** Whether inch fractions are offered in Precision (lengths in ft or in). */
+  fracOk: boolean;
+  /** Switches the target measurement(s) (or active tool override) to Metric or Imperial. */
+  onUnitSystem: (system: UnitSystem) => void;
+  /** Overrides the target measurement(s)' unit for `quantity`, or resets to page default when `'default'`. */
+  onUnit: (unit: LengthUnit | 'default') => void;
+  /** Overrides the target measurement(s)' display precision. */
+  onPrecision: (feetInches: boolean, precision: number) => void;
 }
 
 export interface ToolBarProps {
@@ -669,7 +681,8 @@ export type StyleControlsProps = Pick<ToolBarProps, 'tools' | 'state' | 'styleTy
  * arrows, bubbles, font): shown after the tools on the simplified toolbar, and in the ribbon's
  * contextual Markup Format tab.
  */
-export function StyleControls({ tools, state, styleType: toolStyleType, textType: toolTextType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled, renderCluster }: StyleControlsProps) {
+export function StyleControls({ tools, state, styleType: toolStyleType, textType: toolTextType, textMarkupStyle, markups, selectedStyle, cloudBubble, geometry, selection, enabled: inUse, renderCluster }: StyleControlsProps) {
+  const enabled = inUse && mayEditSelection(selection);
   // Two or more markups selected: the controls show what they share and edit them together. Of mixed
   // types, only the fields every type has; where their values differ a field reads "Mixed".
   const sel = selection && selection.markups.length > 1 ? selection : null;
@@ -1299,6 +1312,34 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           </PropLine>
         </Cluster>
       )}
+      {style && styleType === 'perimeter' && !mixedTypes && (
+        <Cluster id="Perimeter" label={msg('Perimeter')}>
+          <PropLine>
+            <label className="field" title={msg('Show each edge\'s length on the edge')}>
+              <input
+                type="checkbox"
+                disabled={!enabled || style.showLabel === false}
+                checked={!mixedOf('showSegmentLabels', (v) => v === true) && style.showSegmentLabels === true}
+                ref={(el) => { if (el) el.indeterminate = mixedOf('showSegmentLabels', (v) => v === true); }}
+                onChange={(e) => apply('perimeter', { showSegmentLabels: e.target.checked ? true : undefined })}
+              />
+              {msg('Segment lengths')}
+            </label>
+          </PropLine>
+          <PropLine>
+            <label className="field" title={msg('Show the total length (turn off to show only the segment lengths)')}>
+              <input
+                type="checkbox"
+                disabled={!enabled || style.showLabel === false}
+                checked={!mixedOf('showTotalLabel', (v) => v ?? true) && style.showTotalLabel !== false}
+                ref={(el) => { if (el) el.indeterminate = mixedOf('showTotalLabel', (v) => v ?? true); }}
+                onChange={(e) => apply('perimeter', { showTotalLabel: e.target.checked ? undefined : false })}
+              />
+              {msg('Total length')}
+            </label>
+          </PropLine>
+        </Cluster>
+      )}
       <Cluster id="Text" label={msg('Text')} kind="text" show={!!textStyle && !!textType && textCaps!.font}>
       <PropLine>
       {textStyle && textType && textCaps!.font && (
@@ -1453,6 +1494,11 @@ function IdentityInput({ list, name, value, mixed, disabled, targets, onCommit }
   );
 }
 
+/** False when a selected markup may not be changed by this person, by the rule the hover note uses: its fields take nothing. */
+function mayEditSelection(selection: ToolBarProps['selection']): boolean {
+  return !selection || selection.markups.every((m) => selection.store.mayEdit(m));
+}
+
 const NEW_LAYER = '\u0000new-layer';
 const MIXED = '\u0000mixed';
 
@@ -1464,7 +1510,8 @@ export type MarkupFieldsProps = Pick<ToolBarProps, 'tools' | 'state' | 'markups'
  * edit what the tool gives the markups it places next, and the command carries on. A Tool Chest tool can
  * be saved back. Volumes get Depth and polylengths get Height, both while drawing and when selected.
  */
-export function MarkupFields({ tools, state, markups, selection, enabled, pageScale, unitsScale, layerNames = [], askLayer, takeoffAssembly }: MarkupFieldsProps) {
+export function MarkupFields({ tools, state, markups, selection, enabled: inUse, pageScale, unitsScale, layerNames = [], askLayer, takeoffAssembly }: MarkupFieldsProps) {
+  const enabled = inUse && mayEditSelection(selection);
   const sel = selection && selection.markups.length > 0 ? selection : null;
   const drawing = !sel && (isMarkupTool(state.tool) || state.tool === 'cloudPlus');
   const preset = state.preset;

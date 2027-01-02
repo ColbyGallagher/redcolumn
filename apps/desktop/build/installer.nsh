@@ -50,6 +50,8 @@
 !macroend
 
 !macro customUnInstall
+  !insertmacro hostingUninstall
+
   !insertmacro UnregisterRedcolumnContextMenu "pdf"
   !insertmacro UnregisterRedcolumnContextMenu "png"
   !insertmacro UnregisterRedcolumnContextMenu "jpg"

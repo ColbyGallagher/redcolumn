@@ -66,20 +66,40 @@ export const sessionEndIsValid = (ends: string) => !ends || (fromLocalInput(ends
 /** Drops unnamed groups before a policy is saved. */
 export const tidyPolicy = (p: AccessPolicy): AccessPolicy => ({ ...p, groups: p.groups.filter((g) => g.name.trim()).map((g) => ({ ...g, name: g.name.trim() })) });
 
-export function Dialog({ title, className, onClose, children }: { title: string; className?: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({
+  title,
+  className,
+  onClose,
+  closeDisabled = false,
+  children,
+}: {
+  title: string;
+  className?: string;
+  onClose: () => void;
+  /** When true, Escape, the backdrop and the close button do nothing (e.g. while a request is in flight). */
+  closeDisabled?: boolean;
+  children: ReactNode;
+}) {
   useEffect(() => {
+    if (closeDisabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, closeDisabled]);
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
+    <div className="modal-backdrop" onMouseDown={closeDisabled ? undefined : onClose}>
       <div className={`modal session-dialog ${className ?? ''}`} role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}>
         <div className="rc-dialog-h">
           <h3>{title}</h3>
-          <button type="button" className="rc-dialog-x" aria-label={msg('Close')} onClick={onClose}>
+          <button
+            type="button"
+            className="rc-dialog-x"
+            aria-label={msg('Close')}
+            disabled={closeDisabled}
+            onClick={closeDisabled ? undefined : onClose}
+          >
             ×
           </button>
         </div>
@@ -756,7 +776,7 @@ export function EndSessionDialog({
               {keyed(msgParts('{input}OneDrive (a new folder in Apps/redcolumn)', { input: <input type="radio" name="end-dest" checked={destination === 'onedrive'} onChange={() => setDestination('onedrive')} /> }))}
             </label>
           )}
-          <label className="check" title={projects.length ? undefined : msg('You have no Projects. Make one in the Projects panel first.')}>
+          <label className="check" title={projects.length ? undefined : msg('You have no Projects. Make one in the Collaborate panel first.')}>
             <input type="radio" name="end-dest" checked={destination === 'project'} disabled={!projects.length} onChange={() => setDestination('project')} />
             {msg('A redcolumn Project')}
             {destination === 'project' && (

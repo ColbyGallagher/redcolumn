@@ -3494,3 +3494,83 @@ test('disposed tools hear nothing more, so a closed second window can be freed',
   flip();
   assert.equal(told, before);
 });
+
+test('double-clicking a length measurement invokes onEditMeasure unless locked or finishing a drawing', async () => {
+  const edited: [string, number | undefined][] = [];
+  const h = await setup({ onEditMeasure: (id, seg) => edited.push([id, seg]) });
+  h.store.add({ id: 'len', type: 'length', pageIndex: 0, points: [[100, 100], [300, 100]], style: { ...DEFAULT_STYLES.length }, status: 'none', author: 'Ben', createdAt: 1, modifiedAt: 1 });
+  h.store.add({ id: 'locked', type: 'length', pageIndex: 0, points: [[100, 200], [300, 200]], style: { ...DEFAULT_STYLES.length }, status: 'none', author: 'Ben', createdAt: 2, modifiedAt: 2, locked: true });
+  h.store.add({ id: 'cnt', type: 'count', pageIndex: 0, points: [[150, 300]], style: { ...DEFAULT_STYLES.count }, status: 'none', author: 'Ben', createdAt: 3, modifiedAt: 3 });
+  h.store.add({ id: 'poly', type: 'polylength', pageIndex: 0, points: [[50, 50], [250, 50], [250, 250]], style: { ...DEFAULT_STYLES.polylength }, status: 'none', author: 'Ben', createdAt: 4, modifiedAt: 4 });
+  h.store.add({ id: 'ang', type: 'angle', pageIndex: 0, points: [[300, 450], [400, 450], [300, 350]], style: { ...DEFAULT_STYLES.angle }, status: 'none', author: 'Ben', createdAt: 5, modifiedAt: 5 });
+
+  h.tools.setTool('select');
+  h.tools.doubleClick([200, 100], 0);
+  h.tools.doubleClick([200, 200], 0);
+  h.tools.doubleClick([150, 300], 0);
+  // Segment 0 midpoint is [150, 50]; segment 1 midpoint is [250, 150]; angle vertex is [400, 450].
+  h.tools.doubleClick([150, 50], 0);
+  h.tools.doubleClick([250, 150], 0);
+  h.tools.doubleClick([400, 450], 0);
+  assert.deepEqual(edited, [
+    ['len', undefined],
+    ['poly', 0],
+    ['poly', 1],
+    ['ang', undefined],
+  ]);
+
+  // Finishing a polylength with double-click must not open Set Length.
+  h.tools.setTool('polylength');
+  press(h.tools, [50, 400]);
+  release(h.tools, [50, 400]);
+  press(h.tools, [200, 400]);
+  release(h.tools, [200, 400]);
+  h.tools.doubleClick([200, 400], 0);
+  assert.equal(edited.length, 4);
+  await h.store.destroy();
+});
+
+/** A markup sent to another side, opened on the revision it was carried to or on the one it was drawn on. */
+async function sentMarkup(revisionId: 'revision-1' | 'revision-2') {
+  const { FakeSyncServer, SyncDocument } = await import('@nb/sync');
+  const server = new FakeSyncServer({ statuses: [{ id: 'open', name: 'Open', category: 'open' as const }] });
+  const actor = { userId: 'ben', partyId: null, groupId: null };
+  const open = async (revision: string, page: string) => {
+    const transport = server.createTransport(actor);
+    const doc = await SyncDocument.open({ streamId: 'doc-1', projectStreamId: 'project-1', scopeId: 'scope-1', revisionId: revision, pages: [page], actor, context: { actor: { id: 'ben', name: 'ben' } }, transport, persistence: false });
+    await doc.connect();
+    return { doc, transport };
+  };
+  const first = await open('revision-1', 'page-1');
+  first.doc.add({ id: 'm1', type: 'rect', pageIndex: 0, points: [[10, 10], [90, 60]], style: { stroke: '#d00000', fill: null, width: 2, opacity: 1 }, status: 'none', author: 'ben', createdAt: 1, modifiedAt: 1 });
+  first.transport.send([{ opId: 'carry-m1', schemaVersion: 1, streamId: 'doc-1', type: 'placement.create', entityId: 'carried', payload: { markupId: 'm1', revisionId: 'revision-2', pageId: 'page-2', geometry: { points: [[14, 11], [94, 61]] }, method: 'aligned', confidence: 0.9, state: 'confirmed' } }]);
+  const { doc } = revisionId === 'revision-1' ? first : await open('revision-2', 'page-2');
+  doc.setReleased({ ids: ['m1'], amend: false });
+  const tools = new MarkupTools(viewer, { author: () => 'ben', onEditText() {}, onCalibrate() {}, onFollowLink() {}, onCreated() {}, defaultStamp: () => DEFAULT_STAMPS[0]!, manualQuantity: () => ({ manual: { kind: 'area', value: 24 } }), stampValues: () => ({ file: 'A-101.pdf', page: '1' }) });
+  tools.setStore(doc as never);
+  tools.select(['m1']);
+  return { doc, tools };
+}
+
+test('whether Delete is offered matches what the Del key does to a markup sent to another side', async () => {
+  // Carried to this revision: it can be taken off it.
+  const carried = await sentMarkup('revision-2');
+  assert.equal(carried.tools.canDeleteSelected(), true);
+  carried.tools.deleteSelected();
+  assert.equal(carried.doc.get('m1'), undefined);
+
+  // Where it was drawn: it stays.
+  const drawn = await sentMarkup('revision-1');
+  assert.equal(drawn.tools.canDeleteSelected(), false);
+  drawn.tools.deleteSelected();
+  assert.ok(drawn.doc.get('m1'));
+
+  // Locked: it stays, carried or not.
+  const locked = await sentMarkup('revision-2');
+  locked.doc.setReleased(null);
+  locked.doc.update('m1', { locked: true });
+  locked.doc.setReleased({ ids: ['m1'], amend: false });
+  assert.equal(locked.tools.canDeleteSelected(), false);
+  locked.tools.deleteSelected();
+  assert.ok(locked.doc.get('m1'));
+});

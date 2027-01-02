@@ -33,7 +33,7 @@ function fromBluebeam(r: PdfDictValue): boolean {
  * the total. /Cap turns the whole label off or on.
  */
 export function editedCaption(m: Pick<Markup, 'type' | 'style'>, r: PdfDictValue): MarkupStyle | null {
-  if ((m.type !== 'polylength' && m.type !== 'area') || typeof r.MeasurementTypes !== 'number') return null;
+  if ((m.type !== 'polylength' && m.type !== 'area' && m.type !== 'perimeter') || typeof r.MeasurementTypes !== 'number') return null;
   const { showLabel, showTotalLabel, ...rest } = m.style;
   if (r.Cap === false) return showLabel === false ? null : { ...m.style, showLabel: false };
   // We save a hidden label as /Cap false: true means it was turned on since.
@@ -65,11 +65,11 @@ export function bluebeamLabelLook(shape: Shape, r: PdfDictValue, toPage: (x: num
   // A polylength's own Show Segment Values switch.
   const ownSegments = type === 'polylength' && typeof r.Segments === 'boolean' ? r.Segments : undefined;
   if (ownSegments === false) look.showSegmentLabels = false;
-  // No value ticked but Show Segment Values on: a polylength shows its segments' lengths, an area its
-  // sides', without the total.
-  const noTotal = (type === 'polylength' || type === 'area') && r.Cap !== false && r.MeasurementTypes === 128 && r.Segments === true;
+  // No value ticked but Show Segment Values on: a polylength shows its segments' lengths, an area or
+  // perimeter its edges', without the total.
+  const noTotal = (type === 'polylength' || type === 'area' || type === 'perimeter') && r.Cap !== false && r.MeasurementTypes === 128 && r.Segments === true;
   if (noTotal) look.showTotalLabel = false;
-  if (noTotal && type === 'area') look.showSegmentLabels = true;
+  if (noTotal && (type === 'area' || type === 'perimeter')) look.showSegmentLabels = true;
   const draw = dict(r.APDraw);
   if (!draw) return look;
   const texts = arr(draw.Texts).map((t) => {

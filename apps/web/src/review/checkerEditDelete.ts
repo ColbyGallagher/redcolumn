@@ -67,12 +67,13 @@ export function checkerChangeOf(
 /** The badge text beside an item a checker changed. */
 export function checkerBadgeLabel(
   item: Pick<WorkflowItemSummary, 'deletedAt' | 'deletedByCheckerName' | 'checkerEditCount'>,
+  sides = true,
 ): string | null {
   const change = checkerChangeOf(item);
   if (change === 'deleted') {
-    return item.deletedByCheckerName
-      ? msg('Removed by {name} before release', { name: item.deletedByCheckerName })
-      : msg('Removed by a checker before release');
+    const name = item.deletedByCheckerName;
+    if (!sides) return name ? msg('Removed by {name} as checker', { name }) : msg('Removed by a checker');
+    return name ? msg('Removed by {name} before release', { name }) : msg('Removed by a checker before release');
   }
   if (change === 'edited') {
     return msg('{count, plural, one {Edited by a checker} other {Edited by a checker # times}}', {
@@ -102,15 +103,15 @@ export interface HistoryRow {
 }
 
 /** One history entry as the dialog shows it: the original, the change and who made it. */
-export function describeHistoryEntry(entry: CheckerHistoryEntry): HistoryRow {
+export function describeHistoryEntry(entry: CheckerHistoryEntry, sides = true): HistoryRow {
   const name = entry.actor.name || msg('a checker');
   const isDelete = entry.type === 'check.delete';
   return {
     id: entry.id,
     kind: isDelete ? 'delete' : 'edit',
     summary: isDelete
-      ? msg('Removed by {name} before release', { name })
-      : msg('Reworded by {name} before release', { name }),
+      ? sides ? msg('Removed by {name} before release', { name }) : msg('Removed by {name} as checker', { name })
+      : sides ? msg('Reworded by {name} before release', { name }) : msg('Reworded by {name} as checker', { name }),
     date: formatChangeDate(entry.at),
     original: entry.before ? wordingIn(entry.before) : null,
     changed: isDelete ? null : entry.after ? wordingIn(entry.after) : null,
@@ -119,7 +120,7 @@ export function describeHistoryEntry(entry: CheckerHistoryEntry): HistoryRow {
 }
 
 /** Why a checker's edit, delete or history request failed, in words for the person who made it. */
-export function describeCheckerError(err: unknown): string {
+export function describeCheckerError(err: unknown, sides = true): string {
   if (err instanceof ServerClientError) {
     if (err.status === 401) return msg('Your session has expired. Please sign in again.');
     if (err.status === 404) return msg('This item is no longer available to you.');
@@ -127,7 +128,11 @@ export function describeCheckerError(err: unknown): string {
     if (err.status === 409 && err.code === 'rev_mismatch') {
       return msg('The item changed since you opened it. Close this and try again.');
     }
-    if (err.status === 409) return msg('This item can no longer be changed by a checker; it may already be released or deleted.');
+    if (err.status === 409) {
+      return sides
+        ? msg('This item can no longer be changed by a checker; it may already be released or deleted.')
+        : msg('This item can no longer be changed by a checker; it may already be approved or deleted.');
+    }
     if (err.status === 400) return msg('That change was not accepted. Check the wording and try again.');
     return msg('Request failed ({code}).', { code: err.code });
   }

@@ -1,4 +1,4 @@
-import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
+import { getJson, responseError, type FetchLike } from './documentsApi.ts';
 
 /*
  * The review process of a project, as the server describes it (services/server/src/processRoutes.ts).
@@ -60,6 +60,9 @@ export interface ProcessSettings {
   defaultDraftVisibility: DraftVisibility;
   tickClosesIssue: boolean;
   allowAmendmentWhileOpen: boolean;
+  /** When true (only on single-side open projects), reviewers may change, move and delete anyone's markups, comments and replies. */
+  reviewersMayEditAny?: boolean;
+  onlyAuthorMayEdit?: boolean;
   lanes: Side[];
   gates: Route[];
   closing: { allowedClosers: CloserRule[]; closerNotResponder?: boolean };
@@ -209,7 +212,7 @@ async function sendJson<T>(method: 'POST' | 'PUT', path: string, body: unknown, 
   throw await responseError(res);
 }
 
-export function getProcess(projectId: string, scopeId?: string, fetchImpl: FetchLike = defaultFetch): Promise<ProcessView> {
+export function getProcess(projectId: string, scopeId: string | undefined, fetchImpl: FetchLike): Promise<ProcessView> {
   const query = scopeId ? `?scopeId=${encodeURIComponent(scopeId)}` : '';
   return getJson<ProcessView>(`${processPath(projectId)}${query}`, fetchImpl);
 }
@@ -218,8 +221,8 @@ export function getProcess(projectId: string, scopeId?: string, fetchImpl: Fetch
 export function validateProcess(
   projectId: string,
   input: { settings: ProcessSettings } | { preset: ProcessPresetId },
-  scopeId?: string,
-  fetchImpl: FetchLike = defaultFetch,
+  scopeId: string | undefined,
+  fetchImpl: FetchLike,
 ): Promise<ValidatedProcess> {
   return sendJson<ValidatedProcess>('POST', `${processPath(projectId)}/validate`, { ...input, ...(scopeId ? { scopeId } : {}) }, fetchImpl);
 }
@@ -228,8 +231,8 @@ export function saveProcess(
   projectId: string,
   settings: ProcessSettings,
   baseVersion: string,
-  scopeId?: string,
-  fetchImpl: FetchLike = defaultFetch,
+  scopeId: string | undefined,
+  fetchImpl: FetchLike,
 ): Promise<ProcessView> {
   return sendJson<ProcessView>('PUT', processPath(projectId), { settings, baseVersion, ...(scopeId ? { scopeId } : {}) }, fetchImpl);
 }
@@ -238,9 +241,9 @@ export function saveProcess(
 export function viewProcessAs(
   projectId: string,
   perspective: Perspective,
-  settings?: ProcessSettings,
-  scopeId?: string,
-  fetchImpl: FetchLike = defaultFetch,
+  settings: ProcessSettings | undefined,
+  scopeId: string | undefined,
+  fetchImpl: FetchLike,
 ): Promise<ViewAsPreview> {
   return sendJson<ViewAsPreview>(
     'POST',

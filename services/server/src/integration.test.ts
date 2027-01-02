@@ -972,7 +972,7 @@ describe('server integration (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_U
         headers: { cookie: otherCookie },
       });
       assert.equal(otherSessionsRes.status, 200);
-      assert.deepEqual(await otherSessionsRes.json(), { projects: [], sessions: [] });
+      assert.deepEqual(await otherSessionsRes.json(), { projects: [], sessions: [], canCreateProjects: true });
 
       // Bogus or expired invites return 404/410 even with a short password (pre-checked before password validation/hashing)
       const bogusAccept = await fetch(`${baseUrl}/api/invites/not-a-real-token/accept`, {

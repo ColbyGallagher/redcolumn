@@ -133,7 +133,88 @@ Var pid
   FunctionEnd
 !macroend
 
+; After an uninstall by hand: the login item of this installation goes, and where there is hosted data
+; the person is told where it is. Nothing of it is ever deleted. An update keeps both, and a silent
+; uninstall says nothing.
+!macro hostingUninstall
+  Call un.forgetHosting
+!macroend
+
+; Every value of the Run key that starts this installation's program, with what Task Manager keeps of it.
+!ifndef HOSTING_RUN
+  !define HOSTING_RUN "Software\Microsoft\Windows\CurrentVersion\Run"
+  !define HOSTING_APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+!endif
+
+!macro hostingForgetFunction
+  Function un.forgetHosting
+    ${If} ${isUpdated}
+      Return
+    ${EndIf}
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    Push $5
+    Push $6
+
+    ; As Electron writes it, with the program quoted or not.
+    StrCpy $4 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+    StrLen $5 $4
+    StrCpy $0 0
+    value:
+      EnumRegValue $1 HKCU "${HOSTING_RUN}" $0
+      StrCmp $1 "" notice
+      ReadRegStr $2 HKCU "${HOSTING_RUN}" $1
+      StrCpy $3 $2 $5
+      StrCmp $3 $4 ours
+      StrLen $6 "$INSTDIR\${APP_EXECUTABLE_FILENAME} "
+      StrCpy $3 $2 $6
+      StrCmp $3 "$INSTDIR\${APP_EXECUTABLE_FILENAME} " ours
+      IntOp $0 $0 + 1
+      Goto value
+    ours:
+      ; The next one takes its place in the list, so the number stays.
+      DeleteRegValue HKCU "${HOSTING_RUN}" $1
+      DeleteRegValue HKCU "${HOSTING_APPROVED}" $1
+      Goto value
+
+    notice:
+    ${If} ${Silent}
+      Goto done
+    ${EndIf}
+    ReadEnvStr $0 LOCALAPPDATA
+    StrCmp $0 "" done
+    ; A host.json is in every workspace: the hosted one, one set aside and one kept.
+    FindFirst $1 $2 "$0\${HOSTING_FOLDER}\instance*"
+    folder:
+      StrCmp $2 "" none
+      IfFileExists "$0\${HOSTING_FOLDER}\$2\host.json" some
+      FindNext $1 $2
+      Goto folder
+    some:
+      FindClose $1
+      MessageBox MB_OK|MB_ICONINFORMATION "$(hostingKept)$\r$\n$\r$\n$0\${HOSTING_FOLDER}" /SD IDOK
+      Goto done
+    none:
+      FindClose $1
+
+    done:
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
+!macroend
+
 !macro customHeader
+  LangString hostingKept 1033 "Projects hosted on this computer have not been deleted. They are in this folder:"
+  LangString hostingKept 1031 "Die auf diesem Computer gehosteten Projekte wurden nicht gelöscht. Sie befinden sich in diesem Ordner:"
+  LangString hostingKept 1036 "Les projets hébergés sur cet ordinateur n’ont pas été supprimés. Ils se trouvent dans ce dossier :"
   LangString hostingStopping 1033 "Stopping hosting on this computer…"
   LangString hostingStopping 1031 "Hosting auf diesem Computer wird beendet…"
   LangString hostingStopping 1036 "Arrêt de l’hébergement sur cet ordinateur…"
@@ -143,6 +224,7 @@ Var pid
 
   !ifdef BUILD_UNINSTALLER
     !insertmacro hostingFunction "un."
+    !insertmacro hostingForgetFunction
   !else
     !insertmacro hostingFunction ""
   !endif

@@ -1,7 +1,7 @@
 // HostParts in memory: the files, the programs and the clock, with what each was asked in `log`.
 // A test makes a step fail with `failing`, or holds it with `holding`.
 import { createHostKey } from '../src/host/certificate';
-import { HostError, type HostConfig, type HostSecrets } from '../src/host/config';
+import { HostError, type HostConfig, type HostSecrets, type ProjectCreation } from '../src/host/config';
 import type { HostParts } from '../src/host/controller';
 import type { ServerCheck } from '../src/host/serverProcess';
 import type { AdminRequest, AdminResult, HostTls, HostIdentity, ServerEnd, ServerHandle, ServerStatus } from '../src/host/server';
@@ -24,12 +24,18 @@ export class FakeServer implements ServerHandle {
   identity: HostIdentity | undefined;
   identities: HostIdentity[] = [];
   people: ServerStatus = { people: 0, connections: 0 };
+  /** Who the server lets create projects, and whether it takes a change. */
+  projectCreation: ProjectCreation | undefined;
+  takes = true;
   readonly settings: Record<string, string>;
   private readonly world: FakeHost;
   private listening!: (value: boolean) => void;
   private gone!: (end: ServerEnd) => void;
   readonly ready = new Promise<boolean>((resolve) => (this.listening = resolve));
   readonly ended = new Promise<ServerEnd>((resolve) => (this.gone = resolve));
+  /** Says the data has been looked at. */
+  check!: () => void;
+  readonly checked = new Promise<void>((resolve) => (this.check = resolve));
 
   constructor(world: FakeHost, settings: Record<string, string>, tls: HostTls, behaviour: ServerBehaviour) {
     this.world = world;
@@ -51,6 +57,11 @@ export class FakeServer implements ServerHandle {
   }
   setIdentity(identity: HostIdentity) {
     this.identities.push(identity);
+  }
+  async setProjectCreation(value: ProjectCreation) {
+    if (!this.alive || !this.takes) return false;
+    this.projectCreation = value;
+    return true;
   }
   async stop() {
     if (!this.alive) return;
@@ -86,6 +97,10 @@ export class FakeHost {
   /** The processes. */
   postgresRunning = false;
   lockHeld = false;
+  /** A restore cut off in its switch. Taking the lock finishes it if it `canFinish`, with this config. */
+  restoring: { canFinish: boolean; config: HostConfig } | null = null;
+  /** Deleting everything cut off. Taking the lock finishes it if it `canFinish`. */
+  removing: { canFinish: boolean } | null = null;
   servers: FakeServer[] = [];
   /** What the next servers do; `ready` when it runs out. */
   behaviours: ServerBehaviour[] = [];
@@ -134,12 +149,28 @@ export class FakeHost {
       await this.step('lock');
       if (this.lockHeld) throw new HostError('instance_locked');
       this.lockHeld = true;
+      if (this.removing) {
+        if (!this.removing.canFinish) {
+          this.lockHeld = false;
+          throw new HostError('removal_unfinished');
+        }
+        this.removing = null;
+        this.config = null;
+        this.secrets = null;
+        this.database = null;
+      }
+      if (this.restoring?.canFinish) {
+        this.config = this.restoring.config;
+        this.restoring = null;
+      }
       return {
         release: async () => {
           this.lockHeld = false;
         },
       };
     },
+    restoreUnfinished: async () => this.restoring !== null,
+    removalUnfinished: async () => this.removing !== null,
     readConfig: async () => {
       await this.step('readConfig');
       return this.config && structuredClone(this.config);
@@ -217,10 +248,11 @@ export class FakeHost {
     },
     processAlive: () => this.stranger !== null || this.postgresRunning,
     checkPostmaster: async () => this.stranger ?? 'yes',
-    startServer: async (_binDir, settings, tls, identity) => {
+    startServer: async (_binDir, settings, tls, identity, projectCreation) => {
       await this.step('startServer');
       const server = new FakeServer(this, settings, tls, this.behaviours.shift() ?? 'ready');
       server.identity = identity;
+      server.projectCreation = projectCreation;
       this.servers.push(server);
       return server;
     },

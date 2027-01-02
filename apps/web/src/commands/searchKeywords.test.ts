@@ -12,3 +12,7 @@ test('a command with no extra words has none', () => {
   assert.equal(commandKeywords('file.save'), '');
   assert.equal(commandKeywords('no.such.command'), '');
 });
+
+test('searching "projects" still finds the Collaborate panel', () => {
+  assert.ok(commandKeywords('window.projects').split(' ').includes('projects'));
+});

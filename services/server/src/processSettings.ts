@@ -35,7 +35,7 @@ import {
   type ValidationIssue,
 } from '@nb/policy';
 import type { ProjectRole } from './db.ts';
-import { DEFAULT_CLOSING } from './documentAccess.ts';
+import { DEFAULT_CLOSING, OPEN_PROCESS_CLOSING } from './documentAccess.ts';
 
 /*
  * The review process of one scope as a settings editor shows it: sides (lanes), routes between them
@@ -67,6 +67,10 @@ export interface ProcessSettings {
   defaultDraftVisibility: DraftVisibility;
   tickClosesIssue: boolean;
   allowAmendmentWhileOpen: boolean;
+  /** When true (only on single-side projects), every reviewer may change, move and delete anyone's markups, comments and replies. */
+  reviewersMayEditAny?: boolean;
+  /** When true (only on single-side projects), nobody but the author may change or delete a comment, admins included. */
+  onlyAuthorMayEdit?: boolean;
   lanes: LaneConfig[];
   gates: GateConfig[];
   closing: ClosingConfig;
@@ -107,7 +111,11 @@ export type ProcessIssueCode =
   | 'unknown_party'
   | 'unknown_lane'
   | 'member_without_side'
-  | 'widens_existing_shared_items';
+  | 'widens_existing_shared_items'
+  | 'existing_private_drafts_stay_hidden'
+  | 'existing_items_waiting_for_check'
+  | 'lane_in_use'
+  | 'gate_in_use';
 
 export interface ProcessIssue {
   severity: 'error' | 'warning';
@@ -238,6 +246,7 @@ export function processConfigFor(identity: ScopeIdentity, settings: ProcessSetti
     numberingMode: derived.numberingMode,
     tickClosesIssue: settings.tickClosesIssue,
     allowAmendmentWhileOpen: settings.allowAmendmentWhileOpen,
+    onlyAuthorMayEdit: settings.lanes.length === 1 && settings.onlyAuthorMayEdit === true,
     closing: settings.closing,
     ...(identity.sessionState ? { sessionState: identity.sessionState } : {}),
   };
@@ -473,6 +482,14 @@ export function parseProcessSettings(raw: unknown): ParseResult<ProcessSettings>
     ? parseBool(raw.allowAmendmentWhileOpen, '"Amend while open"')
     : ({ ok: true, value: true } as ParseResult<boolean>);
   if (!amend.ok) return amend;
+  const editAny = present(raw.reviewersMayEditAny)
+    ? parseBool(raw.reviewersMayEditAny, '"Reviewers may edit any comment"')
+    : ({ ok: true, value: false } as ParseResult<boolean>);
+  if (!editAny.ok) return editAny;
+  const onlyAuthor = present(raw.onlyAuthorMayEdit)
+    ? parseBool(raw.onlyAuthorMayEdit, '"Only the author may edit"')
+    : ({ ok: true, value: false } as ParseResult<boolean>);
+  if (!onlyAuthor.ok) return onlyAuthor;
   const lanes = parseList(raw.lanes, 'Sides', parseLane, MAX_LANES);
   if (!lanes.ok) return lanes;
   const gates = parseList(raw.gates, 'Routes', parseGate, MAX_GATES);
@@ -495,6 +512,8 @@ export function parseProcessSettings(raw: unknown): ParseResult<ProcessSettings>
       defaultDraftVisibility: draft.value,
       tickClosesIssue: tick.value,
       allowAmendmentWhileOpen: amend.value,
+      reviewersMayEditAny: lanes.value.length === 1 && editAny.value && !onlyAuthor.value,
+      onlyAuthorMayEdit: lanes.value.length === 1 && onlyAuthor.value,
       lanes: lanes.value,
       gates: gates.value,
       closing: closing.value,
@@ -610,7 +629,7 @@ export function buildPreset(
   let order: string[];
   switch (preset) {
     case 'one_side':
-      generated = presets.singleTeam({ id: 'preset', members: allActive, allowedClosers: DEFAULT_CLOSING.allowedClosers });
+      generated = presets.singleTeam({ id: 'preset', members: allActive, allowedClosers: OPEN_PROCESS_CLOSING.allowedClosers });
       own = 'team';
       order = ['team'];
       break;
@@ -670,16 +689,46 @@ export function buildPreset(
     defaultDraftVisibility: generated.defaultDraftVisibility,
     tickClosesIssue: current.tickClosesIssue,
     allowAmendmentWhileOpen: generated.allowAmendmentWhileOpen,
+    reviewersMayEditAny: preset === 'one_side',
+    onlyAuthorMayEdit: false,
     lanes,
     gates,
     closing: { allowedClosers: closers, ...(generated.closing.closerNotResponder ? { closerNotResponder: true } : {}) },
   };
 }
 
-/** Which starting preset the settings still are in shape, or `custom` once they have been changed. */
-export function detectPreset(settings: ProcessSettings): ProcessPresetId | 'custom' {
+/**
+ * Whether `settings` is literally "Everyone sees everything": one side, no routes, shared drafts
+ * (not private), open firm visibility (not separated/custom), and — when `directory` is given —
+ * every active project member on that side.
+ */
+export function isOpenProcess(settings: ProcessSettings, directory?: ProcessDirectory): boolean {
   const { lanes, gates } = settings;
-  if (lanes.length === 1 && gates.length === 0) return 'one_side';
+  if (lanes.length !== 1 || gates.length !== 0) return false;
+  const lane = lanes[0]!;
+  if (settings.defaultDraftVisibility !== 'lane') return false;
+  if ((lane.defaultDraftVisibility ?? settings.defaultDraftVisibility) !== 'lane') return false;
+  if ((lane.partyVisibility?.mode ?? 'open') !== 'open') return false;
+  if (directory) {
+    for (const person of directory.people) {
+      if (person.state !== 'active') continue;
+      const member: ProjectMember = {
+        userId: person.userId,
+        name: person.name,
+        partyId: person.partyId,
+        groupIds: person.groupIds,
+        state: person.state,
+      };
+      if (!lane.members.some((ref) => matchesSubject(member, ref))) return false;
+    }
+  }
+  return true;
+}
+
+/** Which starting preset the settings still are in shape, or `custom` once they have been changed. */
+export function detectPreset(settings: ProcessSettings, directory?: ProcessDirectory): ProcessPresetId | 'custom' {
+  const { lanes, gates } = settings;
+  if (lanes.length === 1 && gates.length === 0) return isOpenProcess(settings, directory) ? 'one_side' : 'custom';
   const link = (from: string, to: string): boolean => gates.some((g) => g.fromLaneId === from && g.toLaneIds.includes(to));
   if (lanes.length === 2 && gates.length === 2) {
     const [a, b] = lanes as [LaneConfig, LaneConfig];
@@ -1020,7 +1069,7 @@ function releasersOf(project: ProjectConfig, process: ProcessConfig, gate: GateC
   });
 }
 
-function checkersOf(project: ProjectConfig, process: ProcessConfig, gate: GateConfig): ProjectMember[] {
+export function checkersOf(project: ProjectConfig, process: ProcessConfig, gate: GateConfig): ProjectMember[] {
   return activeProject(project).filter((m) => {
     const lanes = memberLaneIds(m, process);
     if (!lanes.includes(gate.fromLaneId)) return false;

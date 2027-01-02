@@ -1,11 +1,22 @@
 import { msg } from '@nb/i18n';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { attempts } from '../connect/attempt';
+import type { Outcome } from '../connect/attempt';
+import { Retry, useUnreachedTry } from '../connect/Retry';
+import { outcomeOf } from './tryServer';
+import { useServerName } from './useUnreachableText';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type MutableRefObject } from 'react';
 import { ServerClientError, type ServerProjectSummary } from '../connect/client';
-import { DocIcon } from '../components/studio/chrome';
+import { askConfirm } from '../components/AskText';
 import { exportServerRevisionAnnotatedPdf } from './annotatedPdfExport';
-import { CarryPanel } from './CarryPanel';
+import { askFolder, exportMany, freeName, saveToFolder, type ExportResult, type PickFolder } from './documentExport';
+import { createJob, keptFor, useJob, workKey } from './documentJobs';
+import { allState, NOTHING, press, pressAll, prune } from './documentSelection';
+import { DocumentExportList, DocumentSelectionBar } from './DocumentSelectionBar';
 import { isDerivedDraftId, mayDerive } from './derivedDrafts';
-import { serverFileId, type DocumentSummary, type RevisionSummary, type RevisionTarget } from './documentsApi';
+import { describeDerivedError, onlyAdminsIssue } from './derivedText';
+import { serverFileId, type DocumentSummary, type NamedRevision, type FetchLike, type RevisionTarget } from './documentsApi';
+import { DocumentsTable, type RowActions } from './DocumentsTable';
+import { latestRevision, nextSort, rememberedSort, rememberSort, sideBySide, sortDocuments } from './documentSort';
 import {
   importLocalPdfToProject,
   type LocalImportProgress,
@@ -14,8 +25,10 @@ import {
 } from './localImport';
 import { isUnreachable, mayAddDocuments, type ServerWorkspace } from './serverWorkspace';
 import { nextRevisionLabel } from './sheetMatch';
-import { SheetMatchPanel } from './SheetMatchPanel';
-import { mayResumeUpload, readSheetsOfFile, type SheetSuggestion } from './upload';
+import { AddDocumentsDialog, UploadList } from './AddDocuments';
+import { planAdd, matchingDocument, type AddItem, type Skipped } from './multiAdd';
+import { mayResumeUpload, readSheetsOfFile, uploadPdf, type SheetSuggestion } from './upload';
+import { createUploadQueue } from './uploadQueue';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
 
@@ -27,10 +40,34 @@ export interface ProjectDocumentsPanelProps {
   /** Currently open local documents that can be imported with their live markups. */
   openLocalDocuments?: readonly OpenLocalDocument[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  /** Opens two revisions in the split view, the first on the left. */
+  onOpenSideBySide?: (left: NamedRevision, right: NamedRevision) => Promise<void>;
   /** Called after a revision's sheets are confirmed here. */
   onSheetsConfirmed?: () => void;
   /** Opens a working copy of a revision, from which a new one can be issued. Offered to project and server admins. */
   onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
+  /**
+   * Further actions for the ticked documents, shown beside Open and Export. `documents` are in the
+   * order listed; `clear` unticks them all.
+   */
+  selectionActions?: (documents: readonly DocumentSummary[], clear: () => void) => ReactNode;
+  /** Takes the list's reading, for Refresh: it says whether the server answered. */
+  reloadRef?: MutableRefObject<(() => Promise<Outcome>) | null>;
+  /** Told after each read of the list whether the server answered it. */
+  onRead?: (answered: boolean) => void;
+}
+
+/** Whether a failed file may be tried again as it is: not one whose number or label is what was refused. */
+const mayRetryUpload = (err: unknown): boolean =>
+  mayResumeUpload(err) && !(err instanceof ServerClientError && err.code === 'document_number_conflict');
+
+/** Above this many, opening each in a tab is asked about first. */
+const OPEN_WITHOUT_ASKING = 10;
+
+/** An export of several PDFs, which carries on while the panel is away. */
+interface ExportJob {
+  results: ExportResult[] | null;
+  abort: AbortController | null;
 }
 
 /** How often the list is read again while the server is still reading a PDF. */
@@ -38,6 +75,8 @@ const PROCESSING_POLL_MS = 1500;
 
 function describeDocumentsError(err: unknown): string {
   if (err instanceof ServerClientError) {
+    const derived = describeDerivedError(err);
+    if (derived) return derived;
     switch (err.code) {
       case 'unauthenticated':
         return msg('Your session has expired. Please sign in again.');
@@ -67,131 +106,20 @@ function describeDocumentsError(err: unknown): string {
   return msg('Could not reach the server. Check your connection and try again.');
 }
 
-interface RevisionRowProps {
-  revision: RevisionSummary;
-  documentNumber: string;
-  /** Its sheets are shown below it. */
-  sheetsOpen: boolean;
-  /** This revision has a document tab. */
-  tabbed: boolean;
-  opening: boolean;
-  exporting: boolean;
-  offline: boolean;
-  onOpen: () => void;
-  onExportAnnotatedPdf: () => void;
-  /** Shows which sheets the revision's pages continue; only for a document's later revisions. */
-  onSheets: (() => void) | null;
-  /** The open comments of earlier revisions are shown below it. */
-  commentsOpen: boolean;
-  /** Shows where the open comments of earlier revisions stand on this one; only for a later revision. */
-  onComments: (() => void) | null;
-  /** Starts a derived revision from this one; only for project and server admins. */
-  onDerive: (() => void) | null;
+function describeExportError(err: unknown): string {
+  if (err instanceof ServerClientError || isUnreachable(err)) return describeDocumentsError(err);
+  return err instanceof Error && err.message
+    ? msg('Could not export the PDF: {value}', { value: err.message })
+    : msg('Could not export the PDF.');
 }
 
-/** Where a derived revision came from, in a sentence. */
-function derivedText({ label, by }: NonNullable<RevisionSummary['derivedFrom']>): string {
-  return by
-    ? msg('Derived from revision {label} by {name}', { label, name: by })
-    : msg('Derived from revision {label}', { label });
-}
-
-function RevisionRow({
-  revision,
-  documentNumber,
-  sheetsOpen,
-  tabbed,
-  opening,
-  exporting,
-  offline,
-  onOpen,
-  onExportAnnotatedPdf,
-  onSheets,
-  commentsOpen,
-  onComments,
-  onDerive,
-}: RevisionRowProps) {
-  const label = msg('Revision {label}', { label: revision.label });
-  return (
-    <li className={tabbed ? 'review-revision is-open' : 'review-revision'}>
-      <span>
-        {label}
-        {revision.processingStatus === 'ready' && (
-          <span className="connect-item-meta">
-            {msg('{count, plural, one {# page} other {# pages}}', { count: revision.pageCount })}
-          </span>
-        )}
-        {(revision.processingStatus === 'pending' || revision.processingStatus === 'processing') && (
-          <span className="connect-item-meta">{msg('The server is reading the PDF…')}</span>
-        )}
-        {revision.processingStatus === 'failed' && (
-          <span className="connect-item-meta">{msg('The server could not read this PDF.')}</span>
-        )}
-        {revision.processingStatus === 'ready' && revision.sheetMatch === 'proposed' && (
-          <span className="connect-item-meta">{msg('Sheets not confirmed')}</span>
-        )}
-        {tabbed && <span className="connect-item-meta review-revision-tabbed">{msg('Open in a tab')}</span>}
-        {revision.derivedFrom && (
-          <span className="connect-item-meta review-revision-derived">
-            {derivedText(revision.derivedFrom)}
-            {revision.derivedFrom.summary && <span className="review-revision-summary">{revision.derivedFrom.summary}</span>}
-          </span>
-        )}
-      </span>
-      {revision.processingStatus === 'ready' && (
-        <span className="review-revision-actions">
-          {onSheets && (
-            <button
-              type="button"
-              className="btn small"
-              disabled={offline}
-              aria-label={msg('Sheets… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
-              aria-expanded={sheetsOpen}
-              onClick={onSheets}
-            >
-              {msg('Sheets…')}
-            </button>
-          )}
-          {onComments && (
-            <button
-              type="button"
-              className="btn small"
-              disabled={offline}
-              aria-label={msg('Open comments… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
-              aria-expanded={commentsOpen}
-              onClick={onComments}
-            >
-              {msg('Open comments…')}
-            </button>
-          )}
-          {onDerive && (
-            <button
-              type="button"
-              className="btn small"
-              disabled={offline}
-              aria-label={msg('Make a derived revision… ({number}, revision {label})', { number: documentNumber, label: revision.label })}
-              title={msg('Change a copy of this file and issue it as a new revision')}
-              onClick={onDerive}
-            >
-              {msg('Derive…')}
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn small"
-            disabled={offline || exporting}
-            title={msg('Export PDF with markups')}
-            onClick={onExportAnnotatedPdf}
-          >
-            {exporting ? msg('Exporting…') : msg('Export PDF')}
-          </button>
-          <button type="button" className="btn small primary" disabled={opening} onClick={onOpen}>
-            {opening ? msg('Opening…') : msg('Open')}
-          </button>
-        </span>
-      )}
-    </li>
-  );
+function download(filename: string, bytes: Uint8Array): void {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 interface ActiveImport {
@@ -219,23 +147,36 @@ function describeImportProgress(name: string, progress: LocalImportProgress): st
   }
 }
 
-/** One project's documents and their revisions, with Add PDF… and Import local PDF for those who may. */
+/** One project's documents and their revisions, with Add PDFs… and Import local PDF for those who may. */
 export function ProjectDocumentsPanel({
   workspace,
   project,
   tabbedFileIds,
   openLocalDocuments: openDocuments = [],
   onOpenRevision,
+  onOpenSideBySide,
   onSheetsConfirmed,
   onMakeDerivedRevision,
+  selectionActions,
+  reloadRef,
+  onRead,
 }: ProjectDocumentsPanelProps) {
+  const onReadRef = useRef(onRead);
+  onReadRef.current = onRead;
+  // A list that is no longer on the page has nothing left unread.
+  useEffect(() => () => onReadRef.current?.(true), []);
   // An unissued draft is issued from its own tab, not imported as a new document.
   const openLocalDocuments = openDocuments.filter((d) => !isDerivedDraftId(d.id));
-  const { refreshes, uploads, uploaded, opening, offline, user } = useServerWorkspace(workspace);
+  const { refreshes, uploads, uploaded, opening, offline } = useServerWorkspace(workspace);
   const upload = uploads[project.id];
   const finished = uploaded[project.id] ?? 0;
   const [documents, setDocuments] = useState<DocumentSummary[] | null>(() => workspace.cachedDocuments(project.id));
   const [error, setError] = useState<string | null>(null);
+  /** Why the list itself could not be read. */
+  const [listError, setListError] = useState<string | null>(null);
+  const server = useServerName(workspace);
+  const retryKey = `documents:${workspace.storageKey}:${project.id}`;
+  const unreached = useUnreachedTry(retryKey);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [importing, setImporting] = useState<ActiveImport | null>(null);
   const [importSummary, setImportSummary] = useState<{ name: string; result: LocalImportResult } | null>(null);
@@ -247,6 +188,9 @@ export function ProjectDocumentsPanel({
   /** The document a new revision is being added to, with the label it will take. */
   const [adding, setAdding] = useState<{ documentId: string; label: string } | null>(null);
   const [readingSheets, setReadingSheets] = useState(false);
+  const [sort, setSort] = useState(rememberedSort);
+  /** The documents whose earlier revisions are shown. */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set<string>());
   const input = useRef<HTMLInputElement>(null);
   const revisionInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
@@ -256,7 +200,60 @@ export function ProjectDocumentsPanel({
   /** The newest read asked for: an earlier one that answers late is dropped. */
   const reading = useRef(0);
   const canAdd = mayAddDocuments(project.role);
+  /** The files chosen and not yet sent: the list being checked. */
+  const [chosen, setChosen] = useState<{ items: AddItem[]; skipped: Skipped[] } | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const userId = workspace.userId;
+  const queue = keptFor(workspace, workKey(workspace, 'upload', project.id), () => {
+    const made = createUploadQueue(
+      async (item, { attempt, signal, onProgress, context }) => {
+        // Nothing more goes out once cancelled, or on another server or sign-in than it was added in.
+        const fetchImpl: FetchLike = async (input, init) => {
+          signal.throwIfAborted();
+          return (context as FetchLike)(input, init);
+        };
+        await uploadPdf(project.id, item.file, {
+          attempt,
+          signal,
+          fetchImpl,
+          onProgress,
+          readSheetSuggestions: readSheetsOfFile,
+          ...(item.documentId
+            ? { revision: { documentId: item.documentId, revisionLabel: item.label.trim() } }
+            : { document: { number: item.number.trim(), title: item.title.trim(), label: item.label.trim() } }),
+        });
+        workspace.noteUploaded(project.id);
+      },
+      () => workspace.authenticatedFetch(),
+    );
+    workspace.addWork({
+      kind: 'upload',
+      busy: () => made.state.get().some((e) => e.status === 'waiting' || e.status === 'uploading'),
+      stop: () => made.cancel(),
+      subscribe: made.state.subscribe,
+    });
+    return made;
+  });
+  const queued = useJob(queue.state);
+  const [selection, setSelection] = useState(NOTHING);
+  const exportJob = keptFor(workspace, workKey(workspace, 'export', project.id), () => {
+    const job = createJob<ExportJob>({ results: null, abort: null });
+    workspace.addWork({
+      kind: 'export',
+      busy: () => !!job.get().results?.some((r) => r.state === 'waiting' || r.state === 'exporting'),
+      stop: () => job.get().abort?.abort(),
+      subscribe: job.subscribe,
+    });
+    return job;
+  });
+  const exports = useJob(exportJob);
+  const exportRunning = !!exports.results?.some((r) => r.state === 'waiting' || r.state === 'exporting');
   const busy = !!upload?.busy || !!importing || readingSheets;
+  /** A folder has been asked for and the picker has not answered. */
+  const [choosingFolder, setChoosingFolder] = useState(false);
+  // Importing, and reading the sheets of a file about to be added, are files being added too.
+  const addingOne = !!importing || readingSheets;
+  useEffect(() => (addingOne ? workspace.beginWork('upload') : undefined), [workspace, addingOne]);
 
   useEffect(() => {
     mounted.current = true;
@@ -267,20 +264,38 @@ export function ProjectDocumentsPanel({
     };
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<Outcome> => {
     const read = ++reading.current;
     try {
       const next = await workspace.listDocuments(project.id);
-      if (read !== reading.current) return;
+      // A copy kept on this device is not an answer from the server.
+      const answered: Outcome = workspace.getSnapshot().offline ? 'unreached' : 'connected';
+      // Overtaken by a newer read, but the server did answer.
+      if (read !== reading.current) return answered;
       setDocuments(next);
       setError(null);
+      setListError(null);
+      // An old failure of Try again is no longer so.
+      if (attempts.get(retryKey)?.phase === 'failed') attempts.forget(retryKey);
+      onReadRef.current?.(answered === 'connected');
+      return answered;
     } catch (err) {
-      if (read !== reading.current) return;
+      if (read !== reading.current) return outcomeOf(err);
       // No longer theirs to see, so what was read before is not shown either.
       if (err instanceof ServerClientError && (err.status === 403 || err.status === 404)) setDocuments(null);
-      setError(describeDocumentsError(err));
+      setListError(describeDocumentsError(err));
+      onReadRef.current?.(false);
+      return outcomeOf(err);
     }
-  }, [workspace, project.id]);
+  }, [workspace, project.id, retryKey]);
+
+  useEffect(() => {
+    if (!reloadRef) return;
+    reloadRef.current = load;
+    return () => {
+      reloadRef.current = null;
+    };
+  }, [reloadRef, load]);
 
   useEffect(() => {
     void load();
@@ -306,7 +321,7 @@ export function ProjectDocumentsPanel({
       await onMakeDerivedRevision?.(target);
     } catch (err) {
       if (!mounted.current) return;
-      if (err instanceof ServerClientError && err.status === 403) setError(msg('Only a project admin can issue a derived revision.'));
+      if (err instanceof ServerClientError && err.status === 403) setError(onlyAdminsIssue());
       else if (err instanceof ServerClientError || isUnreachable(err)) setError(describeDocumentsError(err));
       else setError(msg('Could not open the document: {value}', { value: err instanceof Error ? err.message : String(err) }));
     }
@@ -392,6 +407,28 @@ export function ProjectDocumentsPanel({
     void workspace.addRevision(project.id, file, { ...revision, sheetSuggestions });
   };
 
+  /** Takes files from the picker or a drop. One picked file that is nothing already here is sent at once. */
+  const addFiles = (files: File[], dropped: boolean) => {
+    if (!files.length) return;
+    const only = files.length === 1 ? files[0]! : null;
+    const { items, skipped } = planAdd(files, documents ?? [], chosen?.items);
+    if (!dropped && !chosen && only && items.length === 1 && !matchingDocument(only.name, documents ?? [])) {
+      void workspace.addPdf(project.id, only);
+      return;
+    }
+    setChosen({ items, skipped: [...(chosen?.skipped ?? []), ...skipped] });
+  };
+
+  // Files dragged from outside are for the project here, and are kept from the app's own drop, which opens them.
+  const takesDrop = (e: DragEvent) => canAdd && !offline && documents !== null && e.dataTransfer.types.includes('Files');
+  const dragOver = (e: DragEvent) => {
+    if (!takesDrop(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    setDropping(true);
+  };
+
   const activeLocalDoc =
     openLocalDocuments.find((d) => d.id === selectedLocalId) ?? openLocalDocuments[0] ?? null;
 
@@ -399,40 +436,212 @@ export function ProjectDocumentsPanel({
     const id = serverFileId(target);
     setExportingId(id);
     setError(null);
+    let stopped = false;
+    const done = workspace.beginWork('export', () => (stopped = true));
     try {
       const result = await exportServerRevisionAnnotatedPdf(target, workspace.authenticatedFetch());
-      const blob = new Blob([result.bytes as BlobPart], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = result.filename;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (!stopped) download(result.filename, result.bytes);
     } catch (err) {
-      if (err instanceof ServerClientError || isUnreachable(err)) {
-        setError(describeDocumentsError(err));
-      } else {
-        setError(
-          err instanceof Error && err.message
-            ? msg('Could not export the PDF: {value}', { value: err.message })
-            : msg('Could not export the PDF.'),
-        );
-      }
+      setError(describeExportError(err));
     } finally {
+      done();
       setExportingId((cur) => (cur === id ? null : cur));
     }
   };
 
+  const sorted = useMemo(() => sortDocuments(documents ?? [], sort), [documents, sort]);
+  const order = useMemo(() => sorted.map((d) => d.id), [sorted]);
+  // A document that has gone from the list is no longer ticked.
+  useEffect(() => setSelection((cur) => prune(cur, order)), [order]);
+  const selected = useMemo(() => sorted.filter((d) => selection.ids.has(d.id)), [sorted, selection]);
+
+  const latestTarget = (document: DocumentSummary) => {
+    const latest = latestRevision(document);
+    return latest?.processingStatus === 'ready' ? { projectId: project.id, documentId: document.id, revisionId: latest.id } : null;
+  };
+
+  const openSelected = async () => {
+    const chosen = selected;
+    if (chosen.length > OPEN_WITHOUT_ASKING) {
+      const yes = await askConfirm(
+        msg('Open documents'),
+        msg('Open {count} documents, each in its own tab?', { count: chosen.length }),
+        msg('Open all'),
+      );
+      if (!yes) return;
+    }
+    setError(null);
+    const targets = chosen.map(latestTarget).filter((t) => t !== null);
+    const unread = chosen.length - targets.length;
+    if (unread) {
+      setError(
+        msg('{count, plural, one {# document was not opened: the server has not read its latest revision.} other {# documents were not opened: the server has not read their latest revisions.}}', {
+          count: unread,
+        }),
+      );
+    }
+    // One at a time, in the order listed. Carried on though the first one opened takes the panel off screen.
+    for (const target of targets) {
+      await workspace.openOnce(serverFileId(target), () => onOpenRevision(target));
+    }
+  };
+
+  const [pairing, setPairing] = useState(false);
+  const pair = sideBySide(selected);
+  const openPair = async () => {
+    if (!pair || !onOpenSideBySide) return;
+    const [left, right] = pair.map(({ document, revision }) => ({
+      target: { projectId: project.id, documentId: document.id, revisionId: revision.id },
+      name: document.number,
+    }));
+    setError(null);
+    setPairing(true);
+    try {
+      await onOpenSideBySide(left!, right!);
+    } finally {
+      // The panel has gone from the screen by now, unless neither document opened.
+      setPairing(false);
+    }
+  };
+
+  const exportSelected = async () => {
+    const chosen = selected;
+    if (!chosen.length || exportRunning) return;
+    // Bound before anything is waited for: what was ticked is this server's.
+    const fetchImpl = workspace.authenticatedFetch();
+    // The folder is asked for first, while the press that asked is still recent enough for the browser.
+    setError(null);
+    setChoosingFolder(true);
+    const choice = await askFolder((window as unknown as { showDirectoryPicker?: PickFolder }).showDirectoryPicker);
+    // Still not answered: the notice stays.
+    if (choice.kind === 'waiting') return;
+    setChoosingFolder(false);
+    if (choice.kind === 'dismissed') return;
+    if (choice.kind === 'refused') {
+      setError(msg('That folder could not be used, so nothing was exported. Choose Export PDFs again and pick another folder, such as one inside Documents.'));
+      return;
+    }
+    const folder = choice.kind === 'folder' ? choice.folder : null;
+    const abort = new AbortController();
+    const downloaded = new Set<string>();
+    setError(null);
+    exportJob.set({ results: [], abort });
+    await exportMany(
+      chosen.map((d) => ({ id: d.id, name: d.number, target: latestTarget(d) })),
+      {
+        make: async (target) => {
+          if (!target) throw new Error(msg('The server has not read its latest revision.'));
+          return exportServerRevisionAnnotatedPdf(target, fetchImpl);
+        },
+        save: folder
+          ? saveToFolder(folder, abort.signal)
+          : async (filename, bytes) => {
+              const name = await freeName(filename, (candidate) => downloaded.has(candidate.toLowerCase()));
+              downloaded.add(name.toLowerCase());
+              download(name, bytes);
+              return name;
+            },
+        sends: !folder,
+        describe: describeExportError,
+        signal: abort.signal,
+        onChange: (results) => {
+          // A later run, or a dismissed one, is not written over.
+          if (exportJob.get().abort === abort) exportJob.set({ results, abort });
+        },
+      },
+    );
+  };
+
+  // The rows are given one object for as long as the panel is there; what it does is what was last set here.
+  const rowActions: RowActions = {
+    open,
+    exportPdf: (target) => void exportAnnotatedPdf(target),
+    derive: (target) => void derive(target),
+    toggleSheets: (id) => setMatching((cur) => (cur === id ? null : id)),
+    toggleComments: (id) => setCarrying((cur) => (cur === id ? null : id)),
+    select: (id, shift) => setSelection((cur) => press(cur, order, id, shift)),
+    toggleEarlier: (id) =>
+      setExpanded((cur) => {
+        const next = new Set(cur);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+    startAdding: (document) =>
+      setAdding({ documentId: document.id, label: nextRevisionLabel(document.revisions.map((r) => r.label)) }),
+    setLabel: (documentId, label) => setAdding({ documentId, label }),
+    chooseFile: () => revisionInput.current?.click(),
+    cancelAdding: () => {
+      sheetsAbort.current?.abort();
+      setReadingSheets(false);
+      setAdding(null);
+    },
+    sheetsConfirmed: () => {
+      void load();
+      onSheetsConfirmed?.();
+    },
+    getFetch: () => workspace.authenticatedFetch(),
+  };
+  const latestActions = useRef(rowActions);
+  latestActions.current = rowActions;
+  const actions = useMemo<RowActions>(
+    () => ({
+      open: (target) => latestActions.current.open(target),
+      exportPdf: (target) => latestActions.current.exportPdf(target),
+      derive: (target) => latestActions.current.derive(target),
+      toggleSheets: (id) => latestActions.current.toggleSheets(id),
+      toggleComments: (id) => latestActions.current.toggleComments(id),
+      toggleEarlier: (id) => latestActions.current.toggleEarlier(id),
+      select: (id, shift) => latestActions.current.select(id, shift),
+      startAdding: (document) => latestActions.current.startAdding(document),
+      setLabel: (id, label) => latestActions.current.setLabel(id, label),
+      chooseFile: () => latestActions.current.chooseFile(),
+      cancelAdding: () => latestActions.current.cancelAdding(),
+      sheetsConfirmed: () => latestActions.current.sheetsConfirmed(),
+      getFetch: () => latestActions.current.getFetch(),
+    }),
+    [],
+  );
+
   return (
-    <section className="server-documents" aria-label={msg('Documents in {name}', { name: project.name })}>
+    <section
+      className={dropping ? 'server-documents is-dropping' : 'server-documents'}
+      aria-label={msg('Documents in {name}', { name: project.name })}
+      onDragEnter={dragOver}
+      onDragOver={dragOver}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(e) => {
+        setDropping(false);
+        if (!takesDrop(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        addFiles([...e.dataTransfer.files], true);
+      }}
+    >
+      {dropping && <p className="documents-drop">{msg('Drop PDFs here to add them to {name}', { name: project.name })}</p>}
+      {chosen && (
+        <AddDocumentsDialog
+          documents={documents ?? []}
+          items={chosen.items}
+          skipped={chosen.skipped}
+          offline={!!offline}
+          onChange={(items) => setChosen({ items, skipped: chosen.skipped })}
+          onCancel={() => setChosen(null)}
+          onUpload={() => {
+            setChosen(null);
+            queue.add(chosen.items);
+          }}
+        />
+      )}
       {canAdd && (
         <div className="server-documents-actions">
-          <button type="button" className="btn small primary" disabled={busy || !!offline} onClick={() => input.current?.click()}>
-            {msg('Add PDF…')}
+          <button type="button" className="btn documents-btn primary" disabled={busy || !!offline} onClick={() => input.current?.click()}>
+            {msg('Add PDFs…')}
           </button>
           <button
             type="button"
-            className="btn small"
+            className="btn documents-btn"
             disabled={busy || !!offline}
             onClick={() => importInput.current?.click()}
           >
@@ -441,7 +650,7 @@ export function ProjectDocumentsPanel({
           {openLocalDocuments.length === 1 && activeLocalDoc && (
             <button
               type="button"
-              className="btn small"
+              className="btn documents-btn"
               disabled={busy || !!offline}
               onClick={() => void importOpenLocal(activeLocalDoc)}
             >
@@ -465,7 +674,7 @@ export function ProjectDocumentsPanel({
               </select>
               <button
                 type="button"
-                className="btn small"
+                className="btn documents-btn"
                 disabled={busy || !!offline}
                 onClick={() => void importOpenLocal(activeLocalDoc)}
               >
@@ -482,11 +691,12 @@ export function ProjectDocumentsPanel({
             type="file"
             accept="application/pdf,.pdf"
             hidden
+            multiple
             data-testid="add-pdf-input"
             onChange={(e) => {
-              const file = e.target.files?.[0];
+              const files = [...(e.target.files ?? [])];
               e.target.value = '';
-              if (file) void workspace.addPdf(project.id, file);
+              addFiles(files, false);
             }}
           />
           <input
@@ -618,134 +828,109 @@ export function ProjectDocumentsPanel({
         </div>
       )}
 
+      {queued.length > 0 && (
+        <UploadList
+          entries={queued}
+          describe={describeDocumentsError}
+          mayRetry={mayRetryUpload}
+          offline={!!offline}
+          onCancel={() => queue.cancel()}
+          onRetry={() => queue.retry(mayRetryUpload)}
+          onDismiss={() => queue.dismiss()}
+        />
+      )}
+
+      {choosingFolder && (
+        <p className="connect-muted" role="status">
+          {msg('Waiting for you to choose a folder.')}
+        </p>
+      )}
+      {listError && (
+        <>
+          {!unreached && (
+            <div className="connect-error" role="alert">
+              {listError}
+            </div>
+          )}
+          <div className="connect-actions">
+            <Retry
+              attemptKey={retryKey}
+              server={server}
+              label={msg('Try again')}
+              done={msg('Refreshed from {server}.', { server })}
+              disabled={!!offline}
+              work={load}
+            />
+          </div>
+        </>
+      )}
       {error && (
         <div className="connect-error" role="alert">
           {error}
         </div>
       )}
 
+      {exports.results && exports.results.length > 0 && (
+        <DocumentExportList
+          results={exports.results}
+          onCancel={() => exports.abort?.abort()}
+          onDismiss={() => exportJob.set({ results: null, abort: null })}
+        />
+      )}
+
+      {selected.length > 0 && (
+        <DocumentSelectionBar
+          count={selected.length}
+          offline={!!offline}
+          exporting={exportRunning}
+          onOpen={() => void openSelected()}
+          sideBySide={
+            onOpenSideBySide && selected.length === 2
+              ? {
+                  run: () => void openPair(),
+                  busy: pairing,
+                  refused: pair ? null : msg('Side by side needs a revision the server has read, for both documents.'),
+                }
+              : undefined
+          }
+          onExport={() => void exportSelected()}
+          onClear={() => setSelection(NOTHING)}
+          more={selectionActions?.(selected, () => setSelection(NOTHING))}
+        />
+      )}
+
       {documents === null ? (
-        !error && <p className="connect-muted">{msg('Loading…')}</p>
+        !error && !listError && <p className="connect-muted">{msg('Loading…')}</p>
       ) : documents.length === 0 ? (
         <p className="connect-muted">{msg('No documents yet.')}</p>
       ) : (
-        <ul className="server-document-list">
-          {documents.map((document) => (
-            <li key={document.id} className="server-document">
-              <div className="server-document-title" title={document.title || document.number}>
-                <DocIcon />
-                <span className="rc-name">{document.title || document.number}</span>
-              </div>
-              {document.title && document.title !== document.number && (
-                <span className="connect-item-meta server-document-number">{document.number}</span>
-              )}
-              <ul className="review-revisions">
-                {document.revisions.map((revision, index) => {
-                  const target = { projectId: project.id, documentId: document.id, revisionId: revision.id };
-                  const fileId = serverFileId(target);
-                  return (
-                    <Fragment key={revision.id}>
-                      <RevisionRow
-                        revision={revision}
-                        documentNumber={document.number}
-                        sheetsOpen={matching === revision.id}
-                        tabbed={tabbedFileIds.includes(fileId)}
-                        opening={opening.includes(fileId)}
-                        exporting={exportingId === fileId}
-                        offline={!!offline}
-                        onOpen={() => open(target)}
-                        onDerive={onMakeDerivedRevision && mayDerive(project.role, user) ? () => void derive(target) : null}
-                        onExportAnnotatedPdf={() => void exportAnnotatedPdf(target)}
-                        onSheets={
-                          revision.sheetMatch
-                            ? () => setMatching((cur) => (cur === revision.id ? null : revision.id))
-                            : null
-                        }
-                        commentsOpen={carrying === revision.id}
-                        onComments={index > 0 ? () => setCarrying((cur) => (cur === revision.id ? null : revision.id)) : null}
-                      />
-                      {matching === revision.id && (
-                        <li className="review-sheet-match-item">
-                          <SheetMatchPanel
-                            target={target}
-                            getFetch={() => workspace.authenticatedFetch()}
-                            onConfirmed={() => {
-                              void load();
-                              onSheetsConfirmed?.();
-                            }}
-                            onClose={() => setMatching(null)}
-                          />
-                        </li>
-                      )}
-                      {carrying === revision.id && (
-                        <li className="review-sheet-match-item">
-                          <CarryPanel
-                            // Read afresh once the revision's sheets are confirmed: they say which page each comment goes to.
-                            key={revision.sheetMatch ?? ''}
-                            target={target}
-                            revisionLabel={revision.label}
-                            getFetch={() => workspace.authenticatedFetch()}
-                            onShow={open}
-                            onClose={() => setCarrying(null)}
-                          />
-                        </li>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </ul>
-              {canAdd && adding?.documentId !== document.id && (
-                <div className="review-add-revision">
-                  <button
-                    type="button"
-                    className="btn small"
-                    disabled={busy || !!offline}
-                    aria-label={msg('Add revision… ({number})', { number: document.number })}
-                    onClick={() =>
-                      setAdding({ documentId: document.id, label: nextRevisionLabel(document.revisions.map((r) => r.label)) })
-                    }
-                  >
-                    {msg('Add revision…')}
-                  </button>
-                </div>
-              )}
-              {canAdd && adding?.documentId === document.id && (
-                <div className="review-add-revision">
-                  <label>
-                    {msg('Revision label')}
-                    <input
-                      className="review-select"
-                      value={adding.label}
-                      maxLength={64}
-                      disabled={busy}
-                      onChange={(e) => setAdding({ documentId: document.id, label: e.target.value })}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="btn small primary"
-                    disabled={busy || !!offline || !adding.label.trim()}
-                    onClick={() => revisionInput.current?.click()}
-                  >
-                    {msg('Choose PDF…')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn small"
-                    disabled={busy && !readingSheets}
-                    onClick={() => {
-                      sheetsAbort.current?.abort();
-                      setReadingSheets(false);
-                      setAdding(null);
-                    }}
-                  >
-                    {msg('Cancel')}
-                  </button>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+        <DocumentsTable
+          label={msg('Documents in {name}', { name: project.name })}
+          documents={sorted}
+          sort={sort}
+          onSort={(key) => {
+            const next = nextSort(sort, key);
+            rememberSort(next);
+            setSort(next);
+          }}
+          projectId={project.id}
+          tabbedFileIds={tabbedFileIds}
+          openingFileIds={opening}
+          exportingFileId={exportingId}
+          expanded={expanded}
+          selected={selection.ids}
+          allSelected={allState(selection, order)}
+          onSelectAll={() => setSelection((cur) => pressAll(cur, order))}
+          matching={matching}
+          carrying={carrying}
+          adding={adding}
+          offline={!!offline}
+          busy={busy}
+          readingSheets={readingSheets}
+          canAdd={canAdd}
+          canDerive={!!onMakeDerivedRevision && mayDerive(project.role)}
+          actions={actions}
+        />
       )}
     </section>
   );

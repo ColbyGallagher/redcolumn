@@ -9,6 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import type { Clock } from './clock';
+import type { ProjectCreation } from './config';
 import { childEnv, rotateLog } from './postgres';
 
 export type ServerFailureCode = 'port_in_use' | 'database' | 'database_sign_in_refused' | 'newer_database' | 'config' | 'unknown';
@@ -29,6 +30,8 @@ export interface HostIdentity {
 export interface ServerStatus {
   people: number;
   connections: number;
+  /** One of the connections is from another device. */
+  elsewhere?: true;
 }
 
 /** How the process ended. `exited`: it said nothing first. */
@@ -85,6 +88,8 @@ export const FAILED_LIMIT_MS = 10_000;
 const STATUS_LIMIT_MS = 5000;
 
 export interface ServerHandle {
+  /** Resolves once the server has looked at the data and found it as it needs it. */
+  checked?: Promise<void>;
   /** `false` if the process ended without ever listening. */
   ready: Promise<boolean>;
   /** Resolves once the process has gone, however it went. */
@@ -92,6 +97,8 @@ export interface ServerHandle {
   status(): Promise<ServerStatus | null>;
   setTls(tls: HostTls): void;
   setIdentity(identity: HostIdentity): void;
+  /** `false` if it did not say that it has taken the change. */
+  setProjectCreation(value: ProjectCreation): Promise<boolean>;
   /** Asks it to stop, and ends it if it does not. */
   stop(): Promise<void>;
 }
@@ -100,18 +107,22 @@ const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) >= 0 ? (
 const CODES: ServerFailureCode[] = ['port_in_use', 'database', 'database_sign_in_refused', 'newer_database', 'config', 'unknown'];
 
 export function startServerProcess(
-  options: ProgramOptions & { settings: Record<string, string>; tls: HostTls; identity?: HostIdentity; ownUser?: () => string | null },
+  options: ProgramOptions & { settings: Record<string, string>; tls: HostTls; identity?: HostIdentity; projectCreation?: ProjectCreation; ownUser?: () => string | null },
 ): ServerHandle {
-  const { clock, settings, tls, identity } = options;
+  const { clock, settings, tls, identity, projectCreation } = options;
   const child = launch(options, true);
   let said: ServerEnd = { kind: 'exited' };
   let gone = false;
+  let looked!: () => void;
+  const checked = new Promise<void>((resolve) => (looked = resolve));
   let listening!: (value: boolean) => void;
   const ready = new Promise<boolean>((resolve) => (listening = resolve));
   let end!: (value: ServerEnd) => void;
   const ended = new Promise<ServerEnd>((resolve) => (end = resolve));
   const over = new AbortController();
   let asked: ((status: ServerStatus | null) => void)[] = [];
+  // In the order sent. One that was given up on stays, so that its late answer is not taken for another's.
+  const changes: { value: ProjectCreation; answer: (taken: boolean) => void }[] = [];
 
   const finish = () => {
     if (gone) return;
@@ -119,6 +130,7 @@ export function startServerProcess(
     over.abort();
     listening(false);
     for (const answer of asked.splice(0)) answer(null);
+    for (const change of changes.splice(0)) change.answer(false);
     end(said);
   };
   const killAfter = (ms: number) =>
@@ -133,8 +145,13 @@ export function startServerProcess(
   child.on('error', () => {
     if (!(child as { pid?: number }).pid) finish();
   });
-  child.on('message', (message: { type?: unknown; code?: unknown; count?: unknown; people?: unknown; connections?: unknown } | null) => {
+  child.on('message', (message: { type?: unknown; code?: unknown; count?: unknown; people?: unknown; connections?: unknown; elsewhere?: unknown; value?: unknown } | null) => {
     if (message?.type === 'ready') listening(true);
+    else if (message?.type === 'checked') looked();
+    else if (message?.type === 'project-creation') {
+      const oldest = changes.findIndex((c) => c.value === message.value);
+      if (oldest >= 0) changes.splice(oldest, 1)[0]!.answer(true);
+    }
     else if (message?.type === 'stopped') said = { kind: 'stopped' };
     else if (message?.type === 'migrations-pending') said = { kind: 'migrations-pending', count: count(message.count) ?? 0 };
     else if (message?.type === 'failed') {
@@ -144,14 +161,15 @@ export function startServerProcess(
       const people = count(message.people);
       const connections = count(message.connections);
       if (people === null || connections === null) return;
-      for (const answer of asked.splice(0)) answer({ people, connections });
+      for (const answer of asked.splice(0)) answer({ people, connections, ...(message.elsewhere === true ? { elsewhere: true as const } : {}) });
     }
   });
-  send({ type: 'start', env: settings, tls, ...(identity ? { identity } : {}) });
+  send({ type: 'start', env: settings, tls, ...(identity ? { identity } : {}), ...(projectCreation ? { projectCreation } : {}) });
 
   let stopping: Promise<void> | undefined;
   return {
     ready,
+    checked,
     ended,
     status() {
       if (gone) return Promise.resolve(null);
@@ -172,6 +190,24 @@ export function startServerProcess(
     },
     setTls: (next) => send({ type: 'tls', ...next }),
     setIdentity: (next) => send({ type: 'identity', ...next }),
+    setProjectCreation(value) {
+      if (gone) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        const answered = new AbortController();
+        const change = {
+          value,
+          answer: (taken: boolean) => {
+            answered.abort();
+            resolve(taken);
+          },
+        };
+        changes.push(change);
+        void clock.sleep(STATUS_LIMIT_MS, answered.signal).then(() => {
+          if (!answered.signal.aborted) change.answer(false);
+        });
+        send({ type: 'project-creation', value });
+      });
+    },
     stop() {
       stopping ??= (async () => {
         if (gone) return;
@@ -190,7 +226,10 @@ export type AdminRequest =
   | { task: 'backup'; databaseUrl: string; blobDir: string; outDir: string; pgBinDir: string }
   | { task: 'restore'; databaseUrl: string; blobDir: string; fromDir: string; pgBinDir: string }
   | { task: 'verify'; databaseUrl: string; blobDir: string }
-  | { task: 'migrationStatus'; databaseUrl: string };
+  | { task: 'migrationStatus'; databaseUrl: string }
+  | { task: 'listAccounts'; databaseUrl: string }
+  | { task: 'resetPassword'; databaseUrl: string; email: string; password: string }
+  | { task: 'addAdmin'; databaseUrl: string; email: string; name: string; password: string };
 
 /** The successful result carries more, by task: see hostAdmin.ts. */
 export type AdminResult = ({ ok: true } & Record<string, unknown>) | { ok: false; error: { code: string; [key: string]: unknown } };

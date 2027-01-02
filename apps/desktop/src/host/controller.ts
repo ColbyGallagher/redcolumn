@@ -8,7 +8,7 @@
 import path from 'node:path';
 import type { Clock } from './clock';
 import { issueCertificate, needsReissue, spkiPin } from './certificate';
-import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type HostSecrets, type InstanceLock } from './config';
+import { HostError, type HostConfig, type HostErrorCode, type HostPaths, type ProjectCreation, type HostSecrets, type InstanceLock } from './config';
 import type { ComponentErrorCode, InstallProgress } from './component';
 import { computerNameOk } from './limits';
 import { DATABASE_USER } from './pgClient';
@@ -26,7 +26,12 @@ export interface Database {
 export interface HostParts {
   clock: Clock;
   paths: HostPaths;
+  /** Taking it finishes, or clears away, what a restore was doing when the app ended. */
   lock(): Promise<InstanceLock>;
+  /** A restore's switch is not finished: `instance` may be missing, the old workspace or the new one. */
+  restoreUnfinished(): Promise<boolean>;
+  /** Deleting everything was begun and is not finished: nothing is hosted or set up until it is. */
+  removalUnfinished(): Promise<boolean>;
   readConfig(): Promise<HostConfig | null>;
   writeConfig(config: HostConfig): Promise<void>;
   /** host.json, a database or stored files. */
@@ -50,7 +55,8 @@ export interface HostParts {
   install(options: { full: boolean; signal: AbortSignal; onProgress: (progress: InstallProgress) => void }): Promise<string>;
   /** Its `bin` if it is installed and passes the check, without downloading anything. */
   installed(): Promise<string | null>;
-  database(binDir: string, password: string, port: number): Database;
+  /** `at`: of a workspace other than the live one, as a restore builds. */
+  database(binDir: string, password: string, port: number, at?: HostPaths): Database;
   readDatabasePort(): Promise<number | null>;
   writeDatabasePort(port: number): Promise<void>;
   chooseDatabasePort(): Promise<number>;
@@ -62,7 +68,7 @@ export interface HostParts {
   processAlive(pid: number): boolean;
   /** Whether that process is the server that wrote the file (serverProcess.ts). */
   checkPostmaster(pid: number): Promise<ServerCheck>;
-  startServer(binDir: string, settings: Record<string, string>, tls: HostTls, identity?: HostIdentity): Promise<ServerHandle>;
+  startServer(binDir: string, settings: Record<string, string>, tls: HostTls, identity?: HostIdentity, projectCreation?: ProjectCreation): Promise<ServerHandle>;
   runAdmin(binDir: string, request: AdminRequest, options: { signal: AbortSignal; timeoutMs: number }): Promise<AdminResult>;
   /** Signs nothing in: asks `/readyz` of the server that has this certificate. Rejects unless it says ready. */
   probe(port: number, certificate: string, signal: AbortSignal): Promise<void>;
@@ -70,7 +76,7 @@ export interface HostParts {
    * `candidates` as addresses.ts gives them; `listen` once the firewall allows it (plan 4.8).
    * `reachable`: give the addresses out without listening (development only).
    */
-  network(): Promise<{ candidates: string[]; listen: boolean; reachable?: boolean }>;
+  network(starting?: boolean): Promise<{ candidates: string[]; listen: boolean; reachable?: boolean }>;
 }
 
 export type HostFailureCode =
@@ -86,6 +92,8 @@ export type HostFailureCode =
   | 'database_stopped'
   | 'identity_mismatch'
   | 'update_backup_failed'
+  /** Nothing is hosted or set up until a restore's switch is finished. */
+  | 'restore_unfinished'
   | 'admin_failed'
   | 'unexpected';
 
@@ -96,17 +104,20 @@ export interface HostState {
   /** `downloading`. */
   progress?: InstallProgress;
   /** `recovering`: after an unexpected stop. `waiting`: before trying again after a crash. */
-  step?: 'installing' | 'database' | 'account' | 'server' | 'recovering' | 'waiting';
+  step?: 'installing' | 'database' | 'account' | 'checking' | 'server' | 'recovering' | 'waiting';
   /** `running` and `backing-up`. */
   people?: number;
   connections?: number;
+  /** Another device is connected. */
+  elsewhere?: true;
   port?: number;
   /** `failed`. */
   failure?: { code: HostFailureCode; canRetry: boolean };
 }
 
 export class HostControlError extends Error {
-  readonly code: 'busy' | 'already_set_up' | 'not_set_up' | 'not_running' | 'invalid_input' | 'shut_down';
+  /** `not_saved`: host.json could not be written. `not_applied`: it was, and the running server did not take the change. */
+  readonly code: 'busy' | 'already_set_up' | 'not_set_up' | 'not_running' | 'invalid_input' | 'shut_down' | 'not_saved' | 'not_applied';
   constructor(code: HostControlError['code']) {
     super(code);
     this.name = 'HostControlError';
@@ -125,6 +136,11 @@ class Failure extends Error {
 /** Making accounts and restoring are not for code that works on a running or migrating database. */
 export type HostAccessRequest = Extract<AdminRequest, { task: 'backup' | 'verify' | 'migrationStatus' }>;
 const ACCESS_TASKS: ReadonlySet<string> = new Set<HostAccessRequest['task']>(['backup', 'verify', 'migrationStatus']);
+
+export type AccountRequest =
+  | { task: 'listAccounts' }
+  | { task: 'resetPassword'; email: string; password: string }
+  | { task: 'addAdmin'; email: string; name: string; password: string };
 
 /** What a backup, or anything else done to the running database, is given. Holds secrets: never log it. */
 export interface HostAccess {
@@ -172,7 +188,7 @@ const ADDRESSES_EVERY_MS = 60_000;
 const NO_RESTART = new Set<HostFailureCode>([
   'instance_exists', 'server_port_in_use', 'newer_database', 'config', 'database_sign_in_refused', 'identity_mismatch', 'update_backup_failed',
   'config_damaged', 'config_unknown_version', 'secrets_missing', 'secrets_damaged', 'secrets_unknown_version', 'secrets_undecryptable',
-  'encryption_unavailable', 'unsupported_path', 'instance_locked', 'version_mismatch', 'pgdata_unknown', 'not_initialized',
+  'encryption_unavailable', 'unsupported_path', 'instance_locked', 'version_mismatch', 'pgdata_unknown', 'not_initialized', 'restore_unfinished',
 ]);
 /**
  * Not even by hand, without something changing outside this app. `pgdata_unknown` and
@@ -183,8 +199,6 @@ const NO_RETRY = new Set<HostFailureCode>([
   'instance_exists', 'config_unknown_version', 'secrets_unknown_version', 'newer_database', 'unsupported_path', 'path_too_long',
   'config_damaged', 'secrets_missing', 'secrets_damaged', 'secrets_undecryptable', 'version_mismatch', 'not_our_database',
   'not_initialized', 'identity_mismatch',
-  // Until there are backups, every try is refused the same way (ipc.ts, beforeMigrate).
-  'update_backup_failed',
 ]);
 
 const codeOf = (err: unknown): HostFailureCode =>
@@ -223,7 +237,15 @@ export class HostController {
   /** Set by any failure: the next install check reads every file (plan 4.6). */
   private fullCheck = false;
   private closed = false;
+  private held = 0;
   private writing: Promise<unknown> = Promise.resolve();
+  /** As host.json last had it. */
+  private creation: ProjectCreation | undefined;
+  /** What the server was started with or has since said it took, and whether it then missed a change. */
+  private serverCreation: ProjectCreation | undefined;
+  private creationMissed = false;
+  /** Counts the changes made here, so that a read begun before one does not undo it. */
+  private creationChanges = 0;
 
   constructor(parts: HostParts, hooks: HostHooks) {
     this.parts = parts;
@@ -283,8 +305,91 @@ export class HostController {
     return this.current;
   }
 
+  /**
+   * Finishes a restore's switch that was cut off, by taking the lock afresh. Throws `restore_unfinished`
+   * while it cannot be. The lock is kept, for the caller's own work.
+   */
+  private async finishLeft(): Promise<void> {
+    if (!(await this.leftUnfinished())) return;
+    await this.lock?.release();
+    this.lock = null;
+    await this.takeLock().catch((err) => this.hooks.log?.('restore_left', codeOf(err)));
+    const left = await this.leftUnfinished();
+    if (left) throw new Failure(left);
+  }
+
+  /** A removal comes first: it takes the record of a restore with it. */
+  private async leftUnfinished(): Promise<'removal_unfinished' | 'restore_unfinished' | null> {
+    if (await this.parts.removalUnfinished()) return 'removal_unfinished';
+    return (await this.parts.restoreUnfinished()) ? 'restore_unfinished' : null;
+  }
+
+  /**
+   * For work on folders beside the live workspace: under the lock this app holds, or one taken for it.
+   * While one is taken for it, hosting is held: a start would find the lock gone.
+   */
+  async locked<T>(work: () => Promise<T>): Promise<T> {
+    // What host.json is still being told goes to the workspace that is there now.
+    if (this.lock) return this.writing.then(work);
+    if (this.operation) throw new HostControlError('busy');
+    const release = this.hold();
+    try {
+      await this.writing;
+      const lock = await this.parts.lock();
+      try {
+        return await work();
+      } finally {
+        await lock.release();
+      }
+    } finally {
+      release();
+    }
+  }
+
+  /** Only finishes what a restore was doing, and reads what is there now. Starts nothing. */
+  async finishRestore(): Promise<HostState> {
+    this.refuseIfClosed();
+    this.refuseIfHeld();
+    if (this.operation || this.running) throw new HostControlError('busy');
+    return this.begin('stop', async () => {
+      try {
+        // Taking the lock does it.
+        await this.lock?.release();
+        this.lock = null;
+        await this.takeLock();
+        await this.lock!.release();
+        this.lock = null;
+        this.set({ phase: await this.phaseOnDisk() });
+      } catch (err) {
+        this.hooks.log?.('restore_left', codeOf(err));
+        await this.lock?.release();
+        this.lock = null;
+        this.fail((await this.leftUnfinished()) ?? codeOf(err));
+      }
+    });
+  }
+
   private refuseIfClosed(): void {
     if (this.closed) throw new HostControlError('shut_down');
+  }
+
+  private refuseIfHeld(): void {
+    if (this.held > 0) throw new HostControlError('busy');
+  }
+
+  /** Whether a start would be taken now as a piece of work of its own: nothing is under way or held. */
+  idle(): boolean {
+    return this.held === 0 && !this.operation;
+  }
+
+  /** While the files are being replaced: nothing may start hosting or change its settings. */
+  hold(): () => void {
+    this.held++;
+    let released = false;
+    return () => {
+      if (!released) this.held--;
+      released = true;
+    };
   }
 
   /** For the start of the app: reads what is there and starts nothing. */
@@ -310,7 +415,9 @@ export class HostController {
 
   /** What the files say when nothing is running. Throws `instance_exists` for a lost host.json. */
   private async phaseOnDisk(): Promise<'stopped' | 'not-set-up'> {
-    if (await this.parts.readConfig()) return 'stopped';
+    const left = await this.leftUnfinished();
+    if (left) throw new Failure(left);
+    if (await this.readSaved()) return 'stopped';
     if (await this.orphaned()) throw new Failure('instance_exists');
     return 'not-set-up';
   }
@@ -319,9 +426,58 @@ export class HostController {
     return this.parts.readConfig();
   }
 
+  /** Who may create projects; undefined before there is a host.json. */
+  projectCreation(): ProjectCreation | undefined {
+    return this.creation;
+  }
+
+  /** What the running server still does, when that is not the saved choice. */
+  activeProjectCreation(): ProjectCreation | undefined {
+    return this.running && this.creationMissed && this.serverCreation !== this.creation ? this.serverCreation : undefined;
+  }
+
+  private async readSaved(): Promise<HostConfig | null> {
+    const changes = this.creationChanges;
+    const config = await this.parts.readConfig();
+    if (config && changes === this.creationChanges) this.creation = config.projectCreation;
+    return config;
+  }
+
+  private async tellServer(server: ServerHandle, value: ProjectCreation): Promise<boolean> {
+    const taken = await server.setProjectCreation(value);
+    if (this.server !== server) return true;
+    if (taken) this.serverCreation = value;
+    else this.creationMissed = true;
+    this.set(this.current);
+    // One that is stopping has no need of it: the next start reads it.
+    return taken || this.operation?.kind === 'stop';
+  }
+
+  /** Saved first, then told to a running server, which takes it at once. */
+  async setProjectCreation(value: ProjectCreation): Promise<HostState> {
+    this.refuseIfClosed();
+    try {
+      await this.updateConfig((config) => ({ ...config, projectCreation: value }));
+    } catch (err) {
+      if (err instanceof HostControlError) throw err;
+      this.hooks.log?.('project_creation_not_saved', codeOf(err));
+      throw new HostControlError('not_saved');
+    }
+    this.creation = value;
+    this.creationChanges++;
+    this.set(this.current);
+    // One still starting is told too: it may have been given the choice before.
+    if (this.server && this.operation?.kind !== 'stop' && !(await this.tellServer(this.server, value))) throw new HostControlError('not_applied');
+    return this.current;
+  }
+
   /** The one way to change host.json, so that two changes never lose one another. */
   updateConfig(change: (config: HostConfig) => HostConfig): Promise<HostConfig> {
+    if (this.held > 0) return Promise.reject(new HostControlError('busy'));
     const next = this.writing.then(async () => {
+      // Part way through a restore's switch, the workspace at this path is about to be another one.
+      // Nor into a workspace that is being deleted.
+      if (await this.leftUnfinished()) throw new HostControlError('busy');
       const config = await this.parts.readConfig();
       if (!config) throw new HostControlError('not_set_up');
       const changed = change(config);
@@ -339,6 +495,7 @@ export class HostController {
    */
   async setUp(input: SetUpInput): Promise<HostState> {
     this.refuseIfClosed();
+    this.refuseIfHeld();
     if (this.operation) throw new HostControlError('busy');
     const text = (v: string) => v.trim().length > 0 && v.length <= 1000 && !/[\u0000-\u001f]/.test(v);
     if (!computerNameOk(input.displayName) || !text(input.name) || !input.email.includes('@') || input.password.length < 8) {
@@ -348,8 +505,9 @@ export class HostController {
     return this.begin('setup', async (signal) => {
       // Looked at before anything is touched: an existing host is never set up again.
       try {
+        await this.finishLeft();
         if (await this.parts.readConfig()) {
-          if (this.current.phase === 'not-set-up') this.set({ phase: 'stopped' });
+          if (this.current.phase !== 'stopped') this.set({ phase: 'stopped' });
           throw new HostControlError('already_set_up');
         }
         this.set({ phase: 'setting-up', step: 'installing' });
@@ -430,6 +588,7 @@ export class HostController {
     await step(() =>
       parts.writeConfig({
         version: 1,
+        projectCreation: 'admins',
         hostId: spkiPin(certificate),
         displayName: input.displayName.trim(),
         createdAt: new Date(parts.clock.now()).toISOString(),
@@ -440,12 +599,14 @@ export class HostController {
         backup: { folder: null, time: '12:30', keepDaily: 7, keepWeekly: 4, lastSuccess: null, lastError: null, recoveryKeyConfirmed: false },
       }),
     );
+    this.creation = 'admins';
     // Setup has finished whether or not this works; the next start tries again before the server runs.
     await step(() => parts.endSetup().catch((err: unknown) => this.hooks.log?.('setup_record_left', codeOf(err))));
   }
 
   async start(): Promise<HostState> {
     this.refuseIfClosed();
+    this.refuseIfHeld();
     const { operation } = this;
     if (operation) {
       if (operation.kind === 'start' || operation.kind === 'restart') return operation.done;
@@ -521,8 +682,8 @@ export class HostController {
     return port;
   }
 
-  private async certificate(secrets: HostSecrets): Promise<{ certificate: string; candidates: string[]; listen: boolean; reachable: boolean }> {
-    const { candidates, listen, reachable = listen } = await this.parts.network();
+  private async certificate(secrets: HostSecrets, starting = false): Promise<{ certificate: string; candidates: string[]; listen: boolean; reachable: boolean }> {
+    const { candidates, listen, reachable = listen } = await this.parts.network(starting);
     const { names, addresses } = certificateHosts(candidates);
     return { certificate: issueCertificate({ privateKey: secrets.tlsPrivateKey, names, addresses, now: new Date(this.parts.clock.now()) }), candidates, listen, reachable };
   }
@@ -531,17 +692,20 @@ export class HostController {
   private async bringUp(signal: AbortSignal): Promise<void> {
     const { parts } = this;
     const check = () => signal.throwIfAborted();
-    let config = await parts.readConfig();
+    await this.finishLeft();
+    check();
+    let config = await this.readSaved();
     if (!config) {
       if (await this.orphaned()) throw new Failure('instance_exists');
       throw new HostControlError('not_set_up');
     }
     check();
-    this.set({ phase: 'starting', step: 'installing' });
+    this.set({ phase: 'starting' });
     await this.takeLock();
     check();
     const secrets = await parts.readSecrets();
     check();
+    this.set({ phase: 'starting', step: 'installing' });
     const binDir = await this.install(signal);
     this.set({ phase: 'starting', step: 'database' });
     const current = await parts.readDatabasePort();
@@ -555,11 +719,11 @@ export class HostController {
       check();
     }
 
-    this.set({ phase: 'starting', step: 'server' });
+    this.set({ phase: 'starting', step: 'checking' });
     // A crash can have left it after host.json was written. The server never runs beside it.
     await parts.endSetup();
     check();
-    const { certificate, candidates, listen, reachable } = await this.certificate(secrets);
+    const { certificate, candidates, listen, reachable } = await this.certificate(secrets, true);
     check();
     if (spkiPin(certificate) !== config.hostId) throw new Failure('identity_mismatch');
     const tls: HostTls = { key: secrets.tlsPrivateKey, cert: certificate };
@@ -604,9 +768,19 @@ export class HostController {
   /** The listening server, or the number of migrations it waits for. */
   private async listen(binDir: string, settings: Record<string, string>, tls: HostTls, limit: number, signal: AbortSignal, identity?: HostIdentity): Promise<ServerHandle | number> {
     signal.throwIfAborted();
-    const server = await this.parts.startServer(binDir, settings, tls, identity);
+    const given = this.creation;
+    const server = await this.parts.startServer(binDir, settings, tls, identity, given);
     // Kept at once, so that whatever happens next it is stopped.
     this.server = server;
+    void server.checked?.then(() => {
+      const { phase } = this.current;
+      // An update stays one, which quitting waits for, while its server starts.
+      if (!signal.aborted && this.server === server && (phase === 'starting' || phase === 'updating')) this.set({ phase, step: 'server' });
+    });
+    this.serverCreation = given;
+    this.creationMissed = false;
+    // Changed while the process was being started. Not waited for: it answers when it can.
+    if (this.creation && this.creation !== given) void this.tellServer(server, this.creation);
     signal.throwIfAborted();
     const waited = new AbortController();
     const waiting = AbortSignal.any([signal, waited.signal]);
@@ -653,7 +827,8 @@ export class HostController {
     void every(STATUS_EVERY_MS, async () => {
       const status = await running.server.status();
       if (!status || !live()) return;
-      if (status.people !== this.current.people || status.connections !== this.current.connections) this.set({ ...this.current, ...status });
+      const { elsewhere, ...before } = this.current;
+      if (status.people !== before.people || status.connections !== before.connections || status.elsewhere !== elsewhere) this.set({ ...before, ...status });
     });
     void every(ADDRESSES_EVERY_MS, () => this.refreshAddresses());
   }
@@ -733,6 +908,16 @@ export class HostController {
       runAdmin: async (request, timeoutMs) =>
         ACCESS_TASKS.has(request.task) ? this.parts.runAdmin(binDir, request, { signal, timeoutMs }) : { ok: false, error: { code: 'invalid_request' } },
     };
+  }
+
+  /** A task on the accounts of the running host. Refused while there is none, or its data is being changed. */
+  async accounts(request: AccountRequest): Promise<AdminResult> {
+    this.refuseIfClosed();
+    this.refuseIfHeld();
+    const running = this.running;
+    if (!running || (this.current.phase !== 'running' && this.current.phase !== 'backing-up')) throw new HostControlError('not_running');
+    const databaseUrl = this.databaseUrl(running.secrets, running.config.postgres.port);
+    return this.parts.runAdmin(running.binDir, { ...request, databaseUrl }, { signal: running.watch.signal, timeoutMs: ADMIN_LIMIT_MS });
   }
 
   /**
@@ -838,6 +1023,8 @@ export class HostController {
     this.running?.watch.abort();
     return this.begin('stop', async () => {
       await previous?.done.catch(() => undefined);
+      // A restore moves the workspace once this answers.
+      await this.writing;
       if (this.current.phase !== 'not-set-up') this.set({ phase: 'stopping' });
       await this.backup?.done.catch(() => undefined);
       try {

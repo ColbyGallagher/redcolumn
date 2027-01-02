@@ -245,6 +245,41 @@ describe('the hosted server (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_UR
     });
   });
 
+  it('lets only a server admin create projects until the app says otherwise, without a restart', async () => {
+    const hosted = launch();
+    hosted.send({ type: 'start', env: settings(main), tls });
+    // Said once the data has been looked at, before the port is open.
+    await hosted.next('checked');
+    const { port } = await hosted.next('ready');
+    const base = `https://127.0.0.1:${port}`;
+    const cookie = await signIn(base, tls.cert, ADA.email, ADA.password);
+    const create = async (name: string) =>
+      (await httpsFetch(`${base}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify({ name }) })).status;
+    const change = async (value: string) => {
+      hosted.messages.splice(0);
+      hosted.send({ type: 'project-creation', value });
+      assert.deepEqual(await hosted.next('project-creation'), { type: 'project-creation', value });
+    };
+    // A start message that says nothing about it is not a reason to let everyone.
+    assert.equal(await create('Kestrel Road'), 403);
+    await change('everyone');
+    assert.equal(await create('Kestrel Road'), 201);
+    await change('admins');
+    assert.equal(await create('Quay Offices'), 403);
+    hosted.send({ type: 'stop' });
+    await hosted.ended();
+
+    const open = launch();
+    open.send({ type: 'start', env: settings(main), tls, projectCreation: 'everyone' });
+    const second = await open.next('ready');
+    const at = `https://127.0.0.1:${second.port}`;
+    const again = await signIn(at, tls.cert, ADA.email, ADA.password);
+    const made = await httpsFetch(`${at}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: at, cookie: again }, body: JSON.stringify({ name: 'Harbour Yard' }) });
+    assert.equal(made.status, 201);
+    open.send({ type: 'stop' });
+    await open.ended();
+  });
+
   it('says who it is in /config.json, from the start message on, and keeps it through a bad or other message', async () => {
     const id = 'h'.repeat(43);
     const first = { id, name: 'Studio PC', addresses: ['studio-pc:47321'] };
@@ -614,6 +649,25 @@ process.once('message', ({ args, start }) => {
       });
     });
 
+    it('keeps a change of who may create projects that is sent while the server starts', async () => {
+      await holding(main, RECOVERY_LOCK, async (release) => {
+        const hosted = launch();
+        hosted.send({ type: 'start', env: settings(main), tls });
+        // The server has been built with the choice as it was, and now waits for the lock.
+        await tried(main);
+        hosted.send({ type: 'project-creation', value: 'everyone' });
+        await hosted.next('project-creation');
+        await release();
+        const { port } = await hosted.next('ready');
+        const base = `https://127.0.0.1:${port}`;
+        const cookie = await signIn(base, tls.cert, ADA.email, ADA.password);
+        const made = await httpsFetch(`${base}/api/projects`, tls.cert, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, cookie }, body: JSON.stringify({ name: 'Mill Lane' }) });
+        assert.equal(made.status, 201);
+        hosted.send({ type: 'stop' });
+        await hosted.ended();
+      });
+    });
+
     it('asks for no recovery lock once stopped', async () => {
       const url = await emptyMigrated();
       const logged: string[] = [];
@@ -646,6 +700,18 @@ process.once('message', ({ args, start }) => {
       assert.ok(!logged.join('').includes('Server listening'), logged.join(''));
     });
 
+    it('says the data is ready once its migrations are in, before it listens', async () => {
+      const url = await newDatabase();
+      const hosted = launch();
+      hosted.send({ type: 'start', env: settings(url, { AUTO_MIGRATE: 'true' }), tls });
+      await hosted.next('checked');
+      assert.equal((await query(url, 'SELECT version FROM schema_migrations')).length, listMigrationFiles().length);
+      await hosted.next('ready');
+      hosted.send({ type: 'stop' });
+      await hosted.next('stopped');
+      assert.equal(await hosted.ended(), 0);
+    });
+
     it('stops during a migration, starting no further one', async () => {
       const url = await newDatabase();
       await query(url, `
@@ -656,6 +722,8 @@ process.once('message', ({ args, start }) => {
       const hosted = launch();
       hosted.send({ type: 'start', env: settings(url, { AUTO_MIGRATE: 'true' }), tls });
       await waiting(url, 'PgSleep', 1);
+      // Not said while the data is still being changed.
+      assert.ok(!hosted.messages.some((message) => message.type === 'checked'));
       hosted.send({ type: 'stop' });
       await hosted.next('stopped');
       assert.equal(await hosted.ended(), 0);
@@ -812,7 +880,8 @@ process.once('message', ({ args, start }) => {
       hosted.send({ type: 'start', env, tls: pair });
       const failed = await hosted.next('failed');
       assert.equal(await hosted.ended(), 1);
-      assert.equal(hosted.messages.length, 1);
+      // A start that fails after the data was looked at has said that first.
+      assert.equal(hosted.messages.filter((message) => message.type !== 'checked').length, 1);
       return { ...failed, output: hosted.output() };
     }
 

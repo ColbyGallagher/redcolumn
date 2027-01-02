@@ -8,7 +8,25 @@ export type NotificationKind =
   | 'item_returned'
   | 'item_released'
   | 'checker_edited'
-  | 'checker_deleted';
+  | 'checker_deleted'
+  | 'project_admin_assigned'
+  | 'review_session_assigned'
+  | 'review_session_due_date_changed'
+  | 'review_session_documents_changed'
+  | 'document_added'
+  | 'revision_added'
+  | 'derived_revision_issued'
+  | 'sheet_match_confirmed'
+  | 'scope_revision_added'
+  | 'review_session_created'
+  | 'review_session_updated'
+  | 'review_session_closed'
+  | 'review_session_reopened'
+  | 'review_session_reviewer_finished'
+  | 'member_joined'
+  | 'member_removed'
+  | 'member_role_changed'
+  | 'process_updated';
 
 export interface NotificationMessage {
   id: string;

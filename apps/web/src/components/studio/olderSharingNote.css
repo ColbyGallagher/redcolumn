@@ -1,0 +1,17 @@
+.older-sharing {
+  margin: 0;
+  padding: 8px;
+  border-block-end: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.older-sharing h3 {
+  margin: 0 0 2px;
+  font-size: 13px;
+}
+
+.older-sharing p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}

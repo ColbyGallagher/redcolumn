@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { PROTOCOL_VERSION, type Operation } from '@nb/ops';
 import { DEFAULT_STATUSES } from '@nb/policy';
-import { MemorySyncPersistence, SyncDocument, WsSyncTransport, type PresenceUser, type SyncPersistence, type WebSocketLike } from '@nb/sync';
+import { MemorySyncPersistence, SyncDocument, WsSyncTransport, type PointerMove, type PresenceUser, type SyncPersistence, type WebSocketLike } from '@nb/sync';
 import { sql } from 'kysely';
 import WebSocket from 'ws';
 import { buildServer, type ServerInstance } from './app.ts';
@@ -17,6 +17,7 @@ import { runMigrations } from './migrate.ts';
 import type { OpPipelineHooks } from './pipeline.ts';
 import { HISTORY_PAGE } from './history.ts';
 import { CursorSealer, ensureReaderRole, MAX_CATCH_UP_EVENTS, MAX_CATCH_UP_SCAN, READER_ROLE, readFeed, type FeedPosition } from './syncFeed.ts';
+import { POINTER_FLUSH_MS } from './pointerRelay.ts';
 import { MAX_UNREPORTED_EVENTS } from './syncHub.ts';
 import { addMember, blankPdf, createDocumentFixture, FrameInbox, type DocumentFixture } from './testSupport.ts';
 import { makeTempDir } from '../../../scripts/lib/safe-node.mjs';
@@ -195,6 +196,18 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     const ben = await person('Ben Reviewer');
     const fixture = await createDocumentFixture(dbHandle.db, ada.user, [{ userId: ben.user.id, role: roles.ben ?? 'reviewer' }]);
     return { ada, ben, fixture };
+  }
+
+  /** Switches a default open-process fixture to locked-down rules (admin-only closing, reviewers edit own only). */
+  async function lockDown(scopeId: string) {
+    await dbHandle.db
+      .updateTable('scopes')
+      .set({
+        closing_json: JSON.stringify({ allowedClosers: [{ kind: 'role', role: 'project_admin' }] }),
+        reviewers_may_edit_any: false,
+      })
+      .where('id', '=', scopeId)
+      .execute();
   }
 
   /** Another document of the same project, with one revision of two pages. */
@@ -383,8 +396,244 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     assert.equal(events.length, 0);
   });
 
+  /** A socket of its own, speaking frames: `features` as a newer client lists them, or none as an older one. */
+  async function rawViewer(who: Person, fixture: DocumentFixture, features?: string[]) {
+    const ws = new WebSocket(`${baseUrl.replace(/^http/, 'ws')}/ws`, { headers: { cookie: who.cookie, origin: baseUrl } });
+    const inbox = new FrameInbox(ws);
+    await new Promise((resolve) => ws.once('open', resolve));
+    const send = (frame: unknown) => ws.send(JSON.stringify(frame));
+    send({ type: 'hello', protocol: { min: 1, max: PROTOCOL_VERSION }, ...(features ? { features } : {}) });
+    const welcome = await inbox.next((f) => f.type === 'welcome', 'welcome');
+    send({ type: 'open', streamId: fixture.documentId, cursor: null, pendingOpIds: [] });
+    await inbox.next((f) => f.type === 'presence', 'presence');
+    const moves = () => inbox.frames.filter((f) => f.type === 'pointers').flatMap((f) => f.moves as PointerMove[]);
+    const point = (at: unknown, streamId = fixture.documentId) => send({ type: 'pointer', streamId, at });
+    return { ws, inbox, welcome, moves, point };
+  }
+
+  it('relays a pointer to others who take them, not to the sender or their other windows', async () => {
+    const { ada, ben, fixture } = await team();
+    const sender = await rawViewer(ada, fixture, ['pointers']);
+    const own = await rawViewer(ada, fixture, ['pointers']);
+    const other = await rawViewer(ben, fixture, ['pointers']);
+    const older = await rawViewer(ben, fixture);
+    assert.deepEqual(sender.welcome.features, ['pointers']);
+    const id = sender.welcome.connectionId;
+
+    sender.point({ pageIndex: 1, x: 120.5, y: 40, extra: 'not passed on' });
+    await waitFor(() => other.moves().length === 1, 'Ben to see the pointer');
+    assert.deepEqual(other.moves(), [{ connectionId: id, at: { pageIndex: 1, x: 120.5, y: 40 } }]);
+    await pause(POINTER_FLUSH_MS * 2);
+    sender.point(null);
+    await waitFor(() => other.moves().length === 2, 'Ben to see it go');
+    assert.deepEqual(other.moves()[1], { connectionId: id, at: null });
+
+    await pause(150);
+    assert.deepEqual([sender.moves(), own.moves(), older.moves()], [[], [], []]);
+    assert.equal(older.inbox.frames.some((f) => f.type === 'error'), false);
+    assert.equal(await eventCount(), 0);
+    for (const v of [sender, own, other, older]) v.ws.close();
+  });
+
+  it('ignores pointers that make no sense or are for a document that is not open, and keeps the connection', async () => {
+    const { ada, ben, fixture } = await team();
+    const elsewhere = await secondDocument(fixture, ada.user);
+    const sender = await rawViewer(ada, fixture, ['pointers']);
+    const same = await rawViewer(ben, fixture, ['pointers']);
+    const apart = await rawViewer(ben, elsewhere, ['pointers']);
+
+    sender.point({ pageIndex: -1, x: 1, y: 1 });
+    sender.point({ pageIndex: 0, x: 1e9, y: 1 });
+    sender.point({ pageIndex: 0, x: null, y: 1 });
+    sender.point('here');
+    sender.point({ pageIndex: 0, x: 1, y: 1 }, elsewhere.documentId);
+    sender.point({ pageIndex: 0, x: 7, y: 8 });
+    await waitFor(() => same.moves().length > 0, 'the good one to arrive');
+    await pause(150);
+    assert.deepEqual(same.moves().map((m) => m.at), [{ pageIndex: 0, x: 7, y: 8 }]);
+    assert.deepEqual(apart.moves(), []);
+    assert.equal(sender.inbox.frames.some((f) => f.type === 'error'), false);
+    assert.equal(sender.ws.readyState, WebSocket.OPEN);
+    for (const v of [sender, same, apart]) v.ws.close();
+  });
+
+  it('drops a flood of moves quietly, still says the pointer went, and still takes edits', async () => {
+    const { ada, ben, fixture } = await team();
+    const sender = await rawViewer(ada, fixture, ['pointers']);
+    const other = await rawViewer(ben, fixture, ['pointers']);
+    for (let x = 0; x < 2000; x++) sender.point({ pageIndex: 0, x, y: 0 });
+    sender.point(null);
+    await waitFor(() => other.moves().at(-1)?.at === null, 'the end of it');
+    // The burst allowed, plus what trickled back while the flood was read; far from all of them.
+    const newest = Math.max(...other.moves().map((m) => m.at?.x ?? 0));
+    assert.ok(newest < 200, `the newest move passed on was ${newest}`);
+    sender.ws.send(JSON.stringify({ type: 'send', streamId: fixture.documentId, ops: [markupCreate(fixture, randomUUID())] }));
+    await sender.inbox.sync('ack');
+    assert.equal(sender.ws.readyState, WebSocket.OPEN);
+    for (const v of [sender, other]) v.ws.close();
+  });
+
+  it('leaves the arrow where the pointer came to rest after more moves than are allowed', async () => {
+    const { ada, ben, fixture } = await team();
+    const sender = await rawViewer(ada, fixture, ['pointers']);
+    const other = await rawViewer(ben, fixture, ['pointers']);
+    for (let x = 1; x <= 200; x++) sender.point({ pageIndex: 0, x, y: 0 });
+    await waitFor(() => other.moves().at(-1)?.at?.x === 200, 'the last place');
+    for (const v of [sender, other]) v.ws.close();
+  });
+
+  /** A firm on the project, with these people in it. Nothing in the product assigns firms yet. */
+  async function firm(fixture: DocumentFixture, ...people: Person[]): Promise<string> {
+    const id = randomUUID();
+    await dbHandle.pool.query('INSERT INTO parties (id, project_id, name, contract_role) VALUES ($1, $2, $3, $4)', [id, fixture.projectId, `Firm ${id.slice(0, 4)}`, 'consultant']);
+    for (const who of people) await moveToFirm(fixture, who, id);
+    return id;
+  }
+  const moveToFirm = (fixture: DocumentFixture, who: Person, partyId: string) =>
+    dbHandle.pool.query('UPDATE project_members SET party_id = $1 WHERE project_id = $2 AND user_id = $3', [partyId, fixture.projectId, who.user.id]);
+  const sideKeeps = (laneId: string, mode: 'open' | 'separated') =>
+    dbHandle.pool.query('UPDATE lanes SET party_visibility_mode = $1 WHERE id = $2', [mode, laneId]);
+  const maySeeWork = (laneId: string, viewer: string, owner: string) =>
+    dbHandle.pool.query('INSERT INTO party_visibility (lane_id, viewer_party_id, owner_party_id) VALUES ($1, $2, $3)', [laneId, viewer, owner]);
+
+  type Viewer = Awaited<ReturnType<typeof rawViewer>>;
+  /** Who `viewer` was last told is here. */
+  const listed = (viewer: Viewer) => (viewer.inbox.frames.filter((f) => f.type === 'presence').at(-1)!.users as PresenceUser[]).map((u) => u.connectionId).sort();
+  const ids = (...viewers: Viewer[]) => viewers.map((v) => v.welcome.connectionId as string).sort();
+  /** Each points once, and then who received whose. */
+  async function seenBy(viewers: Record<string, Viewer>): Promise<Record<string, string[]>> {
+    for (const v of Object.values(viewers)) v.inbox.frames.splice(0, v.inbox.frames.length, ...v.inbox.frames.filter((f) => f.type !== 'pointers'));
+    for (const v of Object.values(viewers)) v.point({ pageIndex: 0, x: 1, y: 1 });
+    await pause(300);
+    const nameOf = new Map(Object.entries(viewers).map(([name, v]) => [v.welcome.connectionId, name]));
+    return Object.fromEntries(Object.entries(viewers).map(([name, v]) => [name, [...new Set(v.moves().map((m) => nameOf.get(m.connectionId)!))].sort()]));
+  }
+
+  it('shows neither presence nor pointers across firms that a side keeps apart', async () => {
+    const { ada, ben, fixture } = await team();
+    const cy = await person('Cy Colleague');
+    const lee = await person('Lee Lead');
+    const noa = await person('Noa Nofirm');
+    for (const who of [cy, lee, noa]) await addMember(dbHandle.db, fixture, who.user.id, 'reviewer');
+    await firm(fixture, ada);
+    const bens = await firm(fixture, ben, cy);
+    const lead = await firm(fixture, lee);
+    await sideKeeps(fixture.laneId, 'separated');
+    for (const other of [ada, ben]) {
+      const theirs = (await dbHandle.pool.query('SELECT party_id FROM project_members WHERE user_id = $1', [other.user.id])).rows[0].party_id as string;
+      await maySeeWork(fixture.laneId, lead, theirs);
+      await maySeeWork(fixture.laneId, theirs, lead);
+    }
+    assert.ok(bens);
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    const c = await rawViewer(cy, fixture, ['pointers']);
+    const l = await rawViewer(lee, fixture, ['pointers']);
+    const n = await rawViewer(noa, fixture, ['pointers']);
+    await pause(100);
+
+    assert.deepEqual(listed(a), ids(a, l));
+    assert.deepEqual(listed(b), ids(b, c, l));
+    assert.deepEqual(listed(l), ids(a, b, c, l));
+    assert.deepEqual(listed(n), ids(n));
+    assert.deepEqual(await seenBy({ a, b, c, l, n }), { a: ['l'], b: ['c', 'l'], c: ['b', 'l'], l: ['a', 'b', 'c'], n: [] });
+    for (const v of [a, b, c, l, n]) v.ws.close();
+  });
+
+  it('follows a firm change and a side coming to keep its firms apart', async () => {
+    const { ada, ben, fixture } = await team();
+    const adas = await firm(fixture, ada);
+    await firm(fixture, ben);
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    a.point({ pageIndex: 0, x: 1, y: 1 });
+    await waitFor(() => b.moves().length === 1, 'Ben to see Ada on an open side');
+
+    await sideKeeps(fixture.laneId, 'separated');
+    await server.ws.revalidateAccess();
+    await waitFor(() => b.moves().at(-1)?.at === null, 'Ben to be told Ada’s pointer is gone');
+    await waitFor(() => listed(b).length === 1 && listed(a).length === 1, 'the lists to part');
+    assert.deepEqual(await seenBy({ a, b }), { a: [], b: [] });
+
+    await moveToFirm(fixture, ben, adas);
+    await server.ws.revalidateAccess();
+    await waitFor(() => listed(a).length === 2 && listed(b).length === 2, 'the lists to meet');
+    assert.deepEqual(await seenBy({ a, b }), { a: ['b'], b: ['a'] });
+    for (const v of [a, b]) v.ws.close();
+  });
+
+  it('takes a pointer away when the admin saves a process that keeps firms apart', async () => {
+    const { ada, ben, fixture } = await team();
+    await firm(fixture, ada);
+    await firm(fixture, ben);
+    // Keeping firms apart needs a lead firm with someone on the side; Lee opens nothing.
+    const lee = await person('Lee Lead');
+    await addMember(dbHandle.db, fixture, lee.user.id, 'reviewer');
+    const lead = await firm(fixture, lee);
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    a.point({ pageIndex: 0, x: 1, y: 1 });
+    await waitFor(() => b.moves().length === 1, 'Ben to see Ada on an open side');
+
+    const path = `/api/projects/${fixture.projectId}/process`;
+    const current = (await (await api(ada, path)).json()) as { version: string; settings: { lanes: { id: string; partyVisibility?: unknown }[] } };
+    current.settings.lanes.find((l) => l.id === fixture.laneId)!.partyVisibility = { mode: 'separated', leadPartyId: lead };
+    const saved = await api(ada, path, { method: 'PUT', body: JSON.stringify({ settings: current.settings, baseVersion: current.version }), headers: { 'content-type': 'application/json' } });
+    assert.equal(saved.status, 200, await saved.clone().text());
+
+    await waitFor(() => b.moves().at(-1)?.at === null, 'Ben to be told Ada’s pointer is gone');
+    await waitFor(() => listed(b).length === 1 && listed(a).length === 1, 'the lists to part');
+    assert.deepEqual(await seenBy({ a, b }), { a: [], b: [] });
+    for (const v of [a, b]) v.ws.close();
+  });
+
+  it('takes someone moved to another side from the first and shows them to the second', async () => {
+    const { ada, ben, fixture } = await team();
+    const cy = await person('Cy Checker');
+    await addMember(dbHandle.db, fixture, cy.user.id, 'reviewer');
+    const checkers = randomUUID();
+    await dbHandle.pool.query('INSERT INTO lanes (id, project_id, scope_id, name, position) VALUES ($1, $2, $3, $4, 1)', [checkers, fixture.projectId, fixture.scopeId, 'Checkers']);
+    const toCheckers = (who: Person) => dbHandle.pool.query('UPDATE lane_members SET lane_id = $1 WHERE subject_id = $2', [checkers, who.user.id]);
+    await toCheckers(cy);
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    const c = await rawViewer(cy, fixture, ['pointers']);
+    b.point({ pageIndex: 0, x: 1, y: 1 });
+    await waitFor(() => a.moves().length === 1, 'Ada to see Ben');
+
+    await toCheckers(ben);
+    await server.ws.revalidateAccess();
+    await waitFor(() => a.moves().at(-1)?.at === null, 'Ada to be told Ben’s pointer is gone');
+    assert.deepEqual(a.moves().at(-1), { connectionId: b.welcome.connectionId, at: null });
+    await waitFor(() => listed(a).length === 1 && listed(c).length === 2, 'the lists to change');
+    assert.deepEqual(listed(a), ids(a));
+    assert.deepEqual(listed(b), ids(b, c));
+    assert.deepEqual(listed(c), ids(b, c));
+    assert.deepEqual(await seenBy({ a, b, c }), { a: [], b: ['c'], c: ['b'] });
+    for (const v of [a, b, c]) v.ws.close();
+  });
+
+  it('passes no pointer to or from a member who was removed', async () => {
+    const { ada, ben, fixture } = await team();
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    a.point({ pageIndex: 0, x: 1, y: 1 });
+    await waitFor(() => b.moves().length === 1, 'Ben to see Ada while a member');
+
+    const res = await api(ada, `/api/projects/${fixture.projectId}/members/${ben.user.id}`, { method: 'DELETE' });
+    assert.equal(res.status, 200);
+    await b.inbox.sync('revoked');
+    a.point({ pageIndex: 0, x: 2, y: 2 });
+    b.point({ pageIndex: 0, x: 3, y: 3 });
+    await pause(200);
+    assert.equal(b.moves().length, 1);
+    assert.deepEqual(a.moves(), []);
+    for (const v of [a, b]) v.ws.close();
+  });
+
   it('lets reviewers change only their own markups, and viewers change nothing', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const vic = await person('Vic Viewer');
     await addMember(dbHandle.db, fixture, vic.user.id, 'viewer');
     const a = await openClient(ada, fixture);
@@ -728,6 +977,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('lets neither another reviewer nor a viewer send any change to someone else\'s markup, alone or in a batch', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const vic = await person('Vic Viewer');
     await addMember(dbHandle.db, fixture, vic.user.id, 'viewer');
     const other = await addRevision(fixture, ada.user.id);
@@ -1150,6 +1400,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('lets only the closing list close, records the revision checked, and numbers nothing twice', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const a = await openClient(ada, fixture);
     const b = await openClient(ben, fixture);
     const markup = rectangle(ada.user.name);
@@ -1211,6 +1462,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('checks what a modified client could send about issues', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const sections = await secondDocument(fixture, ada.user);
     const outsider = await person('Olive Outsider');
     const elsewhere = await createDocumentFixture(dbHandle.db, outsider.user);
@@ -1387,6 +1639,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('raises an issue and its first status in one transaction, once however often it is sent', async () => {
     const { ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const b = await openClient(ben, fixture);
     const markup = rectangle(ben.user.name);
     b.doc.add(markup);
@@ -1522,6 +1775,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('raises every issue in the first open status, so none is born closed or past the rules', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const a = await openClient(ada, fixture);
     const markup = rectangle(ada.user.name);
     a.doc.add(markup);
@@ -1554,6 +1808,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('links a markup to an issue only for someone who may edit it, and keeps who raised the issue', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const a = await openClient(ada, fixture);
     const b = await openClient(ben, fixture);
     const [bens, bens2, bens3] = [rectangle(ben.user.name), rectangle(ben.user.name), rectangle(ben.user.name)];
@@ -1604,6 +1859,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('lets whoever may edit a markup take it off an issue, which keeps at least one', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const cara = await person('Cara Reviewer');
     await addMember(dbHandle.db, fixture, cara.user.id, 'reviewer');
     const a = await openClient(ada, fixture);
@@ -2154,9 +2410,13 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       return (await res.json()) as { statuses: { id: string; category: string }[]; rules: unknown };
     };
     const asAdmin = await open(ada);
+    const defaultClosers = [
+      { kind: 'role', role: 'project_admin' },
+      { kind: 'role', role: 'reviewer' },
+    ];
     assert.deepEqual(asAdmin.statuses.map((s) => [s.id, s.category]), DEFAULT_STATUSES.map((s) => [s.id, s.category]));
-    assert.deepEqual(asAdmin.rules, { changeStatus: true, tick: true, close: 'any' });
-    assert.deepEqual((await open(ben)).rules, { changeStatus: true, tick: true, close: 'none' });
+    assert.deepEqual(asAdmin.rules, { changeStatus: true, tick: true, close: 'any', editAny: true, closers: defaultClosers });
+    assert.deepEqual((await open(ben)).rules, { changeStatus: true, tick: true, close: 'any', editAny: true, closers: defaultClosers });
 
     const b = await openClient(ben, fixture);
     const heard: unknown[] = [];
@@ -2168,7 +2428,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     });
     assert.equal(res.status, 200);
     await waitFor(() => heard.length === 1, 'the new role');
-    assert.deepEqual(heard[0], ['viewer', { changeStatus: false, tick: false, close: 'none' }]);
+    assert.deepEqual(heard[0], ['viewer', { changeStatus: false, tick: false, close: 'none', editAny: false, closers: defaultClosers }]);
   });
 
   describe('responses and history', () => {
@@ -2376,6 +2636,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
     it('lets a reviewer change only their own replies, and an admin anyone', async () => {
       const { ada, ben, fixture } = await team();
+      await lockDown(fixture.scopeId);
       const a = await openClient(ada, fixture);
       const { issueId } = await raised(a, ada);
       const byAda = respond(fixture, issueId, 'Ada answer');

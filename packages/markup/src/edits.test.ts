@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoSizedPoints, canAutoSize, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle } from './edits.ts';
+import { measureValue, METERS_PER_UNIT, type Scale } from '@nb/measure';
+import { autoSizedPoints, canAutoSize, canResizeAngle, canResizeLength, canResizeSegment, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, resizedAngle, resizedMeasurement, resizedSegment } from './edits.ts';
 import { markupShape } from './geometry.ts';
 import { legendRows } from './legend.ts';
-import { DEFAULT_STYLES, type Markup, type MarkupType, type Point } from './model.ts';
+import { DEFAULT_STYLES, measureProps, type Markup, type MarkupType, type Point } from './model.ts';
 import { MarkupStore } from './store.ts';
 
 function mk(type: MarkupType, points: Point[], extra: Partial<Markup> = {}): Markup {
@@ -76,4 +77,159 @@ test('an auto-sized text box grows with its line spacing', () => {
   assert.equal(height(), Math.ceil(3 * 10 * 1.2 + 8));
   assert.equal(height(2), 3 * 10 * 2 + 8);
   assert.ok(height(2) > height(1));
+});
+
+const FT = METERS_PER_UNIT.ft;
+const SCALE_10PT_FT: Scale = { metersPerPoint: FT / 10, unit: 'ft', feetInches: true, precision: 16, label: '10 pt = 1 ft' };
+
+test('canResizeLength accepts length-based measurements with enough points', () => {
+  assert.equal(canResizeLength(mk('length', [[0, 0], [100, 0]])), true);
+  assert.equal(canResizeLength(mk('diameter', [[0, 0], [100, 0]])), true);
+  assert.equal(canResizeLength(mk('radius', [[0, 0], [100, 0]])), true);
+  assert.equal(canResizeLength(mk('polylength', [[0, 0], [100, 0], [100, 50]])), true);
+  assert.equal(canResizeLength(mk('perimeter', [[0, 0], [100, 0], [100, 50]])), true);
+  assert.equal(canResizeLength(mk('arcLength', [[0, 0], [50, -50], [100, 0]])), true);
+  assert.equal(canResizeLength(mk('length', [[0, 0]])), false);
+  assert.equal(canResizeLength(mk('perimeter', [[0, 0], [100, 0]])), false);
+  assert.equal(canResizeLength(mk('area', [[0, 0], [100, 0], [100, 50]])), false);
+  assert.equal(canResizeLength(mk('count', [[0, 0]])), false);
+  assert.equal(canResizeLength(mk('angle', [[0, 0], [50, 0], [50, 50]])), false);
+  assert.equal(canResizeLength(mk('manual', [[0, 0]])), false);
+  assert.equal(canResizeLength(mk('line', [[0, 0], [100, 0]])), false);
+});
+
+test('resizedMeasurement extends and shortens straight two-point measurements from their start point', () => {
+  // 200 pt = 20 ft -> 35 ft (350 pt), keeping [300, 450] fixed and preserving direction.
+  const len = mk('length', [[300, 450], [500, 450]]);
+  const grown = resizedMeasurement(len, 35 * FT, SCALE_10PT_FT)!;
+  assert.deepEqual(grown.points, [[300, 450], [650, 450]]);
+
+  // Diagonal drawn down-left: 3-4-5 triangle -> 50 pt (5 ft) scaled to 10 ft (100 pt).
+  const diag = mk('radius', [[100, 100], [70, 140]]);
+  const diagResized = resizedMeasurement(diag, 10 * FT, SCALE_10PT_FT)!;
+  assert.equal(diagResized.points[0]![0], 100);
+  assert.equal(diagResized.points[0]![1], 100);
+  assert.ok(Math.abs(diagResized.points[1]![0] - 40) < 1e-9);
+  assert.ok(Math.abs(diagResized.points[1]![1] - 180) < 1e-9);
+
+  // Coincident endpoints extend rightward.
+  const zero = mk('diameter', [[10, 20], [10, 20]]);
+  assert.deepEqual(resizedMeasurement(zero, 4 * FT, SCALE_10PT_FT)!.points, [[10, 20], [50, 20]]);
+});
+
+test('resizedMeasurement handles slopes and impossible elevation lengths', () => {
+  // 6:12 pitch: factor = sqrt(1 + 0.25) = sqrt(1.25).
+  const sloped = mk('length', [[0, 0], [200, 0]], { slope: { kind: 'pitch', value: 6 } });
+  const target = 20 * FT * Math.sqrt(1.25);
+  const res = resizedMeasurement(sloped, target, SCALE_10PT_FT)!;
+  assert.ok(Math.abs(res.points[1]![0] - 200) < 1e-9);
+  assert.ok(Math.abs(measureValue('length', res.points, SCALE_10PT_FT.metersPerPoint, measureProps(sloped)) - target) < 1e-9);
+
+  // Elevation slope from 0 to 3 m: target 5 m -> plan 4 m (40 m at 0.1 m/pt).
+  const metric: Scale = { metersPerPoint: 0.1, unit: 'm', feetInches: false, precision: 2, label: '10 pt = 1 m' };
+  const elev = mk('length', [[0, 0], [20, 0]], { slope: { kind: 'elevation', from: 0, to: 3 } });
+  const elevRes = resizedMeasurement(elev, 5, metric)!;
+  assert.ok(Math.abs(elevRes.points[1]![0] - 40) < 1e-9);
+  assert.equal(resizedMeasurement(elev, 3, metric), null, 'equal to vertical rise is impossible');
+  assert.equal(resizedMeasurement(elev, 2, metric), null, 'shorter than vertical rise is impossible');
+});
+
+test('resizedMeasurement scales multi-segment, curved, and separate-Y-scale measurements accurately', () => {
+  // Polylength: 200 + 100 = 300 pt (30 ft) -> 45 ft (factor 1.5).
+  const poly = mk('polylength', [[10, 20], [210, 20], [210, 120]]);
+  const polyRes = resizedMeasurement(poly, 45 * FT, SCALE_10PT_FT)!;
+  assert.deepEqual(polyRes.points, [[10, 20], [310, 20], [310, 170]]);
+
+  // Curved polylength with bulge: total length doubles.
+  const curved = mk('polylength', [[0, 0], [100, 0]], { bulges: [1] });
+  const before = measureValue('polylength', curved.points, SCALE_10PT_FT.metersPerPoint, measureProps(curved));
+  const curvedRes = resizedMeasurement(curved, before * 2, SCALE_10PT_FT)!;
+  const after = measureValue('polylength', curvedRes.points, SCALE_10PT_FT.metersPerPoint, measureProps({ ...curved, ...curvedRes }));
+  assert.ok(Math.abs(after - before * 2) < 1e-6);
+
+  // Separate Y scale: vertical length of 100 pt at yMetersPerPoint = 2 * metersPerPoint is 20 ft -> resize to 10 ft = 50 pt.
+  const xyScale: Scale = { ...SCALE_10PT_FT, yMetersPerPoint: SCALE_10PT_FT.metersPerPoint * 2 };
+  const vert = mk('length', [[50, 50], [50, 150]]);
+  const vertRes = resizedMeasurement(vert, 10 * FT, xyScale)!;
+  assert.deepEqual(vertRes.points, [[50, 50], [50, 100]]);
+  assert.ok(Math.abs(measureValue('length', vertRes.points, xyScale.metersPerPoint, measureProps(vert), xyScale.yMetersPerPoint) - 10 * FT) < 1e-9);
+
+  // Perimeter: 200 x 100 rectangle (60 ft) -> 30 ft (factor 0.5).
+  const perim = mk('perimeter', [[0, 0], [200, 0], [200, 100], [0, 100]]);
+  const perimRes = resizedMeasurement(perim, 30 * FT, SCALE_10PT_FT)!;
+  assert.deepEqual(perimRes.points, [[0, 0], [100, 0], [100, 50], [0, 50]]);
+
+  // Arc length: half-circle of radius 100 pt (10 ft) -> double length.
+  const arc = mk('arcLength', [[0, 0], [100, -100], [200, 0]]);
+  const arcBefore = measureValue('arcLength', arc.points, SCALE_10PT_FT.metersPerPoint);
+  const arcRes = resizedMeasurement(arc, arcBefore * 2, SCALE_10PT_FT)!;
+  const arcAfter = measureValue('arcLength', arcRes.points, SCALE_10PT_FT.metersPerPoint);
+  assert.ok(Math.abs(arcAfter - arcBefore * 2) < 1e-6);
+
+  // Non-positive or non-finite values are rejected.
+  assert.equal(resizedMeasurement(poly, 0, SCALE_10PT_FT), null);
+  assert.equal(resizedMeasurement(poly, -5, SCALE_10PT_FT), null);
+  assert.equal(resizedMeasurement(poly, Number.NaN, SCALE_10PT_FT), null);
+});
+
+test('resizedSegment updates one segment of a polylength or perimeter edge', () => {
+  // Polylength: 200 + 100 pt (20 ft + 10 ft). Editing segment 0 to 30 ft shifts segment 1 downstream.
+  const poly = mk('polylength', [[0, 0], [200, 0], [200, 100]]);
+  assert.equal(canResizeSegment(poly, 0), true);
+  assert.equal(canResizeSegment(poly, 1), true);
+  assert.equal(canResizeSegment(poly, 2), false);
+  const polySeg = resizedSegment(poly, 0, 30 * FT, SCALE_10PT_FT)!;
+  assert.deepEqual(polySeg.points, [[0, 0], [300, 0], [300, 100]]);
+
+  // Editing segment 1 of the polylength leaves segment 0 unchanged.
+  const polySeg2 = resizedSegment(poly, 1, 5 * FT, SCALE_10PT_FT)!;
+  assert.deepEqual(polySeg2.points, [[0, 0], [200, 0], [200, 50]]);
+
+  // Curved polylength segment scales proportionally while shifting downstream vertices.
+  const curved = mk('polylength', [[0, 0], [100, 0], [100, 50]], { bulges: [1, 0] });
+  const segBefore = measureValue('polylength', [curved.points[0]!, curved.points[1]!], SCALE_10PT_FT.metersPerPoint, { bulges: [1] });
+  const curvedRes = resizedSegment(curved, 0, segBefore * 2, SCALE_10PT_FT)!;
+  const segAfter = measureValue('polylength', [curvedRes.points[0]!, curvedRes.points[1]!], SCALE_10PT_FT.metersPerPoint, { bulges: [1] });
+  assert.ok(Math.abs(segAfter - segBefore * 2) < 1e-6);
+  assert.ok(Math.abs(curvedRes.points[2]![0] - 200) < 1e-6);
+  assert.ok(Math.abs(curvedRes.points[2]![1] - 50) < 1e-6);
+
+  // Perimeter: 4 closed edges including the closing edge (index 3).
+  const perim = mk('perimeter', [[0, 0], [200, 0], [200, 100], [0, 100]]);
+  assert.equal(canResizeSegment(perim, 3), true);
+  assert.equal(canResizeSegment(perim, 4), false);
+  const perimEdge = resizedSegment(perim, 0, 25 * FT, SCALE_10PT_FT)!;
+  assert.deepEqual(perimEdge.points, [[0, 0], [250, 0], [200, 100], [0, 100]]);
+  const closingEdge = resizedSegment(perim, 3, 15 * FT, SCALE_10PT_FT)!;
+  assert.deepEqual(closingEdge.points, [[0, -50], [200, 0], [200, 100], [0, 100]]);
+
+  // Disallowed types / indices / values return null.
+  assert.equal(canResizeSegment(mk('area', [[0, 0], [100, 0], [100, 50]]), 0), false);
+  assert.equal(resizedSegment(poly, 0, 0, SCALE_10PT_FT), null);
+});
+
+test('resizedAngle rotates the second ray about the vertex preserving length, side, and separate Y scale', () => {
+  const ang = mk('angle', [[300, 450], [400, 450], [300, 350]]);
+  assert.equal(canResizeAngle(ang), true);
+  assert.equal(canResizeAngle(mk('angle', [[0, 0], [10, 0]])), false);
+  assert.equal(canResizeAngle(mk('length', [[0, 0], [10, 0], [10, 10]])), false);
+
+  const res90 = resizedAngle(ang, 90)!;
+  assert.deepEqual(res90.points.slice(0, 2), [[300, 450], [400, 450]]);
+  assert.ok(Math.abs(measureValue('angle', res90.points, 1) - 90) < 1e-9);
+  const rBefore = Math.hypot(300 - 400, 350 - 450);
+  const rAfter = Math.hypot(res90.points[2]![0] - 400, res90.points[2]![1] - 450);
+  assert.ok(Math.abs(rAfter - rBefore) < 1e-9);
+  assert.ok(res90.points[2]![1] < 450, 'keeps the second ray on the same side (above vertex)');
+
+  // Separate Y scale: angle computed in stretched space matches target.
+  const xyScale: Scale = { ...SCALE_10PT_FT, yMetersPerPoint: SCALE_10PT_FT.metersPerPoint * 2 };
+  const resXY = resizedAngle(ang, 60, xyScale)!;
+  assert.ok(Math.abs(measureValue('angle', resXY.points, xyScale.metersPerPoint, {}, xyScale.yMetersPerPoint) - 60) < 1e-9);
+
+  // Boundary & out-of-range values.
+  assert.ok(Math.abs(measureValue('angle', resizedAngle(ang, 0)!.points, 1) - 0) < 1e-9);
+  assert.ok(Math.abs(measureValue('angle', resizedAngle(ang, 180)!.points, 1) - 180) < 1e-9);
+  assert.equal(resizedAngle(ang, -1), null);
+  assert.equal(resizedAngle(ang, 181), null);
 });

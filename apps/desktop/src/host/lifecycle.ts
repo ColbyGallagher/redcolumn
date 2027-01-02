@@ -17,8 +17,16 @@ export interface Question {
   buttons: [string, string];
 }
 
+/** While a restore runs, what going ahead stops is the restore: hosting is off for it. */
+const restoreQuestion = (message: string, go: string, t: (english: string) => string): Question => ({
+  message,
+  detail: t('What is hosted on this computer stays as it was. If the restored copy is already being put in place, that is finished first.'),
+  buttons: [go, t('Keep restoring')],
+});
+
 /** `people` leaves out this app's own sign-in. */
-export function quitQuestion(people: number, t: (english: string) => string): Question {
+export function quitQuestion(people: number, t: (english: string) => string, restoring = false): Question {
+  if (restoring) return restoreQuestion(t('Stop the restore and quit?'), t('Stop the restore and quit'), t);
   const who = people ? t('People connected: {count}').replace('{count}', String(people)) : t('Nobody else is connected.');
   return {
     message: t('Stop hosting and quit?'),
@@ -28,7 +36,8 @@ export function quitQuestion(people: number, t: (english: string) => string): Qu
 }
 
 /** Asked before stopping from the notification area, where others are connected. */
-export function stopQuestion(people: number, t: (english: string) => string): Question {
+export function stopQuestion(people: number, t: (english: string) => string, restoring = false): Question {
+  if (restoring) return restoreQuestion(t('Stop the restore?'), t('Stop the restore'), t);
   return {
     message: t('Stop hosting?'),
     detail: `${t('People connected: {count}').replace('{count}', String(people))}\n\n${t('Their changes are kept on their computers and sync when you host again.')}`,
@@ -37,7 +46,8 @@ export function stopQuestion(people: number, t: (english: string) => string): Qu
 }
 
 /** Asked before "Restart and update" stops a host. */
-export function updateQuestion(people: number, t: (english: string) => string): Question {
+export function updateQuestion(people: number, t: (english: string) => string, restoring = false): Question {
+  if (restoring) return restoreQuestion(t('Stop the restore and update?'), t('Stop the restore and update'), t);
   const who = people ? t('People connected: {count}').replace('{count}', String(people)) : t('Nobody else is connected.');
   return {
     message: t('Stop hosting and update?'),
@@ -54,11 +64,11 @@ export const questionPending = (windows: Iterable<{ unsaved: boolean; confirmed:
   [...windows].some((w) => w.unsaved && !w.confirmed && !w.hung);
 
 export interface QuitGateOptions {
-  view: () => Pick<HostView, 'phase' | 'people'>;
+  view: () => Pick<HostView, 'phase' | 'people' | 'busy'>;
   /** A window still has its question about unsaved changes to ask, which comes first. */
   pending: () => boolean;
-  /** True: stop hosting and quit. */
-  ask: (people: number) => Promise<boolean>;
+  /** True: stop hosting (or the restore) and quit. */
+  ask: (people: number, restoring: boolean) => Promise<boolean>;
   quit: () => void;
   /** The person kept hosting: the app carries on as it was. */
   cancelled: () => void;
@@ -73,13 +83,15 @@ export function createQuitGate(options: QuitGateOptions) {
   let agreed = false;
   let asking = false;
   return (event: { preventDefault: () => void }, sessionEnding: boolean): void => {
-    const { phase, people } = options.view();
-    if (agreed || sessionEnding || !hostingOn(phase) || options.pending()) return;
+    const { phase, people, busy } = options.view();
+    // A workspace being moved or deleted cannot be called off: the quit waits for it (createQuitHold).
+    const restoring = busy === 'restore';
+    if (agreed || sessionEnding || !(hostingOn(phase) || restoring) || options.pending()) return;
     event.preventDefault();
     if (asking) return;
     asking = true;
     void options
-      .ask(people ?? 0)
+      .ask(people ?? 0, restoring)
       // A question that could not be shown must not leave an app that cannot be quit.
       .catch(() => true)
       .then((yes) => {
@@ -94,8 +106,8 @@ export function createQuitGate(options: QuitGateOptions) {
 }
 
 /** "Stop hosting" at the icon. With others connected it asks first, and a question that fails is a no. */
-export async function stopFromTray(options: { people: number; ask: () => Promise<boolean>; stop: () => Promise<unknown>; after: () => void }): Promise<void> {
-  if (options.people && !(await options.ask().catch(() => false))) return;
+export async function stopFromTray(options: { people: number; restoring?: boolean; ask: () => Promise<boolean>; stop: () => Promise<unknown>; after: () => void }): Promise<void> {
+  if ((options.people || options.restoring) && !(await options.ask().catch(() => false))) return;
   await options.stop();
   options.after();
 }
@@ -105,6 +117,8 @@ export const SESSION_RESUME_MS = 60_000;
 
 export interface SessionEndOptions {
   hosting: () => boolean;
+  /** A restore or workspace change runs: stopped with the rest, and not begun again. */
+  working?: () => boolean;
   stop: () => Promise<unknown>;
   start: () => Promise<unknown>;
   /** For good: the app is going. */
@@ -170,7 +184,7 @@ export function createSessionEnd(options: SessionEndOptions) {
       owed = null;
       const was = hosting || carried;
       // With the earlier stop perhaps still under way, it is that one the next start waits for.
-      if (hosting || starting) stopped = options.stop().catch(() => undefined);
+      if (hosting || starting || options.working?.()) stopped = options.stop().catch(() => undefined);
       else if (!carried) stopped = Promise.resolve();
       // Counted after the stop above, which is our own.
       wait = { asked: options.asks(), was, timer: setTimeout(calledOff, options.limitMs ?? SESSION_RESUME_MS) };
@@ -217,9 +231,9 @@ export function keepComputerAwake(hosting: AwakeHosting, blocker: Blocker): void
 export const STOP_LIMIT_MS = 90_000;
 
 export interface UpdateStopOptions {
-  current: () => { phase: HostPhase; people?: number };
-  /** True: stop hosting and update. */
-  ask: (people: number) => Promise<boolean>;
+  current: () => Pick<HostView, 'phase' | 'people' | 'busy'>;
+  /** True: stop hosting (or the restore) and update. */
+  ask: (people: number, restoring: boolean) => Promise<boolean>;
   stop: () => Promise<unknown>;
   /** Whether a server or database of this app may be running (HostBridge.mayStillRun). */
   mayStillRun: () => Promise<boolean>;
@@ -235,10 +249,11 @@ export interface UpdateStopOptions {
  * back, should the install be called off.
  */
 export async function stopForUpdate(options: UpdateStopOptions): Promise<(() => void) | 'declined' | null> {
-  const { phase, people } = options.current();
+  const { phase, people, busy } = options.current();
   const was = hostingOn(phase);
+  const restoring = busy === 'restore';
   // A question that could not be shown leaves hosting alone; the update installs at the next quit.
-  if (was && !(await options.ask(people ?? 0).catch(() => false))) return 'declined';
+  if ((was || restoring) && !(await options.ask(people ?? 0, restoring).catch(() => false))) return 'declined';
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), options.limitMs ?? STOP_LIMIT_MS)));
   const stopped = await Promise.race([options.stop().then(() => true), late]);

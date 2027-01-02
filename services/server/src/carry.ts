@@ -1,7 +1,8 @@
 import type { Issue, MarkupGeometry, MarkupRecord, Placement, PlacementMethod, PlacementState, PlacementUnfoundReason, StatusDef } from '@nb/ops';
 import { sql, type Kysely } from 'kysely';
 import type { Database, ProjectRole } from './db.ts';
-import { loadProjectStatuses, resolveDocumentAccess } from './documentAccess.ts';
+import { loadProjectStatuses, policyConfig, resolveDocumentAccess } from './documentAccess.ts';
+import { findReceived, lastReleased } from './received.ts';
 import { readAsUser } from './syncFeed.ts';
 
 /*
@@ -50,6 +51,8 @@ export interface CarryPlacement {
   stateVersion: number;
   /** Whether a release has already taken it to another lane. Told only to someone who may change it. */
   sentAcross: boolean;
+  /** Sent, in a project that lets nothing sent be changed. */
+  held?: boolean;
 }
 
 export interface CarryItem {
@@ -95,6 +98,11 @@ export interface CarryBuildInput {
   laneStatuses: ReadonlyMap<string, string>;
   /** The placements the reader's lane has released to another, and not withdrawn. */
   sentPlacementIds?: ReadonlySet<string>;
+  /** Whether this project stops what has been sent from being changed. */
+  amendmentsOff?: boolean;
+  /** When true, reviewers on the same side may place/edit anyone's comments. */
+  reviewersMayEditAny?: boolean;
+  onlyAuthorMayEdit?: boolean;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -171,7 +179,10 @@ export function buildCarryList(input: CarryBuildInput): CarryList | null {
     const canPlace =
       input.role !== 'viewer' &&
       originLaneId === input.laneId &&
-      (record.owner.userId === input.userId || input.role === 'project_admin');
+      (record.owner.userId === input.userId ||
+        (!input.onlyAuthorMayEdit && (input.role === 'project_admin' || (input.reviewersMayEditAny === true && input.role === 'reviewer'))));
+    // Sent, and the project lets nothing sent be changed: it stays where it is.
+    const held = canPlace && !!input.amendmentsOff && !!here && !!input.sentPlacementIds?.has(here.id);
     items.push({
       markupId: record.id,
       markupType: record.type,
@@ -201,9 +212,10 @@ export function buildCarryList(input: CarryBuildInput): CarryList | null {
             geometryVersion: here.versions.geometry?.v ?? 0,
             stateVersion: here.versions.state?.v ?? 0,
             sentAcross: canPlace && !!input.sentPlacementIds?.has(here.id),
+            ...(held ? { held: true } : {}),
           }
         : null,
-      canPlace,
+      canPlace: canPlace && !held,
     });
   }
   items.sort(
@@ -274,17 +286,26 @@ export async function readCarryList(
         .where('placements.revision_id', '=', params.revisionId)
         .execute();
 
+      const received = await findReceived(trx, params.projectId, access.laneId, [params.documentId]);
       // Review content is read as the person asking, so walls and drafts hold.
       await readAsUser(trx, userId);
-      const markups = await trx
+      const currentMarkups = await trx
         .selectFrom('markups')
         .select(['id', 'origin_lane_id', 'record_json'])
         .where('stream_id', '=', params.documentId)
         .where('deleted', '=', false)
         .execute();
+      const markups = [
+        ...currentMarkups,
+        ...(await lastReleased(trx, 'markup', received.markup, currentMarkups)).map((r) => ({ id: r.id, origin_lane_id: r.originLaneId, record_json: r.record })),
+      ];
       const markupIds = markups.map((m) => m.id);
       const anyMarkup = sql<boolean>`markup_id = ANY(${markupIds}::text[])`;
-      const placements = await trx.selectFrom('placements').select('record_json').where(anyMarkup).where('deleted', '=', false).execute();
+      const currentPlacements = await trx.selectFrom('placements').select(['id', 'record_json']).where(anyMarkup).where('deleted', '=', false).execute();
+      const placements = [
+        ...currentPlacements,
+        ...(await lastReleased(trx, 'placement', received.placement, currentPlacements)).map((r) => ({ id: r.id, record_json: r.record })),
+      ];
       const links = await trx
         .selectFrom('issue_links')
         .select(['issue_id', 'markup_id'])
@@ -294,7 +315,9 @@ export async function readCarryList(
         .execute();
       const issueIds = [...new Set(links.map((l) => l.issue_id))];
       const anyIssue = sql<boolean>`id = ANY(${issueIds}::text[])`;
-      const issues = await trx.selectFrom('issues').select(['id', 'number', 'record_json']).where(anyIssue).where('deleted', '=', false).execute();
+      const currentIssues = await trx.selectFrom('issues').select(['id', 'number', 'record_json']).where(anyIssue).where('deleted', '=', false).execute();
+      const sentIssues = await lastReleased(trx, 'issue', received.issue.filter((ref) => issueIds.includes(ref.id)), currentIssues);
+      const issues = [...currentIssues, ...sentIssues.map((r) => ({ id: r.id, number: (r.record as Issue).number, record_json: r.record }))];
       const lanes = await trx
         .selectFrom('issue_lane_state')
         .select(['issue_id', 'status'])
@@ -308,6 +331,8 @@ export async function readCarryList(
         userId,
         role: access.role,
         laneId: access.laneId,
+        reviewersMayEditAny: access.reviewersMayEditAny,
+        onlyAuthorMayEdit: access.onlyAuthorMayEdit,
         statuses,
         revisions: revisions.map((r) => ({ id: r.id, label: r.label, sheetMatch: r.sheet_match })),
         pages: pages.map((p) => ({
@@ -325,6 +350,7 @@ export async function readCarryList(
         issueLinks: links.map((l) => ({ issueId: l.issue_id, markupId: l.markup_id })),
         laneStatuses: new Map(lanes.map((l) => [l.issue_id, l.status])),
         sentPlacementIds: new Set(sent.map((s) => s.id)),
+        amendmentsOff: !policyConfig(access, statuses).process.allowAmendmentWhileOpen,
       });
     });
 }

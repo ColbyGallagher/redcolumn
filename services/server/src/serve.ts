@@ -15,7 +15,7 @@ import { acquireRecoveryLock, recoverInterruptedWork } from './recovery.ts';
 import { ensureReaderRole } from './syncFeed.ts';
 
 export interface StartOptions
-  extends Pick<BuildServerOptions, 'blobStore' | 'pdfReading' | 'tls' | 'frontPage' | 'requestTimeoutMs' | 'maxConnections' | 'hostIdentity'> {
+  extends Pick<BuildServerOptions, 'blobStore' | 'pdfReading' | 'tls' | 'frontPage' | 'requestTimeoutMs' | 'maxConnections' | 'projectCreation' | 'hostIdentity'> {
   logger?: Logger;
   /** The pg client every connection is made with. */
   Client?: typeof pg.Client;
@@ -23,13 +23,17 @@ export interface StartOptions
   signal?: AbortSignal;
   /** Told of each connection as it is accepted, before any TLS handshake. */
   onConnection?: (socket: Socket) => void;
+  /** Once the migrations this start applies are in, before it listens. */
+  onMigrated?: () => unknown;
 }
 
 export async function startServer(
   env: NodeJS.ProcessEnv = process.env,
   options: StartOptions = {},
-): Promise<{ stop: () => Promise<void>; address: string; app: ServerInstance['app']; ws: ServerInstance['ws'] }> {
-  const { Client, signal, onConnection, logger: givenLogger, ...overrides } = options;
+): Promise<
+  { stop: () => Promise<void>; address: string } & Pick<ServerInstance, 'app' | 'ws' | 'setProjectCreation'>
+> {
+  const { Client, signal, onConnection, onMigrated, logger: givenLogger, ...overrides } = options;
   const config = loadConfig(env);
   // For a server with no `@nb/pdf-core` to find PDFium in. A file that cannot be used would fail every
   // upload for good, so it stops the server here.
@@ -50,6 +54,7 @@ export async function startServer(
     if (result.appliedNow.length > 0) {
       logger.info({ applied: result.appliedNow }, 'Applied database migrations');
     }
+    await onMigrated?.();
   }
   // Document content is read through this database role, under row-level security.
   await ensureReaderRole(pool);
@@ -58,7 +63,7 @@ export async function startServer(
     signal.throwIfAborted();
   }
 
-  const { app, blobStore, jobRunner, ws } = buildServer({ config, db, pool, logger, ...overrides });
+  const { app, blobStore, jobRunner, ws, setProjectCreation } = buildServer({ config, db, pool, logger, ...overrides });
   if (onConnection) app.server.on('connection', onConnection);
   // Held by the one server that may settle interrupted work. Another starts without doing so.
   const lock = await acquireRecoveryLock(config.databaseUrl, logger, undefined, Client);
@@ -76,7 +81,7 @@ export async function startServer(
     const address = await app.listen({ host: config.host, port: config.port });
     logger.info({ address }, 'Server listening');
     await recovered?.queueRevisions();
-    return { stop, address, app, ws };
+    return { stop, address, app, ws, setProjectCreation };
   } catch (err) {
     await stop();
     throw err;

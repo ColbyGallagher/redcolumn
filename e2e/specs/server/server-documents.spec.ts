@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 import { PDFDict, PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
+import { revisionAction } from '../../support/documents';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -52,7 +53,7 @@ const markups = (page: Page): Promise<Markup[]> =>
 /** The documents of the project whose view is in the main area. */
 const documentsList = (page: Page) => page.getByRole('region', { name: /^Documents in / });
 
-/** Shows a project's view, from its row in the Projects panel. */
+/** Shows a project's view, from its row in the Collaborate panel. */
 async function openProjectDocuments(page: Page, project: string): Promise<void> {
   await page.locator('.server-project-row', { hasText: project }).click();
   await expect(documentsList(page)).toBeVisible();
@@ -300,13 +301,13 @@ test('a new revision is matched to the first one by sheet number and confirmed',
   await ada.getByTestId('add-pdf-input').setInputFiles({ name: 'S-501 slab.pdf', mimeType: 'application/pdf', buffer: await numberedSheetPdf('First issue') });
   await expect(documents.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 30_000 });
 
-  await documents.getByRole('button', { name: /^Add revision… \(/ }).click();
+  await revisionAction(ada, documents, '1', 'Add revision…');
   await expect(documents.getByLabel('Revision label')).toHaveValue('2');
   await ada.getByTestId('add-revision-input').setInputFiles({ name: 'S-501 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await numberedSheetPdf('Second issue') });
 
-  const sheets = documents.getByRole('button', { name: /^Sheets… \(.*, revision 2\)$/ });
+  // The row's pending mark opens the sheets, as the entry among its further actions does.
+  const sheets = documents.getByRole('button', { name: /^Confirm sheets \(.*, revision 2\)$/ });
   await expect(sheets).toBeVisible({ timeout: 30_000 });
-  await expect(documents.getByText('Sheets not confirmed')).toBeVisible();
   await expect(sheets).toHaveAttribute('aria-expanded', 'false');
   await sheets.click();
   await expect(sheets).toHaveAttribute('aria-expanded', 'true');
@@ -316,7 +317,7 @@ test('a new revision is matched to the first one by sheet number and confirmed',
   await ada.screenshot({ path: info.outputPath('sheet-match-proposed.png') });
   await match.getByRole('button', { name: 'Confirm sheets' }).click();
   await expect(match).toContainText('These pages were matched to sheets when the revision was confirmed.');
-  await expect(documents.getByText('Sheets not confirmed')).toHaveCount(0);
+  await expect(documents.getByRole('button', { name: /^Confirm sheets \(/ })).toHaveCount(0);
   await ada.screenshot({ path: info.outputPath('sheet-match-confirmed.png') });
 
   expect(errors, errors.join('\n')).toEqual([]);
@@ -406,16 +407,15 @@ test('open comments are carried to a new revision: one suggested and confirmed, 
   await expect(ada.locator('.sync-status[data-sync-state="synced"]')).toBeVisible();
 
   await openProjectDocuments(ada, project);
-  await documents.getByRole('button', { name: /^Add revision… \(/ }).click();
+  await revisionAction(ada, documents, '1', 'Add revision…');
   await ada.getByTestId('add-revision-input').setInputFiles({ name: 'S-601 slab rev 2.pdf', mimeType: 'application/pdf', buffer: await planPdf('Second issue', 18, -12, false) });
-  const sheets = documents.getByRole('button', { name: /^Sheets… \(.*, revision 2\)$/ });
-  await expect(sheets).toBeVisible({ timeout: 30_000 });
-  await sheets.click();
+  await expect(documents.getByRole('button', { name: /^Confirm sheets \(.*, revision 2\)$/ })).toBeVisible({ timeout: 30_000 });
+  await revisionAction(ada, documents, '2', 'Sheets…');
   const match = documents.getByRole('region', { name: 'Sheets of this revision' });
   await match.getByRole('button', { name: 'Confirm sheets' }).click();
-  await expect(documents.getByText('Sheets not confirmed')).toHaveCount(0);
+  await expect(documents.getByRole('button', { name: /^Confirm sheets \(/ })).toHaveCount(0);
 
-  await documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ }).click();
+  await revisionAction(ada, documents, '2', 'Open comments…');
   const carried = documents.getByRole('region', { name: 'Open comments on revision 2' });
   const notPlaced = carried.getByRole('list', { name: 'Not placed' });
   await expect(notPlaced.getByRole('listitem')).toHaveText([/Not looked for yet/, /Not looked for yet/]);
@@ -444,8 +444,9 @@ test('open comments are carried to a new revision: one suggested and confirmed, 
   /** Back to the project view, with the revision's open comments showing. */
   const reopenPanel = async () => {
     await openProjectDocuments(ada, project);
-    const toggle = documents.getByRole('button', { name: /^Open comments… \(.*, revision 2\)$/ });
-    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+    // The view is read afresh, so what was open under the row is shut.
+    await expect(documents.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
+    if (!(await carried.isVisible())) await revisionAction(ada, documents, '2', 'Open comments…');
   };
   await reopenPanel();
   await toCheck.getByRole('button', { name: 'Confirm: Lobby opening' }).click();

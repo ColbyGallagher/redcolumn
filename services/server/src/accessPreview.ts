@@ -15,6 +15,7 @@ import type { NotificationSink } from './notifications.ts';
 import { recordAndDispatchNotifications } from './notificationStore.ts';
 import type { EmailTransport } from './smtpMailer.ts';
 import {
+  checkersOf,
   processConfigFor,
   projectConfigFor,
   settingsVersion,
@@ -68,12 +69,23 @@ export interface AccessLoss {
   reason: AccessLossReason;
 }
 
+export interface CheckerStep {
+  scopeId: string;
+  scopeName: string;
+  gateId: string;
+  name: string;
+}
+
 export interface AccessChangePreview {
   hasAccessChanges: boolean;
   gains: AccessGain[];
   losses: AccessLoss[];
   /** Sides whose effective default draft visibility widens from private to side-shared. */
   draftVisibilityWidenedLanes: { laneId: string; laneName: string }[];
+  /** For a removal: the approval steps that name the person as a checker. */
+  checkerSteps?: CheckerStep[];
+  /** For a removal: the approval steps that would have nobody to check them. */
+  stepsLeftUnchecked?: CheckerStep[];
   /** Deterministic fingerprint of this diff for explicit confirmation. */
   confirmationToken: string;
 }
@@ -86,6 +98,7 @@ export interface LaneJoinNotice {
   userId: string;
   displayName: string;
   createdAt: string;
+  singleSide?: boolean;
 }
 
 export interface InternalItemCountRow {
@@ -631,6 +644,42 @@ export type MemberPreviewError = {
   code: 'not_found' | 'forbidden' | 'member_not_found' | 'invalid_request' | 'invalid_role';
 };
 
+/**
+ * The approval steps, outside closed sessions, that name `userId` as a checker, and those that need a
+ * check and would have nobody left to do it without them.
+ */
+async function checkerStepsOf(
+  db: Db,
+  projectId: string,
+  userId: string,
+): Promise<{ checkerSteps: CheckerStep[]; stepsLeftUnchecked: CheckerStep[] }> {
+  const checkerSteps: CheckerStep[] = [];
+  const stepsLeftUnchecked: CheckerStep[] = [];
+  const scopes = await db
+    .selectFrom('scopes')
+    .select(['id', 'name'])
+    .where('project_id', '=', projectId)
+    .where((eb) => eb.or([eb('session_state', 'is', null), eb('session_state', '!=', 'closed')]))
+    .orderBy('created_at', 'asc')
+    .orderBy('id', 'asc')
+    .execute();
+  for (const scope of scopes) {
+    const loaded = await loadProcess(db, projectId, scope.id);
+    if (!loaded) continue;
+    const project = projectConfigFor(projectId, loaded.directory, loaded.settings);
+    const process = processConfigFor(loaded.scope, loaded.settings);
+    const without = { ...project, members: project.members.filter((m) => m.userId !== userId) };
+    for (const gate of process.gates) {
+      const step = { scopeId: scope.id, scopeName: scope.name, gateId: gate.id, name: gate.name };
+      if (gate.checkers?.some((c) => c.kind === 'user' && c.id === userId)) checkerSteps.push(step);
+      if (gate.requiresCheck && checkersOf(project, process, gate).length > 0 && checkersOf(without, process, gate).length === 0) {
+        stepsLeftUnchecked.push(step);
+      }
+    }
+  }
+  return { checkerSteps, stepsLeftUnchecked };
+}
+
 /** Computes a member role-change or removal access preview for an admin caller. */
 export async function previewMemberAccess(
   db: Kysely<Database>,
@@ -661,7 +710,8 @@ export async function previewMemberAccess(
     memberLanes,
     action,
   });
-  return { ok: true, preview };
+  if (action.action !== 'remove') return { ok: true, preview };
+  return { ok: true, preview: { ...preview, ...(await checkerStepsOf(db, projectId, targetUserId)) } };
 }
 
 /** Appends one project-stream audit event (used for `access.changed` and `lane.member_joined`). */
@@ -718,6 +768,7 @@ export interface PendingLaneJoinNotification {
   joinedUserId: string;
   joinedDisplayName: string;
   recipientUsers: { userId: string; email: string }[];
+  singleSide?: boolean;
 }
 
 /**
@@ -807,6 +858,7 @@ export async function recordProcessAccessEvents(
         joinedUserId: gain.userId,
         joinedDisplayName: gain.displayName,
         recipientUsers: recipients,
+        singleSide: next.lanes.length === 1,
       });
     }
   }
@@ -823,6 +875,7 @@ export async function dispatchLaneJoinNotifications(
   if (notifications.length === 0) return;
   if (!sink && !options.db && !options.emailTransport) return;
   for (const item of notifications) {
+    const singleSide = item.singleSide === true;
     await recordAndDispatchNotifications(
       options.db,
       item.recipientUsers,
@@ -830,9 +883,19 @@ export async function dispatchLaneJoinNotifications(
         projectId: item.projectId,
         scopeId: item.scopeId,
         laneId: item.laneId,
+        actorUserId: item.joinedUserId,
         kind: 'lane_join',
-        title: `${item.joinedDisplayName} joined your side`,
-        body: `${item.joinedDisplayName} joined your side (${item.laneName}).`,
+        title: singleSide
+          ? `${item.joinedDisplayName} joined the project`
+          : `${item.joinedDisplayName} joined your side`,
+        body: singleSide
+          ? `${item.joinedDisplayName} joined the project.`
+          : `${item.joinedDisplayName} joined your side (${item.laneName}).`,
+        payload: {
+          actorName: item.joinedDisplayName,
+          laneName: item.laneName,
+          singleSide,
+        },
       },
       {
         sink,
@@ -872,18 +935,28 @@ export async function listLaneNoticesForMember(
     .limit(50)
     .execute();
 
+  const laneCountRows = await db
+    .selectFrom('lanes')
+    .select(['scope_id', sql<number>`COUNT(*)::int`.as('count')])
+    .where('project_id', '=', projectId)
+    .groupBy('scope_id')
+    .execute();
+  const scopeLaneCounts = new Map(laneCountRows.map((r) => [r.scope_id, Number(r.count)]));
+
   const notices: LaneJoinNotice[] = [];
   for (const row of rows) {
     if (!row.lane_id) continue;
     const payload = (row.payload_json ?? {}) as Record<string, unknown>;
+    const scopeId = typeof payload.scopeId === 'string' ? payload.scopeId : '';
     notices.push({
       id: row.op_id,
-      scopeId: typeof payload.scopeId === 'string' ? payload.scopeId : '',
+      scopeId,
       laneId: row.lane_id,
       laneName: currentLaneName.get(row.lane_id) ?? (typeof payload.laneName === 'string' ? payload.laneName : ''),
       userId: typeof payload.userId === 'string' ? payload.userId : row.entity_id,
       displayName: typeof payload.displayName === 'string' ? payload.displayName : row.entity_id,
       createdAt: row.received_at.toISOString(),
+      singleSide: scopeId ? (scopeLaneCounts.get(scopeId) ?? 0) === 1 : false,
     });
   }
 

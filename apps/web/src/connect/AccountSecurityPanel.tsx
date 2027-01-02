@@ -11,6 +11,7 @@ import {
 import { describeAuthError } from './authErrors';
 import type { AccountSession, ServerClient, TotpEnrollment, TotpStatus } from './client';
 import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
+import { FormField } from './FormField';
 import './connect.css';
 
 export interface AccountSecurityPanelProps {
@@ -160,17 +161,7 @@ function TwoFactorSection({ client, onSessionsChanged }: { client: ServerClient;
         <p className="connect-muted">
           {msg('Enter your password to start setting up two-factor authentication.')}
         </p>
-        <label className="connect-field">
-          <span>{msg('Password')}</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
+        <FormField label={msg('Password')} type="password" autoComplete="current-password" autoFocus required value={password} onChange={setPassword} />
         {error && (
           <div className="connect-error" role="alert">
             {error}
@@ -240,10 +231,7 @@ function TwoFactorSection({ client, onSessionsChanged }: { client: ServerClient;
         <p className="connect-muted">
           {msg('To turn off two-factor authentication, enter your password and a code from your authenticator app or a recovery code.')}
         </p>
-        <label className="connect-field">
-          <span>{msg('Password')}</span>
-          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
+        <FormField label={msg('Password')} type="password" autoComplete="current-password" required value={password} onChange={setPassword} />
         <MfaCodeField mode={codeMode} onModeChange={setCodeMode} value={code} onChange={setCode} autoFocus={false} />
         {error && (
           <div className="connect-error" role="alert">

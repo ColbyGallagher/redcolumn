@@ -22,22 +22,26 @@ import {
   type Response,
   type StatusDef,
   type StatusEvent,
+  versionOf,
 } from '@nb/ops';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import type { Database } from './db.ts';
 import { statusEventFromRow } from './issueRows.ts';
 import { withoutPlacementApproval } from './placementApproval.ts';
+import { shownRecords, shownTicks } from './received.ts';
 import {
   addsSecondPlacement,
   authorizeStreamOp,
   documentOfStream,
   emptyItemRows,
+  policyConfig,
   findForeignPage,
   isProjectStream,
   issueLinkProblem,
   loadIssueRows,
   loadMarkupRows,
+  loadReleasedTo,
   loadProjectStatuses,
   loadResponders,
   loadResponseRows,
@@ -54,6 +58,7 @@ import {
   type ItemVersion,
   type ProjectAccess,
 } from './documentAccess.ts';
+import { itemKey } from '@nb/policy';
 
 export type PipelineRejection =
   | Rejection
@@ -312,6 +317,10 @@ interface StreamWrite {
   documentId: string | null;
   statuses: readonly StatusDef[];
   rows: ItemRows;
+  /** The markups and positions of this write that their own side has sent to another. */
+  sent: ReadonlySet<string>;
+  /** What the writer was sent from other sides (see `ApplyContext.shown`). */
+  shown?: ApplyContext['shown'];
   /** On a project's stream, the document of each markup loaded for the write. */
   markupDocuments: ReadonlyMap<string, string>;
 }
@@ -346,6 +355,7 @@ async function guardStream(
       documentId: document?.documentId ?? null,
       statuses,
       rows: emptyItemRows(),
+      sent: new Set(),
       markupDocuments: new Map(),
     },
   };
@@ -394,6 +404,60 @@ async function checkerDeletedTargets(
   return found;
 }
 
+/**
+ * The releases an operation is checked against. A carried position may be taken off although it
+ * has been sent: that takes the comment off one revision only. The position a comment was raised
+ * with is where the comment is, so taking that off is an amendment. Only the act of taking off is
+ * let through: whatever else the same write does to the position is checked in full.
+ */
+function takingOff(op: Operation, state: OpsState, rows: ItemRows, amend: boolean): ItemRows {
+  if (op.type !== 'placement.delete' || !Object.hasOwn(state.placements, op.entityId)) return rows;
+  if (!amend && state.placements[op.entityId]!.method === 'original') return rows;
+  const released = new Map(rows.released);
+  released.delete(itemKey('placement', op.entityId));
+  return { ...rows, released };
+}
+
+/**
+ * Whether `op` would put a comment that has been sent somewhere else, which without amendments it
+ * may not. Carrying it to a revision where it was never raised or sent is not that, and neither is
+ * bringing back the very position that was sent.
+ */
+function movesSentMarkup(op: Operation, state: OpsState, sent: ReadonlySet<string>): boolean {
+  let position: { id: string; markupId: string; revisionId: string; method: string };
+  if (op.type === 'placement.create') position = { id: op.entityId, ...op.payload };
+  else if (op.type === 'placement.restore' && Object.hasOwn(state.placements, op.entityId)) position = state.placements[op.entityId]!;
+  else return false;
+  if (!sent.has(position.markupId) || sent.has(position.id)) return false;
+  return (
+    position.method === 'original' ||
+    Object.values(state.placements).some(
+      (other) =>
+        other.id !== position.id &&
+        other.markupId === position.markupId &&
+        other.revisionId === position.revisionId &&
+        (other.method === 'original' || sent.has(other.id)),
+    )
+  );
+}
+
+/** Which of the markups and positions in `state` have been sent by the side they belong to. */
+async function sentByOwnSide(trx: Transaction<Database>, projectId: string, state: OpsState): Promise<Set<string>> {
+  const ids = [...Object.keys(state.markups), ...Object.keys(state.placements)];
+  if (!ids.length) return new Set();
+  const rows = await trx
+    .selectFrom('releases')
+    .select('item_id')
+    .distinct()
+    .where('project_id', '=', projectId)
+    .where('item_kind', 'in', ['markup', 'placement'])
+    .where(sql<boolean>`item_id = ANY(${ids}::text[])`)
+    .whereRef('to_lane_id', '!=', 'from_lane_id')
+    .where('withdrawn_at', 'is', null)
+    .execute();
+  return new Set(rows.map((row) => row.item_id));
+}
+
 type Evaluation =
   | { ok: true; versions: (ItemVersion | null)[] }
   | { ok: false; index: number; rejection: PipelineRejection };
@@ -416,11 +480,12 @@ async function evaluateWrite(
   const revisions = await revisionsSeen(trx, ops);
   const checkerDeleted = await checkerDeletedTargets(trx, access.projectId, ops);
   const versions: (ItemVersion | null)[] = [];
+  const amend = policyConfig(access, write.statuses).process.allowAmendmentWhileOpen;
   let next = state;
   for (const [index, op] of ops.entries()) {
     const unanswerable = responseProblem(op);
     if (unanswerable) return { ok: false, index, rejection: unanswerable };
-    const decision = authorizeStreamOp(access, write.statuses, op, next, rows, documentOf);
+    const decision = authorizeStreamOp(access, write.statuses, op, next, takingOff(op, next, rows, amend), documentOf);
     if (!decision.ok) {
       const { reason } = decision;
       let rejection: PipelineRejection = { code: 'forbidden', message: reason.code };
@@ -437,6 +502,9 @@ async function evaluateWrite(
     // Asked after permission, so only someone who may see the item hears why it stays deleted.
     if (checkerDeleted.has(`${op.type}:${op.entityId}`)) {
       return { ok: false, index, rejection: { code: 'forbidden', message: 'checker_deleted' } };
+    }
+    if (!amend && movesSentMarkup(op, next, write.sent)) {
+      return { ok: false, index, rejection: { code: 'forbidden', message: 'forbidden' } };
     }
     const linkProblem = issueLinkProblem(op, next, documentOf);
     if (linkProblem) return { ok: false, index, rejection: linkProblem };
@@ -457,13 +525,60 @@ async function evaluateWrite(
   return { ok: true, versions };
 }
 
+/**
+ * The operations as they apply to the stored records. A side an issue was sent to bases its tick on
+ * the version it was shown (see `received.ts`), which may count differently from the record. A write
+ * based on anything else is left as it is, and is out of date.
+ */
+async function onRecord(trx: Transaction<Database>, write: StreamWrite, state: OpsState, ops: readonly Operation[]): Promise<Operation[]> {
+  const received = (op: Operation) =>
+    op.type === 'issue.patch' &&
+    op.payload.checked !== undefined &&
+    !!write.rows.issues.get(op.entityId)?.releasedToActorLane &&
+    write.rows.issues.get(op.entityId)!.originLaneId !== write.access.laneId;
+  const ids = [...new Set(ops.filter(received).map((op) => op.entityId))];
+  if (!ids.length) return [...ops];
+  const sent = await trx
+    .selectFrom('releases')
+    .select(['item_id', sql<number>`max(version_rev)`.as('rev')])
+    .where('item_kind', '=', 'issue')
+    .where('item_id', 'in', ids)
+    .where('to_lane_id', '=', write.access.laneId)
+    .where('withdrawn_at', 'is', null)
+    .groupBy('item_id')
+    .execute();
+  const shown = await shownTicks(trx, sent.map((row) => ({ id: row.item_id, rev: row.rev })));
+  const taken = new Set<string>();
+  return ops.map((op) => {
+    if (!received(op) || op.type !== 'issue.patch') return op;
+    const seen = shown.get(op.entityId)?.checkedVersion;
+    const record = state.issues[op.entityId];
+    // Only the first of a write is based on what was shown; a later one is based on the first.
+    if (!seen || !record || taken.has(op.entityId) || (op.basedOn?.checked !== seen.v && op.basedOn?.checked !== seen.op)) return op;
+    taken.add(op.entityId);
+    return { ...op, basedOn: { ...op.basedOn, checked: versionOf(record, 'checked').v } };
+  });
+}
+
 async function loadWriteRows(trx: Transaction<Database>, write: StreamWrite, state: OpsState): Promise<void> {
   write.rows = {
     markups: await loadMarkupRows(trx, Object.keys(state.markups)),
     issues: await loadIssueRows(trx, write.access, Object.keys(state.issues)),
     responses: await loadResponseRows(trx, write.access, Object.keys(state.responses)),
     responders: await loadResponders(trx, write.access.projectId, Object.keys(state.issues)),
+    released: await loadReleasedTo(trx, write.access.projectId, write.access.laneId, [
+      ...Object.keys(state.markups),
+      ...Object.keys(state.placements),
+      ...Object.keys(state.issues),
+      ...Object.keys(state.responses),
+    ]),
   };
+  write.sent = await sentByOwnSide(trx, write.access.projectId, state);
+  write.shown = await shownRecords(trx, write.access.projectId, write.access.laneId, [
+    ...Object.keys(state.markups),
+    ...Object.keys(state.issues),
+    ...Object.keys(state.responses),
+  ]);
 }
 
 /** An accepted operation with the item version it made: a client's, or one the server added. */
@@ -1198,6 +1313,7 @@ export class OpPipeline {
         now: nowMs,
         ...(checked ? { statuses: checked.statuses } : {}),
       };
+      let taken: Operation | undefined;
       if (wrongStream) {
         applied = { ok: false, rejection: misplaced(op) };
       } else if (foreign && !checked) {
@@ -1209,13 +1325,15 @@ export class OpPipeline {
         if (checked) {
           checked.markupDocuments = loaded.markupDocuments;
           await loadWriteRows(trx, checked, before);
-          const evaluation = await evaluateWrite(trx, checked, before, [op], ctx);
+          ctx.shown = checked.shown;
+          [taken] = await onRecord(trx, checked, before, [op]);
+          const evaluation = await evaluateWrite(trx, checked, before, [taken!], ctx);
           if (evaluation.ok) version = evaluation.versions[0] ?? null;
           else refused = evaluation.rejection;
           // Asked after permission, so someone who may not create hears the same for any id.
           if (foreign) refused ??= UNUSABLE_CREATE;
         }
-        applied = refused ? { ok: false, rejection: refused } : applyOp(before, op, ctx);
+        applied = refused ? { ok: false, rejection: refused } : applyOp(before, taken ?? op, ctx);
       }
 
       if (!applied.ok) {
@@ -1440,10 +1558,13 @@ export class OpPipeline {
         ...(checked ? { statuses: checked.statuses } : {}),
       };
       let versions: (ItemVersion | null)[] = [];
+      let taken = ops;
       if (checked) {
         checked.markupDocuments = markupDocuments;
         await loadWriteRows(trx, checked, state);
-        const evaluation = await evaluateWrite(trx, checked, state, ops, ctx);
+        ctx.shown = checked.shown;
+        taken = await onRecord(trx, checked, state, ops);
+        const evaluation = await evaluateWrite(trx, checked, state, taken, ctx);
         if (!evaluation.ok) {
           const ack: BatchAck = {
             ok: false,
@@ -1459,7 +1580,7 @@ export class OpPipeline {
         const ack: BatchAck = { ok: false, index: foreign.index, opId: ops[foreign.index]!.opId, rejection: UNUSABLE_CREATE };
         return { ack, events: [] as StreamEvent[] };
       }
-      const applied = applyBatch(state, ops, ctx);
+      const applied = applyBatch(state, taken, ctx);
 
       if (!applied.ok) {
         const failedOp = ops[applied.index]!;

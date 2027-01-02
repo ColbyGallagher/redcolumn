@@ -3,6 +3,9 @@ import { msg } from '@nb/i18n';
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { DesktopHostState } from '../desktop/host';
 import { canStop, statusKind } from './model';
+import { NetworkPanel } from './NetworkPanel';
+import { othersText } from './networkText';
+import type { HostNetworkControls } from './useHostNetwork';
 
 export function statusText(state: DesktopHostState): string {
   switch (statusKind(state)) {
@@ -10,7 +13,7 @@ export function statusText(state: DesktopHostState): string {
       // This app's own sign-in is not counted (the server leaves it out).
       return msg('Hosting. {count, plural, one {# other person is connected.} other {# other people are connected.}}', { count: state.people ?? 0 });
     case 'nobody':
-      return msg('Hosting. Nobody else is connected yet.');
+      return othersText(state);
     case 'starting':
       return msg('Starting…');
     case 'recovering':
@@ -38,10 +41,33 @@ export function signedOutText(ownHost: DesktopHostState['ownHost']): string {
   }
 }
 
-export function Status({ state, busy, onStart, onStop, onConnect, onClose, children }: { state: DesktopHostState; busy: boolean; onStart: () => void; onStop: () => void; onConnect: () => void; onClose: () => void; children?: ReactNode }) {
+interface StatusProps {
+  state: DesktopHostState;
+  busy: boolean;
+  controls: HostNetworkControls;
+  onStart: () => void;
+  onStop: () => void;
+  onConnect: () => void;
+  onAccounts: () => void;
+  onProjectCreation: (value: 'everyone' | 'admins') => void;
+  onClose: () => void;
+  /** What needs the host's attention, at the top. */
+  attention?: ReactNode;
+  /** Its notice has the button that lets others connect. */
+  allowAbove?: boolean;
+  /** "Only this computer for now" was chosen, and others still cannot connect. */
+  onlyHere?: boolean;
+  /** The warning about backups, and Back up now. */
+  backups?: ReactNode;
+  children?: ReactNode;
+  onRemove: () => void;
+}
+
+export function Status({ state, busy, controls, onStart, onStop, onConnect, onAccounts, onProjectCreation, onClose, attention, allowAbove, onlyHere, backups, children, onRemove }: StatusProps) {
   const signedOut = state.phase === 'running' && !!state.ownHost && state.ownHost !== 'connected' && state.ownHost !== 'connecting';
   return (
     <>
+      {attention}
       <p role="status" className="host-now">
         {statusText(state)}
       </p>
@@ -54,9 +80,52 @@ export function Status({ state, busy, onStart, onStop, onConnect, onClose, child
           </button>
         </p>
       )}
-      <p className="host-warning">{msg('Backups are not set up. If this computer is lost or its disk fails, what is hosted on it is lost too.')}</p>
-      <p>{msg('Hosting works on this computer only for now. Closing the last window keeps it going, with redcolumn in the notification area. Quitting redcolumn stops it.')}</p>
+      {(state.phase === 'running' || state.phase === 'backing-up') && (
+        <div className="host-row">
+          <button type="button" className="btn small" onClick={onAccounts}>
+            {msg('Accounts…')}
+          </button>
+        </div>
+      )}
+      {backups}
+      {onlyHere && <p className="host-hint">{msg('You chose to use only this computer for now, so others cannot connect.')}</p>}
+      {(state.phase === 'running' || state.phase === 'backing-up' || controls.asking) && <NetworkPanel controls={controls} allowAbove={allowAbove} others={{ people: state.people ?? 0, elsewhere: !!state.elsewhere }} />}
+      <p>{msg('Closing the last window keeps hosting going, with redcolumn in the notification area. Quitting redcolumn stops it.')}</p>
+      {state.projectCreation && (
+        <div className="host-choice">
+          <label className="host-check">
+            {/* Not `disabled` while busy: the focus would leave it. */}
+            <input
+              type="checkbox"
+              checked={state.projectCreation === 'everyone'}
+              aria-disabled={busy}
+              aria-describedby={state.activeProjectCreation ? 'host-creation-effect host-creation-pending' : 'host-creation-effect'}
+              onChange={(e) => {
+                if (!busy) onProjectCreation(e.target.checked ? 'everyone' : 'admins');
+              }}
+            />
+            <span>{msg('Let other people create projects on this server')}</span>
+          </label>
+          <p id="host-creation-effect" className="host-hint">
+            {msg('When this is off, only you and other server admins can create projects. Everyone else works in the projects they are invited to.')}
+          </p>
+          {state.activeProjectCreation && (
+            <p id="host-creation-pending" role="status" className="host-warning">
+              {state.activeProjectCreation === 'everyone'
+                ? msg('The running server still lets other people create projects. Stop hosting and start it again to apply your choice.')
+                : msg('The running server still lets only you and other server admins create projects. Stop hosting and start it again to apply your choice.')}
+            </p>
+          )}
+        </div>
+      )}
       {children}
+      {/* Apart from the buttons below, so that it is not taken for Stop hosting. */}
+      <div className="host-remove">
+        <p className="host-hint">{msg('To stop using this computer for hosting at all:')}</p>
+        <button type="button" className="btn small" disabled={busy || state.phase === 'stopping'} onClick={onRemove}>
+          {msg('Stop hosting on this computer…')}
+        </button>
+      </div>
       <div className="actions">
         <button type="button" className="btn" onClick={onClose}>
           {msg('Close')}
@@ -66,7 +135,7 @@ export function Status({ state, busy, onStart, onStop, onConnect, onClose, child
             {msg('Stop hosting')}
           </button>
         ) : (
-          <button type="button" className="btn primary" disabled={busy || state.phase === 'stopping'} onClick={onStart}>
+          <button type="button" className="btn primary" disabled={busy || controls.asking || state.phase === 'stopping'} onClick={onStart}>
             {msg('Start hosting')}
           </button>
         )}

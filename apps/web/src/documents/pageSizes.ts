@@ -1,3 +1,6 @@
+import { formatNumber, msg } from '@nb/i18n';
+import type { UnitSystem } from '../settings/settings';
+
 /** Standard sheet sizes for new PDFs and blank pages, portrait, in PDF points (72 per inch). */
 export interface PageSizePreset {
   id: string;
@@ -33,6 +36,14 @@ export const PAGE_SIZES: PageSizePreset[] = [
 export function presetFor(width: number, height: number): PageSizePreset | undefined {
   const [a, b] = [Math.min(width, height), Math.max(width, height)];
   return PAGE_SIZES.find((p) => Math.abs(p.width - a) < 0.5 && Math.abs(p.height - b) < 0.5);
+}
+
+/** A page's width and height (PDF points) as text, in the units chosen in Preferences. */
+export function formatPageDimensions(widthPt: number, heightPt: number, system: UnitSystem): string {
+  const digits = system === 'imperial' ? 2 : 1;
+  const n = (pt: number) => formatNumber((pt / 72) * (system === 'imperial' ? 1 : 2.54), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+  const size = { width: n(widthPt), height: n(heightPt) };
+  return system === 'imperial' ? msg('{width} × {height} in', size) : msg('{width} × {height} cm', size);
 }
 
 /** The preset a stored default names, or Letter when it names none (a size since removed, a hand-edited value). */

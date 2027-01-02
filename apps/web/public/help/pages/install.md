@@ -32,7 +32,7 @@ Once it has been moved off the disk image, the Mac app also adds **Combine Files
 - Every PDF you open is kept on your device and works offline.
 - When there is no network, the status bar shows **Offline**.
 - Live Sessions, Projects and cloud storage wait until you are back online.
-- OCR needs a one-time download before it works offline. See [Preferences](#preferences) › **Advanced** › **Offline**.
+- In the browser, OCR needs a one-time download before it works offline (the desktop app includes it). See [Preferences](#preferences) › **Advanced** › **Offline**.
 
 ## Updates
 

@@ -1,6 +1,8 @@
 import { msg } from '@nb/i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { FitMode } from '../viewer/TileViewer';
+import { formatPageDimensions } from '../documents/pageSizes';
+import { useSettings } from '../settings/settings';
 
 export interface ZoomSource {
   readonly currentZoom: number;
@@ -72,13 +74,6 @@ const ICON_SIDE_BY_SIDE = 'M1.5 2.5h6v11h-6zM8.5 2.5h6v11h-6z';
 const ICON_CONT_SIDE_BY_SIDE = 'M1.5 1h6v6h-6zM8.5 1h6v6h-6zM1.5 9h6v6h-6zM8.5 9h6v6h-6z';
 const ICON_COVER = 'M8.5 2.5h6v11h-6zM2 2.5h4.5M2 5.5h4.5M2 8.5h3';
 
-/** PDF points → centimetres (72 pt = 1 in). */
-function formatPageSize(widthPt: number, heightPt: number) {
-  const cm = (pt: number) => ((pt / 72) * 2.54).toFixed(1);
-  const inch = (pt: number) => (pt / 72).toFixed(1);
-  return { short: `${cm(widthPt)} × ${cm(heightPt)} cm`, long: `${cm(widthPt)} × ${cm(heightPt)} cm (${inch(widthPt)} × ${inch(heightPt)} in)` };
-}
-
 /**
  * What folds into the ⌃ menu when the strip is too narrow, first to last. Page navigation (‹, the
  * page box, ›) always stays.
@@ -136,7 +131,8 @@ export function PageNav(props: Props) {
     setZoomDraft(null);
     if (Number.isFinite(n) && n > 0) p.onZoomTo?.(n / 100);
   };
-  const size = p.pageWidthPt != null && p.pageHeightPt != null ? formatPageSize(p.pageWidthPt, p.pageHeightPt) : null;
+  const { unitSystem } = useSettings();
+  const size = p.pageWidthPt != null && p.pageHeightPt != null ? formatPageDimensions(p.pageWidthPt, p.pageHeightPt, unitSystem) : null;
 
   // How many of FOLD_ORDER are folded away. Back to none whenever the room or the content changes,
   // then one more per layout pass (before paint) until everything fits.
@@ -151,7 +147,7 @@ export function PageNav(props: Props) {
   const cover = p.cover ?? false;
   const maxZ = p.maxZoom ?? 6400;
   const zoomPresets = ZOOM_PRESETS.filter((z) => z <= maxZ);
-  const content = [p.sheetLabel, p.sheetTitle, size?.short, !!p.onBack, p.continuous, cols, pageCount].join('|');
+  const content = [p.sheetLabel, p.sheetTitle, size, !!p.onBack, p.continuous, cols, pageCount].join('|');
   useEffect(() => {
     const el = navRef.current;
     if (!el) return;
@@ -474,8 +470,8 @@ export function PageNav(props: Props) {
           </span>
         )}
         {size && show('size') && (
-          <span className="page-size" title={msg('Page size {long}', { long: size.long })}>
-            {size.short}
+          <span className="page-size" title={msg('Page size {long}', { long: size })}>
+            {size}
           </span>
         )}
         {show('scale') && p.scaleControl}
@@ -550,7 +546,7 @@ export function PageNav(props: Props) {
                         <b>{p.sheetLabel}</b> {p.sheetTitle}
                       </span>
                     )}
-                    {hidden.has('size') && size && <span>{msg('Page size {long}', { long: size.long })}</span>}
+                    {hidden.has('size') && size && <span>{msg('Page size {long}', { long: size })}</span>}
                   </div>
                 )}
               </div>

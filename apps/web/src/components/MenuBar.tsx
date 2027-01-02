@@ -48,7 +48,7 @@ export const leftTitles = (): Record<LeftTab, string> => ({
   forms: msg('Forms'),
   sets: msg('Sets'),
   sessions: msg('Sessions'),
-  projects: msg('Projects'),
+  projects: msg('Collaborate'),
   markups: msg('Markups'),
   model3d: msg('Model Tree'),
   model3dViews: msg('Views'),
@@ -504,6 +504,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
             <Sep />
             <Cmd id="view.darkPages" />
             <Cmd id="view.dimmer" />
+            <Cmd id="view.measureLabels" />
             <Cmd id="view.replyIndicators" />
             <Cmd id="view.thinLines" />
             <Cmd id="view.keepView" />
@@ -745,6 +746,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
                   <Cmd id="window.forms" />
                   <Cmd id="window.sets" />
                   <Cmd id="window.sessions" />
+                  <Cmd id="window.projects" />
                   <Cmd id="window.markups" />
                   <Cmd id="window.links" />
                 </>

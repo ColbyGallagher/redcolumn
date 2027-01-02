@@ -38,7 +38,7 @@ import { beginPasswordSignIn } from './loginFlow.ts';
 import { createLogger } from './logger.ts';
 import { registerNotificationRoutes } from './notificationRoutes.ts';
 import type { NotificationSink } from './notifications.ts';
-import type { NotificationDispatchDeps } from './notificationStore.ts';
+import { pruneOldReadNotifications, type NotificationDispatchDeps } from './notificationStore.ts';
 import { deriveOidcStateKey } from './oidc.ts';
 import { registerOidcRoutes } from './oidcRoutes.ts';
 import { InProcessJobRunner, registerPdfJobs, type JobRunner, type PdfReading } from './pdfJob.ts';
@@ -49,12 +49,14 @@ import { PdfAttemptLog } from './recovery.ts';
 import { registerReleaseRoutes } from './releaseRoutes.ts';
 import { registerReleaseJobs } from './releaseStore.ts';
 import { registerReviewRoutes } from './reviewRoutes.ts';
+import { registerReviewSessionRoutes } from './reviewSessionRoutes.ts';
 import { registerScopeRevisionRoutes } from './scopeRevisionRoutes.ts';
 import { registerSheetMatchRoutes } from './sheetMatchRoutes.ts';
 import { ReviewStore } from './reviewStore.ts';
 import { createSmtpTransport, type EmailTransport } from './smtpMailer.ts';
 import { registerStaticWebApp } from './static.ts';
 import { SyncHub, type SyncHubOptions } from './syncHub.ts';
+import { mayCreateProjects, serverAdminName, type ProjectCreation } from './projectCreation.ts';
 import { deriveTotpKeys } from './totp.ts';
 import { isTotpEnabled } from './totpStore.ts';
 import { registerUploadRoutes } from './uploadRoutes.ts';
@@ -113,6 +115,8 @@ export interface BuildServerOptions {
   notifications?: NotificationSink;
   /** Optional email transport override (defaults to SMTP when `config.smtp` is set). */
   emailTransport?: EmailTransport;
+  /** Who may create projects, in place of `config.projectCreation`. */
+  projectCreation?: ProjectCreation;
   /** Stands in for the HTTP AI placement provider (used in tests). Unused unless `config.aiPlacement` is set. */
   placementProvider?: PlacementProvider;
   /**
@@ -148,6 +152,8 @@ export interface ServerInstance {
   blobStore: BlobStore;
   jobRunner: JobRunner;
   reviewStore?: ReviewStore;
+  /** Changes who may create projects, from the next request on. */
+  setProjectCreation: (value: ProjectCreation) => void;
 }
 
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -178,6 +184,7 @@ export function securityHeadersFor(
 export function buildServer(options: BuildServerOptions): ServerInstance {
   const { config, db, pool } = options;
   const logger = options.logger ?? createLogger(config.logLevel);
+  let projectCreation = options.projectCreation ?? config.projectCreation;
   const broadcaster =
     options.broadcaster ??
     new InProcessBroadcaster({
@@ -569,8 +576,15 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       if (!session) {
         return reply.code(401).send({ error: 'unauthenticated' });
       }
-      const data = await listAccessibleSessions(db, session.user);
-      return reply.code(200).send(data);
+      const data = await listAccessibleSessions(db, session.user, { hosted: !!options.hostIdentity });
+      const canCreateProjects = mayCreateProjects(projectCreation, session.user);
+      const needsAdminName =
+        !canCreateProjects || (!session.user.isAdmin && data.projects.some((p) => !p.hasActiveAdmin));
+      return reply.code(200).send({
+        ...data,
+        canCreateProjects,
+        ...(needsAdminName ? { serverAdminName: await serverAdminName(db) } : {}),
+      });
     });
 
     registerAccountRoutes(auth, {
@@ -608,11 +622,21 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
 
     // A removed member stops receiving a project's documents at once.
     registerProjectRoutes(auth, db, config, {
+      projectCreation: () => projectCreation,
+      notifications: notificationDeps,
       onMembershipChanged: () => {
         ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
       },
     });
-    registerProcessRoutes(auth, db, config, { notifications: options.notifications, emailTransport, logger, broadcaster });
+    registerProcessRoutes(auth, db, config, {
+      notifications: options.notifications,
+      emailTransport,
+      logger,
+      broadcaster,
+      onProcessChanged: () => {
+        ws.revalidateAccess().catch((err: unknown) => logger.warn({ err }, 'Failed to re-check document access'));
+      },
+    });
     registerReleaseRoutes(auth, { db, config, jobRunner, notifications: notificationDeps, broadcaster });
     registerNotificationRoutes(auth, { db, config });
     registerDocumentRoutes(auth, { config, db, blobStore, pipeline });
@@ -621,8 +645,9 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
       logger.info({ origin: new URL(aiPlacement.url).origin }, 'AI placement is on: drawing content is sent to this service when someone asks');
       registerAiPlacementRoute(auth, { config, aiPlacement, db, provider: options.placementProvider ?? httpPlacementProvider(aiPlacement) });
     }
-    registerSheetMatchRoutes(auth, { config, db });
-    registerScopeRevisionRoutes(auth, { config, db, broadcaster });
+    registerSheetMatchRoutes(auth, { config, db, notifications: notificationDeps });
+    registerScopeRevisionRoutes(auth, { config, db, broadcaster, notifications: notificationDeps });
+    registerReviewSessionRoutes(auth, { config, db, notifications: notificationDeps });
   });
 
   if (config.webDistDir) {
@@ -632,12 +657,21 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     }
   }
   app.register(async (uploads) => {
-    await registerUploadRoutes(uploads, { config, db, blobStore, jobRunner });
+    await registerUploadRoutes(uploads, { config, db, blobStore, jobRunner, notifications: notificationDeps });
   });
+
+  // Modest periodic retention: remove read notifications older than 90 days.
+  const pruneTimer = setInterval(() => {
+    void pruneOldReadNotifications(db).catch((err: unknown) => {
+      logger.warn({ err }, 'Failed to prune old read notifications');
+    });
+  }, 6 * 60 * 60 * 1000);
+  pruneTimer.unref();
 
   // Before the server waits for requests and sockets still open, which a stopper may not sit out:
   // no further PDF is started, and browsers are disconnected.
   app.addHook('preClose', async () => {
+    clearInterval(pruneTimer);
     // A connection still answering a request would otherwise be kept open long after its answer.
     app.server.keepAliveTimeout = 1;
     jobRunner.stop?.();
@@ -648,5 +682,8 @@ export function buildServer(options: BuildServerOptions): ServerInstance {
     stopReporting();
   });
 
-  return { app, broadcaster, pipeline, ws, blobStore, jobRunner, reviewStore };
+  const setProjectCreation = (value: ProjectCreation) => {
+    projectCreation = value;
+  };
+  return { app, broadcaster, pipeline, ws, blobStore, jobRunner, reviewStore, setProjectCreation };
 }

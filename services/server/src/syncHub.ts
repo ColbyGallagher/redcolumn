@@ -1,12 +1,13 @@
 import { MAX_BATCH_SIZE, type Actor, type Operation, type ProtocolRange } from '@nb/ops';
-import type { PresenceUser, ServerFrame, ServerMessage, ServerRejection } from '@nb/sync';
+import type { PointerPlace, PresenceUser, ServerFrame, ServerMessage, ServerRejection } from '@nb/sync';
 import type { Kysely } from 'kysely';
 import type pg from 'pg';
 import type { Logger } from 'pino';
 import type { Broadcaster } from './broadcaster.ts';
-import { resolveDocumentAccess, statusRules, type DocumentAccess } from './documentAccess.ts';
+import { loadReleasedOnStream, maySee, resolveDocumentAccess, sameSight, statusRules, type DocumentAccess } from './documentAccess.ts';
 import type { Database } from './db.ts';
 import type { OpPipeline, PipelineRejection } from './pipeline.ts';
+import { Allowance, parsePointer, PointerOutbox, PointerThrottle } from './pointerRelay.ts';
 import { CursorSealer, ensureReaderRole, eventsBetween, readFeed, type FeedPosition, type FeedUnit } from './syncFeed.ts';
 
 /*
@@ -40,6 +41,8 @@ export interface SyncConnection {
   send: (frame: ServerFrame) => void;
   /** Ends the connection in a way the client takes as "connect again". */
   close: () => void;
+  /** For a connection that can be sent pointers: what still waits to go out on it, in bytes. */
+  pointerBacklog?: () => number | null;
 }
 
 interface Subscription {
@@ -50,6 +53,8 @@ interface Subscription {
   /** The position of the newest cursor the client was sent: where it would carry on from. */
   told: FeedPosition;
   delivered: number;
+  /** The `access` frame last sent, as text, so it is sent again only when it changes. */
+  toldRules?: string;
   /** Operations sent on this connection that have not been answered. */
   awaiting: Set<string>;
   queue: Promise<void>;
@@ -57,6 +62,13 @@ interface Subscription {
   closed: boolean;
   unsubscribe: () => void;
   pageIndex: number | null;
+  /** Others were last told of a pointer here, so they are to be told when it goes. */
+  pointing: boolean;
+}
+
+interface Watcher {
+  connection: SyncConnection;
+  pointers: PointerOutbox;
 }
 
 function toServerRejection(rejection: PipelineRejection, opId: string): ServerRejection {
@@ -74,8 +86,8 @@ function toServerRejection(rejection: PipelineRejection, opId: string): ServerRe
 export class SyncHub {
   private readonly options: SyncHubOptions;
   private readonly cursors: CursorSealer;
-  /** Open subscriptions by stream, for presence. */
-  private readonly watchers = new Map<string, Map<Subscription, SyncConnection>>();
+  /** Open subscriptions by stream, for presence and pointers. */
+  private readonly watchers = new Map<string, Map<Subscription, Watcher>>();
   private readonly sessions = new Set<SyncSession>();
   private roleReady: Promise<void> | null = null;
   /** Reads and writes still running, so shutdown can wait for them. */
@@ -131,31 +143,35 @@ export class SyncHub {
   }
 
   /** @internal */
-  watch(sub: Subscription, connection: SyncConnection): void {
+  watch(sub: Subscription, watcher: Watcher): void {
     let set = this.watchers.get(sub.streamId);
     if (!set) {
       set = new Map();
       this.watchers.set(sub.streamId, set);
     }
-    set.set(sub, connection);
+    set.set(sub, watcher);
   }
 
   /** @internal */
   unwatch(sub: Subscription): void {
     const set = this.watchers.get(sub.streamId);
-    if (!set?.delete(sub)) return;
+    const left = set?.get(sub);
+    if (!set || !left) return;
+    set.delete(sub);
+    left.pointers.forgetStream(sub.streamId);
+    for (const { pointers } of set.values()) pointers.forgetSender(sub.streamId, left.connection.id);
     if (!set.size) this.watchers.delete(sub.streamId);
     this.announcePresence(sub.streamId);
   }
 
-  /** Tells everyone on a stream who else has it open. People see only those in their own lane. @internal */
+  /** Tells everyone on a stream who else has it open, as far as each may see them (`maySee`). @internal */
   announcePresence(streamId: string): void {
     const set = this.watchers.get(streamId);
     if (!set) return;
-    for (const [viewer, connection] of set) {
+    for (const [viewer, { connection }] of set) {
       const users: PresenceUser[] = [];
-      for (const [other, otherConnection] of set) {
-        if (other.access.laneId !== viewer.access.laneId) continue;
+      for (const [other, { connection: otherConnection }] of set) {
+        if (!maySee(viewer.access, other.access)) continue;
         users.push({
           connectionId: otherConnection.id,
           userId: otherConnection.user.id,
@@ -166,6 +182,41 @@ export class SyncHub {
       connection.send({ type: 'presence', streamId, users });
     }
   }
+
+  /**
+   * Passes a pointer on to those who see its owner in presence, other than the owner's own windows,
+   * which do not show it. @internal
+   */
+  relayPointer(sub: Subscription, from: SyncConnection, at: PointerPlace | null): void {
+    const set = this.watchers.get(sub.streamId);
+    if (!set?.has(sub)) return;
+    for (const [viewer, { connection, pointers }] of set) {
+      if (!maySee(viewer.access, sub.access) || connection.user.id === from.user.id) continue;
+      if ((connection.pointerBacklog?.() ?? null) === null) continue;
+      pointers.put(sub.streamId, from.id, at);
+    }
+  }
+
+  /**
+   * After what a subscription may see, or who may see it, changed from `was`: a pointer that one of
+   * two can no longer see is taken from their screen, in place of any move still on its way there,
+   * and everyone is told again who is here. @internal
+   */
+  sightChanged(sub: Subscription, was: DocumentAccess): void {
+    const set = this.watchers.get(sub.streamId);
+    const own = set?.get(sub);
+    if (!set || !own) return;
+    const gone = (to: Watcher, from: Watcher) => {
+      if ((to.connection.pointerBacklog?.() ?? null) === null) return;
+      to.pointers.put(sub.streamId, from.connection.id, null);
+    };
+    for (const [other, watcher] of set) {
+      if (other === sub) continue;
+      if (sub.pointing && maySee(other.access, was) && !maySee(other.access, sub.access)) gone(watcher, own);
+      if (other.pointing && maySee(was, other.access) && !maySee(sub.access, other.access)) gone(own, watcher);
+    }
+    this.announcePresence(sub.streamId);
+  }
 }
 
 export class SyncSession {
@@ -173,10 +224,17 @@ export class SyncSession {
   private readonly connection: SyncConnection;
   private readonly subscriptions = new Map<string, Subscription>();
   private disposed = false;
+  private readonly pointers: PointerOutbox;
+  /** This connection's own allowance for pointer moves, apart from everything else it sends. */
+  private readonly moves = new PointerThrottle<Subscription>(new Allowance(), (sub, at) => {
+    sub.pointing = true;
+    this.hub.relayPointer(sub, this.connection, at);
+  });
 
   constructor(hub: SyncHub, connection: SyncConnection) {
     this.hub = hub;
     this.connection = connection;
+    this.pointers = new PointerOutbox({ send: connection.send, backlog: () => connection.pointerBacklog?.() ?? 0 });
   }
 
   /**
@@ -213,6 +271,24 @@ export class SyncSession {
     this.connection.close();
   }
 
+  /** Tells the client what it may do, when that is not what it was last told. */
+  private async sendAccess(sub: Subscription): Promise<void> {
+    const released = await loadReleasedOnStream(this.hub.deps.db, sub.access, sub.streamId);
+    if (!this.gone(sub)) this.tellAccess(sub, released);
+  }
+
+  private tellAccess(sub: Subscription, released: string[]): void {
+    const role = sub.access.role;
+    const rules = {
+      ...statusRules(sub.access),
+      ...(released.length ? { released: { ids: released, amend: sub.access.allowAmendmentWhileOpen } } : {}),
+    };
+    const told = JSON.stringify([role, rules]);
+    if (told === sub.toldRules) return;
+    sub.toldRules = told;
+    this.connection.send({ type: 'access', streamId: sub.streamId, role, rules });
+  }
+
   private message(sub: Subscription, message: ServerMessage): void {
     this.connection.send({ type: 'sync', streamId: sub.streamId, message });
   }
@@ -227,6 +303,7 @@ export class SyncSession {
     if (sub.closed) return;
     sub.closed = true;
     sub.unsubscribe();
+    this.moves.forget(sub);
     if (this.subscriptions.get(sub.streamId) === sub) this.subscriptions.delete(sub.streamId);
     this.hub.unwatch(sub);
   }
@@ -269,6 +346,7 @@ export class SyncSession {
       closed: false,
       unsubscribe: () => undefined,
       pageIndex: null,
+      pointing: false,
     };
     this.subscriptions.set(streamId, sub);
     // Listen before reading, so nothing committed in between is missed. Issues are on the project's
@@ -287,6 +365,9 @@ export class SyncSession {
       }
       sub.access = feed.access;
       sub.last = feed.head;
+      // Read before anything is sent, so that the welcome and what may be done go out together.
+      const released = await loadReleasedOnStream(db, sub.access, streamId);
+      if (this.gone(sub)) return;
       const negotiated = { ok: true, version: protocol.version } as const;
       if (feed.kind === 'snapshot') {
         this.message(sub, {
@@ -300,8 +381,8 @@ export class SyncSession {
         // next reconnect does not look through the rest again (see `pump`).
         this.message(sub, { type: 'welcome', protocol: negotiated, events, cursor: this.cursor(sub, feed.head) });
       }
-      this.connection.send({ type: 'access', streamId, role: sub.access.role, rules: statusRules(sub.access) });
-      this.hub.watch(sub, this.connection);
+      this.tellAccess(sub, released);
+      this.hub.watch(sub, { connection: this.connection, pointers: this.pointers });
       this.hub.announcePresence(streamId);
     });
   }
@@ -346,7 +427,7 @@ export class SyncSession {
       this.revoke(sub);
       return;
     }
-    sub.access = feed.access;
+    this.setAccess(sub, feed.access);
     if (feed.kind === 'snapshot') {
       sub.last = feed.head;
       // The snapshot answers these, so no `ack` for them follows.
@@ -357,6 +438,7 @@ export class SyncSession {
         cursor: this.cursor(sub, feed.head),
         appliedOpIds: feed.appliedOpIds,
       });
+      await this.sendAccess(sub);
       return;
     }
     for (const unit of feed.units) {
@@ -386,6 +468,8 @@ export class SyncSession {
     if (eventsBetween(sub.told, feed.head) >= MAX_UNREPORTED_EVENTS) {
       this.message(sub, { type: 'cursor', cursor: this.cursor(sub, feed.head) });
     }
+    // Something may have been released, or withdrawn, since.
+    await this.sendAccess(sub);
   }
 
   /**
@@ -490,6 +574,36 @@ export class SyncSession {
     this.hub.announcePresence(streamId);
   }
 
+  /** Takes a newer reading of the access to an open stream. */
+  private setAccess(sub: Subscription, access: DocumentAccess): void {
+    const was = sub.access;
+    sub.access = access;
+    if (sameSight(was, access)) return;
+    // A move that was waiting to go was made on the other side of the change.
+    this.moves.forget(sub);
+    this.hub.sightChanged(sub, was);
+  }
+
+  /**
+   * Where this connection's pointer is on a stream it has open. Kept only while it waits for the
+   * allowance.
+   */
+  setPointer(streamId: string, value: unknown): void {
+    const sub = this.subscriptions.get(streamId);
+    if (!sub) return;
+    const at = parsePointer(value, MAX_PAGE_INDEX);
+    if (at === undefined) return;
+    if (at !== null) {
+      this.moves.move(sub, at);
+      return;
+    }
+    // Never held back, or the pointer would stay on the others' screens. It can only follow a move.
+    this.moves.forget(sub);
+    if (!sub.pointing) return;
+    sub.pointing = false;
+    this.hub.relayPointer(sub, this.connection, null);
+  }
+
   close(streamId: string): void {
     const sub = this.subscriptions.get(streamId);
     if (sub) this.drop(sub);
@@ -503,9 +617,9 @@ export class SyncSession {
         if (sub.closed) continue;
         if (!access) {
           this.revoke(sub);
-        } else if (access.role !== sub.access.role) {
-          sub.access = access;
-          this.connection.send({ type: 'access', streamId: sub.streamId, role: access.role, rules: statusRules(access) });
+        } else {
+          this.setAccess(sub, access);
+          await this.sendAccess(sub);
         }
       } catch (err) {
         logger.warn({ err, streamId: sub.streamId }, 'Failed to re-check document access');
@@ -521,6 +635,8 @@ export class SyncSession {
   dispose(): void {
     this.disposed = true;
     for (const sub of [...this.subscriptions.values()]) this.drop(sub);
+    this.moves.dispose();
+    this.pointers.dispose();
     this.hub.forget(this);
   }
 }

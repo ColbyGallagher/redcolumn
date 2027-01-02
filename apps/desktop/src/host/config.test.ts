@@ -12,6 +12,7 @@ import {
   hostPaths,
   instanceExists,
   loadOrCreateSecrets,
+  parseHostConfig,
   readHostConfig,
   readSecrets,
   removeSetupRecord,
@@ -42,6 +43,7 @@ const config: HostConfig = {
   postgres: { build: '17.12-1', port: 51877 },
   startWithWindows: false,
   keepAwake: true,
+  projectCreation: 'admins',
   backup: { folder: null, time: '12:30', keepDaily: 7, keepWeekly: 4, lastSuccess: null, lastError: null, recoveryKeyConfirmed: false },
 };
 
@@ -146,6 +148,16 @@ describe('host.json', () => {
     within(async (paths) => {
       await writeHostConfig(paths, { ...config, saidStillHosting: true });
       assert.equal((await readHostConfig(paths))?.saidStillHosting, true);
+    }));
+
+  test('keeps that others may connect, and that another device once did', () =>
+    within(async (paths) => {
+      await writeHostConfig(paths, config);
+      assert.equal((await readHostConfig(paths))?.allowNetwork, undefined);
+      assert.equal((await readHostConfig(paths))?.deviceConnected, undefined);
+      await writeHostConfig(paths, { ...config, allowNetwork: true, deviceConnected: true });
+      assert.equal((await readHostConfig(paths))?.allowNetwork, true);
+      assert.equal((await readHostConfig(paths))?.deviceConnected, true);
     }));
 
   const bad: [string, unknown][] = [
@@ -527,4 +539,14 @@ describe('the instance lock', () => {
       }
       await (await acquireInstanceLock(paths)).release();
     }));
+});
+
+test('who may create projects: only the host unless host.json says everyone', () => {
+  const { projectCreation: _, ...before } = config;
+  // Written before there was such a choice.
+  assert.equal(parseHostConfig(JSON.stringify(before)).projectCreation, 'admins');
+  assert.equal(parseHostConfig(JSON.stringify({ ...config, projectCreation: 'everyone' })).projectCreation, 'everyone');
+  for (const projectCreation of ['Everyone', 'nobody', true, null]) {
+    assert.throws(() => parseHostConfig(JSON.stringify({ ...config, projectCreation })), { code: 'config_damaged' }, String(projectCreation));
+  }
 });

@@ -1,3 +1,5 @@
+import { hasReplyFacet } from '../review/facets';
+import { releaseHoldMessage } from '../review/releaseHold';
 import { msg, msgParts } from '@nb/i18n';
 import { markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
@@ -5,6 +7,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   arrangeUnits,
   BLEND_MODES,
+  canResizeAngle,
+  canResizeLength,
   CELL_STYLE_KEYS,
   DEFAULT_STYLES,
   effectiveBlendMode,
@@ -36,9 +40,11 @@ import {
   type VerticalAlign,
   labelPatch,
   markupLabel,
+  resizedAngle,
+  resizedMeasurement,
   ROTATABLE,
 } from '@nb/markup';
-import { DEFAULT_SCALE, formatArea, formatLength, formatMeasure, formatVolume, isMeasureKind, measureDetails, measureValue, METERS_PER_UNIT, parseLength, QUANTITY, slopeAngle, slopeApplies, slopeNeedsRun, type ManualKind, type Scale, type Slope, type SlopeSpec } from '@nb/measure';
+import { DEFAULT_SCALE, formatArea, formatLength, formatMeasure, formatVolume, isMeasureKind, measureDetails, measureValue, METERS_PER_UNIT, parseAngle, parseLength, QUANTITY, slopeAngle, slopeApplies, slopeNeedsRun, type ManualKind, type Scale, type Slope, type SlopeSpec } from '@nb/measure';
 import { defaultManualUnit, makeManual, manualEditValue, MANUAL_KIND_LABELS, MANUAL_UNITS } from '../measure/manualQuantity';
 import { gradeReadout, parseRotationInput } from '../markup/rotationInput';
 import { canLinkColumn, linkState, linkValueLabel } from '../columns/fieldLinks';
@@ -55,7 +61,7 @@ import { customHatchName, HatchSwatch, LEGACY_HATCH_LABELS } from './HatchSwatch
 import { StampFieldsForm } from './StampsDialog';
 import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
-import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
+import { editedBy, isTicked, mayChooseStatus, mayTick, raisedBy, statusDisabledReason, tickDisabledReason } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { MarkupPhotos, type PhotoActions } from './MarkupPhotos';
@@ -191,8 +197,11 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
     if (Object.keys(own).length) tools?.applyCellStyle(own);
     if (Object.keys(rest).length) tools?.applyStyle(ids, rest);
   };
+  const holds = hasReplyFacet(store) ? chosen.map((c) => store.releaseHold(c.id)) : [];
+  const hold = holds.includes('edit') ? 'edit' : holds.includes('delete') ? 'delete' : null;
   return (
     <div className="props-panel">
+      {hold && <p className="hint-text">{releaseHoldMessage(hold)}</p>}
       {chosen.length > 1 && (
         <p className="empty">
           {types.length > 1
@@ -253,27 +262,39 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
             }}
           />
         </Row>
+        {(() => {
+          const ed = editedBy(store, m.id);
+          if (!ed) return null;
+          const when = new Date(ed.at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+          return <p className="hint-text">{msg('Edited by {name} · {time}', { name: ed.name, time: when })}</p>;
+        })()}
         <Row label={msg('Status')}>
           <select
             value={m.status}
             disabled={statusReadOnly}
+            title={cellContext.statuses.map((s) => statusDisabledReason(store, ids, s.id)).find((r): r is string => !!r)}
             onChange={(e) => {
               store?.checkpoint();
               store?.batch(() => ids.forEach((id) => store.update(id, { status: e.target.value })));
             }}
           >
             {cellContext.statuses.map((s) => (
-              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, ids, s.id)}>
+              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, ids, s.id)} title={statusDisabledReason(store, ids, s.id) ?? undefined}>
                 {s.id === 'none' ? '—' : s.name}
               </option>
             ))}
           </select>
         </Row>
+        {(() => {
+          const reason = cellContext.statuses.map((s) => statusDisabledReason(store, ids, s.id)).find((r): r is string => !!r);
+          return reason ? <p className="hint-text">{reason}</p> : null;
+        })()}
         <Row label={msg('Checked')} title={msg('A review mark, separate from the status (Bluebeam\'s checkmark)')}>
           <input
             type="checkbox"
             checked={isTicked(store, m)}
-            disabled={statusReadOnly || !mayTick(store)}
+            disabled={statusReadOnly || !mayTick(store, ids)}
+            title={tickDisabledReason(store, ids) ?? undefined}
             onChange={(e) => {
               store?.checkpoint();
               store?.batch(() => ids.forEach((id) => store.update(id, { checked: e.target.checked || undefined })));
@@ -340,7 +361,7 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
         </PropsSection>
       )}
       {chosen.length === 1 && m.type === 'manual' && <ManualSection m={m} scale={scale} store={store} readOnly={readOnly} />}
-      {chosen.length === 1 && isMeasureKind(m.type) && m.type !== 'manual' && QUANTITY[m.type] !== 'count' && QUANTITY[m.type] !== 'angle' && (
+      {chosen.length === 1 && isMeasureKind(m.type) && m.type !== 'manual' && QUANTITY[m.type] !== 'count' && (
         <MeasurementSection m={m} scale={scale} store={store} tools={tools} readOnly={readOnly} />
       )}
       {m.signature && (
@@ -1049,6 +1070,16 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
                   </Row>
                 </>
               )}
+              {type === 'perimeter' && (
+                <>
+                  <Row label={msg('Segment lengths')}>
+                    <input type="checkbox" checked={style.showSegmentLabels === true} disabled={style.showLabel === false} onChange={(e) => set('showSegmentLabels', e.target.checked ? true : undefined)} />
+                  </Row>
+                  <Row label={msg('Total length')}>
+                    <input type="checkbox" checked={style.showTotalLabel ?? true} disabled={style.showLabel === false} onChange={(e) => set('showTotalLabel', e.target.checked ? undefined : false)} />
+                  </Row>
+                </>
+              )}
               <Row label={msg('Background')}>
                 <ColorMenu wide label={msg('Label background')} short={msg('Background')} icon={STYLE_ICONS.fill} value={style.labelBackground === undefined ? '#ffffff' : style.labelBackground} noneLabel={msg('No background')} onChange={(c) => set('labelBackground', c)} onPreview={previewColor('labelBackground')} />
               </Row>
@@ -1269,41 +1300,128 @@ function ManualSection({ m, scale, store, readOnly }: { m: Markup; scale: Scale;
 function MeasurementSection({ m, scale, store, tools, readOnly }: { m: Markup; scale: Scale; store: MarkupDocument | null; tools: MarkupTools | null; readOnly: boolean }) {
   if (!isMeasureKind(m.type)) return null;
   const q = QUANTITY[m.type];
-  const d = measureDetails(m.type, m.points, scale.metersPerPoint, measureProps(m), scale.yMetersPerPoint);
-  const per = METERS_PER_UNIT[scale.unit];
   const update = (patch: Partial<Markup>) => {
     store?.checkpoint();
     store?.update(m.id, patch);
   };
+  if (q === 'angle') {
+    const angle = measureValue(m.type, m.points, scale.metersPerPoint, measureProps(m), scale.yMetersPerPoint);
+    const shownAngle = formatMeasure('angle', angle, scale);
+    return (
+      <PropsSection id="measurement" title={msg('Measurement')}>
+        <Row label={msg('Angle')} title={msg('Edit to set the exact angle (0–180°); the first ray and vertex stay put')}>
+          <input
+            key={`${m.id}:${angle}:${scale.anglePrecision ?? 1}`}
+            defaultValue={shownAngle}
+            disabled={readOnly || !!m.locked || !canResizeAngle(m)}
+            aria-label={msg('Angle')}
+            onBlur={(e) => {
+              const text = e.target.value.trim();
+              if (!text || text === shownAngle.trim()) {
+                e.target.value = shownAngle;
+                return;
+              }
+              const deg = parseAngle(text);
+              if (deg === null) {
+                e.target.value = shownAngle;
+                return;
+              }
+              const patch = resizedAngle(m, deg, scale);
+              if (!patch) {
+                e.target.value = shownAngle;
+                return;
+              }
+              update(patch);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+              if (e.key === 'Escape') {
+                e.currentTarget.value = shownAngle;
+                e.currentTarget.blur();
+              }
+            }}
+          />
+        </Row>
+      </PropsSection>
+    );
+  }
+  const d = measureDetails(m.type, m.points, scale.metersPerPoint, measureProps(m), scale.yMetersPerPoint);
+  const per = METERS_PER_UNIT[scale.unit];
+  const resizable = d.length !== undefined && canResizeLength(m);
+  const shownLength = d.length !== undefined ? formatLength(d.length, scale) : '';
   const holes = m.holes?.length ?? 0;
   return (
     <PropsSection id="measurement" title={msg('Measurement')}>
-      <dl>
-        {d.length !== undefined && (
-          <>
-            <dt>{q === 'length' ? msg('Length') : msg('Perimeter')}</dt>
-            <dd>{formatLength(d.length, scale)}</dd>
-          </>
-        )}
-        {d.area !== undefined && (
-          <>
-            <dt>{msg('Area')}</dt>
-            <dd>{formatArea(d.area, scale)}</dd>
-          </>
-        )}
-        {d.volume !== undefined && (
-          <>
-            <dt>{msg('Volume')}</dt>
-            <dd>{formatVolume(d.volume, scale)}</dd>
-          </>
-        )}
-        {d.wallArea !== undefined && (
-          <>
-            <dt>{msg('Wall area')}</dt>
-            <dd>{formatArea(d.wallArea, scale)}</dd>
-          </>
-        )}
-      </dl>
+      {((d.length !== undefined && !resizable) || d.area !== undefined || d.volume !== undefined || d.wallArea !== undefined) && (
+        <dl>
+          {d.length !== undefined && !resizable && (
+            <>
+              <dt>{q === 'length' ? msg('Length') : msg('Perimeter')}</dt>
+              <dd>{shownLength}</dd>
+            </>
+          )}
+          {d.area !== undefined && (
+            <>
+              <dt>{msg('Area')}</dt>
+              <dd>{formatArea(d.area, scale)}</dd>
+            </>
+          )}
+          {d.volume !== undefined && (
+            <>
+              <dt>{msg('Volume')}</dt>
+              <dd>{formatVolume(d.volume, scale)}</dd>
+            </>
+          )}
+          {d.wallArea !== undefined && (
+            <>
+              <dt>{msg('Wall area')}</dt>
+              <dd>{formatArea(d.wallArea, scale)}</dd>
+            </>
+          )}
+        </dl>
+      )}
+      {resizable && (
+        <Row
+          label={msg('Length')}
+          title={
+            m.type === 'length' || m.type === 'diameter' || m.type === 'radius'
+              ? msg('Edit to extend or shorten this measurement; the start point stays put')
+              : msg('Edit to scale this measurement to the exact length from its start point')
+          }
+        >
+          <input
+            key={`${m.id}:${d.length}:${scale.unit}:${scale.feetInches}:${scale.precision}`}
+            defaultValue={shownLength}
+            disabled={readOnly || !!m.locked}
+            aria-label={msg('Length')}
+            onBlur={(e) => {
+              const text = e.target.value.trim();
+              if (!text || text === shownLength.trim()) {
+                e.target.value = shownLength;
+                return;
+              }
+              const v = parseLength(text, scale.unit);
+              if (v === null) {
+                e.target.value = shownLength;
+                return;
+              }
+              const patch = resizedMeasurement(m, v * per, scale);
+              if (!patch) {
+                e.target.value = shownLength;
+                return;
+              }
+              update(patch);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+              if (e.key === 'Escape') {
+                e.currentTarget.value = shownLength;
+                e.currentTarget.blur();
+              }
+            }}
+          />
+        </Row>
+      )}
       <Row label={q === 'length' ? msg('Height') : msg('Depth')} title={q === 'length' ? msg('Wall height: gives the wall area') : msg('Depth: gives the volume')}>
         <input
           key={`${m.id}:${m.depth ?? ''}:${scale.unit}`}

@@ -9,6 +9,8 @@ interface Props {
   height?: number;
   /** The window was closed, or the browser would not open it. */
   onClose: (reason: 'closed' | 'blocked') => void;
+  /** The window once it is open, and null once it is gone: for what must listen to it. */
+  onWindow?: (win: Window | null) => void;
   children: ReactNode;
 }
 
@@ -25,7 +27,7 @@ function copyStyles(from: Document, to: Document) {
  * this page, so it stays live with no syncing. It must be opened from a click, or the browser's
  * popup blocker refuses it. The window closes with the app.
  */
-export function PopOutWindow({ name, title, width = 900, height = 520, onClose, children }: Props) {
+export function PopOutWindow({ name, title, width = 900, height = 520, onClose, onWindow, children }: Props) {
   const [target, setTarget] = useState<{ win: Window; root: HTMLElement } | null>(null);
 
   useEffect(() => {
@@ -41,6 +43,7 @@ export function PopOutWindow({ name, title, width = 900, height = 520, onClose, 
     root.id = 'root';
     win.document.body.appendChild(root);
     setTarget({ win, root });
+    onWindow?.(win);
     let done = false;
     const closed = () => {
       if (done) return;
@@ -55,6 +58,7 @@ export function PopOutWindow({ name, title, width = 900, height = 520, onClose, 
       done = true;
       win.removeEventListener('pagehide', closed);
       window.removeEventListener('pagehide', closeWithApp);
+      onWindow?.(null);
       win.close();
     };
     // Opened once: the window's name and size only matter at that moment.

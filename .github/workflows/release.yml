@@ -247,7 +247,19 @@ jobs:
         run: |
           flag=""
           case "$GITHUB_REF_NAME" in *-*) flag="--prerelease" ;; esac
-          notes="Windows: download redcolumn-Setup.exe. On a Windows on Arm PC (Snapdragon), download redcolumn-Setup-arm64.exe instead."
-          notes="$notes"$'\n\n'"redcolumn is free and open source. If it saves you time, you can sponsor its development: https://github.com/sponsors/ColbyGallagher"
+          notes=$(cat <<'EOF'
+          ### Which file to download
+
+          - **Windows (64-bit):** `redcolumn-Setup.exe`
+          - **Windows on Arm (Snapdragon):** `redcolumn-Setup-arm64.exe`
+          - **macOS (Apple Silicon — M1 or later):** `redcolumn-arm64.dmg`
+          - **macOS (Intel — older Macs):** `redcolumn-x64.dmg` *(do not use on Apple Silicon)*
+          - **Linux (64-bit):** `redcolumn-x86_64.AppImage`
+
+          *You can ignore `latest.yml`, `latest-arm64.yml` and `.blockmap` — those are used by the built-in updater.*
+
+          redcolumn is free and open source. If it saves you time, you can sponsor its development: https://github.com/sponsors/ColbyGallagher
+          EOF
+          )
           gh release create "$GITHUB_REF_NAME" redcolumn-Setup.exe redcolumn-Setup.exe.blockmap latest.yml redcolumn-Setup-arm64.exe redcolumn-Setup-arm64.exe.blockmap latest-arm64.yml redcolumn-arm64.dmg redcolumn-x64.dmg redcolumn-x86_64.AppImage \
             --title "redcolumn ${GITHUB_REF_NAME#v}" --notes "$notes" --generate-notes $flag

@@ -1,5 +1,7 @@
 import { msg } from '@nb/i18n';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { InviteNetworkWarning } from '../hosting/InviteNetworkWarning';
+import { setOnlyThisComputer } from '../hosting/onlyThisComputer';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   ServerClientError,
   type PendingProjectInvite,
@@ -9,6 +11,7 @@ import {
   type ServerProjectSummary,
 } from '../connect/client';
 import { AccessChangeConfirmDialog } from './AccessChangeConfirmDialog';
+import type { FetchLike } from './documentsApi';
 import {
   needsAccessConfirmation,
   previewMemberAccess,
@@ -16,10 +19,15 @@ import {
   type MemberChangeAction,
 } from './accessPreview';
 import { givesNoAddress, inviteLink, type HostedInvites } from './inviteLink';
+import { getProcess } from './processApi';
+import { onlyAuthorMayEditIn, projectRoleSummary, reviewerSetting, reviewersMayEditAnyIn, sidesIn, type ReviewerSetting } from './roleSummary';
+import { showsSides, sidesOffered } from './sides';
 import './review.css';
 
 export interface ProjectMembersPanelProps {
   client: ServerClient;
+  /** The signed-in person's `fetch`, asked for when a call is made: in the desktop app it goes to the chosen server. */
+  getFetch: () => FetchLike;
   project: ServerProjectSummary;
   currentUserId: string;
   serverOrigin: string;
@@ -43,6 +51,8 @@ export function projectRoleLabel(role: ProjectRole): string {
       return msg('Viewer');
   }
 }
+
+const CHOOSABLE_ROLES: readonly ProjectRole[] = ['project_admin', 'reviewer', 'viewer'];
 
 function describeMemberError(err: unknown): string {
   if (err instanceof ServerClientError) {
@@ -72,6 +82,7 @@ function describeMemberError(err: unknown): string {
 
 export function ProjectMembersPanel({
   client,
+  getFetch,
   project,
   currentUserId,
   serverOrigin,
@@ -79,6 +90,7 @@ export function ProjectMembersPanel({
   onClose,
   onProjectAccessLost,
 }: ProjectMembersPanelProps) {
+  const roleGuideId = useId();
   const [loading, setLoading] = useState(true);
   const [callerRole, setCallerRole] = useState<ProjectRole>(project.role ?? 'viewer');
   const [members, setMembers] = useState<ProjectMember[]>([]);
@@ -101,6 +113,9 @@ export function ProjectMembersPanel({
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   /** For a hosted server: whether an invite link could work at all. Null until it has been asked. */
   const [noAddress, setNoAddress] = useState<boolean | null>(hosted ? null : false);
+  /** Raised when this computer is opened to others, to ask again. */
+  const [asked, setAsked] = useState(0);
+  const askAgain = useCallback(() => setAsked((n) => n + 1), []);
   // Asked once for each server, not each time the parent makes a new object.
   const hostedRef = useRef(hosted);
   useEffect(() => {
@@ -114,7 +129,7 @@ export function ProjectMembersPanel({
     return () => {
       live = false;
     };
-  }, [hosted?.storageKey]);
+  }, [hosted?.storageKey, asked]);
 
   // Held in a ref so a parent passing a new callback on each render does not reload the panel.
   const accessLostRef = useRef(onProjectAccessLost);
@@ -146,6 +161,26 @@ export function ProjectMembersPanel({
 
   const isAdmin = callerRole === 'project_admin';
 
+  // The role guide says what this project lets a Reviewer do, so it reads the Process settings.
+  const [setting, setSetting] = useState<ReviewerSetting>();
+  const reviewersMayEditAny = reviewersMayEditAnyIn(setting, project.id);
+  const onlyAuthor = onlyAuthorMayEditIn(setting, project.id);
+  const sides = showsSides(sidesOffered(), sidesIn(setting, project.id));
+  const fetchRef = useRef(getFetch);
+  useEffect(() => {
+    fetchRef.current = getFetch;
+  });
+  useEffect(() => {
+    if (!isAdmin) return;
+    let live = true;
+    void getProcess(project.id, undefined, fetchRef.current())
+      .then((view) => live && setSetting(reviewerSetting(project.id, view.settings)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [isAdmin, project.id]);
+
   const executeRoleChange = async (userId: string, nextRole: ProjectRole) => {
     setBusyUserId(userId);
     setError(null);
@@ -172,7 +207,7 @@ export function ProjectMembersPanel({
     setBusyUserId(userId);
     setError(null);
     try {
-      const preview = await previewMemberAccess(project.id, userId, { action: 'update_role', role: nextRole });
+      const preview = await previewMemberAccess(project.id, userId, { action: 'update_role', role: nextRole }, getFetch());
       if (needsAccessConfirmation(preview)) {
         setPendingChange({ userId, action: { action: 'update_role', role: nextRole }, preview });
         setBusyUserId(null);
@@ -211,7 +246,7 @@ export function ProjectMembersPanel({
     setBusyUserId(userId);
     setError(null);
     try {
-      const preview = await previewMemberAccess(project.id, userId, { action: 'remove' });
+      const preview = await previewMemberAccess(project.id, userId, { action: 'remove' }, getFetch());
       if (needsAccessConfirmation(preview)) {
         setPendingChange({ userId, action: { action: 'remove' }, preview });
         setBusyUserId(null);
@@ -236,6 +271,8 @@ export function ProjectMembersPanel({
         role: inviteRole,
       });
       setInvites((prev) => [res.invite, ...prev]);
+      // An invite needs the network: "only this computer for now" no longer holds.
+      if (hosted) setOnlyThisComputer(false);
       const url = await inviteLink(res.inviteUrl, serverOrigin, hosted);
       setGeneratedLink(url ? { inviteId: res.invite.id, url } : null);
       // The invitation is made either way, and is listed below to be revoked.
@@ -302,6 +339,23 @@ export function ProjectMembersPanel({
         <>
           <div className="review-subsection">
             <h4>{msg('Members ({count})', { count: String(members.length) })}</h4>
+            {isAdmin && (
+              <div className="review-role-guide">
+                <dl>
+                  {CHOOSABLE_ROLES.map((role) => (
+                    <div key={role}>
+                      <dt>{projectRoleLabel(role)}</dt>
+                      <dd id={`${roleGuideId}-${role}`}>{projectRoleSummary(role, reviewersMayEditAny, onlyAuthor)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="connect-muted">
+                  {sides
+                    ? msg("The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close.")
+                    : msg("The project's Process settings decide who may close issues and who checks comments.")}
+                </p>
+              </div>
+            )}
             <ul className="connect-list">
               {members.map((m) => (
                 <li key={m.userId} className="connect-list-item">
@@ -318,6 +372,7 @@ export function ProjectMembersPanel({
                         <select
                           className="review-select"
                           aria-label={msg('Role for {name}', { name: m.name })}
+                          aria-describedby={`${roleGuideId}-${m.role}`}
                           value={m.role}
                           disabled={busyUserId === m.userId}
                           onChange={(e) => void handleRoleChange(m.userId, e.target.value as ProjectRole)}
@@ -347,35 +402,43 @@ export function ProjectMembersPanel({
           {isAdmin && (
             <div className="review-subsection">
               <h4>{msg('Invite member')}</h4>
+              {hosted && <InviteNetworkWarning server={hosted.storageKey} onOpened={askAgain} />}
               {noAddress ? (
                 <p className="connect-muted">{noInviteLinkText()}</p>
               ) : (
-                <form className="review-invite-form" onSubmit={handleCreateInvite}>
-                  <label className="connect-field review-invite-email">
-                    <span>{msg('Email (optional for link-only invite)')}</span>
-                    <input
-                      type="email"
-                      placeholder={msg('reviewer@example.com')}
-                      value={inviteEmail}
-                      onChange={(e) => setInviteEmail(e.target.value)}
-                    />
-                  </label>
-                  <label className="connect-field">
-                    <span>{msg('Role')}</span>
-                    <select
-                      className="review-select"
-                      value={inviteRole}
-                      onChange={(e) => setInviteRole(e.target.value as ProjectRole)}
-                    >
-                      <option value="project_admin">{msg('Admin')}</option>
-                      <option value="reviewer">{msg('Reviewer')}</option>
-                      <option value="viewer">{msg('Viewer')}</option>
-                    </select>
-                  </label>
-                  <button type="submit" className="btn primary" disabled={inviting || noAddress === null}>
-                    {inviting ? msg('Creating…') : msg('Create invite link')}
-                  </button>
-                </form>
+                <>
+                  <form className="review-invite-form" onSubmit={handleCreateInvite}>
+                    <label className="connect-field review-invite-email">
+                      <span>{msg('Email (optional for link-only invite)')}</span>
+                      <input
+                        type="email"
+                        placeholder={msg('reviewer@example.com')}
+                        value={inviteEmail}
+                        onChange={(e) => setInviteEmail(e.target.value)}
+                      />
+                    </label>
+                    <label className="connect-field">
+                      <span>{msg('Role')}</span>
+                      <select
+                        className="review-select"
+                        value={inviteRole}
+                        aria-describedby={`${roleGuideId}-${inviteRole}`}
+                        onChange={(e) => setInviteRole(e.target.value as ProjectRole)}
+                      >
+                        <option value="project_admin">{msg('Admin')}</option>
+                        <option value="reviewer">{msg('Reviewer')}</option>
+                        <option value="viewer">{msg('Viewer')}</option>
+                      </select>
+                    </label>
+                    <button type="submit" className="btn primary" disabled={inviting || noAddress === null}>
+                      {inviting ? msg('Creating…') : msg('Create invite link')}
+                    </button>
+                  </form>
+                  {/* The chosen role's description again, beside the choice; the select already reads it out. */}
+                  <p className="connect-muted" aria-hidden="true">
+                    {projectRoleSummary(inviteRole, reviewersMayEditAny, onlyAuthor)}
+                  </p>
+                </>
               )}
 
               {hosted && generatedLink && (
@@ -438,6 +501,7 @@ export function ProjectMembersPanel({
       )}
       {pendingChange && (
         <AccessChangeConfirmDialog
+          sides={sides}
           preview={pendingChange.preview}
           busy={busyUserId === pendingChange.userId}
           onCancel={() => setPendingChange(null)}

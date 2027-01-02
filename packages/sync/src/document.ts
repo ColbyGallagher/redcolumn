@@ -25,6 +25,7 @@ import {
 } from '@nb/ops';
 import { SOURCE_RANK, type SheetInfo } from '@nb/sheets';
 import { englishChangeLabel, type ChangeLabeller, type ChangeSummary } from './labels.ts';
+import { planEnsureIssue } from './issuePlan.ts';
 import { defaultSyncPersistence, type SyncPersistence } from './persistence.ts';
 import { diffMarkup, issuesByMarkup, projectMarkups, splitMarkup } from './project.ts';
 import { baseForGroup, buildRetryOps, groupPendingUnits, nameVersions, rebasePending, splitIntoBatches } from './rebase.ts';
@@ -48,6 +49,7 @@ import type {
   UndoOpSpec,
   UndoStep,
 } from './types.ts';
+import type { ReleasedItems } from './wsProtocol.ts';
 import { opKind, planRollback, recordIn, recordKey, remainingStep, repointChecks } from './undo.ts';
 
 const DEFAULT_COLUMN_SET: ColumnSet = { columns: [], statuses: DEFAULT_STATUSES };
@@ -61,12 +63,8 @@ const documentFirst = <T extends { type: string }>(items: readonly T[]): T[] => 
   ...items.filter((item) => isProjectOp(item.type)),
 ];
 
-/** The status an issue is raised with when the document was given no project statuses. */
-const FALLBACK_STATUS = 'open';
 /** The fields a person changes by moving or reshaping a markup, which confirms a position carried to a newer revision. */
 const PLACING_KEYS: readonly string[] = ['points', 'holes', 'rotation', 'bulges', 'holeBulges', 'arcAngles'];
-/** An issue's title is taken from what its markup says, no longer than this. */
-const MAX_ISSUE_TITLE = 200;
 
 let fallbackIdCounter = 0;
 function defaultNewId(): string {
@@ -242,6 +240,8 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   private _readOnly: boolean;
   private _editCount = 0;
   private editRule: EditRule | null;
+  private released: { ids: ReadonlySet<string>; amend: boolean } | null = null;
+  private tickCloses = false;
   private _connection: ConnectionState = 'disconnected';
   /** Set when the server revoked access; cleared only by a later successful welcome. */
   private revoked = false;
@@ -493,6 +493,25 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     this.notify();
   }
 
+  /** What has been released to another side, as the server last said; null for nothing. */
+  setReleased(released: ReleasedItems | null): void {
+    if (!released && !this.released) return;
+    this.released = released ? { ids: new Set(released.ids), amend: released.amend } : null;
+    this.notify();
+  }
+
+  /** Whether ticking an open comment off closes it too, as the project's process can say. */
+  setTickCloses(on: boolean): void {
+    this.tickCloses = on;
+  }
+
+  /** What being released stops for this markup or reply: any change, only deleting it, or nothing. */
+  releaseHold(id: string): 'edit' | 'delete' | null {
+    if (!this.released?.ids.has(id)) return null;
+    if (!this.released.amend) return 'edit';
+    return this.isCarried(id) ? null : 'delete';
+  }
+
   /**
    * Low-level submission for arbitrary `@nb/ops` operations (e.g. responses, issues, status changes,
    * or releases). Releases require an active connection and are never queued offline.
@@ -552,6 +571,43 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   }
 
   mayEdit(m: Pick<Markup, 'author'>): boolean {
+    const id = (m as Partial<Markup>).id;
+    return this.mayEditByRole(m) && !(id && this.releaseHold(id) === 'edit');
+  }
+
+  /**
+   * Whether the position of a markup on this revision was carried here. Deleting it takes the
+   * comment off this revision only, which its having been sent does not hold.
+   */
+  private isCarried(markupId: string): boolean {
+    const placement = this.placementByMarkup.get(markupId);
+    return !!placement && !placement.deleted && placement.method !== 'original';
+  }
+
+  /** Whether these changes would move or reshape a comment that may no longer be edited. */
+  private movesHeldMarkup(changes: readonly { type: string; entityId: string; payload: Record<string, unknown> }[]): boolean {
+    const held = (type: string) =>
+      changes.flatMap((change) => {
+        const markupId = change.type === type ? own(this.view.placements, change.entityId)?.markupId : undefined;
+        return markupId && this.releaseHold(markupId) === 'edit' ? [{ markupId, payload: change.payload }] : [];
+      });
+    // Taking a carried position off, or putting it back, is one of these alone; a move is both.
+    const restored = new Set(held('placement.restore').map((change) => change.markupId));
+    return held('placement.delete').some((change) => restored.has(change.markupId)) || held('placement.patch').some((change) => 'geometry' in change.payload);
+  }
+
+  /** Whether the markup may be deleted: one that may be edited and has not been released. */
+  mayRemove(id: string): boolean {
+    const m = this.get(id);
+    return !!m && this.mayRemoveMarkup(m);
+  }
+
+  private mayRemoveMarkup(m: Markup): boolean {
+    return this.isCarried(m.id) ? this.mayEditByRole(m) : this.mayEdit(m) && !this.releaseHold(m.id);
+  }
+
+  /** {@link mayEdit} without what releasing holds, which does not stop raising an issue for it. */
+  private mayEditByRole(m: Pick<Markup, 'author'>): boolean {
     if (this.readOnly) return false;
     return !this.editRule || this.editRule(m);
   }
@@ -702,7 +758,12 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   mayChangeReply(_markupId: string, replyId: string): boolean {
     if (this.readOnly) return false;
     const response = own(this.view.responses, replyId);
-    return !!response && (!this.editRule || response.owner.userId === this.actor.userId);
+    return !!response && (!this.editRule || response.owner.userId === this.actor.userId) && this.releaseHold(replyId) !== 'edit';
+  }
+
+  /** Whether this person may delete a reply: one they may change that has not been released. */
+  mayDeleteReply(markupId: string, replyId: string): boolean {
+    return this.mayChangeReply(markupId, replyId) && !this.releaseHold(replyId);
   }
 
   /** Whether a reply of this id is a record of the document, deleted or not. A deleted one is never made again. */
@@ -723,7 +784,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
   /** Changes the text of a reply. */
   editReply(markupId: string, replyId: string, text: string): void {
-    if (this.readOnly) return;
+    if (this.readOnly || this.releaseHold(replyId) === 'edit') return;
     this.runEdit((draft) =>
       this.emitReplies(draft, markupId, this.repliesOf(markupId).map((r) => (r.id === replyId ? { ...r, text } : r))),
     );
@@ -736,7 +797,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
    * `mayChangeReply` says.
    */
   deleteReply(markupId: string, replyId: string): void {
-    if (this.readOnly) return;
+    if (this.readOnly || this.releaseHold(replyId)) return;
     const replies = this.repliesOf(markupId);
     this.runEdit((draft) =>
       this.emitReplies(
@@ -828,34 +889,49 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     if (!markup) return null;
     const issues = this.linkedIssues();
     const existing = issues.get(markupId);
-    if (existing) return { issue: existing, changed: false };
-
-    const shared = this.groupIssue(markupId);
-    if (shared) {
-      // An issue is its raiser's own, as the server's rules have it, whoever its owner is.
-      if (!this.mayEdit(markup) || (this.editRule && shared.raisedBy.userId !== this.actor.userId)) {
-        return { issue: shared, changed: false };
-      }
-      this.applyDraftOps(draft, [this.envelope('issue.link', shared.id, { markupId })]);
-      return { issue: this.view.issues[shared.id]!, changed: true };
+    const shared = existing ? undefined : this.groupIssue(markupId);
+    const authorOf = (id: string) => own(this.view.markups, id)?.owner.userId;
+    const plan = planEnsureIssue({
+      target: {
+        id: markup.id,
+        groupId: markup.groupId,
+        authorId: authorOf(markup.id),
+        comment: markup.comment,
+        text: markup.text,
+        subject: markup.subject,
+        mayEdit: this.mayEditByRole(markup),
+      },
+      existingIssue: existing ? { id: existing.id, raisedByUserId: existing.raisedBy.userId } : null,
+      groupIssue: shared ? { id: shared.id, raisedByUserId: shared.raisedBy.userId } : null,
+      siblings: markup.groupId
+        ? this.projectedList
+            .filter((m) => m.groupId === markup.groupId && m.id !== markupId)
+            .map((m) => ({
+              id: m.id,
+              groupId: m.groupId,
+              authorId: authorOf(m.id),
+              mayEdit: this.mayEditByRole(m),
+            }))
+        : [],
+      canChangeGroupIssue: !shared || !this.editRule || shared.raisedBy.userId === this.actor.userId,
+      statuses: this.statuses,
+    });
+    if (plan.kind === 'existing') {
+      const issue = existing ?? shared!;
+      return { issue, changed: false };
+    }
+    if (plan.kind === 'link') {
+      this.applyDraftOps(draft, [this.envelope('issue.link', plan.issueId, { markupId: plan.markupId })]);
+      return { issue: this.view.issues[plan.issueId]!, changed: true };
     }
 
     const issueId = this.newId();
-    const initial = this.statuses?.find((s) => s.category === 'open') ?? this.statuses?.[0];
-    const title = (markup.comment || markup.text || markup.subject || '').trim().slice(0, MAX_ISSUE_TITLE);
-    const authorOf = (id: string) => own(this.view.markups, id)?.owner.userId;
-    const author = authorOf(markupId);
-    const rest = markup.groupId
-      ? this.projectedList
-          .filter((m) => m.groupId === markup.groupId && m.id !== markupId && (authorOf(m.id) === author || this.mayEdit(m)))
-          .map((m) => m.id)
-      : [];
     this.applyDraftOps(draft, [
       this.envelope('issue.create', issueId, {
         scopeId: this.scopeId,
-        title,
-        status: initial?.id ?? FALLBACK_STATUS,
-        markupIds: [markupId, ...rest],
+        title: plan.title,
+        status: plan.status,
+        markupIds: plan.markupIds,
       }),
     ]);
     return { issue: this.view.issues[issueId]!, changed: true };
@@ -947,12 +1023,32 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
     draft.forward.push({ ...spec, payload: { checked } });
     draft.forwardChecks.push({ kind: 'issue', entityId: issue.id, group: 'checked' });
     draft.label ??= this.changeLabel({ kind: checked ? 'check' : 'uncheck' });
+    if (checked && this.tickCloses) this.emitCloseWithTick(draft, issue.id, op.opId);
+  }
+
+  /**
+   * Closes an open issue as part of the step that ticks it, so one undo takes both back. Unlike a
+   * status set on its own, which undo keeps, this one was not asked for by itself.
+   */
+  private emitCloseWithTick(draft: PendingBatchDraft, issueId: string, sourceOpId: string): void {
+    const closed = this.statuses?.find((s) => s.category === 'closed');
+    const from = this.view.laneStatus[issueId]?.[this.laneId]?.status ?? null;
+    if (!closed || this.statuses!.some((s) => s.id === from && s.category === 'closed')) return;
+    const reopened = from ?? this.statuses!.find((s) => s.category === 'open')?.id;
+    if (!reopened) return;
+    const transition = (start: string | null, to: string) => ({ issueId, from: start, to, revisionSeenId: this.revisionId });
+    const op = this.envelope('status.transition', this.newId(), transition(from, closed.id));
+    this.applyDraftOps(draft, [op]);
+    // `from` is what the status has to be for the step to be taken back, or made again.
+    const spec = { type: 'status.transition' as const, entityId: issueId, groups: [], sourceOpId };
+    draft.inverse.unshift({ ...spec, payload: transition(closed.id, reopened) });
+    draft.forward.push({ ...spec, payload: transition(reopened, closed.id) });
   }
 
   remove(ids: Iterable<string>): void {
     if (this.readOnly) return;
     this.runEdit((draft) => {
-      const plan = planRemove(this.projectedMap, ids, { mayEdit: (m) => this.mayEdit(m) });
+      const plan = planRemove(this.projectedMap, ids, { mayEdit: (m) => this.mayRemoveMarkup(m as Markup) });
       if (!plan.remove.length) return;
       const now = this.clock();
 
@@ -1789,6 +1885,13 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
       }
     }
 
+    // An undo that deletes is a delete: what has been released since is not taken back.
+    if (step.inverse.some((spec) => (spec.type === 'markup.delete' || spec.type === 'response.delete') && this.releaseHold(spec.entityId))) {
+      return { ok: false, reason: 'forbidden' };
+    }
+    // Nor, without amendments, is it put somewhere else: moved to another page, or reshaped.
+    if (this.movesHeldMarkup(step.inverse)) return { ok: false, reason: 'forbidden' };
+
     // 2. Local version check (all or nothing for a batch).
     if (!this.allChecksMatch(step.checks)) {
       // Permanently diverged: pop so the stack does not wedge, and report 'changed' (never silently skip).
@@ -1934,7 +2037,13 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
         for (const g of spec.groups) basedOn[g] = baseForGroup(viewRec, g);
       }
 
-      const op = this.historyOp(spec, opId, basedOn, now);
+      let op = this.historyOp(spec, opId, basedOn, now);
+      if (op.type === 'status.transition') {
+        // Each transition is an event of its own, made only from the status the step left.
+        const current = simView.laneStatus[op.payload.issueId]?.[this.laneId]?.status ?? null;
+        if (current !== op.payload.from) return null;
+        op = { ...op, entityId: this.newId() };
+      }
       const sim = applyOp(simView, op, ctx);
       if (!sim.ok) return null;
       simView = sim.state;

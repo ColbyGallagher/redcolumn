@@ -12,6 +12,12 @@ redcolumn measures straight from the drawing, using the drawing's **scale**. Get
 
 While you measure, the **Units & Scale** group on the ribbon's **Markup Format** tab lets you switch between metric and imperial and change the page's scale without leaving the drawing. See [Set the scale](#scale).
 
+## Hide the labels
+
+When labels cover the drawing, choose {{View > Show Measurement Labels}} (or press [[Alt+Shift+M]]) to hide them. Shapes, colours and measurements stay, and a manual quantity keeps its tag. Choose it again to show them.
+
+It changes only what you see on screen: the Markups list, quantities, saved files, exports and printing are the same either way. To leave the label off one markup in the file too, select it and clear **Show label** in Properties.
+
 ## Which tool do I need?
 
 | To measure | Use | How |

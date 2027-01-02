@@ -478,6 +478,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           </span>
         </Row>
         <C>{check('restoreTabs', msg('Reopen Files from Last Session on Startup'))}</C>
+        <C>{check('reopenServerDrawings', msg('Reopen project drawings on startup'))}</C>
         <C>{check('showThumbnailsOnOpen', msg('Show Thumbnails When Opening a File'))}</C>
         <C>{check('startTips', msg('Show a Tip on the Start Screen'))}</C>
       </Grid>
@@ -551,6 +552,7 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['zoom', msg('Zoom')],
         ])}
         <C>{check('invertWheelZoom', msg('Reverse Mouse Wheel when Zooming'))}</C>
+        <C>{check('smoothWheelZoom', msg('Smooth Mouse Wheel Zoom'))}</C>
         {num('wheelSensitivity', msg('Sensitivity'), { min: 1, max: 10 })}
         <C>{check('zoomToSearchResults', msg('Zoom to Search Results'), { title: msg('Zoom in on a search result when clicking it (off keeps your current zoom)') })}</C>
         <C>{check('centreSearchResults', msg('Centre on Search Results'), { title: msg('Centre the view on a search result when clicking it (off only moves the view when the match is out of sight, and does not zoom)') })}</C>
@@ -656,6 +658,9 @@ export function PreferencesDialog({ author, onAuthor, onClose, initialCategory, 
           ['preview', msg('Previews the sheet beside the plan')],
           ['jump', msg('Jumps to the sheet')],
         ])}
+        {head(msg('Live Cursors'))}
+        <C>{check('showOtherCursors', msg('Show Other People’s Cursors'), { title: msg('On a document from a server, show where the others who have it open are pointing') })}</C>
+        <C>{check('showMyCursor', msg('Show My Cursor to Others'), { title: msg('Let the others who have the same server document open see where you are pointing') })}</C>
       </Grid>
     ),
     // Tools

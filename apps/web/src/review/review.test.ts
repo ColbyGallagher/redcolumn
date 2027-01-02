@@ -1325,3 +1325,69 @@ test('an upload the server refuses is not retried', async () => {
   );
   assert.equal(calls, 1);
 });
+
+test('what was sent to another side says why it cannot be deleted or, with amendments off, changed', async () => {
+  const server = new FakeSyncServer();
+  const off: StatusRules = { ...RULES.reviewer, released: { ids: ['sent'], amend: false } };
+  const { doc, inner } = await serverDocument(server, 'ben', 'reviewer', off);
+  inner.add(rectangle('sent', 'ben', { comment: 'as sent' }));
+  assert.equal(doc.mayEdit(doc.get('sent')!), false);
+  doc.update('sent', { comment: 'changed' });
+  assert.equal(doc.get('sent')?.comment, 'as sent');
+  assert.equal(doc.problem, 'Already sent to another side, and this project does not allow it to be changed.');
+  doc.dismissProblem();
+  doc.remove(['sent']);
+  assert.ok(doc.get('sent'));
+  assert.equal(doc.problem, 'Already sent to another side, so it cannot be deleted.');
+  await doc.destroy();
+
+  const { doc: open, inner: openInner } = await serverDocument(new FakeSyncServer(), 'ben', 'reviewer', { ...RULES.reviewer, released: { ids: ['sent'], amend: true } });
+  openInner.add(rectangle('sent', 'ben', { comment: 'as sent' }));
+  open.update('sent', { comment: 'reworded' });
+  assert.equal(open.get('sent')?.comment, 'reworded');
+  assert.equal(open.problem, null);
+  open.remove(['sent']);
+  assert.ok(open.get('sent'));
+  assert.equal(open.problem, 'Already sent to another side, so it cannot be deleted.');
+  await open.destroy();
+});
+
+test('where a tick closes, only someone who may close is offered it; unticking is not held back', async () => {
+  const server = statusServer();
+  const { doc, inner } = await serverDocument(server, 'ben', 'reviewer', { ...RULES.reviewer, tickCloses: true });
+  inner.add(rectangle('mine', 'ben'));
+  assert.equal(doc.mayTick(['mine']), false);
+  doc.update('mine', { checked: true });
+  assert.deepEqual([doc.isTicked('mine'), doc.problem], [false, 'You may not check markups here.']);
+  const own = await serverDocument(statusServer(), 'ben', 'reviewer', { ...RULES.reviewer, close: 'own', tickCloses: true });
+  own.inner.add(rectangle('mine', 'ben'));
+  assert.equal(own.doc.mayTick(['mine']), true);
+  own.doc.update('mine', { checked: true });
+  assert.deepEqual([own.doc.isTicked('mine'), own.doc.get('mine')?.status], [true, 'closed']);
+  await doc.destroy();
+  await own.doc.destroy();
+});
+
+test('a reply is offered to whoever the register lets reply', async () => {
+  const closed: StatusRules = { changeStatus: false, tick: false, close: 'none', editAny: false };
+  // Who may change other people's comments, and who may close them, make no difference.
+  for (const [who, role, rules, expected] of [
+    ['ben', 'reviewer', { ...RULES.reviewer, editAny: false }, true],
+    ['ben', 'reviewer', { ...RULES.reviewer, editAny: true }, true],
+    ['ada', 'project_admin', { ...RULES.project_admin, editAny: false }, true],
+    ['ben', 'viewer', RULES.viewer, false],
+    // A locked or closed review session.
+    ['ben', 'reviewer', closed, false],
+  ] as const) {
+    const { doc } = await serverDocument(new FakeSyncServer(), who, role, rules);
+    assert.equal(doc.mayReply(), expected, `${role} ${JSON.stringify(rules)}`);
+    await doc.destroy();
+  }
+  const { doc } = await serverDocument(new FakeSyncServer(), 'ben', 'reviewer');
+  doc.setReadOnly(true);
+  assert.equal(doc.mayReply(), false, 'read only');
+  doc.setReadOnly(false);
+  doc.endSession();
+  assert.equal(doc.mayReply(), false, 'signed out');
+  await doc.destroy();
+});

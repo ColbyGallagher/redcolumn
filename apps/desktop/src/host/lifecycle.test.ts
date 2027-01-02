@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { createQuitGate, createQuitHold, createSessionEnd, hostingOn, installerHooks, keepComputerAwake, questionPending, quitQuestion, stopFromTray, stopForInstaller, stopForUpdate, updateQuestion, type HostPhase, type QuitGateOptions } from './lifecycle';
+import { describe, test } from 'node:test';
+import { createQuitGate, createQuitHold, createSessionEnd, hostingOn, installerHooks, keepComputerAwake, questionPending, quitQuestion, stopFromTray, stopForInstaller, stopForUpdate, stopQuestion, updateQuestion, type HostPhase, type QuitGateOptions } from './lifecycle';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const english = (text: string) => text;
@@ -503,4 +503,108 @@ test('stopping from the icon: a question that cannot be shown is a no', async ()
   const g = trayStop(2, async () => Promise.reject(new Error('no dialog')));
   await g.done;
   assert.deepEqual(g.log, []);
+});
+
+describe('while a restore runs, or a workspace is changed', () => {
+  const english = (s: string) => s;
+
+  test('the questions say what stopping does to a restore', () => {
+    for (const [question, message, go] of [
+      [quitQuestion(0, english, true), 'Stop the restore and quit?', 'Stop the restore and quit'],
+      [updateQuestion(0, english, true), 'Stop the restore and update?', 'Stop the restore and update'],
+      [stopQuestion(0, english, true), 'Stop the restore?', 'Stop the restore'],
+    ] as const) {
+      assert.equal(question.message, message);
+      assert.deepEqual(question.buttons, [go, 'Keep restoring']);
+      assert.equal(question.detail, 'What is hosted on this computer stays as it was. If the restored copy is already being put in place, that is finished first.');
+    }
+  });
+
+  test('quitting during a restore asks first, although hosting is off', async () => {
+    const asked: unknown[] = [];
+    let cancelled = 0;
+    const g = gate({ view: () => ({ phase: 'stopped', busy: 'restore' }), ask: async (people, restoring) => (asked.push([people, restoring]), false), cancelled: () => cancelled++ });
+    assert.equal(g.quit(), true);
+    await settle();
+    assert.deepEqual(asked, [[0, true]]);
+    assert.equal(cancelled, 1);
+  });
+
+  test('quitting during a workspace change asks nothing: the quit waits for it', () => {
+    const g = gate({ view: () => ({ phase: 'stopped', busy: 'workspace' }), ask: async () => assert.fail('nothing to ask') });
+    assert.equal(g.quit(), false);
+  });
+
+  test('Windows shutting down calls a restore off, and starts nothing if that is called off', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const log: string[] = [];
+    let asks = 0;
+    let working = true;
+    const end = createSessionEnd({
+      hosting: () => false,
+      working: () => working,
+      stop: async () => (asks++, log.push('stop'), (working = false)),
+      start: async () => void log.push('start'),
+      shutdown: async () => void log.push('shutdown'),
+      asks: () => asks,
+      over: () => log.push('over'),
+      limitMs: 1000,
+    });
+    end.query();
+    assert.equal(end.ending(), true);
+    t.mock.timers.tick(1000);
+    await settle();
+    assert.deepEqual(log, ['stop', 'over']);
+    working = true;
+    end.query();
+    end.end();
+    assert.deepEqual(log, ['stop', 'over', 'stop', 'shutdown']);
+  });
+
+  test('an update asks before it stops a restore, and can be declined', async () => {
+    for (const yes of [false, true]) {
+      const log: unknown[] = [];
+      const taken = await stopForUpdate({
+        current: () => ({ phase: 'stopped', busy: 'restore' }),
+        ask: async (_people, restoring) => (log.push(['ask', restoring]), yes),
+        stop: async () => void log.push('stop'),
+        mayStillRun: async () => false,
+        start: async () => void log.push('start'),
+        marker: { set: async () => void log.push('mark'), clear: async () => void log.push('unmark') },
+      });
+      if (!yes) assert.equal(taken, 'declined');
+      else (taken as () => void)();
+      await settle();
+      // Hosting was off, so nothing is marked or started again.
+      assert.deepEqual(log, yes ? [['ask', true], 'stop'] : [['ask', true]]);
+    }
+  });
+
+  test('an update waits out a workspace change, and is off if it does not end', async () => {
+    const never = stopForUpdate({
+      current: () => ({ phase: 'stopped', busy: 'workspace' }),
+      ask: async () => assert.fail('nothing to ask'),
+      stop: () => new Promise(() => {}),
+      mayStillRun: async () => true,
+      start: async () => assert.fail('nothing to start'),
+      marker: { set: async () => {}, clear: async () => {} },
+      limitMs: 10,
+    });
+    assert.equal(await never, null);
+  });
+
+  test('an installer stops a restore without asking', async () => {
+    // As HostBridge.mayStillRun answers while one runs, with hosting off.
+    const i = installer('stopped', true);
+    await i.run();
+    assert.deepEqual(i.log, ['stop']);
+  });
+
+  test('stopping a restore from the icon is asked first', async () => {
+    for (const [answer, log] of [[true, ['stop', 'after']], [false, []]] as const) {
+      const done: string[] = [];
+      await stopFromTray({ people: 0, restoring: true, ask: async () => answer, stop: async () => void done.push('stop'), after: () => done.push('after') });
+      assert.deepEqual(done, log);
+    }
+  });
 });

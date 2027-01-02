@@ -3,8 +3,18 @@ import type { AnyOperation } from '@nb/ops';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Broadcaster, StreamEvent } from './broadcaster.ts';
 import type { Database } from './db.ts';
+import {
+  dispatchNotificationChannels,
+  insertUserNotificationsInTx,
+  loadActiveProjectRecipients,
+  runNotificationInSavepoint,
+  type NotificationDispatchDeps,
+  type NotificationRecipient,
+  type RecordNotificationInput,
+} from './notificationStore.ts';
 import { callerOf } from './processStore.ts';
 import { lockProject } from './projectLock.ts';
+import { buildScopeRevisionAddedNotification } from './projectNotifications.ts';
 import type { ProjectRole } from './schema.ts';
 import { planAddRevision, scopeDocumentRevisions, type AddBlocker, type ScopeCandidateRevision } from './scopeRevisionRules.ts';
 import { retryTransient } from './txRetry.ts';
@@ -22,7 +32,7 @@ import { retryTransient } from './txRetry.ts';
 type Db = Kysely<Database> | Transaction<Database>;
 
 /** The project roles that may change which revisions a review or session includes. */
-const REVISION_MANAGER_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
+export const REVISION_MANAGER_ROLES: ReadonlySet<ProjectRole> = new Set<ProjectRole>(['project_admin']);
 
 export interface ScopeRevisionsView {
   scopeId: string;
@@ -179,6 +189,7 @@ export interface AddScopeRevisionRequest {
   actorId: string;
   /** Woken once the change is committed. */
   broadcaster?: Broadcaster;
+  notifications?: NotificationDispatchDeps;
 }
 
 /** Adds a newer revision to a review or session. Adding one it already includes changes nothing. */
@@ -188,9 +199,12 @@ export async function addScopeRevision(
 ): Promise<{ ok: true; added: boolean } | ScopeRevisionError> {
   const { projectId, scopeId, revisionId, actorId } = request;
   let appended: StreamEvent | null = null;
+  let pendingNotif: { recipients: NotificationRecipient[]; input: RecordNotificationInput } | null = null;
+  const now = new Date();
   const result = await retryTransient(() =>
     db.transaction().execute(async (trx): Promise<{ ok: true; added: boolean } | ScopeRevisionError> => {
       appended = null;
+      pendingNotif = null;
       // One change at a time, by someone whose role cannot change under it.
       const project = await lockProject(trx, projectId);
       if (!project || project.archived_at !== null) return NOT_FOUND;
@@ -202,7 +216,7 @@ export async function addScopeRevision(
       // A revision of another project is answered as one that does not exist.
       const found = await scopeDocuments(trx, projectId, reader.scope.documentSetId)
         .innerJoin('revisions', 'revisions.document_id', 'documents.id')
-        .select(['documents.id as document_id', 'revisions.label as label'])
+        .select(['documents.id as document_id', 'documents.number as number', 'documents.title as title', 'revisions.label as label'])
         .where('revisions.id', '=', revisionId)
         .executeTakeFirst();
       if (!found) return { ok: false, status: 404, code: 'revision_not_found' };
@@ -225,10 +239,44 @@ export async function addScopeRevision(
         recorded: plan.revisionIds,
         actorId,
       });
+
+      pendingNotif = await runNotificationInSavepoint(trx, request.notifications?.logger, async () => {
+        const recipients = await loadActiveProjectRecipients(trx, projectId, {
+          excludeUserIds: [actorId],
+          documentId: found.document_id,
+          scopeId,
+        });
+        if (recipients.length === 0) return null;
+        const [projectRow, scopeRow, actorRow] = await Promise.all([
+          trx.selectFrom('projects').select('name').where('id', '=', projectId).executeTakeFirst(),
+          trx.selectFrom('scopes').select('name').where('id', '=', scopeId).executeTakeFirst(),
+          trx.selectFrom('users').select('name').where('id', '=', actorId).executeTakeFirst(),
+        ]);
+        const input = buildScopeRevisionAddedNotification({
+          projectId,
+          projectName: projectRow?.name ?? '',
+          scopeId,
+          scopeName: scopeRow?.name ?? '',
+          actorUserId: actorId,
+          actorName: actorRow?.name ?? '',
+          documentId: found.document_id,
+          documentNumber: found.number,
+          documentTitle: found.title,
+          revisionId,
+          revisionLabel: found.label,
+        });
+        const written = await insertUserNotificationsInTx(trx, recipients, input, now);
+        return written.length > 0 ? { recipients: written, input } : null;
+      });
+
       return { ok: true, added: true };
     }),
   );
   if (result.ok && appended) request.broadcaster?.publish(appended);
+  if (result.ok && pendingNotif) {
+    const { recipients, input } = pendingNotif as { recipients: NotificationRecipient[]; input: RecordNotificationInput };
+    await dispatchNotificationChannels(recipients, input, request.notifications, now);
+  }
   return result;
 }
 

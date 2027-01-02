@@ -1,5 +1,5 @@
 import { ServerClientError } from '../connect/client.ts';
-import { defaultFetch, getJson, responseError, type FetchLike } from './documentsApi.ts';
+import { getJson, responseError, type FetchLike } from './documentsApi.ts';
 
 /**
  * Sends a PDF to a project in chunks, as a new document with revision 1 or as a new revision of
@@ -42,13 +42,15 @@ export const readSheetsOfFile: SheetReader = async (file, signal) =>
 export interface UploadOptions {
   attempt?: UploadAttempt;
   revision?: NewRevision;
+  /** A new document's number, name and first label, where they were chosen. Without it the server takes them from the file. */
+  document?: { number: string; title: string; label: string };
   sheetSuggestions?: readonly SheetSuggestion[];
   /** Used when `sheetSuggestions` is not given. A file it cannot read is sent with none. */
   readSheetSuggestions?: SheetReader;
   /** Stops the upload while its sheet numbers are being read. */
   signal?: AbortSignal;
   onProgress?: (sentBytes: number, totalBytes: number) => void;
-  fetchImpl?: FetchLike;
+  fetchImpl: FetchLike;
   /** Failures in a row before giving up. */
   maxRetries?: number;
   wait?: (ms: number) => Promise<void>;
@@ -79,8 +81,8 @@ export const mayResumeUpload = (err: unknown): boolean => !(err instanceof Serve
 /** Worth trying again: the request never got an answer, or the server could not deal with it just then. */
 const transient = (err: unknown): boolean => !(err instanceof ServerClientError) || err.status >= 500 || err.status === 429;
 
-export async function uploadPdf(projectId: string, file: Blob & { name: string }, options: UploadOptions = {}): Promise<UploadResult> {
-  const fetchImpl = options.fetchImpl ?? defaultFetch;
+export async function uploadPdf(projectId: string, file: Blob & { name: string }, options: UploadOptions): Promise<UploadResult> {
+  const fetchImpl = options.fetchImpl;
   const attempt = options.attempt ?? {};
   const wait = options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const maxRetries = options.maxRetries ?? 5;
@@ -140,7 +142,13 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
             expectedSha256: attempt.sha256,
             ...(options.revision
               ? { documentId: options.revision.documentId, revisionLabel: options.revision.revisionLabel }
-              : { documentTitle: file.name }),
+              : options.document
+                ? {
+                    documentNumber: options.document.number,
+                    documentTitle: options.document.title,
+                    revisionLabel: options.document.label,
+                  }
+                : { documentTitle: file.name }),
             ...(options.revision?.derivedFrom
               ? {
                   derivedFromRevisionId: options.revision.derivedFrom.revisionId,

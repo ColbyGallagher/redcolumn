@@ -102,7 +102,53 @@ export interface PrintJobSettings {
 /** Hosting a server on this computer (apps/desktop/src/host/bridge.ts). Codes and numbers only. */
 export type DesktopHostPhase = 'not-set-up' | 'downloading' | 'setting-up' | 'stopped' | 'starting' | 'updating' | 'running' | 'backing-up' | 'stopping' | 'failed';
 
+/** How signing this app in to its own server went. */
+export type DesktopHostSignIn =
+  | 'connected'
+  | 'needs_sign_in'
+  | 'failed'
+  | 'address_in_use'
+  | 'not_allowed'
+  | 'wrong_password'
+  | 'locked'
+  | 'disabled'
+  | 'provider'
+  | 'code_needed'
+  | 'wrong_code'
+  | 'too_many'
+  | 'email_used';
+
+export type DesktopHostStepId = 'program' | 'database' | 'check' | 'update' | 'server' | 'account' | 'signin';
+/** The steps of a setup or a start, and how far they have got. `attention`: the person has something to do. */
+export interface DesktopHostRun {
+  kind: 'setup' | 'start';
+  steps: { id: DesktopHostStepId; mark: 'todo' | 'current' | 'done' | 'attention' | 'failed' }[];
+}
+
+/** An account typed in the hosting window. With a `name` it is made first, as an admin of the server. */
+export interface DesktopHostAccountInput {
+  email: string;
+  password: string;
+  name?: string;
+}
+
+export interface DesktopHostAccount {
+  name: string;
+  email: string;
+  admin: boolean;
+  disabled: boolean;
+  locked: boolean;
+  twoFactor: boolean;
+  /** Signs in through a provider only. */
+  provider: boolean;
+}
+
+export type DesktopHostAccountsRefusal = 'invalid_input' | 'not_running' | 'busy' | 'no_account' | 'account_disabled' | 'account_provider' | 'failed';
+export type DesktopHostAccounts = { ok: true; accounts: DesktopHostAccount[]; count: number } | { ok: false; code: DesktopHostAccountsRefusal };
+export type DesktopHostReset = { ok: true } | { ok: false; code: DesktopHostAccountsRefusal };
+
 export interface DesktopHostState {
+  run?: DesktopHostRun;
   phase: DesktopHostPhase;
   /** While downloading. */
   progress?: { phase: 'download' | 'verify' | 'unpack' | 'check' | 'install'; received?: number; total?: number };
@@ -112,14 +158,29 @@ export interface DesktopHostState {
   connections?: number;
   /** `code` is one of the codes in hosting/failures.ts. */
   failure?: { code: string; canRetry: boolean };
+  /** After a start that stopped because the data was not backed up before its update: why not. */
+  updateRefused?: string;
   /** Why the request this answers was not carried out. */
   refused?: DesktopHostRefusal;
   /** How signing this app in to its own server went. Absent where that was never tried. */
-  ownHost?: 'connecting' | 'connected' | 'needs_sign_in' | 'failed' | 'address_in_use' | 'not_allowed';
+  ownHost?: 'connecting' | DesktopHostSignIn;
   /** `host:<hostId>` of this computer's own server, once signing in to it has been tried. */
   /** While running: whether other computers are told where it is. */
   reachable?: boolean;
+  /** While running: another device is connected. */
+  elsewhere?: true;
+  /**
+   * While running: how things stand with others. Only this computer is served, Windows may be keeping
+   * them out, no other device has connected yet, or one has.
+   */
+  others?: 'local' | 'shut' | 'unsure' | 'waiting' | 'nobody';
   server?: string;
+  /** Once set up: who may create projects on this server. */
+  projectCreation?: 'everyone' | 'admins';
+  /** While hosted data is being restored, or a workspace set aside is put back or deleted. */
+  busy?: 'restore' | 'workspace' | 'remove';
+  /** Only while the running server still does something else than the saved choice. */
+  activeProjectCreation?: 'everyone' | 'admins';
 }
 
 export type DesktopHostRefusal =
@@ -129,12 +190,20 @@ export type DesktopHostRefusal =
   | 'not_running'
   | 'invalid_input'
   | 'shut_down'
+  | 'not_saved'
+  | 'not_applied'
   | 'synced_folder'
   | 'network_drive'
   | 'linked_folder'
   | 'unsupported_path'
   | 'check_failed'
   | 'not_enough_space'
+  | 'wrong_name'
+  | 'not_removed'
+  | 'not_taken_up'
+  | 'take_up_blocked'
+  | 'recovery_key_unconfirmed'
+  | 'startup_refused'
   | 'unexpected';
 
 export interface DesktopHostSettings {
@@ -142,9 +211,13 @@ export interface DesktopHostSettings {
   keepAwake: boolean;
   /** Whether Windows starts hosting at sign-in; `null` in a run that cannot (from source). */
   startAtSignIn: boolean | null;
+  /** Why the change this answers was not made. */
+  refused?: DesktopHostRefusal;
 }
 
 export interface DesktopHostCheck {
+  /** Data kept here when hosting was removed, which can be taken up again. */
+  kept?: { name: string | null; date: string | null };
   freeBytes: number | null;
   requiredBytes: number;
   downloadBytes: number;
@@ -161,25 +234,232 @@ export interface DesktopHostSetUpInput {
   termsAccepted: boolean;
 }
 
+/** Backups and restores (apps/desktop/src/host/backup-calls.ts). Codes, labels and what a person is shown. */
+export type DesktopBackupCode =
+  | 'busy' | 'cancelled' | 'unexpected' | 'invalid_request' | 'not_running' | 'not_set_up' | 'host_running'
+  | 'choose_folder_again' | 'recovery_key_needed' | 'recovery_key_typo' | 'wrong_recovery_key' | 'no_recovery_key' | 'wrong_group'
+  // And the codes of the backup runner and of hosting, to be shown by a text of their own.
+  | (string & {});
+
+export type DesktopBackupFailure = { ok: false; code: DesktopBackupCode };
+export type DesktopBackupAction = { ok: true } | DesktopBackupFailure;
+
+export interface DesktopFolderLabel {
+  /** The last part of the folder; empty for a whole drive. */
+  name: string;
+  drive: string | null;
+  network: boolean;
+}
+
+export interface DesktopFileUse {
+  project: string;
+  document?: string;
+}
+
+export interface DesktopShownFile {
+  sha256: string;
+  reason: 'missing' | 'unreadable';
+  uses: DesktopFileUse[];
+}
+
+export interface DesktopBackupProgress {
+  step: 'preparing' | 'dumping' | 'encrypting' | 'cleaning' | 'checking';
+  done?: number;
+  total?: number;
+}
+
+export type DesktopRestoreStep = 'preparing' | 'reading' | 'database' | 'switching';
+
+export interface DesktopBackupActivity {
+  backup: DesktopBackupProgress | null;
+  restore: DesktopRestoreStep | null;
+}
+
+export interface DesktopBackupStatus {
+  folder: DesktopFolderLabel | null;
+  /** When the daily backup is made, HH:MM. */
+  time: string;
+  recoveryKey: 'none' | 'unconfirmed' | 'confirmed';
+  running: boolean;
+  progress: DesktopBackupProgress | null;
+  lastSuccess: string | null;
+  lastError: DesktopBackupCode | null;
+  filesLeftOut: (DesktopShownFile & { accepted: boolean })[];
+  /** Backups in the folder that this computer did not make, and ones it made that are gone. */
+  unknownBackups: string[];
+  goneBackups: string[];
+  /** The backup folder is on the drive the hosted data is on. */
+  sameDrive: boolean;
+  /** The backup folder cannot be reached now. */
+  folderAway: boolean;
+  restoreStep: DesktopRestoreStep | null;
+  problem: DesktopBackupCode | null;
+  updateRefused: DesktopBackupCode | null;
+  restoreUnfinished: boolean;
+  warnings: string[];
+}
+
+export interface DesktopBackupInfo {
+  name: string;
+  createdAt: string | null;
+  kind: 'scheduled' | 'manual' | 'before-update' | null;
+  /** 'ok', or why it cannot be restored. */
+  status: string;
+  missingFiles?: number;
+  unreadableFiles?: number;
+}
+
+export interface DesktopWorkspace {
+  id: string;
+  label: string | null;
+  date: string | null;
+  bytes: number;
+  whole: boolean;
+  /** It holds the only copy of the recovery key for its backups. */
+  unconfirmedKey?: true;
+}
+
+export type DesktopRestoreOutcome = { at: string } & (
+  | { kind: 'result'; result: DesktopRestoreResult }
+  /** The app ended during the switch, and the next start finished it. */
+  | { kind: 'resumed' }
+  /** The app ended before the switch: nothing was changed. */
+  | { kind: 'interrupted' }
+);
+
+export type DesktopRestoreResult =
+  | {
+      ok: true;
+      madeAt: string;
+      kept: string | null;
+      backups: DesktopBackupAction;
+      admins: { name: string; email: string }[];
+      adminCount?: number;
+      missing?: DesktopFileUse[];
+      missingCount?: number;
+      unreadable?: DesktopFileUse[];
+      unreadableCount?: number;
+      notices: string[];
+    }
+  /** `needed`: with `disk_full`, the bytes it needs free. */
+  | (DesktopBackupFailure & { needed?: number });
+/** Whether others on the network can use this computer's server (apps/desktop/src/host/network.ts). */
+export interface DesktopHostNetwork {
+  /** The server is running and others on the network are told where it is. */
+  listening: boolean;
+  /** The person chose to let others in. */
+  chosen: boolean;
+  /** Another device has signed in at some time. */
+  deviceSeen: boolean;
+  /** The Windows Firewall rule; `unknown` when Windows would not say. */
+  rule: 'ok' | 'none' | 'stale' | 'unknown';
+  /** Windows Firewall has a rule that blocks this program. */
+  blocked: boolean;
+  publicNetwork: boolean;
+  /** The organisation's settings do not let a rule work. */
+  policy: boolean;
+}
+
+export type DesktopHostAllow = 'allowed' | 'busy' | 'public_network' | 'policy' | 'refused' | 'needs_admin' | 'elevation_blocked' | 'timeout' | 'failed';
+
+/** `not_applied`: saved, but hosting could not be started again. */
+export type DesktopHostOnly = 'done' | 'busy' | 'not_saved' | 'not_applied';
+
+export interface DesktopHostRemovalInfo {
+  name: string | null;
+  /** `host:<hostId>`: this app's own entry for the server. */
+  server: string | null;
+  lastBackup: string | null;
+  /** What a removal that was begun could not delete yet. */
+  left: ('data' | 'set_aside' | 'program')[];
+  /** Of the recovery key for the backups of what is hosted. `unconfirmed`: its only copy is here. */
+  key: 'none' | 'unconfirmed' | 'confirmed';
+  /** A workspace set aside holds the only copy of the key for its backups. */
+  asideKey: boolean;
+  folderAway: boolean;
+}
+
 export interface DesktopHostBridge {
   state(): Promise<DesktopHostState>;
+  network(): Promise<DesktopHostNetwork>;
+  /** Asks Windows for the firewall rule, then opens hosting to the network. */
+  allowNetwork(): Promise<{ result: DesktopHostAllow; network: DesktopHostNetwork }>;
+  /** Stops letting others in: saved, and hosting starts again. */
+  onlyThisComputer(): Promise<{ result: DesktopHostOnly; network: DesktopHostNetwork }>;
+  /** Puts what someone who looks after computers needs to know on the clipboard. */
+  copyItDetails(): Promise<boolean>;
   onChange(listener: (state: DesktopHostState) => void): () => void;
   check(): Promise<DesktopHostCheck>;
   /** First setup and the first start. A failure is in the state it resolves to. */
   setUp(input: DesktopHostSetUpInput): Promise<DesktopHostState>;
-  start(): Promise<DesktopHostState>;
+  start(account?: DesktopHostAccountInput): Promise<DesktopHostState>;
+  /** This computer's own server, and whether this app is signed in to it. */
+  accountState(): Promise<{ signedIn: boolean; server?: string }>;
+  /** While running: signs in, making the account first where it has a name. */
+  signIn(account: DesktopHostAccountInput): Promise<DesktopHostState>;
+  signInCode(code: string): Promise<DesktopHostState>;
+  accounts(): Promise<DesktopHostAccounts>;
+  /** Signs that account out everywhere. `signIn`: this app signs in with the new password. */
+  resetPassword(input: { email: string; password: string; signIn?: boolean }): Promise<DesktopHostReset>;
   /** Also cancels a setup that is under way. */
   stop(): Promise<DesktopHostState>;
   retry(): Promise<DesktopHostState>;
   openLogs(): Promise<void>;
   /** Signing this app in to its own server, asked for again. */
   connect(): Promise<DesktopHostState>;
+  /** Saved, and taken by a running server at once. */
+  setProjectCreation(value: 'everyone' | 'admins'): Promise<DesktopHostState>;
   settings(): Promise<DesktopHostSettings>;
   setKeepAwake(on: boolean): Promise<DesktopHostSettings>;
   setStartAtSignIn(on: boolean): Promise<DesktopHostSettings>;
   /** What the notification area asked for, once. */
   takeRequest(): Promise<'invite' | null>;
+  /** What the question before removing hosting shows. */
+  removalInfo(): Promise<DesktopHostRemovalInfo>;
+  /** Takes hosting off this computer. Deleting everything needs the computer's name as typed. */
+  removeHosting(input: { data: 'keep' } | { data: 'delete'; name: string; loseKey?: true }): Promise<DesktopHostState>;
+  /** Hosts the data kept here when hosting was removed. */
+  takeUp(account?: DesktopHostAccountInput): Promise<DesktopHostState>;
   onRequest(listener: () => void): () => void;
+  /** Never rejects for what is wrong with the backups: that is in the answer. */
+  backupStatus(): Promise<DesktopBackupStatus>;
+  onBackupChange(listener: (activity: DesktopBackupActivity) => void): () => void;
+  /** A folder dialog; `null` where it was closed. */
+  chooseBackupFolder(): Promise<DesktopFolderLabel | null>;
+  /** Backs up to the folder last chosen: with the typed recovery key, or a new one, where asked for. */
+  useBackupFolder(choices?: { recoveryKey?: string; newRecoveryKey?: boolean; loseKey?: boolean; replaceDamagedState?: boolean }): Promise<DesktopBackupAction>;
+  /** To show, until it has been confirmed: then `null`. */
+  recoveryKey(): Promise<{ ok: true; key: string | null } | DesktopBackupFailure>;
+  confirmRecoveryKey(lastGroup: string): Promise<DesktopBackupAction>;
+  /** Writes the key being shown to a file chosen in a save dialog; `saved: false` where it was closed. */
+  saveRecoveryKey(): Promise<{ ok: true; saved: boolean } | DesktopBackupFailure>;
+  /** Keeps the folder as it is, with these unknown or gone backups. */
+  decideBackups(names: string[]): Promise<DesktopBackupAction>;
+  removeBackup(name: string): Promise<DesktopBackupAction>;
+  backUpNow(): Promise<DesktopBackupAction>;
+  /** Reads every backup in full. */
+  checkBackups(): Promise<{ ok: true; backups: { name: string; problem: string | null }[]; damaged: number; missing: number } | DesktopBackupFailure>;
+  cancelBackupCheck(): Promise<void>;
+  listBackups(): Promise<{ ok: true; backups: DesktopBackupInfo[] } | DesktopBackupFailure>;
+  /** Goes on without these files, as `backupStatus` listed them. */
+  acceptLeftOut(files: DesktopShownFile[]): Promise<DesktopBackupAction>;
+  chooseRestoreFolder(): Promise<DesktopFolderLabel | null>;
+  restorableBackups(recoveryKey: string): Promise<{ ok: true; stores: { id: string; backups: DesktopBackupInfo[] }[] } | DesktopBackupFailure>;
+  /** From the folder chosen for it. Hosting is stopped and stays stopped. */
+  restore(input: { store: string; name: string; recoveryKey: string; confirmOldHostOff: boolean; termsAccepted?: boolean }): Promise<DesktopRestoreResult>;
+  /** Has no effect once the restored copy is being put in place. */
+  cancelRestore(): Promise<void>;
+  /** Finishes a restore that was left half way. `restore_unfinished`: it still is. */
+  finishRestore(): Promise<DesktopBackupAction>;
+  /** What to choose between when the record of a restore cannot be read; otherwise empty. */
+  restoreChoices(): Promise<{ ok: true; workspaces: (DesktopWorkspace & { kind: 'current' | 'restored' | 'previous' })[] } | DesktopBackupFailure>;
+  chooseRestore(id: string): Promise<DesktopBackupAction>;
+  /** How a restore went that no window has been told of yet. */
+  restoreOutcome(): Promise<DesktopRestoreOutcome | null>;
+  clearRestoreOutcome(): Promise<void>;
+  setAsideWorkspaces(): Promise<{ ok: true; workspaces: DesktopWorkspace[] } | DesktopBackupFailure>;
+  putBackWorkspace(id: string): Promise<DesktopBackupAction>;
+  deleteSetAsideWorkspace(id: string, loseKey?: true): Promise<DesktopBackupAction>;
 }
 
 export interface RedcolumnDesktop {

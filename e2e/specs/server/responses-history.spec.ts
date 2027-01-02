@@ -143,8 +143,21 @@ test('two people reply to a markup on a server document and read its history', a
       ['Ben Reviewer', 'M20, grade 8.8', first],
     ]);
 
-  // A reviewer may change only their own replies; an admin may change anyone's.
-  expect(await mayChange(ben, drawn!.id, first)).toBe(false);
+  // Under the default open process, a reviewer may also edit others' replies; once locked down,
+  // a reviewer may change only their own replies while an admin may change anyone's.
+  expect(await mayChange(ben, drawn!.id, first)).toBe(true);
+  const listRes = await ada.request.get(`${SERVER}/api/sessions`);
+  const listJson = (await listRes.json()) as { projects: { id: string; name: string }[] };
+  const projectId = listJson.projects.find((p) => p.name === project)!.id;
+  const procRes = await ada.request.get(`${SERVER}/api/projects/${projectId}/process`);
+  expect(procRes.status()).toBe(200);
+  const proc = (await procRes.json()) as { version: string; settings: Record<string, unknown> };
+  const lockRes = await ada.request.put(`${SERVER}/api/projects/${projectId}/process`, {
+    headers: { Origin: SERVER! },
+    data: { settings: { ...proc.settings, reviewersMayEditAny: false }, baseVersion: proc.version },
+  });
+  expect(lockRes.status()).toBe(200);
+  await expect.poll(() => mayChange(ben, drawn!.id, first)).toBe(false);
   expect(await mayChange(ben, drawn!.id, second)).toBe(true);
   expect(await mayChange(ada, drawn!.id, second)).toBe(true);
   await reply(ben, 'edit', drawn!.id, second, 'M20, grade 10.9');

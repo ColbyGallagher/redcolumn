@@ -8,9 +8,12 @@ import {
   type ServerSessionsResponse,
   type ServerUser,
 } from '../connect/client.ts';
-import { defaultFetch, listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
+import { listDocuments, type DocumentSummary, type FetchLike } from './documentsApi.ts';
 import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
-import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, type ServerView, type ServerViewTabs } from './serverViews.ts';
+import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, viewKey, type ServerView, type ServerViewTabs } from './serverViews.ts';
+import { forgetStoredSection } from './projectPlace.ts';
+import { forgetDrawings } from './serverDrawings.ts';
+import { holdsUnsaved, unlessUnsaved } from './unsavedProcess.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
 import { readSheetsOfFile, uploadPdf, type NewRevision, type SheetReader, type SheetSuggestion, type UploadAttempt } from './upload.ts';
@@ -99,6 +102,22 @@ export interface OfflineScope {
 
 /** How soon the server is tried again while it cannot be reached. */
 const RETRY_MS = 15_000;
+/**
+ * `fetch` from the page's own address, with its cookie: the server that serves this app in a browser.
+ * The only way to it is through the workspace, which the desktop app points at the chosen server, with
+ * its sign-in. So no request module has a default of its own (serverRequests.test.ts).
+ */
+const pageFetch: FetchLike = (input, init) => fetch(input, init);
+/** How long the server has to say who is signed in, or to send the list, before it counts as not answering. */
+export const ANSWER_LIMIT_MS = 15_000;
+
+function answered<T>(asked: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const limit = setTimeout(() => reject(new ServerUnreachable()), ANSWER_LIMIT_MS);
+    void asked.then(resolve, reject).finally(() => clearTimeout(limit));
+  });
+}
+
 /** How far ahead of now a saved time may be before it is taken as a clock set back rather than drift. */
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -189,6 +208,15 @@ export interface ViewShownOptions {
 }
 type ViewListener = (options: ViewShownOptions) => void;
 
+/** Work on documents that goes on by itself: files waiting to be added, or an export. */
+export interface Work {
+  readonly kind: 'upload' | 'export';
+  busy(): boolean;
+  stop(): void;
+  /** Calls `listener` whenever `busy` may have changed. */
+  subscribe?(listener: () => void): () => void;
+}
+
 export class ServerWorkspace {
   /** `fetch` for the server's API, made for whoever is signed in here as the call is made. */
   readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -208,6 +236,8 @@ export class ServerWorkspace {
   /** The unfinished uploads of people signed in before, by user id, until they sign in again. */
   private readonly waitingUploads = new Map<string, WorkspaceState['uploads']>();
   private runs = 0;
+  private readonly work = new Set<Work>();
+  private readonly workListeners = new Set<() => void>();
   /** Stops each project's upload while its sheet numbers are being read. */
   private readonly uploadAborts = new Map<string, AbortController>();
   private readonly readSheets: SheetReader;
@@ -239,7 +269,7 @@ export class ServerWorkspace {
   private documentInFront: () => boolean = () => false;
 
   constructor(
-    fetchImpl: FetchLike = defaultFetch,
+    fetchImpl: FetchLike = pageFetch,
     upload: typeof uploadPdf = uploadPdf,
     channel: SessionChannel | null = null,
     viewStore: ViewStore | null = null,
@@ -280,7 +310,7 @@ export class ServerWorkspace {
     const next = options?.server ?? null;
     const same = next !== null && this.server?.storageKey === next.storageKey;
     this.server = next;
-    this.fetchImpl = options?.fetchImpl ?? defaultFetch;
+    this.fetchImpl = options?.fetchImpl ?? pageFetch;
     this.customSignOut = options?.signOut ?? null;
     if (same) return;
 
@@ -359,6 +389,47 @@ export class ServerWorkspace {
   /** Who is signed in here, or null when nobody is known to be. */
   get userId(): string | null {
     return this.state.phase === 'signed-in' ? (this.state.user?.id ?? null) : null;
+  }
+
+  /** Has `work` asked about before the server is left or signed out of, and stopped if that goes ahead. */
+  addWork(work: Work): void {
+    this.work.add(work);
+    work.subscribe?.(() => this.workChanged());
+  }
+
+  /** Work of one file, under way until the returned function is called. */
+  beginWork(kind: Work['kind'], stop: () => void = () => {}): () => void {
+    const work: Work = { kind, busy: () => true, stop };
+    this.addWork(work);
+    this.workChanged();
+    return () => {
+      if (this.work.delete(work)) this.workChanged();
+    };
+  }
+
+  /** Whether any file is being added or exported, one of several or on its own. */
+  filesUnderWay(): boolean {
+    return this.workUnderWay() !== null || Object.values(this.state.uploads).some((u) => u.busy);
+  }
+
+  /** Hears of work beginning and ending. An upload of one file is heard of through `subscribe`. */
+  subscribeWork = (listener: () => void): (() => void) => {
+    this.workListeners.add(listener);
+    return () => void this.workListeners.delete(listener);
+  };
+
+  private workChanged(): void {
+    for (const listener of [...this.workListeners]) listener();
+  }
+
+  /** What is still going: files being added before an export. */
+  workUnderWay(): Work['kind'] | null {
+    const kinds = [...this.work].filter((w) => w.busy()).map((w) => w.kind);
+    return kinds.includes('upload') ? 'upload' : (kinds[0] ?? null);
+  }
+
+  private stopWork(): void {
+    for (const work of this.work) if (work.busy()) work.stop();
   }
 
   /** Whether someone other than `userId` is signed in here, so what is theirs must not be shown. */
@@ -445,16 +516,19 @@ export class ServerWorkspace {
     if (was !== null && this.userId === was) await then();
   }
 
+  /** Why the server was not heard from when last asked who is signed in; null where it was. */
+  lastCheckError: unknown = null;
+
   /** Asks the server who is signed in. */
   check(): Promise<void> {
     if (this.checking) return this.checking;
     const epoch = this.epoch;
     if (this.state.phase === 'unknown') this.set({ phase: 'checking' });
-    const asked: Promise<void> = this.client
-      .me()
+    const asked: Promise<void> = answered(this.client.me())
       .then(
         (user) => {
           if (epoch !== this.epoch) return;
+          this.lastCheckError = null;
           if (this.state.needsServer) this.answered(user);
           if (!user) {
             this.signedOut();
@@ -476,6 +550,7 @@ export class ServerWorkspace {
         },
         (err: unknown) => {
           if (epoch !== this.epoch) return;
+          this.lastCheckError = err;
           const { phase } = this.state;
           // With no server to ask, the person last signed in here still has their projects, as saved.
           if (isUnreachable(err) && (phase === 'checking' || phase === 'unreachable')) return this.openOffline(epoch);
@@ -585,6 +660,7 @@ export class ServerWorkspace {
    */
   async signOut(on: string = this.storageKey): Promise<void> {
     if (on !== this.storageKey) return;
+    this.stopWork();
     const was = this.userId;
     const cache = this.offlineCache;
     let confirmed = false;
@@ -593,6 +669,8 @@ export class ServerWorkspace {
       else await this.client.logout();
       confirmed = true;
     } finally {
+      // The drawings to open at the next start are theirs no longer.
+      if (was !== null) forgetDrawings({ server: on, userId: was });
       if (on !== this.storageKey) {
         // Changed while the server was being told: only what was kept for the old one goes.
         if (was !== null) void cache?.forget(was).catch((err: unknown) => console.warn('Could not drop the copy of the projects:', err));
@@ -610,6 +688,7 @@ export class ServerWorkspace {
 
   /** Takes what is held for its owner out of view. Only their unfinished uploads are kept. */
   private putAway(): void {
+    this.stopWork();
     const uploads = Object.entries(this.state.uploads);
     if (this.owner !== null && uploads.length) {
       // No try is sending these any more: each waits for Resume or Cancel.
@@ -643,7 +722,7 @@ export class ServerWorkspace {
     const stale = () => epoch !== this.epoch || request !== this.listRequest;
     this.set({ listing: true });
     try {
-      const list = await this.client.listSessions();
+      const list = await answered(this.client.listSessions());
       if (!stale()) {
         const userId = this.userId;
         this.lastContact = Date.now();
@@ -808,6 +887,8 @@ export class ServerWorkspace {
 
   /** Brings a view to the front, giving it a tab if it has none. */
   showView(view: ServerView, options: ViewShownOptions = { keepPanel: false }): void {
+    // Another view takes the place of the one in front, which may hold edits not saved.
+    if (holdsUnsaved() && this.state.views.front !== viewKey(view)) return unlessUnsaved(() => this.showView(view, options));
     const views = showView(this.state.views, view);
     if (views !== this.state.views) this.setViews(views);
     // Told even when it was in front already: a drawer may be covering it.
@@ -836,6 +917,8 @@ export class ServerWorkspace {
   }
 
   closeView(key: string): void {
+    const closed = this.state.views.tabs.find((v) => viewKey(v) === key);
+    if (closed?.kind === 'project' && this.userId !== null) forgetStoredSection({ server: this.storageKey, userId: this.userId, projectId: closed.projectId });
     const views = closeView(this.state.views, key);
     if (views !== this.state.views) this.setViews(views);
   }
@@ -920,11 +1003,16 @@ export class ServerWorkspace {
     }
   }
 
-  /** Returns a `FetchLike` bound to the currently signed-in user (carries `EXPECTED_USER_HEADER`). */
+  /**
+   * `fetch` for what is begun now: by the person signed in here (carries `EXPECTED_USER_HEADER`), on
+   * this server and in this sign-in. Once either changes it sends nothing more.
+   */
   authenticatedFetch(): FetchLike {
     const userId = this.userId;
     if (userId === null) throw notSignedIn();
-    return this.fetchAs(userId);
+    const epoch = this.epoch;
+    const server = this.storageKey;
+    return this.fetchAs(userId, () => epoch === this.epoch && server === this.storageKey);
   }
 
   /** Reads the live register across all documents of `projectId` for the signed-in user. */
@@ -1020,14 +1108,17 @@ export class ServerWorkspace {
         },
       });
       if (!mine()) return;
-      this.set({
-        uploads: without(this.state.uploads, projectId),
-        uploaded: { ...this.state.uploaded, [projectId]: (this.state.uploaded[projectId] ?? 0) + 1 },
-      });
+      this.set({ uploads: without(this.state.uploads, projectId) });
+      this.noteUploaded(projectId);
     } catch (err) {
       const upload = mine();
       if (upload) put({ ...upload, busy: false, error: err });
     }
+  }
+
+  /** Says that a file has arrived in a project, so what lists its files reads again. */
+  noteUploaded(projectId: string): void {
+    this.set({ uploaded: { ...this.state.uploaded, [projectId]: (this.state.uploaded[projectId] ?? 0) + 1 } });
   }
 
   /** Runs `open` for a document's tab, once however often it is asked for while it runs. */
@@ -1071,7 +1162,7 @@ function windowChannel(): SessionChannel | null {
 const windowViewStore = (): ViewStore | null => (typeof window === 'undefined' ? null : localViewStore(window.location.origin));
 
 /** The server this app is served by. Nothing is asked of it until a view for it appears. */
-export const serverWorkspace = new ServerWorkspace(defaultFetch, uploadPdf, windowChannel(), windowViewStore(), windowOfflineCache());
+export const serverWorkspace = new ServerWorkspace(pageFetch, uploadPdf, windowChannel(), windowViewStore(), windowOfflineCache());
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // For a change of session no window announced: it is asked about again on coming back to this one.

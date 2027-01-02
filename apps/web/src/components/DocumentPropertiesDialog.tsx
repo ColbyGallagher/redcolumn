@@ -3,7 +3,8 @@ import { lazy } from '../i18n/lazy';
 import { useEffect, useState } from 'react';
 import type { DocumentInfo, PdfDocument } from '@nb/pdf-core';
 import { formatPdfDate, type EditableInfo } from '../documents/docInfo';
-import { presetFor } from '../documents/pageSizes';
+import { formatPageDimensions, presetFor } from '../documents/pageSizes';
+import { useSettings, type UnitSystem } from '../settings/settings';
 
 interface Props {
   fileName: string;
@@ -26,9 +27,9 @@ const PERMISSIONS = lazy((): [number, string][] => [
   [1 << 10, msg('Assembling pages')],
 ]);
 
-function sizeLabel(w: number, h: number) {
+function sizeLabel(w: number, h: number, system: UnitSystem) {
   const named = presetFor(w, h)?.label.replace(/ \(.*/, '');
-  const dims = `${(w / 72).toFixed(2)} × ${(h / 72).toFixed(2)} in`;
+  const dims = formatPageDimensions(w, h, system);
   return named ? `${named}, ${dims}` : dims;
 }
 
@@ -53,7 +54,8 @@ export function DocumentPropertiesDialog({ fileName, doc, bytes, readOnlyReason,
     };
   }, [doc]);
 
-  const sizes = [...new Set(doc.pages.map((p) => sizeLabel(p.width, p.height)))];
+  const { unitSystem } = useSettings();
+  const sizes = [...new Set(doc.pages.map((p) => sizeLabel(p.width, p.height, unitSystem)))];
   const changed = !!info && (draft.title !== info.title || draft.author !== info.author || draft.subject !== info.subject || draft.keywords !== info.keywords);
   const encrypted = !!info && info.securityRevision >= 0;
   const field = (key: keyof EditableInfo, label: string) => (

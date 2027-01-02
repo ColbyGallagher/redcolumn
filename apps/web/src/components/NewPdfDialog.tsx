@@ -2,7 +2,7 @@ import { msg, msgParts } from '@nb/i18n';
 import { keyed } from '../i18n/keyed';
 import { useRef, useState } from 'react';
 import { settings } from '../settings/settings';
-import { PAGE_SIZES, defaultPreset, presetFor } from '../documents/pageSizes';
+import { PAGE_SIZES, defaultPreset, formatPageDimensions, presetFor } from '../documents/pageSizes';
 import { BUILTIN_TEMPLATES } from '../documents/builtinTemplates';
 
 export interface BlankPagesRequest {
@@ -76,7 +76,7 @@ export function NewPdfDialog({ mode, current, onApply, onCancel, templates = [],
   const countOk = count >= 1 && count <= 500;
   const valid = library ? true : builtin ? countOk : width >= 18 && height >= 18 && width <= 14400 && height <= 14400 && countOk;
   const at = !current ? 0 : where === 'before' ? current.index : where === 'after' ? current.index + 1 : current.count;
-  const sameLabel = current ? msg('Same as page {number} ({value2})', { number: current.index + 1, value2: presetFor(current.width, current.height)?.label ?? msg('{value} × {value2} in', { value: (current.width / 72).toFixed(2), value2: (current.height / 72).toFixed(2) }) }) : '';
+  const sameLabel = current ? msg('Same as page {number} ({value2})', { number: current.index + 1, value2: presetFor(current.width, current.height)?.label ?? formatPageDimensions(current.width, current.height, settings.get().unitSystem) }) : '';
   const withTemplates = mode === 'new' && !!onTemplate;
 
   return (
