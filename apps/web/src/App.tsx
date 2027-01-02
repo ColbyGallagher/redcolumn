@@ -8941,8 +8941,7 @@ export function App() {
     const first = ms[0];
     if (!first) return [];
     const ro = store.readOnly;
-    // Replies are not written to a server yet.
-    const noReplies = ro || isSynced(store);
+    const noReplies = ro || (hasReplyFacet(store) && !store.mayReply());
     const one = ms.length === 1;
     const unitCount = arrangeUnits(ms).length;
     // Selecting one list row selects its whole group (a Cloud+ is a cloud and a callout). That is still one comment.

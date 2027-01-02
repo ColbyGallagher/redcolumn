@@ -152,6 +152,8 @@ export interface AiReviewFacet {
  * without it keeps its replies on the markup, and they are changed with `update`.
  */
 export interface ReplyFacet {
+  /** Whether this person may reply here at all. A hint for the interface. */
+  mayReply(): boolean;
   /** Adds a reply to a markup, or under one of its replies (`parentId`). */
   addReply(markupId: string, reply: Reply): void;
   editReply(markupId: string, replyId: string, text: string): void;

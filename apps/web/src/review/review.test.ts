@@ -1367,3 +1367,27 @@ test('where a tick closes, only someone who may close is offered it; unticking i
   await doc.destroy();
   await own.doc.destroy();
 });
+
+test('a reply is offered to whoever the register lets reply', async () => {
+  const closed: StatusRules = { changeStatus: false, tick: false, close: 'none', editAny: false };
+  // Who may change other people's comments, and who may close them, make no difference.
+  for (const [who, role, rules, expected] of [
+    ['ben', 'reviewer', { ...RULES.reviewer, editAny: false }, true],
+    ['ben', 'reviewer', { ...RULES.reviewer, editAny: true }, true],
+    ['ada', 'project_admin', { ...RULES.project_admin, editAny: false }, true],
+    ['ben', 'viewer', RULES.viewer, false],
+    // A locked or closed review session.
+    ['ben', 'reviewer', closed, false],
+  ] as const) {
+    const { doc } = await serverDocument(new FakeSyncServer(), who, role, rules);
+    assert.equal(doc.mayReply(), expected, `${role} ${JSON.stringify(rules)}`);
+    await doc.destroy();
+  }
+  const { doc } = await serverDocument(new FakeSyncServer(), 'ben', 'reviewer');
+  doc.setReadOnly(true);
+  assert.equal(doc.mayReply(), false, 'read only');
+  doc.setReadOnly(false);
+  doc.endSession();
+  assert.equal(doc.mayReply(), false, 'signed out');
+  await doc.destroy();
+});
