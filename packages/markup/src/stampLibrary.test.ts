@@ -104,3 +104,11 @@ test('a stamp whose fields have the same id, or an unknown kind, is refused', ()
   assert.equal(sanitizeStampDef({ ...FIELDS, fields: [{ id: 'x', label: 'X', kind: 'script' }] }), null);
   assert.equal(sanitizeStampDef({ ...FIELDS, fields: [{ id: 'x', label: 'X', kind: 'choice' }] }), null);
 });
+
+test('a stamp keeps its numbering through a library file; unusable numbering is refused', () => {
+  const numbered: StampDef = { ...TEXT, lines: ['{Number}'], sequence: { start: 0, increment: 5, prefix: 'SI-', suffix: '/A', digits: 4 } };
+  assert.deepEqual(parseStampLibrary(serializeStampLibrary([numbered])).stamps, [numbered]);
+  for (const sequence of [{ start: -1, increment: 1 }, { start: 1, increment: 0 }, { start: 1.5, increment: 1 }, { start: 1, increment: 1, prefix: 'x'.repeat(41) }, { start: 1, increment: 1, digits: 99 }, 'SI-']) {
+    assert.equal(sanitizeStampDef({ ...TEXT, sequence }), null);
+  }
+});

@@ -1,4 +1,5 @@
-import { boundsOf, cloudCorners, rotatePoint, rotationCentre, type Markup, type Point, type Rect } from './model';
+import { outlinePoint } from './boxShape';
+import { boundsOf, cloudCorners, rotatePoint, rotationCentre, type BoxShape, type Markup, type Point, type Rect } from './model';
 
 export type CalloutSide = 'left' | 'right' | 'top' | 'bottom';
 
@@ -6,9 +7,15 @@ export type CalloutSide = 'left' | 'right' | 'top' | 'bottom';
  * How a leader lands on the text box: it always meets a left or right side head-on (horizontal) or the
  * top or bottom head-on (vertical), never at an angle. The side is the one the knee sits furthest
  * beyond; `knee` is the knee slid along that side's line so the final stretch is straight, and
- * `attach` is where it touches the box. A knee inside the box lands on the top or bottom middle.
+ * `attach` is where it touches the box, or the outline of `shape` inside it. A knee inside the box
+ * lands on the top or bottom middle.
  */
-export function calloutLanding(knee: Point, box: Rect): { side: CalloutSide; knee: Point; attach: Point } {
+export function calloutLanding(knee: Point, box: Rect, shape?: BoxShape): { side: CalloutSide; knee: Point; attach: Point } {
+  const land = boxLanding(knee, box);
+  return shape ? { ...land, attach: outlinePoint(shape, box, land.side, land.attach) } : land;
+}
+
+function boxLanding(knee: Point, box: Rect): { side: CalloutSide; knee: Point; attach: Point } {
   const right = box.x + box.w;
   const bottom = box.y + box.h;
   const dx = Math.max(box.x - knee[0], knee[0] - right, 0);
@@ -156,6 +163,7 @@ export function snapCalloutKnee(
   box: Rect,
   otherKnees: readonly Point[],
   tol: number,
+  shape?: BoxShape,
 ): { point: Point; snappedTo: Point | null; stacked: boolean } {
   let bestKnee: Point | null = null;
   let bestDist = tol;
@@ -182,7 +190,7 @@ export function snapCalloutKnee(
       }
     }
     if (bestY !== null) {
-      return { point: [point[0], bestY], snappedTo: [attachX, bestY], stacked: false };
+      return { point: [point[0], bestY], snappedTo: outlinePoint(shape, box, land.side, [attachX, bestY]), stacked: false };
     }
   } else {
     const attachY = land.side === 'top' ? box.y : box.y + box.h;
@@ -197,7 +205,7 @@ export function snapCalloutKnee(
       }
     }
     if (bestX !== null) {
-      return { point: [bestX, point[1]], snappedTo: [bestX, attachY], stacked: false };
+      return { point: [bestX, point[1]], snappedTo: outlinePoint(shape, box, land.side, [bestX, attachY]), stacked: false };
     }
   }
   return { point, snappedTo: null, stacked: false };

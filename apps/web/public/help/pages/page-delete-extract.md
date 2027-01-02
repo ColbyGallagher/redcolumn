@@ -21,6 +21,8 @@ Or, to delete the page you are on, choose {{Document > Delete Pages…}} (or [[C
    - **Delete the pages from this document afterwards** — moves the pages out instead of copying them.
 4. Click **OK**. The new PDF is saved to your computer.
 
+In the desktop app you can also drag pages from the [Thumbnails panel](#thumbnails) out of the window onto your desktop or a folder.
+
 ## Replace pages with pages from another PDF
 
 Use this to swap in a new revision of a sheet while keeping your markups.

@@ -1,4 +1,5 @@
 import type { StampArt, StampArtText, StampDef, StampField, StampOption } from './stamp';
+import type { ToolSequence } from './toolchest';
 import { MAX_STAMP_IMAGE_BYTES } from './stampImage';
 
 /**
@@ -54,6 +55,26 @@ function art(raw: unknown): StampArt | null {
   const texts = raw.texts.map(artText);
   if (texts.some((t) => !t)) return null;
   return { image, aspect, texts: texts as StampArtText[] };
+}
+
+function sequence(raw: unknown): ToolSequence | null {
+  if (!isRecord(raw)) return null;
+  const start = num(raw.start, 0, 999_999_999);
+  const increment = num(raw.increment, 1, 999_999);
+  if (start === null || increment === null || !Number.isInteger(start) || !Number.isInteger(increment)) return null;
+  const out: ToolSequence = { start, increment };
+  for (const key of ['prefix', 'suffix'] as const) {
+    if (raw[key] === undefined) continue;
+    const text = str(raw[key], 40);
+    if (text === null) return null;
+    if (text) out[key] = text;
+  }
+  if (raw.digits !== undefined) {
+    const digits = num(raw.digits, 1, 12);
+    if (digits === null || !Number.isInteger(digits)) return null;
+    if (digits > 1) out.digits = digits;
+  }
+  return out;
 }
 
 function option(raw: unknown): StampOption | null {
@@ -143,6 +164,11 @@ export function sanitizeStampDef(raw: unknown): StampDef | null {
       }
     }
     if (fields.length) out.fields = fields as StampField[];
+  }
+  if (raw.sequence !== undefined) {
+    const s = sequence(raw.sequence);
+    if (!s) return null;
+    out.sequence = s;
   }
   return out;
 }

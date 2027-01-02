@@ -1,5 +1,5 @@
 /** The measure tools the Measurements panel offers as buttons, in order. */
-export const PANEL_MEASURE_TOOLS = ['length', 'area', 'perimeter', 'diameter', 'angle', 'radius', 'volume', 'count', 'dynamicFill'] as const;
+export const PANEL_MEASURE_TOOLS = ['length', 'area', 'perimeter', 'diameter', 'angle', 'radius', 'volume', 'elevation', 'count', 'dynamicFill'] as const;
 
 export type PanelMeasureTool = (typeof PANEL_MEASURE_TOOLS)[number];
 

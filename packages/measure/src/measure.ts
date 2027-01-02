@@ -1,11 +1,12 @@
 import { formatFixed, formatTrimmed } from '@nb/i18n';
+import { elevationAt, formatElevation, type ElevationDatum } from './elevation.ts';
 import { areaLabelOf, areaUnitOf, formatArea, formatLength, formatVolume, METERS_PER_UNIT, volumeLabelOf, volumeUnitOf, type Scale } from './scale.ts';
 
 export type Pt = readonly [number, number];
 
-export type MeasureKind = 'length' | 'polylength' | 'area' | 'perimeter' | 'count' | 'angle' | 'diameter' | 'radius' | 'arcLength' | 'volume' | 'manual';
+export type MeasureKind = 'length' | 'polylength' | 'area' | 'perimeter' | 'count' | 'angle' | 'diameter' | 'radius' | 'arcLength' | 'volume' | 'elevation' | 'manual';
 
-export const MEASURE_KINDS: readonly MeasureKind[] = ['length', 'polylength', 'area', 'perimeter', 'count', 'angle', 'diameter', 'radius', 'arcLength', 'volume', 'manual'];
+export const MEASURE_KINDS: readonly MeasureKind[] = ['length', 'polylength', 'area', 'perimeter', 'count', 'angle', 'diameter', 'radius', 'arcLength', 'volume', 'elevation', 'manual'];
 
 /** What a kind measures: a length, an area, a volume, a number of items, or an angle. */
 export type Quantity = 'length' | 'area' | 'volume' | 'count' | 'angle';
@@ -17,6 +18,7 @@ export const QUANTITY: Record<MeasureKind, Quantity> = {
   diameter: 'length',
   radius: 'length',
   arcLength: 'length',
+  elevation: 'length',
   area: 'area',
   volume: 'volume',
   count: 'count',
@@ -82,6 +84,8 @@ export interface MeasureProps {
   flattened?: boolean;
   /** Manual measurements: the typed quantity. */
   manual?: ManualQuantity;
+  /** Elevation measurements: the page's elevation reference datum. */
+  datum?: ElevationDatum;
 }
 
 /** What a measurement of this kind measures; a manual quantity is whatever kind was typed. */
@@ -340,8 +344,8 @@ const HIP_KINDS: ReadonlySet<MeasureKind> = new Set(['length', 'polylength']);
 
 /** Whether a slope changes this kind of measurement (lengths and areas; hips and valleys runs only). */
 export function slopeApplies(kind: MeasureKind, slope: Slope | undefined): boolean {
-  // A typed (manual) quantity is already the true value.
-  if (!slope || kind === 'manual') return false;
+  // A typed (manual) quantity or spot elevation is already the true value.
+  if (!slope || kind === 'manual' || kind === 'elevation') return false;
   const q = QUANTITY[kind];
   if (q !== 'length' && q !== 'area') return false;
   if (slope.kind === 'hip' || slope.kind === 'valley') return HIP_KINDS.has(kind);
@@ -471,11 +475,12 @@ export const MIN_POINTS: Record<MeasureKind, number> = {
   radius: 2,
   arcLength: 3,
   volume: 3,
+  elevation: 1,
   manual: 1,
 };
 
 /** Kinds that finish automatically once they have this many points. */
-export const FIXED_POINTS: Partial<Record<MeasureKind, number>> = { manual: 1, length: 2, angle: 3, diameter: 2, radius: 2, arcLength: 3 };
+export const FIXED_POINTS: Partial<Record<MeasureKind, number>> = { manual: 1, elevation: 1, length: 2, angle: 3, diameter: 2, radius: 2, arcLength: 3 };
 
 export function pathLength(points: readonly Pt[], closed = false): number {
   let sum = 0;
@@ -694,6 +699,10 @@ export function measureValue(kind: MeasureKind, points: readonly Pt[], metersPer
 export function planValue(kind: MeasureKind, points: readonly Pt[], metersPerPoint: number, props: MeasureProps = {}, yMetersPerPoint?: number): number {
   // A typed quantity is its own plan value: the slope never applies to it.
   if (kind === 'manual') return props.manual?.value ?? 0;
+  if (kind === 'elevation') {
+    if (!points.length || !props.datum) return 0;
+    return elevationAt(points[0]!, props.datum, metersPerPoint, yMetersPerPoint);
+  }
   ({ points, props } = applyY(kind, points, props, metersPerPoint, yMetersPerPoint));
   switch (kind) {
     case 'length':
@@ -789,6 +798,7 @@ export function measureDetails(kind: MeasureKind, points: readonly Pt[], metersP
 }
 
 export function formatMeasure(kind: MeasureKind, value: number, scale: Scale, props?: Pick<MeasureProps, 'manual'>): string {
+  if (kind === 'elevation') return formatElevation(value, scale);
   switch (quantityOf(kind, props)) {
     case 'length':
       return formatLength(value, scale);
@@ -826,7 +836,8 @@ export function toDisplayQuantity(kind: MeasureKind, value: number, scale: Scale
 }
 
 export function measureLabel(kind: MeasureKind, points: readonly Pt[], scale: Scale, props: MeasureProps = {}): string {
-  return formatMeasure(kind, measureValue(kind, points, scale.metersPerPoint, props, scale.yMetersPerPoint), scale, props);
+  const effectiveProps = kind === 'elevation' && !props.datum && scale.elevationDatum ? { ...props, datum: scale.elevationDatum } : props;
+  return formatMeasure(kind, measureValue(kind, points, scale.metersPerPoint, effectiveProps, scale.yMetersPerPoint), scale, effectiveProps);
 }
 
 /** Where a measurement's label sits, in page space. */
@@ -836,7 +847,7 @@ export function labelAnchor(kind: MeasureKind, points: readonly Pt[]): [number, 
   if (kind === 'diameter' || kind === 'radius') return points.length >= 2 ? [(points[0]![0] + points[1]![0]) / 2, (points[0]![1] + points[1]![1]) / 2] : [points[0]![0], points[0]![1]];
   if (kind === 'arcLength' && points.length >= 2) return [points[1]![0], points[1]![1]];
   if (kind === 'angle' && points.length >= 2) return [points[1]![0], points[1]![1]];
-  if (kind === 'count' || kind === 'manual') return [points[0]![0], points[0]![1]];
+  if (kind === 'count' || kind === 'manual' || kind === 'elevation') return [points[0]![0], points[0]![1]];
   // Midpoint of the segment containing the path's halfway point.
   const half = pathLength(points) / 2;
   let run = 0;

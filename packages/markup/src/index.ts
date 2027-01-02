@@ -44,6 +44,7 @@ export { AI_LINK, IMPORT_VERSION, MarkupStore, plainMarkupPersistence, setMarkup
 export { planAdd, planFollowConnectors, planRemove, planUpdate, type AddContext, type AddPlan, type EditContext, type EditPlan, type FollowConnectorsContext, type MarkupLookup, type MarkupPatch, type RemoveContext, type UpdateContext } from './editing';
 export type { Actor, AiReviewFacet, DocumentSetup, EditorContext, FileStepFacet, GeoFacet, ImportFacet, LinkFacet, MarkupDocument, PortalAlignFacet, PortalFacet, ReplyFacet, StitchFacet, TakeoffFacet, UndoResult, YjsFacet } from './document';
 export { OPEN_FIELDS, openPatch, ownMarkupsOnly, type EditRule } from './ownership';
+export { BOX_SHAPES, takesBoxShape, boxShapeOf, boxForTextArea, textArea } from './boxShape';
 export { countMarkerOutline, flowShapeParts, hitTest, pointInPolygon, layoutText, markupSegments, markupShape, moved, circleBox, polarPoint, resizedBox, segmentPolar, TEXT_LINE_HEIGHT, textLineHeight, TEXT_PADDING, textPadding, translated, withSegment } from './geometry';
 export { applySpanStyle, baseTextStyle, hasSpans, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, runsWithin, shiftSpans, spansOf, styleRuns, toggleSpanFlag, type BaseTextStyle, type SpanFlag, type SpanStyle, type StyledMeasure, type TextRun, type TextSpan } from './textSpans';
 export { autoFormatList, backspaceList, continueList, layoutParagraphs, parseListItem, shiftList, toggleList, type ListItem, type ListKind, type TextEdit } from './textLists';
@@ -70,7 +71,7 @@ export { canOffset, eraseStroke, offsetCopies, offsetDistance, offsetPath, offse
 export { cropImage, cropOf, imageFrame, mirrorCrop, uncropImage } from './imageCrop';
 export { SNAPSHOT_SCALE_MAX, SNAPSHOT_SCALE_MIN, scaleSnapshot, snapshotScale } from './snapshotScale';
 export { base64ToBytes, bytesToBase64, hasVector, mirrorVector, pictureMatrix, pictureSegments, userToShown, type Matrix as PictureMatrix } from './vectorPicture';
-export { DEFAULT_STAMPS, DYNAMIC_FIELD_NAMES, fillStampFieldsNow, formStamp, isDynamicFieldName, refillStamp, removeFieldToken, renameFieldToken, resolveStamp, setStampField, STAMP_FIELDS, stampAspect, stampColor, stampFieldValues, stampFormColor, withFieldValues, type StampArt, type StampArtText, type StampContent, type StampDef, type StampField, type StampForm, type StampLineKind, type StampOption, type StampValues } from './stamp';
+export { DEFAULT_STAMPS, DYNAMIC_FIELD_NAMES, fillStampFieldsNow, formatNumber, formStamp, isDynamicFieldName, refillStamp, removeFieldToken, renameFieldToken, resolveStamp, setStampField, STAMP_FIELDS, stampAspect, stampColor, stampFieldValues, stampFormColor, withFieldValues, type StampArt, type StampArtText, type StampContent, type StampDef, type StampField, type StampForm, type StampLineKind, type StampOption, type StampValues } from './stamp';
 export { imageDimensions, imageStamp, imageStampName, MAX_STAMP_IMAGE_BYTES, MAX_STAMP_IMAGE_PIXELS, MAX_STAMP_IMAGE_SIDE, STAMP_IMAGE_BUDGET, STAMP_IMAGE_SIDES, stampImageSize } from './stampImage';
 export { artStamp, embeddedStampDef, parseStampPdf, revuFields, textStamp, type ParsedStamp, type StampPdfText } from './stampPdf';
 export { MAX_LIBRARY_STAMPS, parseStampLibrary, sanitizeStampDef, serializeStampLibrary, STAMP_LIBRARY_FORMAT, STAMP_LIBRARY_VERSION } from './stampLibrary';
@@ -144,13 +145,13 @@ export {
 } from './table';
 export { lineRects, markupLines, selectRange, selectWords, wordAt, type WordBox } from './textSelect';
 export { align, arrangeUnits, centerOnPage, distribute, flip, matchSize, insidePolygon, insideRect, multiplyOffsets, paintedStyle, restack, scaledAbout, shapeBounds, touchesPolygon, touchesRect, type Alignment, type Axis } from './arrange';
-export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSource, handlePositions, labelHandles, labelMoveKnob, measurementLabel, segmentLabelHit, segmentLabels, drawnLabels, totalShown, labelHit, onImageLoad, notifyImagesChanged, setVectorPainter, type VectorPainter, rotateHandle, textBaselineOffset, textBlockShift, textBoxLines, textMeasurer, type LineRun, type TextLine } from './render';
+export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSource, handlePositions, labelHandles, labelMoveKnob, measurementLabel, segmentLabelHit, segmentLabels, drawnLabels, totalShown, labelHit, onImageLoad, loadMarkupImages, notifyImagesChanged, setVectorPainter, type VectorPainter, rotateHandle, textBaselineOffset, textBlockShift, textBoxLines, textMeasurer, type LineRun, type TextLine } from './render';
 export { importAnnotations, isCustomNoteIcon, type ImportableAnnotation, type ImportResult } from './import';
 export { markupDigest, unchangedSinceImport } from './digest';
 export { autoSizedPoints, canAutoSize, canResizeAngle, canResizeLength, canResizeSegment, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, resizedAngle, resizedMeasurement, resizedSegment } from './edits';
 export { bluebeamColumnId, importColumns, importStatuses, statusIdOf, type PdfExtras } from './bluebeam';
 export { pageAfter, planPageOps, rotatePagePoint, type PageOperation, type PagePlan } from './pages';
-export { parseBtx, parsePdfObject, pdfColor, toolStyle, toolType, type RevuToolSource, type ToolChestItem, type ToolSet } from './toolchest';
+export { parseBtx, parsePdfObject, pdfColor, toolStyle, toolType, type RevuToolSource, type ToolChestItem, type ToolSet, type ToolSequence } from './toolchest';
 export { BTX_TYPES, writeBhx, writeBlx, writeBpx, writeBtx } from './revuWrite';
 export type { Dropped } from './diagnostics';
 export { markupSnapPoints } from './snapPoints';

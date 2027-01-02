@@ -95,11 +95,16 @@ function click(t: Tools, p: Point) {
 /** Text markups wait for the page's words to load once. */
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-/** Arms a tool the way the toolbar does, with what it needs first (a picture, a file). */
+/** Arms a tool the way the toolbar does, with what it needs first (a picture, a file, an elevation datum). */
 function arm(h: Harness, type: MarkupType) {
   if (type === 'image' || type === 'signature') h.tools.setTool(type, { image: PNG, aspect: 2 });
   else if (type === 'attachment') h.tools.setTool(type, { attachment: { name: 'spec.txt', mime: 'text/plain', size: 2, data: 'aGk=' } });
-  else h.tools.setTool(type);
+  else {
+    if (type === 'elevation' && !h.store.elevationDatum(0)) {
+      h.store.setElevationDatum(0, { origin: [0, 300], up: [0, -1], elevation: 0, line: [[0, 300], [500, 300]] });
+    }
+    h.tools.setTool(type);
+  }
 }
 
 /** Draws one markup of `type` the way its tool works; returns the points the user put down. */
@@ -763,6 +768,105 @@ test('two selected lines hanging over a page edge move together from the next pa
     onPage('up', [220, 10]);
     assert.deepEqual(h.store.get(a.id)?.points, [[120, 700], [120, 850]]);
     assert.deepEqual(h.store.get(b.id)?.points, [[220, 700], [220, 850]]);
+  });
+});
+
+test('dragging a markup onto another page moves its pageIndex, clears pdfAnnot, and keeps it selectable', async () => {
+  const h = await setup();
+  await drawWith(h, 'rect');
+  const [a] = h.store.all();
+  h.store.update(a!.id, { points: [[100, 600], [200, 700]], pdfAnnot: { index: 0, digest: '' } });
+  const v = viewer as unknown as { mapPoint: (from: number, to: number, p: Point) => Point; pageUnder: (from: number, p: Point) => number | null };
+  const wasMap = v.mapPoint;
+  const wasUnder = v.pageUnder;
+  v.mapPoint = (from, to, p) => (from === to ? p : from === 1 ? [p[0], p[1] + 816] : [p[0], p[1] - 816]);
+  v.pageUnder = (from, p) => {
+    const y0 = from === 0 ? p[1] : p[1] + 816;
+    if (p[0] < 0 || p[0] > 612) return null;
+    if (y0 >= 0 && y0 <= 792) return 0;
+    if (y0 >= 816 && y0 <= 1608) return 1;
+    return null;
+  };
+  try {
+    h.tools.setTool('select');
+    h.tools.select([a!.id]);
+    h.store.checkpoint();
+    // Grab on the left stroke away from the midpoint handle at (100, 650).
+    // Drag into the gap: stays on page 0.
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 779], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 779], 0);
+    assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'dropping in the gap keeps page 0');
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 754], [200, 854]]);
+    h.store.undo();
+
+    // Drag onto page 1: moves to page 1 in page 1 space and clears pdfAnnot.
+    h.store.checkpoint();
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 925], 0);
+    assert.equal(h.store.get(a!.id)?.pageIndex, 1, 'moved onto page 1');
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 84], [200, 184]], 'mapped into page 1 space');
+    assert.equal(h.store.get(a!.id)?.pdfAnnot, undefined, 'pdfAnnot cleared when changing pages');
+    h.tools.select([]);
+    h.tools.pointerDown(pointer(), [100, 109], 1);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 109], 1);
+    assert.deepEqual([...h.tools.getState().selected], [a!.id], 'selectable by clicking on page 1');
+    h.store.undo();
+    assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'undo restores page 0');
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 600], [200, 700]], 'undo restores page 0 points');
+    assert.equal(h.store.get(a!.id)?.pdfAnnot?.index, 0, 'undo restores pdfAnnot');
+
+    // Ctrl-drag copy onto page 1 leaves original on page 0 and places copy on page 1.
+    h.tools.select([a!.id]);
+    h.tools.pointerDown(pointer({ ctrlKey: true }), [100, 625], 0);
+    h.tools.pointerMove(pointer({ ctrlKey: true }), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0, ctrlKey: true }), [100, 925], 0);
+    assert.equal(h.store.all().length, 2, 'Ctrl-drag created a copy');
+    const copy = h.store.all().find((m) => m.id !== a!.id)!;
+    assert.equal(h.store.get(a!.id)?.pageIndex, 0, 'original stays on page 0');
+    assert.equal(copy.pageIndex, 1, 'copy lands on page 1');
+    assert.deepEqual(copy.points, [[100, 84], [200, 184]], 'copy mapped into page 1 space');
+
+    // Grouped markups move onto page 1 together.
+    const groupId = 'cross-page-group';
+    h.store.update(a!.id, { groupId, points: [[100, 600], [200, 700]] });
+    h.store.update(copy.id, { groupId, pageIndex: 0, points: [[220, 600], [320, 700]] });
+    h.tools.select([a!.id]);
+    h.tools.pointerDown(pointer(), [100, 625], 0);
+    h.tools.pointerMove(pointer(), [100, 925], 0);
+    h.tools.pointerUp(pointer({ buttons: 0 }), [100, 925], 0);
+    assert.equal(h.store.get(a!.id)?.pageIndex, 1, 'first group member moved to page 1');
+    assert.equal(h.store.get(copy.id)?.pageIndex, 1, 'second group member moved to page 1');
+    assert.deepEqual(h.store.get(a!.id)?.points, [[100, 84], [200, 184]]);
+    assert.deepEqual(h.store.get(copy.id)?.points, [[220, 84], [320, 184]]);
+  } finally {
+    v.mapPoint = wasMap;
+    v.pageUnder = wasUnder;
+    await h.store.destroy();
+  }
+});
+
+test('an unselected markup straddling two pages can be hovered, selected, and right-clicked from the other page', async () => {
+  await withOverhang(async (h, a, onPage) => {
+    h.tools.select([]);
+    assert.equal(h.tools.hover([100, 10], 1), 'pointer', 'hovering unselected overhang shows pointer cursor');
+    assert.equal(h.tools.markupAt([100, 10], 1)?.id, a.id, 'markupAt finds unselected overhang');
+    onPage('down', [100, 10]);
+    onPage('up', [100, 10]);
+    assert.deepEqual([...h.tools.getState().selected], [a.id], 'clicking unselected overhang selects it');
+    assert.equal(h.tools.hover([100, 10], 1), 'move', 'hovering selected overhang shows move cursor');
+
+    // A markup belonging to page 1 drawn over the overhang wins when clicked.
+    await drawWith(h, 'line');
+    const b = h.store.all().find((m) => m.id !== a.id)!;
+    h.store.update(b.id, { pageIndex: 1, points: [[80, 10], [120, 10]] });
+    h.tools.setTool('select');
+    h.tools.select([]);
+    assert.equal(h.tools.markupAt([100, 10], 1)?.id, b.id, 'page 1 markup wins in markupAt');
+    onPage('down', [100, 10]);
+    onPage('up', [100, 10]);
+    assert.deepEqual([...h.tools.getState().selected], [b.id], 'page 1 markup wins on click');
   });
 });
 

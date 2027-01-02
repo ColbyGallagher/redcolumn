@@ -1,6 +1,6 @@
 import { loadStrings, saveStrings, setStrings, t } from './i18n';
 import { randomUUID } from 'node:crypto';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, safeStorage, screen, session, shell, utilityProcess, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, safeStorage, screen, session, shell, utilityProcess, type WebContents } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -11,6 +11,7 @@ import { endpointFile } from './assistant/endpoint';
 import { askPage, cancelAssistantCalls, takeAssistantResult } from './assistant/page';
 import { AssistantService } from './assistant/service';
 import { DesktopAuth } from './auth';
+import { registerDragOut } from './dragOut';
 import { GraphBroker, type GraphRequest } from './graph';
 import { registerHostIpc } from './host/ipc';
 import { installerHooks, questionPending } from './host/lifecycle';
@@ -38,14 +39,15 @@ import { RevuSettings, revuSettingsRoot } from './revuSettings';
 import { copyPathByToken, revealFileByToken } from './reveal';
 import { pkiRequest } from './pki';
 import { TokenClient } from './token-ipc';
-import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
+import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printPdfFile, printerProperties } from './print';
+import { checkDraft, hasEmlHandler, hasMapiClient, openDraft, sendMapiDraft, sharingOff } from './email-draft';
 import { registerAppProtocol } from './protocol';
 import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
 import { isSmokeRun, lockHeldMessage, smokeUserData } from './smoke';
 import { checkHotFolderTiming, HotFolder } from './hot-folder';
 import { convertOfficeBeside, findSoffice, isOfficeFile, officeArguments, officeFailureText, showOnce, stopOfficeConversions, type OfficeResult } from './office';
-import { pdfArguments, staplerArguments } from './pdf-args';
+import { pdfArguments, printArguments, staplerArguments, type PrintLaunchArgs } from './pdf-args';
 import { installPdfService, pdfServiceApp } from './pdf-service';
 import { createUpdater } from './updater';
 import { quickActionsApp, refreshQuickActions } from './finder-actions';
@@ -170,7 +172,31 @@ const smoke = isSmokeRun();
 // Before the lock: the lock belongs to the user-data folder, and a smoke run must not share the person's.
 if (smoke) app.setPath('userData', smokeUserData());
 
-if (!app.requestSingleInstanceLock()) {
+async function runHeadlessPrint(request: PrintLaunchArgs): Promise<boolean> {
+  if (!request.files.length) return false;
+  let ok = true;
+  for (const file of request.files) {
+    try {
+      await printPdfFile(file, request.printer);
+    } catch (err) {
+      ok = false;
+      console.error(`Print failed for ${path.basename(file)}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return ok;
+}
+
+const printLaunch = printArguments(process.argv);
+if (printLaunch) {
+  // Explorer `print` / `printto` shell verbs: print directly without opening a window or touching a running instance.
+  void runHeadlessPrint(printLaunch).then(
+    (ok) => app.exit(ok ? 0 : 1),
+    (err) => {
+      console.error(err instanceof Error ? err.message : String(err));
+      app.exit(1);
+    },
+  );
+} else if (!app.requestSingleInstanceLock()) {
   if (smoke) {
     console.error(lockHeldMessage(app.getPath('userData')));
     app.exit(1);
@@ -308,8 +334,11 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     if (askedToHost) void lifecycle.startIfStopped();
     void lifecycle.resumeAfterUpdate().catch(() => undefined);
   }
+  // Email with the PDF attached (email-draft.ts): Windows only, and not where policy removes File > Share.
+  const emailDraft = process.platform === 'win32' && !sharingOff(policy.disabledFeatures);
+
   ipcMain.on('desktop:info', (event) => {
-    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, systemLocale: app.getSystemLocale(), hosting: !!hosting };
+    event.returnValue = { nativeFiles: NATIVE_OPEN_SAVE, printMode: PRINT_MODE, policy, emailDraft, systemLocale: app.getSystemLocale(), hosting: !!hosting };
   });
   await restoreLastDir(path.join(app.getPath('userData'), 'last-dir.json'));
   windowStateStore = new WindowStateStore(path.join(app.getPath('userData'), 'window-state.json'));
@@ -323,6 +352,17 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     if (!windows.has(event.sender) || !fromApp(event)) return false;
     return copyPathByToken(allowlist, token, (resolvedPath) => clipboard.writeText(resolvedPath));
   });
+  // Pages dragged out of the Thumbnails panel (dragOut.ts).
+  const removeDragOuts = registerDragOut({
+    ipc: ipcMain,
+    allowed: (event) => windows.has(event.sender) && fromApp(event),
+    icon: async (file) => {
+      const found = await app.getFileIcon(file).catch(() => null);
+      // startDrag does nothing with an empty picture.
+      return found && !found.isEmpty() ? found : nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 128), { width: 32, height: 32 });
+    },
+  });
+  app.on('will-quit', removeDragOuts);
   // Every handler below answers the app's own page only: not help windows, not blob previews.
   const handle = (channel: string, fn: (...args: unknown[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
@@ -338,6 +378,16 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     }
     await printBytes(bytes, 'verb');
   });
+  if (emailDraft) {
+    handle('email:draft', (bytes, fileName, subject) =>
+      openDraft(checkDraft(bytes, fileName, subject), {
+        hasMapi: () => hasMapiClient(),
+        sendMapi: (filePath, name, subj) => sendMapiDraft(filePath, name, subj),
+        hasHandler: () => hasEmlHandler(),
+        open: (file) => shell.openPath(file),
+      }),
+    );
+  }
   handle('print:begin', () => beginImagePrint());
   handle('print:page', (job, bytes, type, width, height) => {
     if (typeof job !== 'string' || !(bytes instanceof Uint8Array) || typeof type !== 'string' || typeof width !== 'number' || typeof height !== 'number') throw new Error('That page cannot be printed.');

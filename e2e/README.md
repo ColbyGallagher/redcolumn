@@ -11,6 +11,10 @@ Playwright tests that drive redcolumn like a person: open a PDF, pick tools, cli
 
 CI runs the `web` project on every push and pull request (the `e2e-web` job in `.github/workflows/ci.yml`, on Linux, in four shards; a failed shard uploads its report and traces). It is not a required check yet, and the `desktop` project still runs only locally, so run `pnpm verify` yourself before merging. Tests known to fail are listed in [quarantine.md](quarantine.md) with the reason.
 
+The four shards are weighted so that each takes about as long as the others (`PWTEST_SHARD_WEIGHTS` in `ci.yml`). When one falls clearly behind, refresh the weights with `node scripts/e2e-shard-weights.mjs <CI run log>`; the script's header says how. The variable is Playwright's own but undocumented: if an upgrade drops it, the shards go back to equal test counts.
+
+The 3D specs (`specs/model3d*.spec.ts`) run in CI only when a change touches a path in `scripts/touches-3d.mjs`, and on every release. Locally they run with the rest.
+
 ## First run
 
 ```bash
