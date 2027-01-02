@@ -13,6 +13,8 @@ import { useSettings } from '../settings/settings';
 import { hasFacet } from '../review/facets';
 import { isImageFile } from '../documents/imagePdf';
 import { isCadFile } from '../cad/files';
+import { desktop } from '../desktop/host';
+import type { DragOut } from '../documents/dragOut';
 import { edgeScrollStep, reorderPages, sideBySide, thumbDropIndex, visibleScrollBounds } from '../documents/thumbDrop';
 
 /** Thumbnail width in CSS px. The slider moves between these; 150 is the default. */
@@ -424,6 +426,11 @@ interface Props {
   onPastePages: (at: number) => boolean;
   /** The selected thumbnails changed (empty when none, and when the panel closes). */
   onSelectionChange: (pages: number[]) => void;
+  /**
+   * Starts the way out of the window for a drag of these pages (desktop app); `onStarted` when the
+   * system's drag has taken over. Null where pages cannot be dragged out.
+   */
+  onDragOut: ((pages: number[], onStarted: () => void) => DragOut | null) | null;
 }
 
 /** The nearest element around `el` that scrolls up and down and has something to scroll. */
@@ -436,7 +443,7 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
 }
 
 /** Page thumbnails with selection, reordering by drag, and page operations. */
-export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onInsertFiles, canInsertFiles, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange }: Props) {
+export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onInsertFiles, canInsertFiles, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange, onDragOut }: Props) {
   const [selected, setSelected] = useState<number[]>([]);
   const byPage = usePagedMarkups(store, view);
   const [anchor, setAnchor] = useState(0);
@@ -483,8 +490,11 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     srcCanvas: HTMLCanvasElement | null;
     active: boolean;
     label: string;
+    out: DragOut | null;
     cleanup: () => void;
   } | null>(null);
+  /** The pages last dragged out of the window: dropped back on the panel, they move as a reorder would. */
+  const draggedOut = useRef<{ pages: number[]; doc: PdfDocument } | null>(null);
   const suppressClick = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -676,7 +686,12 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     e.preventDefault();
     e.stopPropagation();
     updateDropAt(null);
-    const files = [...e.dataTransfer.files].filter(insertable);
+    let files = [...e.dataTransfer.files].filter(insertable);
+    const own = files.filter((f) => desktop()?.dragOut?.isOwn(f));
+    if (own.length) {
+      files = files.filter((f) => !own.includes(f));
+      if (draggedOut.current?.doc === doc && pagesEditable && canInsertFiles) moveTo(draggedOut.current.pages, at);
+    }
     if (files.length && pagesEditable && canInsertFiles) onInsertFiles(files, at);
   };
 
@@ -810,6 +825,18 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
         stopEdgeScroll();
         updateDropAt(null);
       }
+      // Touch and pen have no system file drag to hand over to.
+      if (onDragOut && e.pointerType === 'mouse') {
+        const outside = ev.clientX < 0 || ev.clientY < 0 || ev.clientX >= window.innerWidth || ev.clientY >= window.innerHeight;
+        if (!insidePanel) {
+          d.out ||= onDragOut(d.pages, () => {
+            draggedOut.current = { pages: d.pages, doc };
+            // The system drag swallows the button's release.
+            finish(false);
+          }) ?? null;
+        }
+        d.out?.move(outside ? 'outside' : insidePanel ? 'panel' : 'window');
+      }
     };
     const finish = (commit: boolean, ev?: PointerEvent) => {
       const d = pointerDrag.current;
@@ -833,6 +860,7 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
       }
     };
     const cleanup = () => {
+      pointerDrag.current?.out?.end();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
@@ -842,7 +870,7 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
       setDragGhost(null);
       pointerDrag.current = null;
     };
-    pointerDrag.current = { pages, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, offsetX, offsetY, width, height, srcCanvas, active: false, label, cleanup };
+    pointerDrag.current = { pages, startX: e.clientX, startY: e.clientY, x: e.clientX, y: e.clientY, offsetX, offsetY, width, height, srcCanvas, active: false, label, out: null, cleanup };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);

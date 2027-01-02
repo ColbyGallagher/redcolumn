@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 import type { ManagedPolicy } from './policy';
 
-const info = ipcRenderer.sendSync('desktop:info') as { nativeFiles: boolean; printMode: 'viewer' | 'verb' | 'images'; policy: ManagedPolicy; systemLocale: string; hosting: boolean };
+const info = ipcRenderer.sendSync('desktop:info') as { nativeFiles: boolean; printMode: 'viewer' | 'verb' | 'images'; policy: ManagedPolicy; emailDraft: boolean; systemLocale: string; hosting: boolean };
 
 function unsubscribe(channel: string, listener: (...args: unknown[]) => void) {
   ipcRenderer.removeListener(channel, listener);
@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('redcolumn', {
   // The organisation's policy (policy.ts), read by the main process at startup. The main process
   // enforces its switches itself; the page uses this copy to hide what is turned off.
   policy: info.policy,
+  // A new email with this PDF attached (email-draft.ts); only where the main process offers it.
+  ...(info.emailDraft ? { emailDraft: (bytes: Uint8Array, fileName: string, subject: string) => call<void>('email:draft', bytes, fileName, subject) } : {}),
   tokenForFile(file: File) {
     try {
       const filePath = webUtils.getPathForFile(file);
@@ -45,6 +47,19 @@ contextBridge.exposeInMainWorld('redcolumn', {
     } catch {
       return Promise.resolve(null);
     }
+  },
+  // Pages dragged out to the file manager: the main process writes the file and starts the drag.
+  dragOut: {
+    prepare: (name: string, data: Uint8Array) => call<string | null>('dragout:prepare', name, data),
+    start: (id: string) => ipcRenderer.send('dragout:start', id),
+    isOwn(file: File) {
+      try {
+        const filePath = webUtils.getPathForFile(file);
+        return !!filePath && ipcRenderer.sendSync('dragout:is-own', filePath) === true;
+      } catch {
+        return false;
+      }
+    },
   },
   pickOpen: (kind?: 'document' | 'image' | 'any') => call('paths:pick-open', kind),
   pickSave: (suggestedName: string) => call('paths:pick-save', suggestedName),

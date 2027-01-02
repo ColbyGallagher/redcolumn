@@ -357,9 +357,24 @@ test.describe('measure tools', () => {
     for (const [sx, sy] of PLAN.symbols) expect(points.some(([px, py]) => Math.hypot(px - sx, py - sy) < 2), `a point on the symbol at ${sx}, ${sy}`).toBe(true);
   });
 
+  test('an elevation datum set on a drawn line gives the height of a point above it', async ({ app }) => {
+    await app.tool('calibrateElevation');
+    await app.page.getByRole('button', { name: 'Draw Line' }).click();
+    await app.clicks([
+      [300, 450],
+      [500, 450],
+    ]);
+    await app.page.getByLabel('Reference elevation').fill('5');
+    await app.page.getByRole('button', { name: 'Set reference level' }).click();
+    // Setting the datum arms the Elevation tool. 100 pt (10 ft) above a line at +5 ft is +15 ft.
+    await expect.poll(async () => (await app.toolState()).tool).toBe('elevation');
+    await app.clicks([[400, 350]]);
+    await expect.poll(async () => (await app.markups()).map((m) => [m.type, m.measurement])).toEqual([['elevation', `+15'-0"`]]);
+  });
+
   test('tools.nextMeasure steps through the measure tools in toolbar order', async ({ app }) => {
     // The Measure toolbar (MEASURE_GROUPS in apps/web/src/components/ToolBar.tsx), then round again.
-    const order = ['calibrate', 'length', 'polylength', 'perimeter', 'arcLength', 'diameter', 'radius', 'angle', 'area', 'volume', 'dynamicFill', 'pickLine', 'count', 'visualSearch', 'calibrate'];
+    const order = ['calibrate', 'length', 'polylength', 'perimeter', 'arcLength', 'diameter', 'radius', 'angle', 'area', 'volume', 'dynamicFill', 'pickLine', 'calibrateElevation', 'count', 'visualSearch', 'calibrate'];
     const seen: string[] = [];
     for (let i = 0; i < order.length; i++) {
       await app.cmd('tools.nextMeasure');
