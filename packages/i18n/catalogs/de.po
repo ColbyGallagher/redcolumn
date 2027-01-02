@@ -13719,6 +13719,10 @@ msgstr "Ausgewähltes Wort entfernen"
 msgid "Reopen Files from Last Session on Startup"
 msgstr "Dateien der letzten Sitzung beim Start wieder öffnen"
 
+#: apps/web/src/components/PreferencesDialog.tsx
+msgid "Reopen project drawings on startup"
+msgstr ""
+
 #: apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PropertiesPanel.tsx
 msgid "Reset to defaults"
 msgstr "Auf Standard zurücksetzen"
@@ -33507,6 +33511,10 @@ msgstr ""
 
 #: apps/web/src/review/useRegisterEditing.ts
 msgid "(changed)"
+msgstr ""
+
+#: apps/web/src/review/useReopenServerDrawings.ts
+msgid "{count, plural, one {# project drawing could not be reopened.} other {# project drawings could not be reopened.}}"
 msgstr ""
 
 #: apps/web/src/review/useServerGroups.ts

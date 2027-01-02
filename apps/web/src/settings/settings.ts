@@ -305,6 +305,8 @@ export interface Settings {
   recentDays: number;
   /** Reopen the documents that were open when the app was last closed. */
   restoreTabs: boolean;
+  /** Opens the project drawings that were open again at the next start (review/serverDrawings.ts). */
+  reopenServerDrawings: boolean;
   /** Opening a document turns the side panel to Thumbnails; off leaves the panel as the user had it. */
   showThumbnailsOnOpen: boolean;
   /** The start screen (no document open) shows a step-by-step tip from the help. */
@@ -633,6 +635,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recentCount: 10,
   recentDays: 0,
   restoreTabs: false,
+  reopenServerDrawings: false,
   showThumbnailsOnOpen: false,
   startTips: true,
   showOtherCursors: true,

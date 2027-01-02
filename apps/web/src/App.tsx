@@ -283,6 +283,7 @@ import { serverDirectory } from './review/serverDirectory';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
+import { useReopenServerDrawings } from './review/useReopenServerDrawings';
 import { ServerViewArea } from './review/ServerViewArea';
 import { DerivedDraftBar } from './review/DerivedDraftBar';
 import { isDerivedDraftId, onDraftDeleted } from './review/derivedDrafts';
@@ -2382,8 +2383,9 @@ export function App() {
    * pane. `openStore` opens the markups when they are not in a file on this device.
    */
   const openStored = useCallback(
-    async (file: StoredFile, bytes: ArrayBuffer, target: Pane = 'a', openStore?: () => Promise<AppDocument>) => {
+    async (file: StoredFile, bytes: ArrayBuffer, target: Pane = 'a', openStore?: () => Promise<AppDocument>, behind = false) => {
       if (!ctl) return;
+      if (behind && [...tabsARef.current, ...tabsBRef.current].some((t) => t.file.id === file.id)) return;
       const inA = tabsARef.current.find((t) => t.file.id === file.id);
       if (inA) {
         activateTab('a', inA);
@@ -2396,13 +2398,13 @@ export function App() {
       }
       const pane: Pane = target === 'b' && ctlB ? 'b' : 'a';
       setError(null);
-      // The new tab goes just after the one in front.
+      // The new tab goes just after the one in front, or `behind` them all without coming forward.
       const insert = (tab: OpenTab) => {
         const tabs = pane === 'b' ? tabsBRef.current : tabsARef.current;
         const front = frontTabOf(pane);
-        const at = front ? tabs.indexOf(front) + 1 : tabs.length;
+        const at = front && !behind ? tabs.indexOf(front) + 1 : tabs.length;
         setTabs(pane, [...tabs.slice(0, at), tab, ...tabs.slice(at)]);
-        activateTab(pane, tab);
+        if (!behind) activateTab(pane, tab);
       };
       // A 3D model (Experimental) opens in the 3D viewer, which loads only now.
       if (isModelFile(file)) return insert({ kind: 'model', file, view: openModelView(file, bytes) });
@@ -2449,7 +2451,7 @@ export function App() {
         return;
       }
       insert({ file, doc, store });
-      if (pane === 'a' && settings.get().showThumbnailsOnOpen) {
+      if (pane === 'a' && !behind && settings.get().showThumbnailsOnOpen) {
         // Off (the default), the side panel stays as the user left it. On: stay on Sessions, Sets or Search
         // when opening from them (or joining from an invite link). On narrow screens the panel covers the
         // drawing, so it opens only when asked.
@@ -2461,14 +2463,15 @@ export function App() {
 
   /**
    * Opens a server document's revision in a tab: its markups sync with the server (review/openRevision.ts).
-   * Says why it could not, as is said on screen, or null.
+   * Says why it could not, as is said on screen, or null. `behind` opens it in a tab without
+   * bringing it forward, and puts no error on screen.
    */
   const openServerRevision = useCallback(
-    async (target: RevisionTarget): Promise<string | null> => {
+    async (target: RevisionTarget, behind = false): Promise<string | null> => {
       const asker = serverWorkspace.userId;
       if (asker === null) {
         const why = msg('Your session has expired. Please sign in again.');
-        setError(why);
+        if (!behind) setError(why);
         return why;
       }
       // Another person's tab is never handed over: it closes, and the revision is fetched afresh.
@@ -2484,6 +2487,7 @@ export function App() {
         (isB ? ctlB?.viewer : ctl?.viewer)?.goToPage(target.pageIndex);
       };
       const tabbed = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === fileId);
+      if (tabbed && behind) return null;
       if (tabbed) {
         // One that found the session ended carries on if the server confirms whose it is.
         if (isReviewDocument(tabbed.store) && tabbed.store.sessionEnded) void serverWorkspace.check();
@@ -2494,7 +2498,7 @@ export function App() {
       const { describeOpenError, openRevision } = await import('./review/openRevision');
       try {
         const opened = await openRevision(target, asker, { onAdded: (store: ReviewDocument, markup) => editorContext.onAdded?.(store, markup) });
-        await openStored(opened.file, opened.bytes, 'a', opened.createStore);
+        await openStored(opened.file, opened.bytes, 'a', opened.createStore, behind);
         focusTarget();
       } catch (err) {
         // How another person's request failed is not for whoever is signed in now.
@@ -2502,13 +2506,42 @@ export function App() {
         const unreachable = await unreachableNow(serverWorkspace, target.projectId);
         if (serverWorkspace.isSomeoneElse(asker)) return null;
         const why = describeOpenError(err, unreachable);
-        setError(why);
+        if (!behind) setError(why);
         return why;
       }
       return null;
     },
     [openStored, ctl, ctlB],
   );
+
+  /** The library's tabs have been reopened: project drawings come back after them. */
+  const [tabsRestored, setTabsRestored] = useState(false);
+  /** The app was opened with something, which stays in front of what is reopened. */
+  const launchedRef = useRef(false);
+  const openDrawings = useMemo(
+    () =>
+      pdfTabs([...tabsA, ...tabsB]).flatMap((t) =>
+        isReviewDocument(t.store)
+          ? [{ projectId: t.store.info.projectId, documentId: t.store.info.documentId, fileId: t.file.id, userId: t.store.info.userId }]
+          : [],
+      ),
+    [tabsA, tabsB],
+  );
+  useReopenServerDrawings({
+    enabled: prefs.reopenServerDrawings,
+    ready: tabsRestored,
+    drawings: openDrawings,
+    front: (activePane === 'b' ? openB : open)?.file.id ?? null,
+    launched: () => launchedRef.current,
+    open: (target) => openServerRevision(target, true),
+    bringToFront: (documentId) => {
+      const drawings = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t) => isReviewDocument(t.store));
+      const nothingShown = !openRef.current && !serverWorkspace.getSnapshot().views.front;
+      const tab = drawings.find((t) => isReviewDocument(t.store) && t.store.info.documentId === documentId) ?? (nothingShown ? drawings.at(-1) : undefined);
+      if (tab) activateTab(tabsBRef.current.includes(tab) ? 'b' : 'a', tab);
+    },
+    notify: setNotice,
+  });
 
   /** Opens a working copy of a server revision, a local document a new revision is issued from. */
   const openDerivedDraft = useCallback(
@@ -3118,7 +3151,7 @@ export function App() {
     if (restoredTabs.current || !ctl || !libraryReady) return;
     restoredTabs.current = true;
     // A document opened by the launch (a file, a share, a link) is all that opens.
-    if (openRef.current) return;
+    if (openRef.current) return setTabsRestored(true);
     let saved: { a?: string[]; b?: string[] } = {};
     // A refresh of the page always brings back what was open, so nothing seems to vanish; a fresh
     // start reopens it only when Preferences says to.
@@ -3132,6 +3165,7 @@ export function App() {
     const find = (id: string) => library.find((f) => f.id === id);
     // Preferences › Options › Open PDF on Startup opens in front of the reopened tabs.
     const startup = find(settings.get().startupFile);
+    if (startup) launchedRef.current = true;
     // Read before reopening, which records each tab as it comes to the front.
     const active = savedTabs().active;
     void (async () => {
@@ -3153,7 +3187,7 @@ export function App() {
         const names = [...reopened, ...(startup ? [startup] : [])].filter((f, i, all) => recovered.has(f.id) && all.indexOf(f) === i).map((f) => f.name);
         if (names.length) setNotice(msg('Recovered changes not yet saved to {names}.', { names: names.join(', ') }));
       }
-    })();
+    })().finally(() => setTabsRestored(true));
   }, [ctl, libraryReady, library, openFromLibrary]);
 
   useEffect(() => {
@@ -6640,7 +6674,10 @@ export function App() {
     let launched: Promise<unknown> = Promise.resolve();
     consumeLaunchFiles(
       // One launch after another: a drawing's or a PDF's question would cancel the one still open. One that failed holds up none.
-      (files) => void (launched = launched.catch(() => undefined).then(() => openNewFileRef.current(files, 'a'))),
+      (files) => {
+        launchedRef.current = true;
+        launched = launched.catch(() => undefined).then(() => openNewFileRef.current(files, 'a'));
+      },
       // Added to what is already shown: files picked together can arrive one at a time.
       (sentences) => setUnreadLaunches((shown) => [...shown, ...sentences.filter((s) => !shown.includes(s))]),
     );

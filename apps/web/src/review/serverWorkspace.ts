@@ -12,6 +12,7 @@ import { listDocuments, type DocumentSummary, type FetchLike } from './documents
 import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, viewKey, type ServerView, type ServerViewTabs } from './serverViews.ts';
 import { forgetStoredSection } from './projectPlace.ts';
+import { forgetDrawings } from './serverDrawings.ts';
 import { holdsUnsaved, unlessUnsaved } from './unsavedProcess.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
 import { localViewStore, mergeViews, parseViews, serializeViews, viewsOfProjects, type ViewStore } from './serverViewsStore.ts';
@@ -668,6 +669,8 @@ export class ServerWorkspace {
       else await this.client.logout();
       confirmed = true;
     } finally {
+      // The drawings to open at the next start are theirs no longer.
+      if (was !== null) forgetDrawings({ server: on, userId: was });
       if (on !== this.storageKey) {
         // Changed while the server was being told: only what was kept for the old one goes.
         if (was !== null) void cache?.forget(was).catch((err: unknown) => console.warn('Could not drop the copy of the projects:', err));
