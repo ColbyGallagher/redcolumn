@@ -15,6 +15,8 @@
       <string id="DisableMicrosoftSignIn_Help">Microsoft sign-in and everything that needs it: OneDrive Projects and Live Sessions, and profile backup to OneDrive. Folders on the computer still work.</string>
       <string id="DisableExcelSync">Turn off Sync to Excel</string>
       <string id="DisableExcelSync_Help">Sync to Excel, which drives Excel on this computer, is removed.</string>
+      <string id="DisableHosting">Turn off hosting on this computer</string>
+      <string id="DisableHosting_Help">redcolumn on this computer may not host a server for other people on the network. It does not stop people joining a server someone else hosts; use Allowed review servers for that. No version of redcolumn can host yet: the setting applies from the first one that can.</string>
       <string id="DisabledFeatures">Turn off commands</string>
       <string id="DisabledFeatures_Help">Command IDs to remove from menus, the ribbon, the command palette, shortcuts and the MCP server, one per row. End an ID with .* to remove a group, for example takeoff.*. The list is in the help page Deploy to an organisation (for IT).</string>
       <string id="PresetServers">Preset review servers</string>
