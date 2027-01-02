@@ -2,7 +2,7 @@
 // its own profile folder) plus the driver in driver.ts. Specs use it the same way in both projects.
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { test as base, expect, _electron as electron, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { driver, type Driver } from './driver.ts';
 import { FAKE_MEDIA } from './media.ts';
@@ -253,3 +253,14 @@ export async function openRibbonGroup(app: App, groupId: string): Promise<void> 
 }
 
 export { expect };
+
+/** Clicks a button that closes its own window, and waits for the window to close. */
+export async function clickThatCloses(win: Page, button: Locator): Promise<void> {
+  await Promise.all([
+    win.waitForEvent('close'),
+    button.click().catch((error: unknown) => {
+      // The window can be gone before the click is reported done. Anything else is a failure.
+      if (!String(error).includes('has been closed')) throw error;
+    }),
+  ]);
+}
