@@ -1659,7 +1659,7 @@ export function App() {
       .then((r) => {
         if (!r.ok) setNotice(r.reason);
       })
-      .catch(() => setNotice(msg('Could not restart to update. It installs when you close redcolumn.')));
+      .catch(() => setNotice(msg('Could not restart to update. Please try again.')));
   const onUpdateButton = () => {
     if (updateState?.status === 'ready') restartIntoUpdate();
     else if (updateState?.status === 'available' && updateState.url) window.open(updateState.url, '_blank', 'noopener');
@@ -10890,7 +10890,7 @@ export function App() {
           void host.checkForUpdates().then((r) => {
             if (r.status === 'available' && r.url) {
               if (confirm(msg('redcolumn {latest} is available. You have {current}.\n\nOpen the download page? Run the new installer to update; your documents and markups are kept.', { latest: String(r.latest), current: r.current }))) window.open(r.url, '_blank', 'noopener');
-            } else if (r.status === 'downloading') setNotice(msg('redcolumn {latest} is downloading in the background ({value}%). It installs when you close redcolumn.', { latest: String(r.latest), value: r.percent ?? 0 }));
+            } else if (r.status === 'downloading') setNotice(msg('redcolumn {latest} is downloading in the background ({value}%). Click Restart to update once it finishes.', { latest: String(r.latest), value: r.percent ?? 0 }));
             else if (r.status === 'ready') {
               if (confirm(msg('redcolumn {latest} is ready to install. You have {current}.\n\nRestart now to update? Your documents and markups are kept.', { latest: String(r.latest), current: r.current }))) restartIntoUpdate();
             } else if (r.status === 'unavailable') setNotice(msg('Could not check for updates (offline?).'));

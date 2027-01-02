@@ -1,5 +1,8 @@
 import { t } from './i18n';
+import { parseReleaseNotes, type RawReleaseNotes, type UpdateNoteSection } from './release-notes';
 import { isNewer } from './version';
+
+export type { UpdateNoteSection };
 
 /**
  * Where the app stands on updates. `available` means a newer version exists that the app cannot
@@ -13,11 +16,13 @@ export interface UpdateState {
   url?: string;
   /** Whole percent, for `downloading`. */
   percent?: number;
+  /** Fixes and features in `latest`, parsed from the release notes. */
+  notes?: UpdateNoteSection[];
 }
 
 /** The part of electron-updater's AppUpdater this service uses, so a test can stand in for it. */
 export interface NativeUpdater {
-  on(event: 'update-available' | 'update-downloaded', listener: (info: { version: string }) => void): unknown;
+  on(event: 'update-available' | 'update-downloaded', listener: (info: { version: string; releaseNotes?: RawReleaseNotes }) => void): unknown;
   on(event: 'update-not-available', listener: () => void): unknown;
   on(event: 'download-progress', listener: (progress: { percent: number }) => void): unknown;
   on(event: 'error', listener: (err: Error) => void): unknown;
@@ -35,8 +40,8 @@ export interface UpdateServiceOptions {
   current: string;
   /** Downloads and installs by itself (Windows installer builds). Null: only tell the person. */
   native: NativeUpdater | null;
-  /** The newest published release (tag and page), or null when it cannot be read. */
-  fetchLatest: () => Promise<{ tag: string; url: string } | null>;
+  /** The newest published release (tag, page and optional release notes body), or null when it cannot be read. */
+  fetchLatest: () => Promise<{ tag: string; url: string; body?: string } | null>;
   /** Documents have unsaved changes, so the app must not restart on its own. */
   hasUnsavedChanges: () => boolean;
   /**
@@ -82,7 +87,7 @@ export function updateChannel(arch: string): string | null {
 
 /**
  * Checks for a newer release and, where the platform allows, downloads it in the background and
- * installs it when the app next quits or when the person restarts into it.
+ * waits until the person clicks Restart to update.
  */
 export class UpdateService {
   state: UpdateState;
@@ -98,6 +103,10 @@ export class UpdateService {
   private installing: Promise<InstallResult> | null = null;
   /** How often the native updater has reported a failure. */
   private failures = 0;
+  /** Parsed release notes cached for a version being downloaded or ready. */
+  private releaseNotes: { version: string; notes: UpdateNoteSection[] } | null = null;
+  /** Version whose release notes are currently being fetched from GitHub. */
+  private fetchingNotesFor: string | null = null;
 
   constructor(opts: UpdateServiceOptions) {
     this.opts = opts;
@@ -106,15 +115,24 @@ export class UpdateService {
     if (!native) return;
     native.on('update-available', (info) => {
       this.progressAt = this.now();
-      this.set({ status: 'downloading', latest: info.version, percent: 0 });
+      this.applyNotes(info.version, info.releaseNotes);
+      const notes = this.notesFor(info.version);
+      this.set({ status: 'downloading', latest: info.version, percent: 0, ...(notes ? { notes } : {}) });
     });
     native.on('update-not-available', () => this.set({ status: 'latest' }));
     native.on('download-progress', (progress) => {
       const percent = Math.max(0, Math.min(100, Math.floor(progress.percent)));
       this.progressAt = this.now();
-      if (this.state.status === 'downloading' && this.state.percent !== percent) this.set({ status: 'downloading', latest: this.state.latest, percent });
+      if (this.state.status === 'downloading' && this.state.percent !== percent) {
+        const notes = this.notesFor(this.state.latest);
+        this.set({ status: 'downloading', latest: this.state.latest, percent, ...(notes ? { notes } : {}) });
+      }
     });
-    native.on('update-downloaded', (info) => this.set({ status: 'ready', latest: info.version }));
+    native.on('update-downloaded', (info) => {
+      this.applyNotes(info.version, info.releaseNotes);
+      const notes = this.notesFor(info.version);
+      this.set({ status: 'ready', latest: info.version, ...(notes ? { notes } : {}) });
+    });
     native.on('error', () => {
       this.failures++;
       // A failed download is retried at the next launch; the person is not told twice.
@@ -232,8 +250,42 @@ export class UpdateService {
   private async checkRelease() {
     const release = await this.opts.fetchLatest();
     if (!release) this.set({ status: 'unavailable' });
-    else if (isNewer(release.tag, this.opts.current)) this.set({ status: 'available', latest: release.tag.replace(/^v/, ''), url: release.url });
-    else this.set({ status: 'latest' });
+    else if (isNewer(release.tag, this.opts.current)) {
+      const latest = release.tag.replace(/^v/, '');
+      const notes = parseReleaseNotes(release.body);
+      this.set({ status: 'available', latest, url: release.url, ...(notes.length > 0 ? { notes } : {}) });
+    } else this.set({ status: 'latest' });
+  }
+
+  private notesFor(version: string | undefined): UpdateNoteSection[] | undefined {
+    return version && this.releaseNotes?.version === version && this.releaseNotes.notes.length > 0 ? this.releaseNotes.notes : undefined;
+  }
+
+  private applyNotes(version: string, raw?: RawReleaseNotes) {
+    const parsed = parseReleaseNotes(raw);
+    if (parsed.length > 0) {
+      this.releaseNotes = { version, notes: parsed };
+      return;
+    }
+    if (this.notesFor(version) || this.fetchingNotesFor === version) return;
+    this.fetchingNotesFor = version;
+    void this.opts
+      .fetchLatest()
+      .then((release) => {
+        if (!release?.body) return;
+        if (release.tag.replace(/^v/, '') !== version) return;
+        const notes = parseReleaseNotes(release.body);
+        if (notes.length === 0) return;
+        this.releaseNotes = { version, notes };
+        if ((this.state.status === 'downloading' || this.state.status === 'ready') && this.state.latest === version) {
+          const { current: _current, ...rest } = this.state;
+          this.set({ ...rest, notes });
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.fetchingNotesFor === version) this.fetchingNotesFor = null;
+      });
   }
 
   private now() {

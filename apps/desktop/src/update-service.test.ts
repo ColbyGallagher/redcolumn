@@ -381,3 +381,54 @@ test('saying no to stopping hosting leaves the update for later, with nothing to
   assert.deepEqual(await result, { ok: false, reason: '' });
   assert.ok(!h.log.includes('installer started'));
 });
+
+test('release notes from native updater are parsed and preserved through downloading to ready', async () => {
+  const native = new FakeNative();
+  native.onCheck = () => {
+    native.emit('update-available', { version: '0.2.0', releaseNotes: '### Features\n- New tool\n### Fixes\n- Bug fix' });
+    native.emit('download-progress', { percent: 50 });
+  };
+  const { svc } = service({ native });
+  const downloadingState = await svc.check();
+  const expectedNotes = [
+    { title: 'Features', items: ['New tool'] },
+    { title: 'Fixes', items: ['Bug fix'] },
+  ];
+  assert.deepEqual(downloadingState.notes, expectedNotes);
+  native.emit('update-downloaded', { version: '0.2.0' });
+  assert.equal(svc.state.status, 'ready');
+  assert.deepEqual(svc.state.notes, expectedNotes);
+});
+
+test('when native updater omits release notes, they are fetched from GitHub for that version', async () => {
+  const native = new FakeNative();
+  native.onCheck = () => {
+    native.emit('update-available', { version: '0.2.0' });
+    native.emit('update-downloaded', { version: '0.2.0' });
+  };
+  const { svc } = service({
+    native,
+    latest: { ...release, body: '## What\'s Changed\n* Faster startup by @dev in https://github.com/ColbyGallagher/redcolumn/pull/1' } as typeof release,
+  });
+  await svc.check();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(svc.state.status, 'ready');
+  assert.deepEqual(svc.state.notes, [{ title: "What's Changed", items: ['Faster startup'] }]);
+});
+
+test('without a native updater, available state includes parsed release notes', async () => {
+  const { svc } = service({
+    latest: { ...release, body: '- Improved snapping\n- Fixed export crash' } as typeof release,
+  });
+  const state = await svc.check();
+  assert.equal(state.status, 'available');
+  assert.deepEqual(state.notes, [{ items: ['Improved snapping', 'Fixed export crash'] }]);
+});
+
+test('installsOnQuit is false when autoInstallOnAppQuit is disabled', () => {
+  const native = Object.assign(new FakeNative(), { autoInstallOnAppQuit: false });
+  const { svc } = service({ native });
+  native.emit('update-downloaded', { version: '0.2.0' });
+  assert.equal(svc.state.status, 'ready');
+  assert.equal(svc.installsOnQuit(), false);
+});

@@ -258,6 +258,10 @@ msgid "Arc (3-point)"
 msgstr "Arco (3 pontos)"
 
 #: apps/web/src/App.tsx
+msgid "Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Auto-Link Sheets needs at least two files: no links were changed."
 msgstr ""
 
@@ -590,8 +594,8 @@ msgid "Could not reopen \"{name}\": the file is no longer available."
 msgstr "Não foi possível reabrir \"{name}\": o ficheiro já não está disponível."
 
 #: apps/web/src/App.tsx
-msgid "Could not restart to update. It installs when you close redcolumn."
-msgstr "Não foi possível reiniciar para atualizar. A atualização é instalada quando fechar o redcolumn."
+msgid "Could not restart to update. Please try again."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Could not restart: {error}"
@@ -2724,8 +2728,8 @@ msgid "redcolumn {latest} is available. You have {current}.\n\nOpen the download
 msgstr "O redcolumn {latest} está disponível. Tem a versão {current}.\n\nAbrir a página de transferência? Execute o novo instalador para atualizar; os seus documentos e marcações são mantidos."
 
 #: apps/web/src/App.tsx
-msgid "redcolumn {latest} is downloading in the background ({value}%). It installs when you close redcolumn."
-msgstr "O redcolumn {latest} está a ser transferido em segundo plano ({value}%). É instalado quando fechar o redcolumn."
+msgid "redcolumn {latest} is downloading in the background ({value}%). Click Restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "redcolumn {latest} is ready to install. You have {current}.\n\nRestart now to update? Your documents and markups are kept."
@@ -7938,10 +7942,6 @@ msgstr "Novamente{input}"
 msgid "Appearance"
 msgstr "Aspeto"
 
-#: apps/web/src/App.tsx
-msgid "Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app."
-msgstr ""
-
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Perguntar à autoridade de certificação se este certificado foi revogado (OCSP, ou então a respetiva lista de revogação)"
@@ -11893,12 +11893,12 @@ msgid "A new version is available. Click to open the download page."
 msgstr "Está disponível uma nova versão. Clique para abrir a página de transferência."
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "A new version is downloading in the background. It installs when you close redcolumn."
-msgstr "Está a ser transferida uma nova versão em segundo plano. É instalada quando fechar o redcolumn."
+msgid "A new version is downloading in the background. You can restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "A new version is ready. Click to restart into it; it also installs when you close redcolumn."
-msgstr "Está pronta uma nova versão. Clique para reiniciar com ela; também é instalada quando fechar o redcolumn."
+msgid "A new version is ready. Click to restart and install."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Autosave"
@@ -11929,6 +11929,10 @@ msgid "Clear Recent Files"
 msgstr "Limpar ficheiros recentes"
 
 #: apps/web/src/components/MenuBar.tsx
+msgid "Click to open the download page."
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
 msgid "Columns & Statuses…"
 msgstr "Colunas e estados…"
 
@@ -11939,6 +11943,14 @@ msgstr "Combinar PDF…"
 #: apps/web/src/components/MenuBar.tsx
 msgid "Comment Register…"
 msgstr "Registo de comentários…"
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "Downloaded and ready to install. Click to restart redcolumn."
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "Downloading in the background ({percent}%). Restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Downloading update {percent}%"
@@ -12039,6 +12051,10 @@ msgstr "Ferramentas de navegação"
 #: apps/web/src/components/MenuBar.tsx
 msgid "No recent files"
 msgstr "Sem ficheiros recentes"
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "No release notes available for this version."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Open Recent"
@@ -12169,16 +12185,20 @@ msgid "redcolumn menu: {update}"
 msgstr "Menu redcolumn: {update}"
 
 #: apps/web/src/components/MenuBar.tsx
+msgid "redcolumn {latest}"
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
 msgid "redcolumn {latest} is available. Click to open the download page."
 msgstr "O redcolumn {latest} está disponível. Clique para abrir a página de transferência."
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "redcolumn {latest} is downloading in the background. It installs when you close redcolumn."
-msgstr "O redcolumn {latest} está a ser transferido em segundo plano. É instalado quando fechar o redcolumn."
+msgid "redcolumn {latest} is downloading in the background. You can restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "redcolumn {latest} is ready. Click to restart into it; it also installs when you close redcolumn."
-msgstr "O redcolumn {latest} está pronto. Clique para reiniciar com ele; também é instalado quando fechar o redcolumn."
+msgid "redcolumn {latest} is ready. Click to restart and install."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgctxt "verb: make the two panes equal"
@@ -24811,6 +24831,10 @@ msgstr "Esta identidade digital está num cartão: assine com o respetivo PIN"
 #: apps/web/src/documents/digitalIds.ts
 msgid "Wrong password, or not a Digital ID file"
 msgstr "Palavra-passe errada, ou não é um ficheiro de identidade digital"
+
+#: apps/web/src/documents/dragOut.ts
+msgid "{name} {count, plural, one {page {pages}} other {pages {pages}}}"
+msgstr ""
 
 #: apps/web/src/documents/ltv.ts
 msgid "A cross-reference loop"
