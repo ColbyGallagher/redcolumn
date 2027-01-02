@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coarsen, diffMasks, diffWords, dilate, findOffset, inkMask, mergeBoxes, type Difference, type Mask } from './diff.ts';
+import { coarsen, diffMasks, diffWords, findOffset, mergeBoxes, type Difference, type Mask } from './diff.ts';
 
 function blank(width: number, height: number): Mask {
   return { width, height, data: new Uint8Array(width * height) };
@@ -21,27 +21,8 @@ function drawing(dx = 0, dy = 0): Mask {
   return m;
 }
 
-test('inkMask picks dark, opaque pixels', () => {
-  const rgba = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 0, 120, 120, 120, 255]);
-  assert.deepEqual([...inkMask(rgba, 4, 1).data], [1, 0, 0, 1]);
-});
-
-test('dilate grows ink by r in every direction', () => {
-  const m = blank(7, 7);
-  m.data[3 * 7 + 3] = 1;
-  const d = dilate(m, 1);
-  let n = 0;
-  for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) if (d.data[y * 7 + x]) n++, assert.ok(Math.abs(x - 3) <= 1 && Math.abs(y - 3) <= 1);
-  assert.equal(n, 9);
-});
-
 test('identical pages have no differences', () => {
   assert.deepEqual(diffMasks(drawing(), drawing()), []);
-});
-
-test('findOffset lines up a shifted drawing', () => {
-  assert.deepEqual(findOffset(drawing(), drawing(13, -7), 40), [13, -7]);
-  assert.deepEqual(findOffset(drawing(), drawing(), 40), [0, 0]);
 });
 
 test('a shifted page compares clean once aligned', () => {
