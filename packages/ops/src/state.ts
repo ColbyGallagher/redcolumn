@@ -29,6 +29,11 @@ export interface ApplyContext {
   /** Server time, ms since the epoch (the client's own clock for an optimistic apply). */
   now: number;
   /** The project's statuses. When given, a status change must name one, and closing needs `revisionSeenId`. */
+  /**
+   * Records the actor was sent from another side, as they were sent them. An operation is judged by
+   * that, and not by what has since happened to the record that they have not been sent.
+   */
+  shown?: ReadonlyMap<string, { deleted: boolean; rev: number }>;
   statuses?: readonly StatusDef[];
 }
 
@@ -150,3 +155,7 @@ export function setDeleted<R extends VersionedRecord>(record: R, deleted: boolea
   if (record.deleted === deleted) return record;
   return { ...record, deleted, ...bumped(record, ['deleted'], op, now) };
 }
+
+/** A record as the actor knows it: whether it is deleted, and its version. */
+export const shownAs = (record: { id: string; deleted: boolean; rev: number }, ctx: ApplyContext): { deleted: boolean; rev: number } =>
+  ctx.shown?.get(record.id) ?? record;

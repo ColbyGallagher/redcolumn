@@ -17,9 +17,18 @@ import {
 } from './accessPreview.ts';
 import type { Logger } from 'pino';
 import type { NotificationSink } from './notifications.ts';
+import {
+  dispatchNotificationChannels,
+  insertUserNotificationsInTx,
+  loadActiveProjectRecipients,
+  runNotificationInSavepoint,
+  type NotificationRecipient,
+  type RecordNotificationInput,
+} from './notificationStore.ts';
 import type { EmailTransport } from './smtpMailer.ts';
 import { clearProjectLinks } from './projectLinks.ts';
 import { lockProject } from './projectLock.ts';
+import { buildMemberJoinedNotification } from './projectNotifications.ts';
 
 export interface CreateInviteInput {
   email?: string | null;
@@ -89,6 +98,8 @@ export interface AccessibleProject {
   hasActiveAdmin: boolean;
   canAssignAdmin?: boolean;
   needsSide?: boolean;
+  /** With `needsSide`: the project has only one side. */
+  oneSide?: boolean;
   createdAt: string;
   /** Who to ask when the server cannot be reached. Absent for a project the person is not on. */
   admins?: Contact[];
@@ -354,6 +365,7 @@ export async function acceptInvite(
 
   const now = new Date();
   let pendingNotifications: PendingLaneJoinNotification[] = [];
+  let pendingJoinedNotif: { recipients: NotificationRecipient[]; input: RecordNotificationInput; now: Date } | null = null;
   const txResult = await db.transaction().execute(async (trx): Promise<
     | Extract<AcceptInviteResult, { ok: true }>
     | { ok: false; status: number; code: Extract<AcceptInviteResult, { ok: false }>['code'] }
@@ -507,6 +519,7 @@ export async function acceptInvite(
         )
         .execute();
 
+      const laneJoinUserIds = new Set<string>([user.id]);
       for (const lane of targetLanes) {
         const inserted = await trx
           .insertInto('lane_members')
@@ -537,6 +550,7 @@ export async function acceptInvite(
           });
           const recipients = await loadActiveLaneRecipients(trx, invite.project_id, lane.id, user.id);
           if (recipients.length > 0) {
+            for (const r of recipients) laneJoinUserIds.add(r.userId);
             pendingNotifications.push({
               projectId: invite.project_id,
               scopeId: lane.scopeId,
@@ -545,10 +559,32 @@ export async function acceptInvite(
               joinedUserId: user.id,
               joinedDisplayName: user.name,
               recipientUsers: recipients,
+              singleSide: targetLanes.length === 1,
             });
           }
         }
       }
+
+      pendingJoinedNotif = await runNotificationInSavepoint(trx, options.logger, async () => {
+        const otherMembers = await loadActiveProjectRecipients(trx, invite.project_id!, {
+          excludeUserIds: [...laneJoinUserIds],
+        });
+        if (otherMembers.length === 0) return null;
+        const projectRow = await trx
+          .selectFrom('projects')
+          .select('name')
+          .where('id', '=', invite.project_id!)
+          .executeTakeFirst();
+        const input = buildMemberJoinedNotification({
+          projectId: invite.project_id!,
+          projectName: projectRow?.name ?? '',
+          actorUserId: user.id,
+          actorName: user.name,
+          role: projectRole,
+        });
+        const written = await insertUserNotificationsInTx(trx, otherMembers, input, now);
+        return written.length > 0 ? { recipients: written, input, now } : null;
+      });
     }
 
     await trx
@@ -582,6 +618,19 @@ export async function acceptInvite(
     emailTransport: options.emailTransport,
     logger: options.logger,
   });
+  if (pendingJoinedNotif) {
+    const { recipients, input, now: joinedAt } = pendingJoinedNotif as {
+      recipients: NotificationRecipient[];
+      input: RecordNotificationInput;
+      now: Date;
+    };
+    await dispatchNotificationChannels(
+      recipients,
+      input,
+      { sink: options.notifications, emailTransport: options.emailTransport, logger: options.logger },
+      joinedAt,
+    );
+  }
 
   return txResult;
 }
@@ -684,6 +733,17 @@ export async function listAccessibleSessions(
     for (const r of laneProjectRows) memberProjectsWithLane.add(r.project_id);
   }
 
+  const withoutLane = memberProjectIds.filter((id) => !memberProjectsWithLane.has(id));
+  const laneCounts = withoutLane.length
+    ? await db
+        .selectFrom('lanes')
+        .select(['project_id', (eb) => eb.fn.count<string>('id').as('count')])
+        .where('project_id', 'in', withoutLane)
+        .groupBy(['project_id', 'scope_id'])
+        .execute()
+    : [];
+  const manySided = new Set(laneCounts.filter((row) => Number(row.count) > 1).map((row) => row.project_id));
+
   const projects: AccessibleProject[] = projectRows.map((row) => {
     const hasActiveAdmin = projectsWithActiveAdmin.has(row.id);
     const needsSide = row.role !== null && !memberProjectsWithLane.has(row.id);
@@ -696,6 +756,7 @@ export async function listAccessibleSessions(
       hasActiveAdmin,
       ...(user.isAdmin && !hasActiveAdmin ? { canAssignAdmin: true } : {}),
       ...(needsSide ? { needsSide: true } : {}),
+      ...(needsSide && !manySided.has(row.id) ? { oneSide: true } : {}),
       createdAt: row.created_at.toISOString(),
     };
   });

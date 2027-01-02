@@ -26,4 +26,4 @@ With the Select tool:
 
 Double-click the callout and type.
 
-See [Format text](#text-formatting) to change the font, size and box.
+See [Format text](#text-formatting) to change the font, size and box, including the [box shape](#text-formatting).

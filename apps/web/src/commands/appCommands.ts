@@ -199,7 +199,7 @@ export interface CommandActions {
   scaleToLength: () => void;
   /** Shows the selected cropped pictures whole again. */
   resetCrop: () => void;
-  /** Modify › Adjust Image / Picture Colours: opens the dialog for the selected pictures. */
+  /** Modify › Adjust Image / Change Colours: opens the dialog for the selected pictures. */
   pictureDialog: (which: 'adjust' | 'colours') => void;
   arrange: (where: 'front' | 'back' | 'forward' | 'backward') => void;
   sign: () => void;
@@ -346,7 +346,7 @@ export interface CommandState {
   /** Crop Image has one picture selected to crop; Reset Crop has a cropped one. */
   selectionCroppable: boolean;
   selectionCropped: boolean;
-  /** Adjust Image has pictures selected to work on; Picture Colours has exactly one. */
+  /** Adjust Image has pictures selected to work on; Change Colours has exactly one. */
   selectionPictures: number;
   /** Capture: photos may be added to the one selected markup, and how many it has. */
   selectionTakesPhotos?: boolean;
@@ -447,6 +447,7 @@ export type PanelId =
   | 'forms'
   | 'sets'
   | 'sessions'
+  | 'projects'
   | 'markups'
   | 'links'
   | 'model3d'
@@ -571,7 +572,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('edit.scaleToLength', 'Edit', msg('Scale to Length…'), a.scaleToLength, doc && s.editable, s.tool === 'scaleLength'),
     cmd('edit.cropImage', 'Edit', msg('Crop Image'), () => a.setTool('cropImage'), s.selectionCroppable && s.editable, s.tool === 'cropImage'),
     cmd('edit.adjustImage', 'Edit', msg('Adjust Image…'), () => a.pictureDialog('adjust'), s.selectionPictures > 0 && s.editable),
-    cmd('edit.pictureColours', 'Edit', msg('Picture Colours…'), () => a.pictureDialog('colours'), s.selectionPictures === 1 && s.editable),
+    cmd('edit.pictureColours', 'Edit', msg('Change Colours…'), () => a.pictureDialog('colours'), s.selectionPictures === 1 && s.editable),
     cmd('edit.resetCrop', 'Edit', msg('Reset Crop'), a.resetCrop, s.selectionCropped && s.editable),
     cmd('edit.bringToFront', 'Edit', msg('Bring to Front'), () => a.arrange('front'), sel && s.editable),
     cmd('edit.bringForward', 'Edit', msg('Bring Forward'), () => a.arrange('forward'), sel && s.editable),
@@ -770,6 +771,7 @@ export function buildCommands(a: CommandActions, s: CommandState): Command[] {
     cmd('window.forms', 'Window', msg('Forms'), () => a.focusPanel('forms'), true, sidePanelOpen('forms')),
     cmd('window.sets', 'Window', msg('Sets'), () => a.focusPanel('sets'), true, sidePanelOpen('sets')),
     cmd('window.sessions', 'Window', msg('Sessions'), () => a.focusPanel('sessions'), true, sidePanelOpen('sessions')),
+    cmd('window.projects', 'Window', msg('Collaborate'), () => a.focusPanel('projects'), true, sidePanelOpen('projects')),
     cmd('window.model3d', 'Window', msg('3D Model Tree'), () => a.focusPanel('model3d'), !!s.modelOpen, sidePanelOpen('model3d')),
     cmd('window.model3dViews', 'Window', msg('3D Views'), () => a.focusPanel('model3dViews'), !!s.modelOpen, sidePanelOpen('model3dViews')),
     cmd('window.model3dSets', 'Window', msg('3D Sets & Appearance'), () => a.focusPanel('model3dSets'), !!s.modelOpen, sidePanelOpen('model3dSets')),

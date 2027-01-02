@@ -876,6 +876,7 @@ describe('project admin rescue (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE
       projects: { id: string; needsSide?: boolean }[];
     };
     assert.equal(benSess.projects.find((p) => p.id === project.id)?.needsSide, true);
+    assert.equal((benSess.projects.find((p) => p.id === project.id) as { oneSide?: boolean }).oneSide, undefined);
 
     // 5. Now remove Ben and promote activeClientMember (already active on Lane B): they MUST keep party, group, and lane.
     await dbHandle.db
@@ -1018,6 +1019,14 @@ describe('project admin rescue (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE
       projects: { id: string; needsSide?: boolean }[];
     };
     assert.equal(devSess.projects.find((p) => p.id === project.id)?.needsSide, undefined);
+
+    // A member left without access to a project with one side is marked as such, so no side is named to them.
+    await dbHandle.db.deleteFrom('lane_members').where('lane_id', '=', lane.id).where('subject_id', '=', outsider.id).execute();
+    const left = (await (await fetch(`${baseUrl}/api/sessions`, { headers: { cookie: outsiderCookie } })).json()) as {
+      projects: { id: string; needsSide?: boolean; oneSide?: boolean }[];
+    };
+    const shown = left.projects.find((p) => p.id === project.id);
+    assert.deepEqual([shown?.needsSide, shown?.oneSide], [true, true]);
   });
 
   it('pushes the new role to a live WebSocket of a promoted member via onMembershipChanged', async () => {

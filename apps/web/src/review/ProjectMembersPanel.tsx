@@ -1,4 +1,6 @@
 import { msg } from '@nb/i18n';
+import { InviteNetworkWarning } from '../hosting/InviteNetworkWarning';
+import { setOnlyThisComputer } from '../hosting/onlyThisComputer';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   ServerClientError,
@@ -17,6 +19,9 @@ import {
   type MemberChangeAction,
 } from './accessPreview';
 import { givesNoAddress, inviteLink, type HostedInvites } from './inviteLink';
+import { getProcess } from './processApi';
+import { onlyAuthorMayEditIn, projectRoleSummary, reviewerSetting, reviewersMayEditAnyIn, sidesIn, type ReviewerSetting } from './roleSummary';
+import { showsSides, sidesOffered } from './sides';
 import './review.css';
 
 export interface ProjectMembersPanelProps {
@@ -44,18 +49,6 @@ export function projectRoleLabel(role: ProjectRole): string {
       return msg('Reviewer');
     case 'viewer':
       return msg('Viewer');
-  }
-}
-
-/** What the role may and may not do, shown where one is chosen. The help page has the full table. */
-function projectRoleSummary(role: ProjectRole): string {
-  switch (role) {
-    case 'project_admin':
-      return msg('Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses.');
-    case 'reviewer':
-      return msg('Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members.');
-    case 'viewer':
-      return msg('Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker.');
   }
 }
 
@@ -120,6 +113,9 @@ export function ProjectMembersPanel({
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   /** For a hosted server: whether an invite link could work at all. Null until it has been asked. */
   const [noAddress, setNoAddress] = useState<boolean | null>(hosted ? null : false);
+  /** Raised when this computer is opened to others, to ask again. */
+  const [asked, setAsked] = useState(0);
+  const askAgain = useCallback(() => setAsked((n) => n + 1), []);
   // Asked once for each server, not each time the parent makes a new object.
   const hostedRef = useRef(hosted);
   useEffect(() => {
@@ -133,7 +129,7 @@ export function ProjectMembersPanel({
     return () => {
       live = false;
     };
-  }, [hosted?.storageKey]);
+  }, [hosted?.storageKey, asked]);
 
   // Held in a ref so a parent passing a new callback on each render does not reload the panel.
   const accessLostRef = useRef(onProjectAccessLost);
@@ -164,6 +160,26 @@ export function ProjectMembersPanel({
   }, [refreshMembers]);
 
   const isAdmin = callerRole === 'project_admin';
+
+  // The role guide says what this project lets a Reviewer do, so it reads the Process settings.
+  const [setting, setSetting] = useState<ReviewerSetting>();
+  const reviewersMayEditAny = reviewersMayEditAnyIn(setting, project.id);
+  const onlyAuthor = onlyAuthorMayEditIn(setting, project.id);
+  const sides = showsSides(sidesOffered(), sidesIn(setting, project.id));
+  const fetchRef = useRef(getFetch);
+  useEffect(() => {
+    fetchRef.current = getFetch;
+  });
+  useEffect(() => {
+    if (!isAdmin) return;
+    let live = true;
+    void getProcess(project.id, undefined, fetchRef.current())
+      .then((view) => live && setSetting(reviewerSetting(project.id, view.settings)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [isAdmin, project.id]);
 
   const executeRoleChange = async (userId: string, nextRole: ProjectRole) => {
     setBusyUserId(userId);
@@ -255,6 +271,8 @@ export function ProjectMembersPanel({
         role: inviteRole,
       });
       setInvites((prev) => [res.invite, ...prev]);
+      // An invite needs the network: "only this computer for now" no longer holds.
+      if (hosted) setOnlyThisComputer(false);
       const url = await inviteLink(res.inviteUrl, serverOrigin, hosted);
       setGeneratedLink(url ? { inviteId: res.invite.id, url } : null);
       // The invitation is made either way, and is listed below to be revoked.
@@ -327,12 +345,14 @@ export function ProjectMembersPanel({
                   {CHOOSABLE_ROLES.map((role) => (
                     <div key={role}>
                       <dt>{projectRoleLabel(role)}</dt>
-                      <dd id={`${roleGuideId}-${role}`}>{projectRoleSummary(role)}</dd>
+                      <dd id={`${roleGuideId}-${role}`}>{projectRoleSummary(role, reviewersMayEditAny, onlyAuthor)}</dd>
                     </div>
                   ))}
                 </dl>
                 <p className="connect-muted">
-                  {msg("The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close.")}
+                  {sides
+                    ? msg("The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close.")
+                    : msg("The project's Process settings decide who may close issues and who checks comments.")}
                 </p>
               </div>
             )}
@@ -382,6 +402,7 @@ export function ProjectMembersPanel({
           {isAdmin && (
             <div className="review-subsection">
               <h4>{msg('Invite member')}</h4>
+              {hosted && <InviteNetworkWarning server={hosted.storageKey} onOpened={askAgain} />}
               {noAddress ? (
                 <p className="connect-muted">{noInviteLinkText()}</p>
               ) : (
@@ -415,7 +436,7 @@ export function ProjectMembersPanel({
                   </form>
                   {/* The chosen role's description again, beside the choice; the select already reads it out. */}
                   <p className="connect-muted" aria-hidden="true">
-                    {projectRoleSummary(inviteRole)}
+                    {projectRoleSummary(inviteRole, reviewersMayEditAny, onlyAuthor)}
                   </p>
                 </>
               )}
@@ -480,6 +501,7 @@ export function ProjectMembersPanel({
       )}
       {pendingChange && (
         <AccessChangeConfirmDialog
+          sides={sides}
           preview={pendingChange.preview}
           busy={busyUserId === pendingChange.userId}
           onCancel={() => setPendingChange(null)}

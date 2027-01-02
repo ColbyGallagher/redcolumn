@@ -226,6 +226,7 @@ export function registerProjectRoutes(
         user.id,
         request.params.userId,
         request.body?.role,
+        hooks.notifications,
       );
       if (!result.ok) {
         return reply.code(result.status).send({ error: result.code });
@@ -241,7 +242,13 @@ export function registerProjectRoutes(
       const user = await authenticateRequest(request, reply, db, config);
       if (!user) return;
 
-      const result = await removeProjectMember(db, request.params.projectId, user.id, request.params.userId);
+      const result = await removeProjectMember(
+        db,
+        request.params.projectId,
+        user.id,
+        request.params.userId,
+        hooks.notifications,
+      );
       if (!result.ok) {
         return reply.code(result.status).send({ error: result.code });
       }

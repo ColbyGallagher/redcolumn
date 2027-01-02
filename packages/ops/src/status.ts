@@ -1,7 +1,7 @@
 import type { StatusEvent } from './entities.ts';
 import { statusDef } from './issue.ts';
 import type { OperationOf } from './operations.ts';
-import { invalid, own, reject, withEntry, type ApplyContext, type ApplyResult, type OpsState } from './state.ts';
+import { invalid, own, reject, shownAs, withEntry, type ApplyContext, type ApplyResult, type OpsState } from './state.ts';
 
 /**
  * Applies a status change in the actor's lane. The change names the status the sender saw; if
@@ -13,7 +13,7 @@ export function reduceStatus(state: OpsState, op: OperationOf<'status.transition
   const { issueId, from, to, note = null, revisionSeenId = null } = op.payload;
   const issue = own(state.issues, issueId);
   if (!issue) return reject({ code: 'not_found', kind: 'issue', id: issueId });
-  if (issue.deleted) return reject({ code: 'deleted', kind: 'issue', id: issueId });
+  if (shownAs(issue, ctx).deleted) return reject({ code: 'deleted', kind: 'issue', id: issueId });
   if (from === to) return invalid('The status is not changing');
   if (ctx.statuses) {
     const def = statusDef(ctx.statuses, to);

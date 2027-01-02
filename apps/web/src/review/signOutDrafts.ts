@@ -5,6 +5,7 @@ import { unissuedDraftsOfPerson } from './derivedDrafts';
 import { notBeingIssued } from './issuingDrafts';
 import { settleDrafts, settleOrStay, type DraftChoice } from './settleDrafts';
 import type { ServerWorkspace } from './serverWorkspace';
+import { holdsUnsaved, mayLeave } from './unsavedProcess';
 
 /** A question with the two answers on its buttons. Cancel and Escape answer neither. */
 function askAboutDrafts(count: number, name: string): Promise<DraftChoice> {
@@ -43,10 +44,15 @@ function askAboutDrafts(count: number, name: string): Promise<DraftChoice> {
 }
 
 /**
- * Asks what to do with this person's unissued drafts. False means they are not to be signed out:
- * they chose to stay, or discarding failed, which they have then been told.
+ * Asks about files still being added or exported, then what to do with this person's unissued drafts.
+ * False means they are not to be signed out: they chose to stay, or discarding failed, which they have
+ * then been told.
  */
-export function settleDraftsBeforeSignOut(workspace: ServerWorkspace): Promise<boolean> {
+export async function settleDraftsBeforeSignOut(workspace: ServerWorkspace): Promise<boolean> {
+  if (holdsUnsaved() && !(await mayLeave())) return false;
+  if (workspace.workUnderWay() && !confirm(msg('Files are still being added or exported, and signing out stops that. Sign out anyway?'))) {
+    return false;
+  }
   return settleOrStay(
     () => askAndSettle(workspace),
     (err) => alert(msg('You are still signed in: your drafts could not all be dealt with, and some may already be discarded. ({value})', { value: err instanceof Error ? err.message : String(err) })),

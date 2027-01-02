@@ -29,3 +29,17 @@ test('the labelled rail grows past its old fixed width for a longer name', async
   expect(width).toBeLessThanOrEqual(200.5);
   expect(await labels.first().evaluate((el) => el.scrollWidth > el.clientWidth + 0.5)).toBe(false);
 });
+
+test('the labelled rail is a whole number of pixels wide', async ({ app }) => {
+  // A fraction of a pixel here puts the drawing beside it between pixels.
+  await app.page.setViewportSize({ width: 1440, height: 900 });
+  await app.open('plan.pdf');
+  const rail = app.page.locator('.rail.labelled').first();
+  const label = rail.locator('.rail-label').first();
+  await expect(label).toBeVisible();
+  for (const name of [null, 'WWWWWWWWWW', 'WWWWWWWWWi']) {
+    if (name) await label.evaluate((el, text) => void (el.textContent = text), name);
+    const width = (await rail.boundingBox())!.width;
+    expect(width, String(name)).toBe(Math.round(width));
+  }
+});

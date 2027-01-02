@@ -21,6 +21,7 @@ import {
   type CarryPage,
   type UnplacedWhy,
 } from './carry';
+import { releaseHoldMessage } from './releaseHold';
 import { askAiForPositions, findPositions } from './carryRun';
 import type { FetchLike, RevisionTarget } from './documentsApi';
 import { issueTempLabel } from './issueNumbering';
@@ -185,6 +186,7 @@ export function CarryPanel({ target, revisionLabel, getFetch, onShow, onClose }:
       {needsScaleCheck(item.markupType) && className !== 'is-confirmed' && (
         <span className="connect-item-meta">{msg('A measurement: check the scale of this page as well as its position')}</span>
       )}
+      {item.placement?.held && <span className="connect-item-meta">{releaseHoldMessage('edit')}</span>}
       {otherSideKeepsPosition(item) && (
         <span className="connect-item-meta">{msg('The other side keeps the position already sent to it.')}</span>
       )}

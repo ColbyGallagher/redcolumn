@@ -144,7 +144,7 @@ test('a day offline, an app restart with no server, and the reconnect lose and d
   await expect(ada.locator('.server-project-row', { hasText: project })).toBeVisible();
   await openProjectDocuments(ada, project);
   // Anything that needs the server waits for it.
-  await expect(ada.getByRole('button', { name: 'Add PDF…' })).toBeDisabled();
+  await expect(ada.getByRole('button', { name: 'Add PDFs…' })).toBeDisabled();
   await openFirstRevision(ada, false);
   await expect.poll(async () => (await markups(ada)).length).toBe(2);
   const offlineView = (await markups(ada)).find((m) => m.id === first!.id);

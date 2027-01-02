@@ -122,7 +122,7 @@ test.describe('estimating workflow', () => {
     const panel = app.page.locator('.visual-search').filter({ hasText: 'Symbol Search' });
     await expect(panel.locator('.vs-result')).toHaveText(/^5 found/, { timeout: 30_000 });
     // Every button, Next and Hyperlinks… included, is inside the window and inside the box.
-    const width = app.page.viewportSize()!.width;
+    const width = await app.page.evaluate(() => window.innerWidth);
     const box = (await panel.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     for (const name of [/^Next/, /^Hyperlinks/]) {

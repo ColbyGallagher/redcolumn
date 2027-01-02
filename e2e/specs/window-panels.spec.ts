@@ -38,6 +38,18 @@ test.describe('window menu', () => {
     });
   }
 
+  test('window.projects shows the Collaborate panel, and searching “projects” finds it', async ({ app }) => {
+    await app.cmd('window.projects');
+    await expect.poll(() => checked(app, 'window.projects')).toBe(true);
+    const rail = app.page.locator('.rail').getByRole('button', { name: /^Collaborate/ });
+    await expect(rail).toBeVisible();
+    await app.cmd('help.commands');
+    const palette = app.page.getByRole('dialog');
+    await palette.locator('input').first().fill('projects');
+    await expect(palette.getByRole('option', { name: /Collaborate/ })).toBeVisible();
+    await app.page.keyboard.press('Escape');
+  });
+
   test('window.sessions shows the Sessions panel', async ({ app }) => {
     // It draws its own header in the app's colours (the panel's title row is hidden).
     await app.cmd('window.sessions');

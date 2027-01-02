@@ -144,13 +144,16 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
       '0011_revision_sheet_matches.sql',
       '0012_derived_revisions.sql',
       '0013_project_admin_notification.sql',
+      '0014_review_sessions.sql',
+      '0015_project_notifications.sql',
+      '0016_open_edit_any.sql', '0017_only_author_may_edit.sql',
     ]);
     const second = await runMigrations(pool);
     assert.deepEqual(second.appliedNow, []);
 
     const status = await checkMigrations(pool);
     assert.deepEqual(status, {
-      applied: ['0001_skeleton.sql', '0002_schema_v1.sql', '0003_invites.sql', '0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql', '0008_auth_hardening.sql', '0009_release_batches.sql', '0010_notifications.sql', '0011_revision_sheet_matches.sql', '0012_derived_revisions.sql', '0013_project_admin_notification.sql'],
+      applied: ['0001_skeleton.sql', '0002_schema_v1.sql', '0003_invites.sql', '0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql', '0008_auth_hardening.sql', '0009_release_batches.sql', '0010_notifications.sql', '0011_revision_sheet_matches.sql', '0012_derived_revisions.sql', '0013_project_admin_notification.sql', '0014_review_sessions.sql', '0015_project_notifications.sql', '0016_open_edit_any.sql', '0017_only_author_may_edit.sql'],
       pending: [],
       mismatched: [],
       unknown: [],
@@ -208,7 +211,7 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
         INSERT INTO invites (id, token_hash, email, email_lower, project_id, expires_at)
         VALUES ('pending', 'h', 'new@northbridge.example', 'new@northbridge.example', 'with-admins', NOW())`);
 
-      assert.deepEqual((await runMigrations(old)).appliedNow, ['0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql', '0008_auth_hardening.sql', '0009_release_batches.sql', '0010_notifications.sql', '0011_revision_sheet_matches.sql', '0012_derived_revisions.sql', '0013_project_admin_notification.sql']);
+      assert.deepEqual((await runMigrations(old)).appliedNow, ['0004_project_roles.sql', '0005_document_uploads.sql', '0006_access_checks_once_per_query.sql', '0007_desktop_auth.sql', '0008_auth_hardening.sql', '0009_release_batches.sql', '0010_notifications.sql', '0011_revision_sheet_matches.sql', '0012_derived_revisions.sql', '0013_project_admin_notification.sql', '0014_review_sessions.sql', '0015_project_notifications.sql', '0016_open_edit_any.sql', '0017_only_author_may_edit.sql']);
 
       const admins = await old.query<{ k: string }>(
         `SELECT project_id || '/' || user_id AS k FROM project_members WHERE role = 'project_admin' ORDER BY 1`,
@@ -593,6 +596,16 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
       await takeoff('catalog_items', 'cat-1', 1, { name: 'Concrete 40 MPa' });
       await takeoff('product_lists', 'pl-1', 1, { name: 'Structural' });
       await takeoff('takeoff_templates', 'tpl-1', 1, { name: 'Bridge deck' });
+
+      await insert('review_sessions', [
+        { id: 'rs-1', project_id: 'prj-bridge', name: 'Deck check', note: null, due_date: '2026-06-15', state: 'open', created_by: 'u-ann' },
+      ]);
+      await insert('review_session_documents', [
+        { session_id: 'rs-1', document_id: 'doc-1', revision_id: 'rev-a', position: 0 },
+      ]);
+      await insert('review_session_reviewers', [
+        { session_id: 'rs-1', user_id: 'u-ben' },
+      ]);
     }
 
     async function seedAccessRows(): Promise<void> {
@@ -785,6 +798,13 @@ describe('schema v1 (Postgres 17)', { skip: !DATABASE_URL ? 'DATABASE_URL is not
           'u-ann': ['mk-released:1', 'mk-released:2'], 'u-ben': ['mk-released:1', 'mk-released:2'],
           'u-cal': ['mk-released:1'], 'u-dee': ['mk-released:1'], ...dp(['asm-1:2', 'mk-released:1']),
         });
+        const inProject = {
+          'u-ann': ['rs-1'], 'u-ben': ['rs-1'], 'u-cal': ['rs-1'], 'u-dee': ['rs-1'],
+          ...dp(['rs-1']),
+        };
+        await expectVisibility('review_sessions', 'id', inProject);
+        await expectVisibility('review_session_documents', 'session_id', inProject);
+        await expectVisibility('review_session_reviewers', 'session_id', inProject);
       });
 
       it('lets the reader write nothing, even with write grants on a content table', async () => {

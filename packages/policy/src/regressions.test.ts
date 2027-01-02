@@ -840,3 +840,14 @@ test('group scope covers one’s own items and every group the owner belongs to'
   h.do('nia', { type: 'createIssue', id: 'n1', title: 'Gutter outlet' });
   h.do('owen', { type: 'editIssue', id: 'n1', title: 'Gutter outlet size' });
 });
+
+// --- Only the author changes wording or deletes ---
+
+test('where only the author may edit, group and any grants reach nobody else’s items', () => {
+  const project = twoSidedProject();
+  const everything: Grant[] = (['comment.edit', 'comment.delete'] as const).map((action) => ({ subject: { kind: 'user', id: 'cora' }, level: 'project', action, scope: 'any' }));
+  const h = harness({ ...project, grants: everything }, { ...twoSidedProcess(), onlyAuthorMayEdit: true });
+  h.do('nia', { type: 'createIssue', id: 'i1', title: 'Kerb ramp width' });
+  h.refused('cora', { type: 'editIssue', id: 'i1', title: 'Reworded' }, 'forbidden');
+  h.do('nia', { type: 'editIssue', id: 'i1', title: 'Kerb ramp width at the crossing' });
+});

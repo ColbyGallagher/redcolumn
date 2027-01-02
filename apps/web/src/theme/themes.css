@@ -13,6 +13,8 @@
   --text-soft: #c1cad7;
   --accent: #14a39a;
   --accent-hi: #6fdccf;
+  /* The fill behind white text on a main button: the accent itself is too light for it here (3.1:1). */
+  --accent-fill: #0d847e;
   --brand: #c8102e;
   --brand-hi: #ff5a6e;
   --tint-faint: rgba(255, 255, 255, 0.04);
@@ -101,6 +103,7 @@
   --muted: #5b6980;
   --accent: #0d847e;
   --accent-hi: #0b6f69;
+  --accent-fill: #0d847e;
   --brand: #c8102e;
   --brand-hi: #b00d27;
   --ribbon: linear-gradient(180deg, #fbfcfe 0%, #e8edf5 100%);

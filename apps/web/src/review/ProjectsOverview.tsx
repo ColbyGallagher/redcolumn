@@ -2,9 +2,14 @@ import { formattingLocale, msg } from '@nb/i18n';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ServerProjectSummary } from '../connect/client';
 import '../connect/connect.css';
+import { openServerChooser } from '../connect/chooserRequest';
 import { AssignProjectAdminDialog } from './AssignProjectAdminDialog';
 import { CreateProjectForm } from './CreateProjectForm';
+import { NewProject } from './NewProject';
+import { serverLabel, useServerGroups } from './useServerGroups';
 import { NotificationsPopover } from './NotificationsPopover';
+import { notificationAction, requestNotificationTarget } from './notifications';
+import { requestReviewSessionFocus } from './reviewSessions';
 import { onNewProjectRequested, requestMembers, takeNewProject } from './newProjectRequest';
 import { movedFocus, readEach, SUMMARY_READS_AT_ONCE, summarizeDocuments, type ProjectSummary } from './projectSummaries';
 import { projectRoleLabel } from './ProjectMembersPanel';
@@ -21,6 +26,9 @@ import { projectView } from './serverViews';
 import type { ServerWorkspace } from './serverWorkspace';
 import { useServerWorkspace } from './useServerWorkspace';
 import './review.css';
+import { Retry } from '../connect/Retry';
+import { tryServer } from './tryServer';
+import { useServerName } from './useUnreachableText';
 
 export interface ProjectsOverviewProps {
   workspace: ServerWorkspace;
@@ -31,7 +39,7 @@ export interface ProjectsOverviewProps {
 }
 
 /** Each project's summary: absent while it is being read, null when it could not be. */
-function useProjectSummaries(workspace: ServerWorkspace, userId: string, projectIds: readonly string[]) {
+function useProjectSummaries(workspace: ServerWorkspace, userId: string, projectIds: readonly string[], activityTick: number) {
   const { refreshes, uploaded } = useServerWorkspace(workspace);
   const [summaries, setSummaries] = useState<Readonly<Record<string, ProjectSummary | null>>>(() => {
     const cached = projectIds.flatMap((id) => {
@@ -55,7 +63,7 @@ function useProjectSummaries(workspace: ServerWorkspace, userId: string, project
     return () => {
       live = false;
     };
-  }, [workspace, userId, wantedIds, refreshes, finished]);
+  }, [workspace, userId, wantedIds, refreshes, finished, activityTick]);
   return summaries;
 }
 
@@ -75,12 +83,14 @@ function ProjectFacts({ summary }: { summary: ProjectSummary | null | undefined 
 /** All the signed-in person's projects, in the main area. */
 export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverviewProps) {
   const { list, listing, listError, offline, refreshes } = useServerWorkspace(workspace);
+  const serverName = useServerName(workspace);
   const [creating, setCreating] = useState(false);
   /** The form was asked for by "Invite people": an invitation belongs to a project. */
   const [thenInvite, setThenInvite] = useState(false);
   /** Asked for by the hosting window, and waiting for the list to say whether it may be used. */
   const [asked, setAsked] = useState<{ thenInvite: boolean } | null>(null);
-  /** It may not: who can is said in its place. */
+  const [assigningProject, setAssigningProject] = useState<ServerProjectSummary | null>(null);
+  /** It may not, or the list came to say no: who can is said in its place. */
   const [refused, setRefused] = useState(false);
   useEffect(() => {
     const look = () => {
@@ -90,7 +100,6 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
     look();
     return onNewProjectRequested(look);
   }, []);
-  const [assigningProject, setAssigningProject] = useState<ServerProjectSummary | null>(null);
   useEffect(() => {
     if (!asked) return;
     const answer = answerNewProject(list);
@@ -107,9 +116,21 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
     setThenInvite(false);
     setRefused(true);
   }
+  // In the desktop app: the list of servers, and the one the form is for when not this one.
+  const groups = useServerGroups(workspace);
+  const current = groups.find((g) => g.selected);
+  const server = groups.length > 1 && current ? serverLabel(current) : null;
+  const [createOn, setCreateOn] = useState<string | null>(null);
+  const closeNew = useRef(() => {
+    setCreating(false);
+    setThenInvite(false);
+    setCreateOn(null);
+  }).current;
+  const chosen = createOn ?? current?.key;
+  const [activityTick, setActivityTick] = useState(0);
   const cards = useRef<HTMLUListElement>(null);
   const projects = list?.projects ?? [];
-  const summaries = useProjectSummaries(workspace, userId, projects.filter((p) => p.role).map((p) => p.id));
+  const summaries = useProjectSummaries(workspace, userId, projects.filter((p) => p.role).map((p) => p.id), activityTick);
 
   const onCardKey = (e: KeyboardEvent<HTMLUListElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -143,6 +164,7 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
             {noAdmin && <span className="connect-pill">{msg('No admin')}</span>}
           </div>
         </div>
+        {server && <p className="project-card-about">{msg('On {server}', { server })}</p>}
         {about && <p className="project-card-about">{about}</p>}
         {project.role ? (
           <ProjectFacts summary={summaries[project.id]} />
@@ -174,17 +196,52 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
       <header className="server-view-header">
         <h1 id={headingId}>{msg('Projects')}</h1>
         <div className="server-view-actions">
-          <NotificationsPopover getFetch={() => workspace.authenticatedFetch()} offline={!!offline} refreshKey={refreshes} />
+          <NotificationsPopover
+            getFetch={() => workspace.authenticatedFetch()}
+            offline={!!offline}
+            currentUserId={userId}
+            refreshKey={refreshes}
+            onActivity={() => {
+              if (!creating && !assigningProject) {
+                setActivityTick((n) => n + 1);
+              }
+            }}
+            onOpenNotification={(item, opened) => {
+              const action = notificationAction(item);
+              if (!action) return;
+              opened();
+              if (action.target.kind === 'review_session') {
+                requestReviewSessionFocus(action.target.projectId, action.target.sessionId);
+              } else if (action.target.kind !== 'project') {
+                requestNotificationTarget(action.target);
+              }
+              workspace.showView(projectView(action.target.projectId));
+            }}
+          />
           {mayCreateProjects(list) && (
-            <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => setCreating((v) => !v)}>
+            <button type="button" className="btn primary" aria-expanded={creating} disabled={!!offline} onClick={() => (creating ? closeNew() : setCreating(true))}>
               {msg('New project')}
             </button>
           )}
-          <button type="button" className="btn" onClick={() => void workspace.refreshAll()}>
-            {msg('Refresh')}
-          </button>
+          <Retry
+            attemptKey={`refresh:${workspace.storageKey}`}
+            server={serverName}
+            label={msg('Refresh')}
+            busyLabel={msg('Refreshing…')}
+            done={msg('Refreshed from {server}.', { server: serverName })}
+            reachable={!offline}
+            work={() => tryServer(workspace, 'refresh')}
+          />
         </div>
       </header>
+      {server && (
+        <p className="connect-muted">
+          {msg('These are the projects on {server}. Those on other servers are listed in the Collaborate panel.', { server })}{' '}
+          <button type="button" className="link" onClick={openServerChooser}>
+            {msg('Choose another server')}
+          </button>
+        </p>
+      )}
       {!!listError && (
         <div className="connect-error" role="alert">
           {describeListError(listError)}
@@ -199,6 +256,9 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
       {creating && (
         <div className="server-view-create">
           {thenInvite && <p className="connect-muted">{msg('Invitations are made for a project. Create one, then invite people to it.')}</p>}
+          {chosen !== undefined ? (
+            <NewProject workspace={workspace} groups={groups} chosen={chosen} onChoose={setCreateOn} onClose={closeNew} thenInvite={thenInvite} />
+          ) : (
           <CreateProjectForm
             client={workspace.client}
             onCreated={(created) => {
@@ -213,13 +273,14 @@ export function ProjectsOverview({ workspace, userId, headingId }: ProjectsOverv
             }}
             onRefused={() => void workspace.refresh()}
           />
+          )}
         </div>
       )}
       {!list ? (
         listing && <p className="connect-muted">{msg('Loading…')}</p>
       ) : projects.length === 0 ? (
         <p className="connect-muted">
-          {mayCreateProjects(list) ? msg('Projects and sessions assigned to your account will appear here.') : askForProject(list)}
+          {mayCreateProjects(list) ? msg('Projects assigned to your account will appear here.') : askForProject(list)}
         </p>
       ) : (
         <ul ref={cards} className="project-cards" aria-label={msg('All projects')} onKeyDown={onCardKey}>

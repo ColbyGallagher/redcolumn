@@ -30,7 +30,7 @@ export function describeAuthError(err: unknown): string {
       case 'totp_unavailable':
         return msg('Two-factor sign-in is not available on this server. Ask an administrator.');
       case 'server_unreachable':
-        return msg('That computer cannot be reached. Ask the person hosting it whether it is on, awake and hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections.');
+        return msg('That computer cannot be reached. It may be that it is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask the person hosting it to check.');
       case 'wrong_computer':
         return msg('Another computer answered at this address, so nothing was sent to it. Ask the person hosting for a new link.');
       case 'direct_sign_in_off':

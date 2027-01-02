@@ -18,12 +18,26 @@ import {
 import type { ServerConfig } from './config.ts';
 import { isLostConnection } from './db.ts';
 import {
+  dispatchNotificationChannels,
+  insertUserNotificationsInTx,
+  loadActiveProjectRecipients,
+  runNotificationInSavepoint,
+  type NotificationDispatchDeps,
+  type NotificationRecipient,
+  type RecordNotificationInput,
+} from './notificationStore.ts';
+import {
   PDF_INSPECT_JOB,
   parseSheetSuggestions,
   type JobRunner,
   type PdfInspectJobPayload,
   type SheetSuggestion,
 } from './pdfJob.ts';
+import {
+  buildDerivedRevisionIssuedNotification,
+  buildDocumentAddedNotification,
+  buildRevisionAddedNotification,
+} from './projectNotifications.ts';
 import type { Database, ProjectRole } from './schema.ts';
 
 export interface UploadRoutesOptions {
@@ -31,6 +45,7 @@ export interface UploadRoutesOptions {
   db: Kysely<Database>;
   blobStore: BlobStore;
   jobRunner: JobRunner;
+  notifications?: NotificationDispatchDeps;
 }
 
 const MAX_FILENAME_LENGTH = 255;
@@ -190,7 +205,7 @@ export async function registerUploadRoutes(
   app: FastifyInstance,
   options: UploadRoutesOptions,
 ): Promise<void> {
-  const { config, db, blobStore, jobRunner } = options;
+  const { config, db, blobStore, jobRunner, notifications } = options;
 
   // Serialize per-uploadId mutations (chunk appends, complete, abort) within this process.
   const uploadLocks = new Map<string, Promise<unknown>>();
@@ -734,6 +749,9 @@ export async function registerUploadRoutes(
 
         const revisionId = randomUUID();
         let documentId = claimed.document_id;
+        const isNewDocument = !documentId;
+        const now = new Date();
+        let pendingNotif: { recipients: NotificationRecipient[]; input: RecordNotificationInput } | null = null;
         const readingJob = (): PdfInspectJobPayload => ({
           projectId,
           documentId: documentId!,
@@ -746,13 +764,16 @@ export async function registerUploadRoutes(
 
         try {
           await db.transaction().execute(async (trx) => {
+            pendingNotif = null;
             // Checking a large file takes a while: the role may have changed since the request came in.
             const roles = claimed.derived_from_revision_id ? DOCUMENT_CONTROL_ROLES : UPLOADER_ROLES;
             if (!(await mayUpload(trx, session, projectId, true, roles))) throw new UploadForbiddenError();
+            let docNumber = '';
+            let docTitle = '';
             if (!documentId) {
               documentId = randomUUID();
-              const docNumber = claimed.document_number ?? deriveDocumentNumber(claimed.filename, documentId);
-              const docTitle = claimed.document_title || claimed.filename;
+              docNumber = claimed.document_number ?? deriveDocumentNumber(claimed.filename, documentId);
+              docTitle = claimed.document_title || claimed.filename;
               await trx
                 .insertInto('documents')
                 .values({
@@ -763,6 +784,14 @@ export async function registerUploadRoutes(
                   discipline: claimed.discipline,
                 })
                 .execute();
+            } else {
+              const existingDoc = await trx
+                .selectFrom('documents')
+                .select(['number', 'title'])
+                .where('id', '=', documentId)
+                .executeTakeFirst();
+              docNumber = existingDoc?.number ?? '';
+              docTitle = existingDoc?.title ?? '';
             }
 
             await trx
@@ -789,7 +818,7 @@ export async function registerUploadRoutes(
                 processing_status: 'pending',
                 processing_error: null,
                 issued_by: session.user.id,
-                issued_at: new Date(),
+                issued_at: now,
                 derived_from_revision_id: claimed.derived_from_revision_id,
                 derived_summary: claimed.derived_summary,
               })
@@ -803,7 +832,7 @@ export async function registerUploadRoutes(
                 document_id: documentId,
                 revision_id: revisionId,
                 error_message: null,
-                updated_at: new Date(),
+                updated_at: now,
               })
               .where('id', '=', uploadId)
               .where('state', '=', 'completing')
@@ -811,6 +840,66 @@ export async function registerUploadRoutes(
               .executeTakeFirst();
             // Something else settled the upload meanwhile: nothing written here may stand.
             if (!finished) throw new UploadNotActiveError();
+
+            pendingNotif = await runNotificationInSavepoint(trx, notifications?.logger, async () => {
+              const projectRow = await trx
+                .selectFrom('projects')
+                .select('name')
+                .where('id', '=', projectId)
+                .executeTakeFirst();
+              const projectName = projectRow?.name ?? '';
+              const recipients = await loadActiveProjectRecipients(trx, projectId, {
+                excludeUserIds: [session.user.id],
+                documentId: documentId!,
+              });
+              if (recipients.length === 0) return null;
+              let input: RecordNotificationInput;
+              if (isNewDocument) {
+                input = buildDocumentAddedNotification({
+                  projectId,
+                  projectName,
+                  actorUserId: session.user.id,
+                  actorName: session.user.name,
+                  documentId: documentId!,
+                  documentNumber: docNumber,
+                  documentTitle: docTitle,
+                  revisionId,
+                  revisionLabel: claimed.revision_label,
+                });
+              } else if (claimed.derived_from_revision_id) {
+                const sourceRev = await trx
+                  .selectFrom('revisions')
+                  .select('label')
+                  .where('id', '=', claimed.derived_from_revision_id)
+                  .executeTakeFirst();
+                input = buildDerivedRevisionIssuedNotification({
+                  projectId,
+                  projectName,
+                  actorUserId: session.user.id,
+                  actorName: session.user.name,
+                  documentId: documentId!,
+                  documentNumber: docNumber,
+                  documentTitle: docTitle,
+                  revisionId,
+                  revisionLabel: claimed.revision_label,
+                  sourceLabel: sourceRev?.label ?? null,
+                });
+              } else {
+                input = buildRevisionAddedNotification({
+                  projectId,
+                  projectName,
+                  actorUserId: session.user.id,
+                  actorName: session.user.name,
+                  documentId: documentId!,
+                  documentNumber: docNumber,
+                  documentTitle: docTitle,
+                  revisionId,
+                  revisionLabel: claimed.revision_label,
+                });
+              }
+              const written = await insertUserNotificationsInTx(trx, recipients, input, now);
+              return written.length > 0 ? { recipients: written, input } : null;
+            });
           });
         } catch (err) {
           // The COMMIT may have succeeded and only its answer been lost. The job claims only a
@@ -864,6 +953,11 @@ export async function registerUploadRoutes(
         }
 
         await jobRunner.enqueue(PDF_INSPECT_JOB, readingJob());
+        if (pendingNotif) {
+          const { recipients, input } = pendingNotif as { recipients: NotificationRecipient[]; input: RecordNotificationInput };
+          // Fire-and-forget so a slow notification sink never holds up the upload response.
+          void dispatchNotificationChannels(recipients, input, notifications, now).catch(() => {});
+        }
 
         return reply.code(201).send({
           uploadId,

@@ -41,6 +41,8 @@ export interface WsSyncTransportOptions {
    * welcome for anyone else ends the session before a document is opened or anything is sent.
    */
   userId?: string;
+  /** How long a new connection has to be welcomed before it is given up and tried again. */
+  connectTimeoutMs?: number;
   /** How often to check the connection is alive. */
   pingIntervalMs?: number;
   random?: () => number;
@@ -49,6 +51,7 @@ export interface WsSyncTransportOptions {
 const DEFAULT_BACKOFF = { minMs: 500, maxMs: 15_000 };
 const DEFAULT_PING_MS = 25_000;
 const DEFAULT_STABLE_MS = 10_000;
+const DEFAULT_CONNECT_MS = 15_000;
 /** A pointer move is skipped while more than this is still waiting to be sent: a newer one follows. */
 const MAX_POINTER_BACKLOG_BYTES = 16 * 1024;
 
@@ -81,6 +84,7 @@ export class WsSyncTransport implements SyncTransport {
   private maxOpBytes = Number.POSITIVE_INFINITY;
   private maxBatchBytes = Number.POSITIVE_INFINITY;
   private stableTimer: ReturnType<typeof setTimeout> | null = null;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private checkingSession = false;
   private pageIndex: number | null = null;
   private reconnect: (() => void) | null = null;
@@ -243,6 +247,14 @@ export class WsSyncTransport implements SyncTransport {
     // A close event always follows an error.
     socket.onerror = () => undefined;
     this.startPing(socket);
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (this.socket !== socket || this.greeted) return;
+      this.dropSocket();
+      if (!this.wanted) return;
+      this.scheduleRetry();
+      this.askWhetherSessionEnded();
+    }, this.options.connectTimeoutMs ?? DEFAULT_CONNECT_MS);
   }
 
   private handleFrame(data: unknown): void {
@@ -260,6 +272,7 @@ export class WsSyncTransport implements SyncTransport {
           return;
         }
         this.greeted = true;
+        this.clearConnectTimer();
         this._connectionId = frame.connectionId;
         this.maxOpBytes = frame.maxOpBytes;
         this.maxBatchBytes = frame.maxBatchBytes ?? frame.maxOpBytes;
@@ -382,6 +395,11 @@ export class WsSyncTransport implements SyncTransport {
     this.stableTimer = null;
   }
 
+  private clearConnectTimer(): void {
+    if (this.connectTimer !== null) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
+  }
+
   private dropSocket(): void {
     const socket = this.socket;
     this.releaseSocket();
@@ -409,6 +427,7 @@ export class WsSyncTransport implements SyncTransport {
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     this.pingTimer = null;
     this.clearStableTimer();
+    this.clearConnectTimer();
     for (const listener of [...this.presenceListeners]) listener([]);
   }
 

@@ -1,0 +1,117 @@
+/*
+ * One look for the forms and buttons of signing in, joining, accounts, hosting, servers, projects, and a
+ * project's documents and review sessions.
+ * Only those places: the ribbon and the tool panels keep their own, smaller, ones.
+ */
+:root {
+  --rc-control: 40px;
+  --rc-button: 36px;
+  --rc-button-side: 32px;
+}
+
+/* ---- Buttons ---- */
+:is(.connect-card, .join-dialog, .host-dialog, .server-chooser, .review-form, .review-invite-form, .review-invite-link-box, .server-view-header, .server-view-actions, .server-projects-prompt, .review-session-dialog, .documents-add) .btn.btn {
+  height: auto;
+  min-height: var(--rc-button);
+  padding: 4px 16px;
+  justify-content: center;
+  font-size: 1em;
+}
+
+:is(.server-projects, .projects-tab-more, .projects-tab-join, .host-entry, .host-attention, .server-documents, .rs-section) .btn.btn,
+.panel.side :is(.server-projects-prompt, .server-view-actions) .btn.btn {
+  height: auto;
+  min-height: var(--rc-button-side);
+  padding: 4px 12px;
+  justify-content: center;
+  white-space: normal;
+}
+
+:is(.connect-card, .join-dialog, .host-dialog, .server-chooser, .server-projects, .host-attention, .server-documents, .documents-add, .rs-section, .review-session-dialog) .btn.btn.primary {
+  font-weight: 600;
+}
+
+/* A link stays a link. */
+:is(.connect-card, .join-dialog, .server-projects-prompt, .server-projects) .btn.btn.connect-link {
+  justify-content: flex-start;
+  padding-inline: 0;
+}
+
+/* The last step of a form is the main thing to do there. */
+.join-dialog .connect-form > .connect-actions {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* ---- Fields ---- */
+:is(.rc-field, .connect-field, .host-field, .review-form label, .review-invite-form label, .documents-add-fields > label) {
+  gap: 6px;
+}
+
+.connect-form,
+.review-form,
+.host-dialog form {
+  row-gap: 14px;
+}
+
+.host-dialog .host-field {
+  margin-block-end: 14px;
+}
+
+.rc-field > label,
+.documents-add-fields > label {
+  font-size: 13px;
+}
+
+.rc-input {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.rc-input > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rc-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.rc-field > p {
+  margin: 0;
+}
+
+:is(.rc-field, .connect-field, .host-field, .review-form, .review-invite-form, .connect-card, .rs-field, .documents-add-fields)
+  :is(input:not([type='checkbox']):not([type='radio']):not([type='color']), select:not(.rs-checklist select), textarea) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: var(--rc-control);
+  padding: 8px 12px;
+  border: 1px solid var(--field-border, var(--border));
+  border-radius: 6px;
+  background-color: var(--field-bg, var(--bg));
+  color: var(--text);
+  font: inherit;
+  font-size: max(14px, 1em);
+}
+
+:is(.rc-field, .connect-field, .host-field, .review-form, .review-invite-form, .connect-card, .rs-field, .documents-add-fields)
+  select:not(.rs-checklist select) {
+  /* Room for the arrow. */
+  padding-inline-end: 28px;
+}
+
+:is(.rc-field, .connect-field, .host-field, .review-form, .review-invite-form, .connect-card, .rs-field, .documents-add-fields)
+  :is(input:not([type='checkbox']):not([type='radio']):not([type='color']), select:not(.rs-checklist select), textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.rc-field input[aria-invalid='true'],
+.rs-field :is(input, textarea)[aria-invalid='true'] {
+  border-color: var(--danger-text);
+}

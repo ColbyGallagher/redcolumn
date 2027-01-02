@@ -7,6 +7,8 @@ import { ServerClientError, type ProjectRole } from '../connect/client.ts';
 export interface RevisionSummary {
   id: string;
   label: string;
+  /** The name of the file as it was added. Null or absent where the server does not know it. */
+  fileName?: string | null;
   fileSize: number;
   pageCount: number;
   processingStatus: 'pending' | 'processing' | 'ready' | 'failed';
@@ -26,6 +28,11 @@ export interface DocumentSummary {
   number: string;
   title: string;
   revisions: RevisionSummary[];
+  /**
+   * The comments on the document that the signed-in person may see, open and in all. Null or absent
+   * when it is not known.
+   */
+  comments?: { open: number; total: number } | null;
 }
 
 export interface RevisionTarget {
@@ -39,6 +46,12 @@ export interface RevisionTarget {
 }
 
 /** A server revision's tab id: never a library file's. */
+/** A revision to open, with what to call it if it cannot be. */
+export interface NamedRevision {
+  target: RevisionTarget;
+  name: string;
+}
+
 export const serverFileId = (target: Pick<RevisionTarget, 'documentId' | 'revisionId'>) =>
   `server:${target.documentId}:${target.revisionId}`;
 
