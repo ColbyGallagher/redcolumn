@@ -67,11 +67,16 @@ export interface DesktopFolders {
 }
 
 export type PrintMode = 'viewer' | 'verb' | 'images';
+export interface UpdateNoteSection {
+  title?: string;
+  items: string[];
+}
+
 /**
  * Where the desktop app stands on updates (apps/desktop/src/update-service.ts). It checks the
  * newest GitHub release at every launch. `available` is a newer version the app cannot install by
- * itself (open `url`); `downloading` and `ready` are the in-app update, installed at the next quit
- * or by `installUpdate`.
+ * itself (open `url`); `downloading` and `ready` are the in-app update, installed only when the
+ * person calls `installUpdate` (Restart to update).
  */
 export interface UpdateState {
   status: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'unavailable';
@@ -79,6 +84,7 @@ export interface UpdateState {
   latest?: string;
   url?: string;
   percent?: number;
+  notes?: UpdateNoteSection[];
 }
 
 export interface PrinterList {

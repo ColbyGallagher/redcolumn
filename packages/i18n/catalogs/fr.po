@@ -258,6 +258,10 @@ msgid "Arc (3-point)"
 msgstr "Arc (3 points)"
 
 #: apps/web/src/App.tsx
+msgid "Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Auto-Link Sheets needs at least two files: no links were changed."
 msgstr ""
 
@@ -590,8 +594,8 @@ msgid "Could not reopen \"{name}\": the file is no longer available."
 msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Could not restart to update. It installs when you close redcolumn."
-msgstr "Impossible de redémarrer pour mettre à jour. La mise à jour s’installera à la fermeture de redcolumn."
+msgid "Could not restart to update. Please try again."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Could not restart: {error}"
@@ -2728,8 +2732,8 @@ msgid "redcolumn {latest} is available. You have {current}.\n\nOpen the download
 msgstr "redcolumn {latest} est disponible. Vous avez la version {current}.\n\nOuvrir la page de téléchargement ? Lancez le nouvel installateur pour mettre à jour ; vos documents et marquages sont conservés."
 
 #: apps/web/src/App.tsx
-msgid "redcolumn {latest} is downloading in the background ({value}%). It installs when you close redcolumn."
-msgstr "redcolumn {latest} se télécharge en arrière-plan ({value} %). Il s’installera à la fermeture de redcolumn."
+msgid "redcolumn {latest} is downloading in the background ({value}%). Click Restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "redcolumn {latest} is ready to install. You have {current}.\n\nRestart now to update? Your documents and markups are kept."
@@ -7942,10 +7946,6 @@ msgstr "Encore{input}"
 msgid "Appearance"
 msgstr "Apparence"
 
-#: apps/web/src/App.tsx
-msgid "Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app."
-msgstr ""
-
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Demander à l’autorité de certification si ce certificat a été révoqué (OCSP, sinon sa liste de révocation)"
@@ -11897,12 +11897,12 @@ msgid "A new version is available. Click to open the download page."
 msgstr "Une nouvelle version est disponible. Cliquez pour ouvrir la page de téléchargement."
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "A new version is downloading in the background. It installs when you close redcolumn."
-msgstr "Une nouvelle version se télécharge en arrière-plan. Elle s’installera à la fermeture de redcolumn."
+msgid "A new version is downloading in the background. You can restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "A new version is ready. Click to restart into it; it also installs when you close redcolumn."
-msgstr "Une nouvelle version est prête. Cliquez pour redémarrer avec elle ; elle s’installe aussi à la fermeture de redcolumn."
+msgid "A new version is ready. Click to restart and install."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Autosave"
@@ -11933,6 +11933,10 @@ msgid "Clear Recent Files"
 msgstr "Effacer les fichiers récents"
 
 #: apps/web/src/components/MenuBar.tsx
+msgid "Click to open the download page."
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
 msgid "Columns & Statuses…"
 msgstr "Colonnes et statuts…"
 
@@ -11943,6 +11947,14 @@ msgstr "Combiner des PDF…"
 #: apps/web/src/components/MenuBar.tsx
 msgid "Comment Register…"
 msgstr "Registre des commentaires…"
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "Downloaded and ready to install. Click to restart redcolumn."
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "Downloading in the background ({percent}%). Restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Downloading update {percent}%"
@@ -12043,6 +12055,10 @@ msgstr "Outils de navigation"
 #: apps/web/src/components/MenuBar.tsx
 msgid "No recent files"
 msgstr "Aucun fichier récent"
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "No release notes available for this version."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Open Recent"
@@ -12173,16 +12189,20 @@ msgid "redcolumn menu: {update}"
 msgstr "Menu redcolumn : {update}"
 
 #: apps/web/src/components/MenuBar.tsx
+msgid "redcolumn {latest}"
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
 msgid "redcolumn {latest} is available. Click to open the download page."
 msgstr "redcolumn {latest} est disponible. Cliquez pour ouvrir la page de téléchargement."
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "redcolumn {latest} is downloading in the background. It installs when you close redcolumn."
-msgstr "redcolumn {latest} se télécharge en arrière-plan. Il s’installera à la fermeture de redcolumn."
+msgid "redcolumn {latest} is downloading in the background. You can restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "redcolumn {latest} is ready. Click to restart into it; it also installs when you close redcolumn."
-msgstr "redcolumn {latest} est prêt. Cliquez pour redémarrer avec cette version ; elle s’installe aussi à la fermeture de redcolumn."
+msgid "redcolumn {latest} is ready. Click to restart and install."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgctxt "verb: make the two panes equal"
