@@ -1,5 +1,6 @@
 // What the sign-in screen and the Projects panel share about the server: the session, the project
 // list, uploads and documents being opened. Fictional data only.
+import { onSignOut, signOutCount } from './signOutMarks.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ServerClientError, type ServerUser } from '../connect/client.ts';
@@ -1622,4 +1623,31 @@ test('files being added or exported are known about, however they were begun, an
   workspace.addWork({ kind: 'export', busy: () => false, stop: () => {}, subscribe: (listener) => ((changed = listener), () => {}) });
   changed();
   assert.equal(heard, 3);
+});
+
+test('signing out on purpose is counted before the server is told, also when the server cannot be', async () => {
+  const { server, workspace } = await signedIn();
+  const before = signOutCount(workspace.storageKey);
+  let told = 0;
+  const off = onSignOut(() => (told += 1));
+  server.reachable = false;
+  const leaving = workspace.signOut();
+  assert.equal(signOutCount(workspace.storageKey), before + 1);
+  await leaving.catch(() => {});
+  off();
+  assert.equal(told, 1);
+  assert.equal(workspace.userId, null);
+});
+
+test('a sign-in ended elsewhere, and a server that is offline, are not sign-outs on purpose', async () => {
+  const ended = await signedIn();
+  const offline = await signedIn();
+  const before = signOutCount(ended.workspace.storageKey);
+  ended.server.user = null;
+  await ended.workspace.check();
+  assert.equal(ended.workspace.userId, null);
+  offline.server.reachable = false;
+  await offline.workspace.check();
+  await offline.workspace.refresh();
+  assert.equal(signOutCount(ended.workspace.storageKey), before);
 });

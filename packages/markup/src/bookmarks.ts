@@ -266,6 +266,10 @@ export function normalizeUrl(url: string): string {
   const u = url.trim();
   if (!u) return u;
   if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return u;
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u)) return `mailto:${u}`;
+  const at = u.indexOf('@');
+  if (at > 0 && at === u.lastIndexOf('@') && !/\s/.test(u)) {
+    const domain = u.slice(at + 1);
+    if (domain.length >= 3 && domain.slice(1, -1).includes('.')) return `mailto:${u}`;
+  }
   return `https://${u}`;
 }

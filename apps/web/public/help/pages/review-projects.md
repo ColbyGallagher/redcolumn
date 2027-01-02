@@ -19,6 +19,8 @@ Every sign-in says which server it is for (with its address in the desktop app),
 1. Open the **Collaborate** panel on the panel rail, or choose {{Window > Panels > Collaborate}}.
 2. Click **Sign in** (**Sign in in browser** in the desktop app). Finish signing in in the browser window that opens. For a workspace hosted on someone's computer, the desktop app asks for your email and password directly, plus a code if two-factor authentication is on.
 
+Signing out also closes the drawings opened from that server's projects, in every window. Drawings from files, and from other servers, stay open. Changes not yet sent are kept for you on this device and are sent when you sign in again and open the drawing. A sign-in that has expired, or was ended from somewhere else, does not close anything: the drawings are locked until you sign in again.
+
 ### Create a project
 
 1. In the **Collaborate** panel, click **New project** (unless your server restricts project creation to server admins).
@@ -176,7 +178,7 @@ A person's role is set for one project, in its **Members** dialog. Whoever creat
 
 - **Yes** and **No** hold however the **Process** settings are set. **Only …** depends on them.
 - **Who can close a comment?** in the Process settings decides who closes issues. A new project starts with **Everyone sees everything**, where Admins and Reviewers close issues. A list that names particular people stops everyone else, Admins included.
-- **Who can change other people's comments?** defaults to **Anyone who can comment** (Admins and Reviewers; original author stays recorded, and **History** keeps who changed or deleted what with the earlier wording). Admins can switch it to **Only project admins** or **Only the author** at any time. With **Only the author**, nobody else can change the wording of a comment or reply, move or restyle its markup, or delete it, Admins included. Statuses, ticking, closing and replying follow their own rules, and a named checker can still do what a check lets them.
+- **Who can change other people's comments?** defaults to **Anyone who can comment** (Admins and Reviewers; original author stays recorded, and **History** keeps who changed or deleted what with the earlier wording). Admins can switch it to **Only project admins** or **Only the author** at any time. With **Only the author**, nobody else can change the wording of a comment or reply, move or restyle its markup, or delete it, Admins included. That goes for checkers too, while a comment is with them for checking: they can still approve it, send it back and reply, but only its author changes or deletes it. Statuses, ticking, closing and replying follow their own rules.
 - A locked or closed review session takes no new comments, replies or status changes. Uploads and invitations still work.
 - A project always keeps at least one Admin.
 

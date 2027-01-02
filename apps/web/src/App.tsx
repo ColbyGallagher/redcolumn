@@ -109,6 +109,7 @@ import { quickLayout, quickPlace } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
 import { MeasureLengthEditor } from './components/MeasureLengthEditor';
+import { ShapeDimensionEditor } from './components/ShapeDimensionEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
 import { recentFiles } from './storage/recents';
 import { attachmentBlob, fileToAttachment, imageToDataUrl, pickAttachment, pickImage } from './markup/pickImage';
@@ -289,6 +290,7 @@ import { onAnnounced } from './review/announce';
 import { serverDirectory } from './review/serverDirectory';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
 import { watchAccount } from './review/accountWatch';
+import { onSignOut } from './review/signOutMarks';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { useReopenServerDrawings } from './review/useReopenServerDrawings';
@@ -1720,7 +1722,7 @@ export function App() {
       .then((r) => {
         if (!r.ok) setNotice(r.reason);
       })
-      .catch(() => setNotice(msg('Could not restart to update. It installs when you close redcolumn.')));
+      .catch(() => setNotice(msg('Could not restart to update. Please try again.')));
   const onUpdateButton = () => {
     if (updateState?.status === 'ready') restartIntoUpdate();
     else if (updateState?.status === 'available' && updateState.url) window.open(updateState.url, '_blank', 'noopener');
@@ -1786,7 +1788,7 @@ export function App() {
   const openSetSheetRef = useRef<(fileId: string, page: number) => Promise<void>>(async () => {});
   /** Closes a tab, asking first about unsaved changes (set after it is defined, for the Sets panel). */
   const closeTabRef = useRef<(pane: Pane, fileId: string) => Promise<boolean>>(async () => false);
-  const closeOthersTabsRef = useRef<(userId: string) => void>(() => {});
+  const closeOthersTabsRef = useRef<(userId: string | null) => void>(() => {});
   const sideBySideRef = useRef<(oldId: string, newId: string) => Promise<void>>(async () => {});
   const semanticGoRef = useRef<(change: SemanticChange, shown?: boolean) => Promise<void>>(async () => {});
   /** An open page tool dialog; crop keeps a rectangle drawn on the page. */
@@ -1948,6 +1950,8 @@ export function App() {
   const formFieldRef = useRef<(pane: Pane, w: FormWidgetHit) => void>(() => {});
   const editLabelRef = useRef<(pane: Pane, id: string) => void>(() => {});
   const editMeasureRef = useRef<(pane: Pane, id: string, segment?: number) => void>(() => {});
+  /** A selected shape's on-screen dimension being edited in place. */
+  const [editingDimension, setEditingDimension] = useState<{ pane: Pane; id: string; key: string } | null>(null);
   /** The last Snapshot taken: its picture's pixel size and the image markup it pastes as. */
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
   const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<boolean>>(async () => false);
@@ -2242,6 +2246,7 @@ export function App() {
       onOpenAttachment: openAttachment,
       onEditLabel: (id) => editLabelRef.current(pane, id),
       onEditMeasure: (id, segment) => editMeasureRef.current(pane, id, segment),
+      onEditDimension: (id, key) => setEditingDimension({ pane, id, key }),
       onSnapshot: (pageIndex, rect) => snapshotRef.current(pane, pageIndex, rect),
       onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
@@ -2413,6 +2418,7 @@ export function App() {
         indexAbort.current?.abort();
         setEditingText(null);
         setEditingMeasure(null);
+        setEditingDimension(null);
         setCalibration(null);
         history.current = [];
         setCanGoBack(false);
@@ -2542,7 +2548,7 @@ export function App() {
       if (template && !sessionDoc && !linkOf(file.id) && !store.readOnly && !store.hasColumnSet() && hasFacet(store, 'setup')) store.setColumnSet(template);
       await hideImported(doc, store);
       // The session may have changed while it opened: it is only put in front of its owner.
-      if (isReviewDocument(store) && serverWorkspace.userId !== store.info.userId) {
+      if (isReviewDocument(store) && (serverWorkspace.userId !== store.info.userId || store.signedOutSinceOpened())) {
         void doc.close();
         void retireServerDocument(store);
         return;
@@ -5716,26 +5722,41 @@ export function App() {
     return { changes: unsent.length > 0, onlyInWindow: unsent.some((doc) => doc.holdsOnlyCopy) };
   }, []);
 
-  /** Closes the server documents that are not `userId`'s. Their unsent changes are kept for their owners. */
+  /**
+   * Closes the server documents of a server signed out of on purpose, and those that are not
+   * `userId`'s, when someone is signed in. Their unsent changes are kept for their owners.
+   */
   const closeOthersTabs = useCallback(
-    (userId: string) => {
-      const others = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t) => isReviewDocument(t.store) && t.store.info.userId !== userId);
+    (userId: string | null) => {
+      let signedOut = false;
+      const others = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t) => {
+        if (!isReviewDocument(t.store)) return false;
+        const left = t.store.signedOutSinceOpened();
+        signedOut ||= left;
+        return left || (userId !== null && t.store.info.userId !== userId);
+      });
       if (!others.length) return;
       // Said first: a document that has to be held says so over this.
-      setNotice(msg('Someone else signed in, so the server documents open here were closed. Changes not yet sent are kept for the person who made them.'));
+      setNotice(
+        signedOut
+          ? msg('You signed out, so the server documents open here were closed. Changes not yet sent are kept for the person who made them.')
+          : msg('Someone else signed in, so the server documents open here were closed. Changes not yet sent are kept for the person who made them.'),
+      );
       for (const t of others) closeTab(tabsBRef.current.includes(t) ? 'b' : 'a', t.file.id, false, retireServerDocument);
     },
     [closeTab, retireServerDocument],
   );
   closeOthersTabsRef.current = closeOthersTabs;
-  // As soon as it is known that someone else is signed in, before anything is shown to them.
-  useEffect(
-    () =>
-      serverWorkspace.onSession((userId) => {
-        if (userId !== null) closeOthersTabs(userId);
-      }),
-    [closeOthersTabs],
-  );
+  // As soon as it is known that someone else is signed in, before anything is shown to them, or that
+  // the person here signed out on purpose, in this window or another.
+  useEffect(() => {
+    const offSession = serverWorkspace.onSession(closeOthersTabs);
+    const offSignOut = onSignOut(() => closeOthersTabs(null));
+    return () => {
+      offSession();
+      offSignOut();
+    };
+  }, [closeOthersTabs]);
 
   // While a server drawing is open, a change of account that no window announced is looked for.
   const drawingOwner = pdfTabs([...tabsA, ...tabsB]).map((t) => (isReviewDocument(t.store) ? t.store.info.userId : null)).find(Boolean) ?? null;
@@ -11008,7 +11029,7 @@ export function App() {
           void host.checkForUpdates().then((r) => {
             if (r.status === 'available' && r.url) {
               if (confirm(msg('redcolumn {latest} is available. You have {current}.\n\nOpen the download page? Run the new installer to update; your documents and markups are kept.', { latest: String(r.latest), current: r.current }))) window.open(r.url, '_blank', 'noopener');
-            } else if (r.status === 'downloading') setNotice(msg('redcolumn {latest} is downloading in the background ({value}%). It installs when you close redcolumn.', { latest: String(r.latest), value: r.percent ?? 0 }));
+            } else if (r.status === 'downloading') setNotice(msg('redcolumn {latest} is downloading in the background ({value}%). Click Restart to update once it finishes.', { latest: String(r.latest), value: r.percent ?? 0 }));
             else if (r.status === 'ready') {
               if (confirm(msg('redcolumn {latest} is ready to install. You have {current}.\n\nRestart now to update? Your documents and markups are kept.', { latest: String(r.latest), current: r.current }))) restartIntoUpdate();
             } else if (r.status === 'unavailable') setNotice(msg('Could not check for updates (offline?).'));
@@ -13005,6 +13026,26 @@ export function App() {
       );
     })();
 
+  /** The shape dimension being edited in place, over its pane's page. */
+  const dimensionEditor = () =>
+    editingDimension &&
+    (() => {
+      const o = editingDimension.pane === 'b' ? openB : open;
+      const c = editingDimension.pane === 'b' ? ctlB : ctl;
+      const m = o?.store.get(editingDimension.id);
+      if (!o || !c || !m) return null;
+      return (
+        <ShapeDimensionEditor
+          key={`${o.file.id}:${m.id}:${editingDimension.key}`}
+          markup={m}
+          dimension={editingDimension.key}
+          store={o.store}
+          viewer={c.viewer}
+          onDone={() => setEditingDimension(null)}
+        />
+      );
+    })();
+
   /** The form field being filled in, over its pane's page. */
   const fieldEditor = () =>
     formFieldEdit &&
@@ -13047,6 +13088,7 @@ export function App() {
         {paneB && inlineEditors()}
         {formFieldEdit?.pane === 'b' && fieldEditor()}
         {editingMeasure?.pane === 'b' && measureEditor()}
+        {editingDimension?.pane === 'b' && dimensionEditor()}
       </div>
     </PopOutWindow>
   );
@@ -14448,6 +14490,7 @@ export function App() {
         })()}
       {!(formFieldEdit?.pane === 'b' && splitWindow) && fieldEditor()}
       {!(editingMeasure?.pane === 'b' && splitWindow) && measureEditor()}
+      {!(editingDimension?.pane === 'b' && splitWindow) && dimensionEditor()}
       {compareResults && (
         <CompareResultsPanel
           results={compareResults}

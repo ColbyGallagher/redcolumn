@@ -1,4 +1,5 @@
 import { forgetDrawings } from '../review/serverDrawings.ts';
+import { noteSignOut } from '../review/signOutMarks.ts';
 import { keepAccount } from './lastAccounts.ts';
 import { forgetReloaded } from './reloadMark.ts';
 import type { DesktopServersBridge, DesktopServersState } from '../desktop/host.ts';
@@ -55,6 +56,7 @@ export async function signOutServer(
     if (isOn(workspace, server.key)) await workspace.signOut(server.key);
     else {
       await bridge.signOut(server.key);
+      noteSignOut(server.key);
       forgetDrawings({ server: server.key });
     }
     // The tokens are gone, so another window on that server cannot save the copy again.
@@ -79,11 +81,14 @@ export async function removeServer(
   if (isOn(workspace, server.key) && !(await settleDrafts())) return null;
   const dropAgain = await dropCopy(server, cacheFor);
   // Removing signs out in any case, so a sign-out that fails does not stop it.
-  if (isOn(workspace, server.key)) {
+  const here = isOn(workspace, server.key);
+  if (here) {
     await workspace.signOut(server.key).catch((err: unknown) => console.warn('Could not sign out:', err));
   }
   try {
     const state = await bridge.remove(server.key);
+    // The one this window is on was counted as it was signed out of.
+    if (!here) noteSignOut(server.key);
     workspace.tellSignedOut(server.key);
     keepAccount(server.key, null);
     // Added again, it may be connected to only after the page is loaded again.

@@ -526,6 +526,67 @@ test('with “Only the author”, an admin can no longer change or delete a revi
   await expect(view.getByTitle(/project admin can edit/)).toHaveCount(0);
   await expect(view).not.toContainText(NO_SIDES, { useInnerText: true });
 
+  // A checker is no author. A comment submitted for check while the project had two sides keeps its checker
+  // when the project is saved with one.
+  const api = `${SERVER}/api/projects/${encodeURIComponent(created.id)}`;
+  const headers = { origin: SERVER! };
+  type Lane = { id: string; members: unknown[] };
+  type Process = { lanes: Lane[]; gates: { fromLaneId: string; toLaneIds: string[]; itemKinds: string[]; checkers?: unknown[]; requiresCheck: boolean }[] };
+  const read = async () => (await (await adminCtx.request.get(`${api}/process`)).json()) as { version: string; settings: Process };
+  const save = async (change: (now: Process) => object) => {
+    const { version, settings } = await read();
+    const res = await adminCtx.request.put(`${api}/process`, { headers, data: { settings: { ...settings, ...change(settings) }, baseVersion: version } });
+    expect(res.ok(), await res.text()).toBe(true);
+  };
+  const { directory } = (await (await adminCtx.request.get(`${api}/process`)).json()) as { directory: { people: { userId: string; role: string }[] } };
+  const adminId = directory.people.find((p) => p.role === 'project_admin')!.userId;
+  const preset = (await (await adminCtx.request.post(`${api}/process/validate`, { headers, data: { preset: 'two_sides' } })).json()) as { settings: Process };
+  const oneSide = (await read()).settings;
+  await save((now) => {
+    for (const lane of preset.settings.lanes) lane.members = now.lanes[0]!.members;
+    // The side the project has, which holds the comment already made, stays the first.
+    const kept = now.lanes[0]!.id;
+    preset.settings.lanes.sort((x, y) => Number(y.id === kept) - Number(x.id === kept));
+    const kinds = [...new Set(preset.settings.gates.flatMap((g) => g.itemKinds))];
+    for (const gate of preset.settings.gates) Object.assign(gate, { itemKinds: kinds, requiresCheck: true, checkers: [{ kind: 'user', id: adminId }] });
+    return preset.settings;
+  });
+
+  type Item = { kind: string; id: string; checkingState: string; canCheckEdit?: boolean; canCheckDelete?: boolean; actions: { canSubmit: boolean; canApprove: boolean; canReturn: boolean } };
+  const itemsOf = async (ctx: typeof adminCtx) => ((await (await ctx.request.get(`${api}/workflow/items`)).json()) as { items: Item[] }).items;
+  const check = async (ctx: typeof adminCtx, action: string, data: object) => {
+    const res = await ctx.request.post(`${api}/checking/${action}`, { headers, data });
+    return { status: res.status(), body: (await res.json()) as { error?: string; results?: { ok: boolean }[] } };
+  };
+  await rey.reload();
+  await rey.getByRole('button', { name: 'Show projects' }).click();
+  await rey.locator('.server-project-row', { hasText: project }).click();
+  await openDrawing(rey).click();
+  await expect(rey.locator('.sync-status[data-sync-state="synced"]')).toBeVisible({ timeout: 30_000 });
+  await rey.waitForFunction(() => window.__nb?.tools?.store?.all().length === 1);
+  await rey.evaluate(() => window.__nb.tools.setTool('rect'));
+  const again = (await rey.locator('.pane canvas').first().boundingBox())!;
+  await rey.mouse.move(again.x + again.width * 0.6, again.y + again.height * 0.6);
+  await rey.mouse.down();
+  await rey.mouse.move(again.x + again.width * 0.7, again.y + again.height * 0.7, { steps: 4 });
+  await rey.mouse.up();
+  await expect.poll(async () => (await itemsOf(reyCtx)).filter((i) => i.checkingState === 'draft').length, { timeout: 30_000 }).toBe(1);
+  const theirs = (await itemsOf(reyCtx)).find((i) => i.checkingState === 'draft')!;
+  const ref = { kind: theirs.kind, id: theirs.id };
+  expect((await check(reyCtx, 'submit', { items: [ref] })).body.results?.[0]?.ok).toBe(true);
+  await save(() => ({ ...oneSide, onlyAuthorMayEdit: true }));
+
+  const offered = (await itemsOf(adminCtx)).find((i) => i.id === ref.id)!;
+  expect([offered.canCheckEdit, offered.canCheckDelete], 'may reword, may delete').toEqual([false, false]);
+  expect([offered.actions.canApprove, offered.actions.canReturn], 'may approve, may send back').toEqual([true, true]);
+  for (const [action, data] of [['edit', { itemKind: ref.kind, itemId: ref.id, patch: { text: 'Reworded' } }], ['delete', { itemKind: ref.kind, itemId: ref.id }]] as const) {
+    const refused = await check(adminCtx, action, data);
+    expect([refused.status, refused.body.error], action).toEqual([403, 'only_author']);
+  }
+
+  expect((await check(adminCtx, 'approve', { items: [ref] })).body.results?.[0]?.ok).toBe(true);
+  expect((await check(adminCtx, 'return', { items: [ref] })).body.results?.[0]?.ok).toBe(true);
+
   await adminCtx.close();
   await reyCtx.close();
 });

@@ -258,6 +258,10 @@ msgid "Arc (3-point)"
 msgstr "Bogen (3 Punkte)"
 
 #: apps/web/src/App.tsx
+msgid "Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Auto-Link Sheets needs at least two files: no links were changed."
 msgstr ""
 
@@ -590,8 +594,8 @@ msgid "Could not reopen \"{name}\": the file is no longer available."
 msgstr ""
 
 #: apps/web/src/App.tsx
-msgid "Could not restart to update. It installs when you close redcolumn."
-msgstr "Neustart zum Aktualisieren nicht möglich. Das Update wird installiert, wenn Sie redcolumn schließen."
+msgid "Could not restart to update. Please try again."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Could not restart: {error}"
@@ -2632,6 +2636,10 @@ msgid "You have the latest version."
 msgstr "Sie haben die neueste Version."
 
 #: apps/web/src/App.tsx
+msgid "You signed out, so the server documents open here were closed. Changes not yet sent are kept for the person who made them."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Your copy is no longer in the library."
 msgstr "Ihre Kopie ist nicht mehr in der Bibliothek."
 
@@ -2724,8 +2732,8 @@ msgid "redcolumn {latest} is available. You have {current}.\n\nOpen the download
 msgstr "redcolumn {latest} ist verfügbar. Sie haben {current}.\n\nDownloadseite öffnen? Führen Sie das neue Installationsprogramm aus, um zu aktualisieren; Ihre Dokumente und Markierungen bleiben erhalten."
 
 #: apps/web/src/App.tsx
-msgid "redcolumn {latest} is downloading in the background ({value}%). It installs when you close redcolumn."
-msgstr "redcolumn {latest} wird im Hintergrund heruntergeladen ({value} %). Das Update wird installiert, wenn Sie redcolumn schließen."
+msgid "redcolumn {latest} is downloading in the background ({value}%). Click Restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "redcolumn {latest} is ready to install. You have {current}.\n\nRestart now to update? Your documents and markups are kept."
@@ -7938,10 +7946,6 @@ msgstr "Wiederholen{input}"
 msgid "Appearance"
 msgstr "Darstellung"
 
-#: apps/web/src/App.tsx
-msgid "Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app."
-msgstr ""
-
 #: apps/web/src/components/DigitalSignatures.tsx
 msgid "Ask the certificate authority whether this certificate was revoked (OCSP, else its revocation list)"
 msgstr "Bei der Zertifizierungsstelle nachfragen, ob dieses Zertifikat widerrufen wurde (OCSP, sonst ihre Sperrliste)"
@@ -11893,12 +11897,12 @@ msgid "A new version is available. Click to open the download page."
 msgstr "Eine neue Version ist verfügbar. Klicken Sie, um die Downloadseite zu öffnen."
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "A new version is downloading in the background. It installs when you close redcolumn."
-msgstr "Eine neue Version wird im Hintergrund heruntergeladen. Sie wird installiert, wenn Sie redcolumn schließen."
+msgid "A new version is downloading in the background. You can restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "A new version is ready. Click to restart into it; it also installs when you close redcolumn."
-msgstr "Eine neue Version ist bereit. Klicken Sie, um damit neu zu starten; sie wird auch beim Schließen von redcolumn installiert."
+msgid "A new version is ready. Click to restart and install."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Autosave"
@@ -11929,6 +11933,10 @@ msgid "Clear Recent Files"
 msgstr "Zuletzt verwendete Dateien leeren"
 
 #: apps/web/src/components/MenuBar.tsx
+msgid "Click to open the download page."
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
 msgid "Columns & Statuses…"
 msgstr "Spalten und Status…"
 
@@ -11939,6 +11947,14 @@ msgstr "PDFs kombinieren…"
 #: apps/web/src/components/MenuBar.tsx
 msgid "Comment Register…"
 msgstr "Kommentarregister…"
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "Downloaded and ready to install. Click to restart redcolumn."
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "Downloading in the background ({percent}%). Restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Downloading update {percent}%"
@@ -12039,6 +12055,10 @@ msgstr "Navigationswerkzeuge"
 #: apps/web/src/components/MenuBar.tsx
 msgid "No recent files"
 msgstr "Keine zuletzt verwendeten Dateien"
+
+#: apps/web/src/components/MenuBar.tsx
+msgid "No release notes available for this version."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgid "Open Recent"
@@ -12169,16 +12189,20 @@ msgid "redcolumn menu: {update}"
 msgstr "redcolumn-Menü: {update}"
 
 #: apps/web/src/components/MenuBar.tsx
+msgid "redcolumn {latest}"
+msgstr ""
+
+#: apps/web/src/components/MenuBar.tsx
 msgid "redcolumn {latest} is available. Click to open the download page."
 msgstr "redcolumn {latest} ist verfügbar. Klicken Sie, um die Downloadseite zu öffnen."
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "redcolumn {latest} is downloading in the background. It installs when you close redcolumn."
-msgstr "redcolumn {latest} wird im Hintergrund heruntergeladen. Es wird installiert, wenn Sie redcolumn schließen."
+msgid "redcolumn {latest} is downloading in the background. You can restart to update once it finishes."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
-msgid "redcolumn {latest} is ready. Click to restart into it; it also installs when you close redcolumn."
-msgstr "redcolumn {latest} ist bereit. Klicken Sie, um damit neu zu starten; es wird auch beim Schließen von redcolumn installiert."
+msgid "redcolumn {latest} is ready. Click to restart and install."
+msgstr ""
 
 #: apps/web/src/components/MenuBar.tsx
 msgctxt "verb: make the two panes equal"
@@ -24812,6 +24836,10 @@ msgstr "Diese digitale ID liegt auf einer Karte: Signieren Sie mit ihrer PIN"
 msgid "Wrong password, or not a Digital ID file"
 msgstr "Falsches Kennwort oder keine Datei mit digitaler ID"
 
+#: apps/web/src/documents/dragOut.ts
+msgid "{name} {count, plural, one {page {pages}} other {pages {pages}}}"
+msgstr ""
+
 #: apps/web/src/documents/ltv.ts
 msgid "A cross-reference loop"
 msgstr "Eine Querverweisschleife"
@@ -33573,7 +33601,7 @@ msgid "Some changes have not been sent to the server yet. They are kept in this 
 msgstr ""
 
 #: apps/web/src/review/serverText.ts
-msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again."
+msgid "Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again and opens the drawing."
 msgstr ""
 
 #: apps/web/src/review/serverText.ts

@@ -41,20 +41,23 @@ export interface DiffOptions {
  * the new page is `added`, only in the old page `removed`, and a box with both is `changed`.
  */
 export function diffMasks(a: Mask, b: Mask, options: DiffOptions = {}): Difference[] {
-  const [dx, dy] = options.offset ?? [0, 0];
+  const [rawDx, rawDy] = options.offset ?? [0, 0];
+  const dx = Number(rawDx) | 0;
+  const dy = Number(rawDy) | 0;
   const proximity = options.proximity ?? 2;
   const cell = Math.max(2, Math.round(options.cell ?? 16));
   const minPixels = options.minPixels ?? 6;
   const pad = options.pad ?? 4;
-  const { width: w, height: h } = b;
+  const w = Math.max(0, Number(b.width) | 0);
+  const h = Math.max(0, Number(b.height) | 0);
   // The old page's ink moved into the new page's frame.
   const moved = new Uint8Array(w * h);
   for (let y = 0; y < a.height; y++) {
-    const ty = y + dy;
+    const ty = (y + dy) | 0;
     if (ty < 0 || ty >= h) continue;
     for (let x = 0; x < a.width; x++) {
-      const tx = x + dx;
-      if (tx >= 0 && tx < w && a.data[y * a.width + x]) moved[ty * w + tx] = 1;
+      const tx = (x + dx) | 0;
+      if (tx >= 0 && tx < w && a.data[y * a.width + x]) moved[(ty * w + tx) | 0] = 1;
     }
   }
   const old: Mask = { width: w, height: h, data: moved };

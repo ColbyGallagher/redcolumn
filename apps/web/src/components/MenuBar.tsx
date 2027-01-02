@@ -215,25 +215,28 @@ function Submenu({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** What the header's update button says and does for each update state; null while there is nothing to show. */
-export function updateButton(update: UpdateState | null | undefined): { label: string; title: string; busy: boolean } | null {
+export function updateButton(update: UpdateState | null | undefined): { label: string; title: string; subtitle: string; busy: boolean } | null {
   if (!update) return null;
   const latest = update.latest ?? '';
   if (update.status === 'available')
     return {
       label: latest ? msg('Update to {latest}', { latest }) : msg('Update available'),
       title: latest ? msg('redcolumn {latest} is available. Click to open the download page.', { latest }) : msg('A new version is available. Click to open the download page.'),
+      subtitle: msg('Click to open the download page.'),
       busy: false,
     };
   if (update.status === 'downloading')
     return {
       label: msg('Downloading update {percent}%', { percent: update.percent ?? 0 }),
-      title: latest ? msg('redcolumn {latest} is downloading in the background. It installs when you close redcolumn.', { latest }) : msg('A new version is downloading in the background. It installs when you close redcolumn.'),
+      title: latest ? msg('redcolumn {latest} is downloading in the background. You can restart to update once it finishes.', { latest }) : msg('A new version is downloading in the background. You can restart to update once it finishes.'),
+      subtitle: msg('Downloading in the background ({percent}%). Restart to update once it finishes.', { percent: update.percent ?? 0 }),
       busy: true,
     };
   if (update.status === 'ready')
     return {
       label: msg('Restart to update'),
-      title: latest ? msg('redcolumn {latest} is ready. Click to restart into it; it also installs when you close redcolumn.', { latest }) : msg('A new version is ready. Click to restart into it; it also installs when you close redcolumn.'),
+      title: latest ? msg('redcolumn {latest} is ready. Click to restart and install.', { latest }) : msg('A new version is ready. Click to restart and install.'),
+      subtitle: msg('Downloaded and ready to install. Click to restart redcolumn.'),
       busy: false,
     };
   return null;
@@ -247,6 +250,7 @@ export function updateButton(update: UpdateState | null | undefined): { label: s
 export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents, profiles, activeProfileId, hiddenPanels, panels, stamps, update, on }: MenuBarProps) {
   const [open, setOpen] = useState<'brand' | MenuId | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [updateHover, setUpdateHover] = useState(false);
   const brand = useRef<HTMLDivElement>(null);
   const menusRef = useRef<HTMLDivElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
@@ -825,6 +829,62 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
     </button>
   );
 
+  const updateEl = updateBtn && (
+    <div
+      className="update-app-wrap"
+      onMouseEnter={() => setUpdateHover(true)}
+      onMouseLeave={() => setUpdateHover(false)}
+      onFocus={() => setUpdateHover(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setUpdateHover(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setUpdateHover(false);
+      }}
+    >
+      <button
+        type="button"
+        className={`update-app-btn${updateBtn.busy ? ' busy' : ''}`}
+        disabled={updateBtn.busy}
+        aria-describedby={updateHover ? 'update-notes-popover' : undefined}
+        onClick={on.update}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path fill="none" stroke="currentColor" strokeWidth="1.8" d="M8 13V4m-3.5 3.5L8 4l3.5 3.5M3 2h10" />
+        </svg>
+        {updateBtn.label}
+      </button>
+      {updateHover && (
+        <div id="update-notes-popover" className="update-app-popover" role="tooltip">
+          <div className="update-app-card">
+            <div className="update-app-card-head">
+              <div className="update-app-card-title">
+                {update?.latest ? msg('redcolumn {latest}', { latest: update.latest }) : msg('Update available')}
+              </div>
+              <div className="update-app-card-sub">{updateBtn.subtitle}</div>
+            </div>
+            <div className="update-app-card-body">
+              {update?.notes && update.notes.length > 0 ? (
+                update.notes.map((section, idx) => (
+                  <section key={section.title || idx} className="update-app-notes-section">
+                    {section.title && <h5>{section.title}</h5>}
+                    <ul>
+                      {section.items.map((item, i) => (
+                        <li key={i}>{item}</li>
+                      ))}
+                    </ul>
+                  </section>
+                ))
+              ) : (
+                <p className="update-app-notes-empty">{msg('No release notes available for this version.')}</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className={`menubar${showMenuBar ? ' classic' : ''}`} role="menubar">
       {showMenuBar ? (
@@ -865,14 +925,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
           {search}
           {feedbackEl}
           {autosaveEl}
-          {updateBtn && (
-            <button type="button" className={`update-app-btn${updateBtn.busy ? ' busy' : ''}`} title={updateBtn.title} disabled={updateBtn.busy} onClick={on.update}>
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path fill="none" stroke="currentColor" strokeWidth="1.8" d="M8 13V4m-3.5 3.5L8 4l3.5 3.5M3 2h10" />
-              </svg>
-              {updateBtn.label}
-            </button>
-          )}
+          {updateEl}
         </>
       ) : (
         <>
@@ -920,6 +973,7 @@ export function MenuBar({ quickAccess, commands, author, onAuthorChange, recents
           {searchSlot ? createPortal(search, searchSlot) : search}
           {feedbackEl}
           {autosaveEl}
+          {updateEl}
         </>
       )}
     </div>

@@ -173,33 +173,44 @@ export function importColumnsXml(xml: string, parser?: DOMParser): { columns: Cu
 }
 
 /** Reads XML written by `columnsToXml`. Throws with a readable message on anything else. */
-export function columnsFromXml(xml: string, parser: DOMParser = new DOMParser()): ColumnSet {
-  const doc = parser.parseFromString(xml, 'application/xml');
-  const root = doc.documentElement;
-  if (!root || root.nodeName !== 'CustomColumns' || doc.getElementsByTagName('parsererror').length) {
+export function columnsFromXml(xml: string, _parser?: DOMParser): ColumnSet {
+  let root: XmlElement;
+  try {
+    root = parseXml(xml);
+  } catch {
     throw new Error('This is not a custom columns file (expected a <CustomColumns> or Bluebeam <BluebeamUserDefinedColumns> XML document).');
   }
+  if (root.tagName !== 'CustomColumns') {
+    throw new Error('This is not a custom columns file (expected a <CustomColumns> or Bluebeam <BluebeamUserDefinedColumns> XML document).');
+  }
+  const collectByTag = (node: XmlElement, tag: string, out: XmlElement[] = []): XmlElement[] => {
+    for (const child of node.children) {
+      if (child.tagName === tag) out.push(child);
+      collectByTag(child, tag, out);
+    }
+    return out;
+  };
   const columns: CustomColumn[] = [];
-  for (const el of Array.from(root.getElementsByTagName('Column'))) {
-    const type = el.getAttribute('Type') as ColumnType;
-    const name = el.getAttribute('Name')?.trim();
+  for (const el of collectByTag(root, 'Column')) {
+    const type = el.attrs.Type as ColumnType;
+    const name = el.attrs.Name?.trim();
     if (!name || !TYPES.has(type)) continue;
-    const decimals = el.getAttribute('Decimals');
-    const total = el.getAttribute('Total') as ColumnTotal | null;
+    const decimals = el.attrs.Decimals;
+    const total = el.attrs.Total as ColumnTotal | undefined;
     columns.push({
-      id: el.getAttribute('Id') || crypto.randomUUID(),
+      id: el.attrs.Id || crypto.randomUUID(),
       name,
       type,
-      required: el.getAttribute('Required') === 'true',
-      ...(el.getAttribute('Default') ? { defaultValue: el.getAttribute('Default')! } : {}),
-      ...(decimals !== null && decimals !== '' ? { decimals: Number(decimals) } : {}),
+      required: el.attrs.Required === 'true',
+      ...(el.attrs.Default ? { defaultValue: el.attrs.Default } : {}),
+      ...(decimals !== undefined && decimals !== '' ? { decimals: Number(decimals) } : {}),
       ...(total && (type === 'number' || type === 'formula') && COLUMN_TOTALS.includes(total) ? { total } : {}),
-      ...(type === 'choice' ? { options: Array.from(el.getElementsByTagName('Option')).map((o) => o.textContent ?? '') } : {}),
-      ...(type === 'formula' ? { formula: el.getElementsByTagName('Formula')[0]?.textContent ?? '' } : {}),
+      ...(type === 'choice' ? { options: collectByTag(el, 'Option').map((o) => o.textContent) } : {}),
+      ...(type === 'formula' ? { formula: collectByTag(el, 'Formula')[0]?.textContent ?? '' } : {}),
     });
   }
-  const statuses: MarkupStatusDef[] = Array.from(root.getElementsByTagName('Status'))
-    .map((el) => ({ id: el.getAttribute('Id') || crypto.randomUUID(), name: el.getAttribute('Name') ?? '', color: el.getAttribute('Color') || '#9aa1a9' }))
+  const statuses: MarkupStatusDef[] = collectByTag(root, 'Status')
+    .map((el) => ({ id: el.attrs.Id || crypto.randomUUID(), name: el.attrs.Name ?? '', color: el.attrs.Color || '#9aa1a9' }))
     .filter((s) => s.name);
   if (!statuses.some((s) => s.id === 'none')) statuses.unshift(DEFAULT_STATUSES[0]!);
   return { columns, statuses };

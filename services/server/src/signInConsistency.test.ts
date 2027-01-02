@@ -88,13 +88,15 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
   const login = (password = OLD_PASSWORD) =>
     server.app.inject({ method: 'POST', url: '/auth/login', payload: { email: EMAIL, password } });
 
-  const form = (body: Record<string, string>, cookie?: string) =>
+  const form = (body: Record<string, string>, cookie?: string, url = '/auth/desktop/authorize') =>
     server.app.inject({
       method: 'POST',
-      url: '/auth/desktop/authorize',
+      url,
       headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) },
       payload: new URLSearchParams({ ...AUTHORIZE, ...body }).toString(),
     });
+
+  const formMfa = (body: Record<string, string>, cookie?: string) => form(body, cookie, '/auth/desktop/authorize/mfa');
 
   const desktopSignIn = (password = OLD_PASSWORD) => form({ email: EMAIL, password });
 
@@ -247,7 +249,7 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
         const [code] = await enableTotp();
         const challenge = await desktopChallenge();
         const before = await granted();
-        const response = await interrupted(AFTER_CODE_CHECK, () => form({ challenge_token: challenge, code: code! }), apply);
+        const response = await interrupted(AFTER_CODE_CHECK, () => formMfa({ challenge_token: challenge, code: code! }), apply);
         assert.equal(response.statusCode, 401);
         assert.match(response.body, /Your sign-in expired/);
         assert.equal(response.headers['set-cookie'], undefined);
@@ -516,7 +518,7 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
       },
       'the desktop sign-in page': {
         challenge: () => desktopChallenge(),
-        finish: (challenge: string, code: string) => form({ challenge_token: challenge, code }),
+        finish: (challenge: string, code: string) => formMfa({ challenge_token: challenge, code }),
         written: DESKTOP_CODE_WRITTEN,
       },
     };
@@ -590,7 +592,7 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
       },
       'the desktop sign-in page': {
         challenge: () => desktopChallenge(),
-        finish: (challenge: string, code: string) => form({ challenge_token: challenge, code }),
+        finish: (challenge: string, code: string) => formMfa({ challenge_token: challenge, code }),
       },
     };
 
@@ -708,7 +710,7 @@ describe('sign-in against a password reset or a disabled account', { skip: !DATA
       assert.deepEqual(session.json().user, user);
       const page = await desktopSignIn(NEW_PASSWORD);
       const token = /name="challenge_token" value="([^"]+)"/.exec(page.body)![1]!;
-      const tokens = await exchange(codeOf(await form({ challenge_token: token, code: second! })));
+      const tokens = await exchange(codeOf(await formMfa({ challenge_token: token, code: second! })));
       assert.equal(tokens.statusCode, 200, tokens.body);
       assert.equal((await refresh(tokens.json().refresh_token as string)).statusCode, 200);
       codeOf(await authorizeWithSession(cookieOf(session)));

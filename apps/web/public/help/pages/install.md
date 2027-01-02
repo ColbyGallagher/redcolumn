@@ -36,7 +36,7 @@ Once it has been moved off the disk image, the Mac app also adds **Combine Files
 
 ## Updates
 
-redcolumn checks for a newer version each time it starts, or when you choose {{Help > Check for Updates}}. On Windows and on a Mac it downloads the update in the background (the button at the top shows **Downloading update** and how far it has got), checks that the download is complete and unchanged, and installs it when you close redcolumn. Click **Restart to update** to install it now; save your documents first.
+redcolumn checks for a newer version each time it starts, or when you choose {{Help > Check for Updates}}. On Windows and on a Mac it downloads the update in the background (the button at the top shows **Downloading update** and how far it has got), checks that the download is complete and unchanged, and waits until you are ready. Hover over **Restart to update** to see the fixes and features in the new version, and click it when you want to install; save your documents first.
 
 On a Mac the update replaces the app where it is, so redcolumn must be in a folder you can change, such as **Applications**. If it cannot update itself there (it was opened from the .dmg or from Downloads, or the download failed), the button says **Update to** and the version instead: click it to open the download page, then drag the new version into Applications and replace the old one.
 
