@@ -247,6 +247,7 @@ import { CadReportBar } from './components/CadReportBar';
 import { setDocumentInfo, type EditableInfo } from './documents/docInfo';
 import { assertCertificationAllowsMarkups, assertKeepsSignatures, hasSignature } from './documents/signedBytes';
 import { structureOptions } from './documents/structureOptions';
+import { createExtractedPdfCache } from './documents/extractPdfCache';
 import { rememberPassword } from './documents/idPasswords';
 import { LabelRegionsPanel } from './components/LabelRegionsPanel';
 import { exportStandard, parseStandardFile, standardFileName, standardHash, standardOfProject, withDefaults, type DrawingStandard } from './sheets/standards';
@@ -980,11 +981,71 @@ async function recompressJpeg(jpeg: Uint8Array, quality: number): Promise<Uint8A
   }
 }
 
+const extractedPdfCache = createExtractedPdfCache();
+
+function extractSettingsKey(): string {
+  const s = settings.get();
+  return `${s.embedFonts ? 1 : 0}|${s.unitSystem}|${s.lengthUnit}|${s.areaUnit}|${s.volumeUnit}`;
+}
+
 /** These pages as a PDF of their own, with their markups and layers: Extract Pages, and dragging pages out. */
-async function extractedPdf(cur: OpenFile, pages: readonly number[]): Promise<Uint8Array> {
-  const { splitPdf } = await import('./documents/pageTools');
-  const [part] = await splitPdf(await annotatedBytes(cur), [pages]);
-  return part!;
+async function extractedPdf(cur: OpenFile, pages: readonly number[], options: { silent?: boolean } = {}): Promise<Uint8Array> {
+  const { extractAnnotatedPages } = await import('./documents/extractPdf');
+  const embedFont = settings.get().embedFonts ? (await import('./documents/archiveFonts')).embedFontOrStandard : undefined;
+  const stored = await readFile(cur.file.hash);
+  const rawMarkups = cur.store.all();
+  let exportMarkups: readonly Markup[] = rawMarkups;
+  let exportColumns = cur.store.columnSet().columns;
+  let exportStatuses = cur.store.columnSet().statuses;
+  if (isReviewDocument(cur.store)) {
+    const { confirmedMarkups, projectMarkupsForPdfExport } = await import('./review/annotatedPdfExport');
+    const projected = projectMarkupsForPdfExport(confirmedMarkups(rawMarkups, cur.store), {
+      statuses: exportStatuses,
+      extraColumns: exportColumns,
+    });
+    exportMarkups = projected.markups;
+    exportColumns = projected.columns;
+    exportStatuses = projected.statuses;
+  }
+  const pageSet = new Set(pages);
+  const fonts = await fontExport(exportMarkups.filter((m) => pageSet.has(m.pageIndex)));
+  const structure = structureOptions(cur.store, cur.doc.pages.length);
+  const { bytes } = await extractAnnotatedPages(
+    stored,
+    pages,
+    exportMarkups,
+    {
+      ...(embedFont ? { embedFont } : {}),
+      ...(fonts.systemFonts ? { systemFonts: fonts.systemFonts } : {}),
+      onFontFallback: fonts.onFontFallback,
+      fallbackFont: async (doc, name, text) => (await import('./documents/archiveFonts')).embedFontForText(doc, name, text),
+      scaleFor: structure.scaleFor,
+      viewports: structure.viewports,
+      links: structure.links,
+      imported: structure.imported,
+      importedSpaces: structure.importedSpaces,
+      pageScales: structure.pageScales,
+      geo: structure.geo,
+      columns: exportColumns,
+      statuses: exportStatuses,
+    },
+    async () => {
+      const { splitPdf } = await import('./documents/pageTools');
+      const [part] = await splitPdf(await annotatedBytes(cur), [pages]);
+      return part!;
+    },
+  );
+  if (!options.silent) fonts.done();
+  return bytes;
+}
+
+function cachedExtractedPdf(cur: OpenFile, pages: readonly number[], options: { silent?: boolean } = {}) {
+  const sorted = [...pages].sort((a, b) => a - b);
+  return extractedPdfCache.get(
+    cur.store,
+    { fileHash: cur.file.hash, settingsKey: extractSettingsKey(), pages: sorted },
+    () => extractedPdf(cur, sorted, options),
+  );
 }
 
 /**
@@ -5397,6 +5458,12 @@ export function App() {
     }
   }, [ctl]);
 
+  /** Starts building the dragged pages' PDF in the background once a thumbnail drag begins. */
+  const prewarmDragOut = (cur: OpenFile, pages: number[]) => {
+    if (!commandsRef.current.get('document.extractPages')?.enabled) return;
+    void cachedExtractedPdf(cur, pages, { silent: true });
+  };
+
   /** A thumbnail drag leaving the window: the pages go with it as a PDF (desktop app). */
   const dragPagesOut = (cur: OpenFile, pages: number[], onStarted: () => void) => {
     // Only where Extract Pages is allowed.
@@ -5406,9 +5473,11 @@ export function App() {
     return dragOut(
       {
         build: async () => {
+          const hit = cachedExtractedPdf(cur, sorted);
+          if (hit.ready) return await hit.promise;
           const job = startJob(`Extract · ${cur.file.name}`, PAGES_JOB);
           try {
-            return await extractedPdf(cur, sorted);
+            return await hit.promise;
           } finally {
             job.end();
           }
@@ -11929,6 +11998,7 @@ export function App() {
             onCopyPages={(pages) => void copyPages(pages)}
             onPastePages={pastePages}
             onSelectionChange={(pages) => void (thumbSelectionRef.current = pages)}
+            onPrewarmDragOut={activeOpen && desktop()?.dragOut ? (pages) => prewarmDragOut(activeOpen, pages) : null}
             onDragOut={activeOpen && desktop()?.dragOut ? (pages, onStarted) => dragPagesOut(activeOpen, pages, onStarted) : null}
           />
         ) : tab === 'forms' ? (
