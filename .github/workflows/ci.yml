@@ -105,8 +105,9 @@ jobs:
             pnpm check:e2e-coverage
           fi
 
+      # @nb/server is tested by the server job below, which has Postgres and so runs more of it.
       - name: Test
-        run: pnpm test
+        run: pnpm -r --filter '!@nb/server' test
         # Only this job installs SoftHSM2, OpenSC, and qpdf: here the token and qpdf checks must run, not skip.
         env:
           REQUIRE_TOKEN_TESTS: '1'
@@ -183,6 +184,8 @@ jobs:
         run: pnpm --filter @nb/server test
 
   # The web end-to-end suite (e2e/README.md): Chromium against the dev server, in four shards.
+  # The 3D specs run only when a change touches 3D code (scripts/touches-3d.mjs), and for every
+  # release (release.yml).
   # No secrets; the report is uploaded when a shard fails. Not a required check yet. Skipped while a
   # pull request is a draft. Tests that are
   # known to fail are listed, with the reason, in e2e/quarantine.md. The desktop project still runs
@@ -199,6 +202,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request is checked out as a merge commit: its first parent is the base.
+          fetch-depth: 2
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -211,6 +216,29 @@ jobs:
 
       - name: Install Chromium
         run: pnpm --filter @nb/e2e exec playwright install --with-deps chromium
+
+      # Also sets the shard weights, which even out the shards' running time. Refresh both lists
+      # with scripts/e2e-shard-weights.mjs when one shard is clearly slower than the rest.
+      - name: Choose the specs and shard weights
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=""
+          if [ "$EVENT" = pull_request ]; then
+            base=HEAD^1
+          elif [ "$EVENT" = push ] && git fetch --no-tags --depth=1 origin "$BEFORE"; then
+            base="$BEFORE"
+          fi
+          files=""
+          if [ -n "$base" ]; then files=$(git diff --name-only --no-renames "$base" HEAD); fi
+          if [ "$(echo "$files" | node scripts/touches-3d.mjs)" = true ]; then
+            echo "PWTEST_SHARD_WEIGHTS=230:233:170:292" >> "$GITHUB_ENV"
+          else
+            echo "No 3D code touched: leaving out the 3D specs."
+            echo "E2E_SKIP_3D=1" >> "$GITHUB_ENV"
+            echo "PWTEST_SHARD_WEIGHTS=220:216:192:282" >> "$GITHUB_ENV"
+          fi
 
       - name: End-to-end tests (web)
         run: pnpm --filter @nb/e2e exec playwright test --project=web --shard=${{ matrix.shard }}/4
