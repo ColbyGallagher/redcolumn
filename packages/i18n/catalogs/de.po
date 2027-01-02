@@ -349,7 +349,7 @@ msgstr "{count, plural, one {# Markierung} other {# Markierungen}} erfasst. Die 
 msgid "Center in Document"
 msgstr "Im Dokument zentrieren"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AdjustImageDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Change Colours…"
 msgstr "Farben ändern…"
 
@@ -1167,6 +1167,10 @@ msgid "Long-term validation not added: {value}"
 msgstr "Langzeitvalidierung nicht hinzugefügt: {value}"
 
 #: apps/web/src/App.tsx
+msgid "Make Stamp…"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Making the overlay"
 msgstr "Überlagerung wird erstellt"
 
@@ -1293,6 +1297,10 @@ msgstr "Neue PDF aus Vorlage"
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/StartScreen.tsx apps/web/src/connect/ConnectView.tsx
 msgid "New PDF…"
 msgstr "Neue PDF…"
+
+#: apps/web/src/App.tsx apps/web/src/components/StampsDialog.tsx
+msgid "New Stamp"
+msgstr "Neuer Stempel"
 
 #: apps/web/src/App.tsx
 msgid "New Tool Set"
@@ -2445,6 +2453,10 @@ msgstr "Die geteilte Datei konnte nicht empfangen werden."
 #: apps/web/src/App.tsx
 msgid "The signature carries no certificate"
 msgstr "Die Signatur enthält kein Zertifikat"
+
+#: apps/web/src/App.tsx
+msgid "The stamp could not be made: {reason}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "The text's own font does not have all the new characters, so it is set in Helvetica."
@@ -12154,7 +12166,7 @@ msgstr ""
 msgid "Pattern"
 msgstr "Muster"
 
-#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Picture"
 msgstr "Bild"
 
@@ -19854,6 +19866,10 @@ msgid "Add Box"
 msgstr "Rahmen hinzufügen"
 
 #: apps/web/src/components/StampsDialog.tsx
+msgid "Add Picture…"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
 msgid "Add Text Field"
 msgstr "Textfeld hinzufügen"
 
@@ -19950,16 +19966,24 @@ msgid "Move text {number}"
 msgstr "Text {number} verschieben"
 
 #: apps/web/src/components/StampsDialog.tsx
-msgid "New Stamp"
-msgstr "Neuer Stempel"
-
-#: apps/web/src/components/StampsDialog.tsx
 msgid "New Stamp…"
 msgstr "Neuer Stempel…"
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Nothing to import."
 msgstr "Nichts zu importieren."
+
+#: apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolSequenceDialog.tsx
+msgid "Number each copy"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "Numbering"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "Only white and near-white are removed. For a background of another colour, use Change Colours and tick See-through."
+msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Option {count}"
@@ -19974,12 +19998,20 @@ msgid "Pick from"
 msgstr "Auswahl aus"
 
 #: apps/web/src/components/StampsDialog.tsx
+msgid "Put '{'Number'}' where the number goes. Each copy takes the next number in the document."
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
 msgid "Recolour the stamp"
 msgstr "Stempel umfärben"
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Remove text {number}"
 msgstr "Text {number} entfernen"
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "Remove white background"
+msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Remove {label}"
@@ -20046,7 +20078,15 @@ msgid "The first line is the headline. Fields such as '{'Date'}' are filled in w
 msgstr "Die erste Zeile ist die Überschrift. Felder wie '{'Date'}' werden beim Platzieren des Stempels ausgefüllt. Kontrollkästchen und Textfelder werden beim Platzieren ausgefüllt und können später per Doppelklick geändert werden."
 
 #: apps/web/src/components/StampsDialog.tsx
+msgid "The picture could not be used: {reason}"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
 msgid "The stamp could not be exported: {reason}"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "The stamp was not saved: the browser has no room left for stamps. Delete some stamps and try again."
 msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
@@ -21837,10 +21877,6 @@ msgstr ""
 
 #: apps/web/src/components/ToolSequenceDialog.tsx
 msgid "Increment"
-msgstr ""
-
-#: apps/web/src/components/ToolSequenceDialog.tsx
-msgid "Number each copy"
 msgstr ""
 
 #: apps/web/src/components/ToolSequenceDialog.tsx
@@ -33872,6 +33908,10 @@ msgstr ""
 
 #: apps/web/src/stamps/imageStamps.ts
 msgid "{file}: the stamp “{name}” could not be read"
+msgstr ""
+
+#: apps/web/src/stamps/stampFromMarkups.ts
+msgid "there is nothing to draw"
 msgstr ""
 
 #: apps/web/src/storage/diskHandles.ts

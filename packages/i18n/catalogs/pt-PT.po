@@ -349,7 +349,7 @@ msgstr "{count, plural, one {Foi capturada # marcação} other {Foram capturadas
 msgid "Center in Document"
 msgstr "Centrar no documento"
 
-#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AdjustImageDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Change Colours…"
 msgstr "Alterar cores…"
 
@@ -1167,6 +1167,10 @@ msgid "Long-term validation not added: {value}"
 msgstr "Validação a longo prazo não adicionada: {value}"
 
 #: apps/web/src/App.tsx
+msgid "Make Stamp…"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Making the overlay"
 msgstr "A criar a sobreposição"
 
@@ -1293,6 +1297,10 @@ msgstr "Novo PDF a partir de modelo"
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/StartScreen.tsx apps/web/src/connect/ConnectView.tsx
 msgid "New PDF…"
 msgstr "Novo PDF…"
+
+#: apps/web/src/App.tsx apps/web/src/components/StampsDialog.tsx
+msgid "New Stamp"
+msgstr "Novo carimbo"
 
 #: apps/web/src/App.tsx
 msgid "New Tool Set"
@@ -2445,6 +2453,10 @@ msgstr "Não foi possível receber o ficheiro partilhado."
 #: apps/web/src/App.tsx
 msgid "The signature carries no certificate"
 msgstr "A assinatura não contém nenhum certificado"
+
+#: apps/web/src/App.tsx
+msgid "The stamp could not be made: {reason}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "The text's own font does not have all the new characters, so it is set in Helvetica."
@@ -12154,7 +12166,7 @@ msgstr "Nenhuma marcação selecionada"
 msgid "Pattern"
 msgstr "Padrão"
 
-#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx
+#: apps/web/src/components/ModifyPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/StampsDialog.tsx
 msgid "Picture"
 msgstr "Imagem"
 
@@ -19854,6 +19866,10 @@ msgid "Add Box"
 msgstr "Adicionar caixa"
 
 #: apps/web/src/components/StampsDialog.tsx
+msgid "Add Picture…"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
 msgid "Add Text Field"
 msgstr "Adicionar campo de texto"
 
@@ -19950,16 +19966,24 @@ msgid "Move text {number}"
 msgstr "Mover texto {number}"
 
 #: apps/web/src/components/StampsDialog.tsx
-msgid "New Stamp"
-msgstr "Novo carimbo"
-
-#: apps/web/src/components/StampsDialog.tsx
 msgid "New Stamp…"
 msgstr "Novo carimbo…"
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Nothing to import."
 msgstr "Nada para importar."
+
+#: apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolSequenceDialog.tsx
+msgid "Number each copy"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "Numbering"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "Only white and near-white are removed. For a background of another colour, use Change Colours and tick See-through."
+msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Option {count}"
@@ -19974,12 +19998,20 @@ msgid "Pick from"
 msgstr "Escolher entre"
 
 #: apps/web/src/components/StampsDialog.tsx
+msgid "Put '{'Number'}' where the number goes. Each copy takes the next number in the document."
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
 msgid "Recolour the stamp"
 msgstr "Recolorir o carimbo"
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Remove text {number}"
 msgstr "Remover texto {number}"
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "Remove white background"
+msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "Remove {label}"
@@ -20046,8 +20078,16 @@ msgid "The first line is the headline. Fields such as '{'Date'}' are filled in w
 msgstr "A primeira linha é o título. Campos como '{'Date'}' são preenchidos quando o carimbo é colocado. As caixas de seleção e os campos de texto são preenchidos quando coloca o carimbo e podem ser alterados mais tarde com um duplo clique."
 
 #: apps/web/src/components/StampsDialog.tsx
+msgid "The picture could not be used: {reason}"
+msgstr ""
+
+#: apps/web/src/components/StampsDialog.tsx
 msgid "The stamp could not be exported: {reason}"
 msgstr "Não foi possível exportar o carimbo: {reason}"
+
+#: apps/web/src/components/StampsDialog.tsx
+msgid "The stamp was not saved: the browser has no room left for stamps. Delete some stamps and try again."
+msgstr ""
 
 #: apps/web/src/components/StampsDialog.tsx
 msgid "This Stamp as PDF (Bluebeam Revu, Adobe Acrobat)…"
@@ -21837,10 +21877,6 @@ msgstr ""
 
 #: apps/web/src/components/ToolSequenceDialog.tsx
 msgid "Increment"
-msgstr ""
-
-#: apps/web/src/components/ToolSequenceDialog.tsx
-msgid "Number each copy"
 msgstr ""
 
 #: apps/web/src/components/ToolSequenceDialog.tsx
@@ -33873,6 +33909,10 @@ msgstr "Os carimbos não foram guardados: o navegador não tem espaço para cari
 #: apps/web/src/stamps/imageStamps.ts
 msgid "{file}: the stamp “{name}” could not be read"
 msgstr "{file}: não foi possível ler o carimbo «{name}»"
+
+#: apps/web/src/stamps/stampFromMarkups.ts
+msgid "there is nothing to draw"
+msgstr ""
 
 #: apps/web/src/storage/diskHandles.ts
 msgid "{name} could not be written."

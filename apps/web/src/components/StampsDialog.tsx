@@ -11,6 +11,7 @@ import { adjustPixels, NO_ADJUST, recolourPixels } from '../markup/pictureColour
 import { fitStampPicture, stampFromImage } from '../stamps/pictureStamp';
 import { withPicture } from '../stamps/pictureStampDraft';
 import { PictureColoursDialog } from './PictureColoursDialog';
+import { SequenceFields } from './ToolSequenceDialog';
 
 interface Props {
   author: string;
@@ -32,7 +33,7 @@ function blankStamp(): StampDef {
 const PREVIEW_INSET = 2;
 
 /** A stamp drawn as it would be placed now (fields filled in with sample values, or `values`). */
-export function StampPreview({ stamp, author, width = 180, values }: { stamp: Pick<StampDef, 'lines' | 'frame' | 'color' | 'art' | 'fields'>; author: string; width?: number; values?: Record<string, string> }) {
+export function StampPreview({ stamp, author, width = 180, values }: { stamp: Pick<StampDef, 'lines' | 'frame' | 'color' | 'art' | 'fields' | 'sequence' | 'number'>; author: string; width?: number; values?: Record<string, string> }) {
   const ref = useRef<HTMLCanvasElement>(null);
   // A stamp's picture loads after the first draw.
   const [, setLoaded] = useState(0);
@@ -208,7 +209,7 @@ export function FillStampDialog({
   onApply,
   onCancel,
 }: {
-  stamp: Pick<StampDef, 'name' | 'lines' | 'frame' | 'color' | 'fields' | 'art'>;
+  stamp: Pick<StampDef, 'name' | 'lines' | 'frame' | 'color' | 'fields' | 'art' | 'sequence' | 'number'>;
   author: string;
   initial?: Record<string, string>;
   title: string;
@@ -268,10 +269,11 @@ const MAX_FIELD_NAME = 256;
  * What is wrong with a field's name, if anything: a dynamic field's name (filled in by itself), or
  * another field's. Either would make its {Label} in the wording mean something else.
  */
-function fieldNameProblem(fields: readonly StampField[], f: StampField): string | null {
+function fieldNameProblem(fields: readonly StampField[], f: StampField, numbered: boolean): string | null {
   const label = f.label.trim();
   if (!label) return null;
-  if (isDynamicFieldName(label)) return msg('\'{\'{label}\'}\' is filled in by itself when the stamp is placed. Give this field another name.', { label });
+  // On a numbered stamp {Number} is the number.
+  if (isDynamicFieldName(label) || (numbered && label.toLowerCase() === 'number')) return msg('\'{\'{label}\'}\' is filled in by itself when the stamp is placed. Give this field another name.', { label });
   if (fields.some((o) => o.id !== f.id && o.label.trim().toLowerCase() === label.toLowerCase())) return msg('Another field is called {label}. Give this field another name.', { label });
   return null;
 }
@@ -299,6 +301,7 @@ const OPTION_COLOURS = ['#15803d', '#1d4ed8', '#b45309', '#b91c1c', '#6b7280'];
  */
 function StampFieldsBuilder({
   fields,
+  numbered,
   onChange,
   onInsert,
   onRename,
@@ -306,6 +309,8 @@ function StampFieldsBuilder({
   onRemoved,
 }: {
   fields: StampField[];
+  /** Whether the stamp numbers its copies, which takes the name Number. */
+  numbered: boolean;
   onChange: (fields: StampField[]) => void;
   onInsert: (token: string) => void;
   /** A field was renamed: its {Label} in the wording follows. */
@@ -320,7 +325,7 @@ function StampFieldsBuilder({
    * or one a dynamic field has, is not used, so the {Label} waits for the next usable name.
    */
   const named = useRef(new Map<string, string>());
-  const usable = (f: StampField, label: string) => !!label.trim() && !fieldNameProblem(fields, { ...f, label });
+  const usable = (f: StampField, label: string) => !!label.trim() && !fieldNameProblem(fields, { ...f, label }, numbered);
   for (const f of fields) if (!named.current.has(f.id) && usable(f, f.label)) named.current.set(f.id, f.label);
   const rename = (f: StampField, label: string) => {
     const prev = named.current.get(f.id) ?? '';
@@ -348,7 +353,7 @@ function StampFieldsBuilder({
     <div className="stamp-fields-builder">
       {fields.map((f, i) => {
         const others = fields.filter((o) => o.id !== f.id && o.label.trim());
-        const problem = fieldNameProblem(fields, f);
+        const problem = fieldNameProblem(fields, f, numbered);
         return (
           <div key={f.id} className="stamp-field-card">
             <div className="stamp-field-head">
@@ -530,6 +535,8 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
   const [exportOpen, setExportOpen] = useState(false);
   /** Which of a picture stamp's texts was typed in last, for inserting fields into it. */
   const [artFocus, setArtFocus] = useState<number | null>(null);
+  /** One of the numbering boxes holds something that is not a usable number. */
+  const [sequenceInvalid, setSequenceInvalid] = useState(false);
 
   /** The picture as it was before white was removed from it, and how strongly it is removed now. */
   const [white, setWhite] = useState<{ base: string; strength: number } | null>(null);
@@ -546,6 +553,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
     setWhite(null);
     setRecolouring(false);
     setArtFocus(null);
+    setSequenceInvalid(false);
     setMessage(null);
     setDraft(def);
   };
@@ -643,7 +651,17 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
       const lines = d.lines.map((l) => renameFieldToken(l, from, to));
       return d.art ? { ...d, lines, art: { ...d.art, texts: d.art.texts.map((t) => ({ ...t, text: renameFieldToken(t.text, from, to) })) } } : { ...d, lines };
     });
+  /** Turns numbering on or off for the draft. */
+  const setNumbered = (on: boolean) => {
+    setSequenceInvalid(false);
+    setDraft((d) => (d ? { ...d, sequence: on ? (d.sequence ?? { start: 1, increment: 1 }) : undefined } : d));
+  };
   const insertField = (token: string) => {
+    // The Number button turns numbering on, without which {Number} says nothing.
+    if (token === '{Number}' && draft && !draft.sequence) setNumbered(true);
+    insertText(token);
+  };
+  const insertText = (token: string) => {
     if (draft?.art) {
       // Into the text last typed in, else as a new text.
       const at = artFocus;
@@ -656,7 +674,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
     const el = linesRef.current;
     if (!el || !draft) return;
     const text = el.value.slice(0, el.selectionStart) + token + el.value.slice(el.selectionEnd);
-    setDraft({ ...draft, lines: text.split('\n') });
+    setDraft((d) => (d ? { ...d, lines: text.split('\n') } : d));
     requestAnimationFrame(() => el.focus());
   };
 
@@ -769,7 +787,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!baking && draft.name.trim() && draft.lines.some((l) => l.trim()) && !draft.fields?.some((f) => fieldNameProblem(draft.fields!, f))) save({ ...draft, name: draft.name.trim() });
+              if (!baking && draft.name.trim() && draft.lines.some((l) => l.trim()) && !draft.fields?.some((f) => fieldNameProblem(draft.fields!, f, !!draft.sequence)) && !sequenceInvalid) save({ ...draft, name: draft.name.trim() });
             }}
           >
             <div className="form-grid">
@@ -816,7 +834,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
                     ))}
                   </div>
                   <label>{msg('Fields')}</label>
-                  <StampFieldsBuilder fields={draft.fields ?? []} onChange={setFields} onInsert={insertField} onRename={renameField} onRemoved={removeField} onAdded={(f) => addArtText(`{${f.label}}`)} />
+                  <StampFieldsBuilder fields={draft.fields ?? []} numbered={!!draft.sequence} onChange={setFields} onInsert={insertField} onRename={renameField} onRemoved={removeField} onAdded={(f) => addArtText(`{${f.label}}`)} />
                 </>
               ) : (
                 <>
@@ -839,9 +857,27 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
                     <option value="none">{msg('None')}</option>
                   </select>
                   <label>{msg('Fields')}</label>
-                  <StampFieldsBuilder fields={draft.fields ?? []} onChange={setFields} onInsert={insertField} onRename={renameField} onRemoved={removeField} />
+                  <StampFieldsBuilder fields={draft.fields ?? []} numbered={!!draft.sequence} onChange={setFields} onInsert={insertField} onRename={renameField} onRemoved={removeField} />
                 </>
               )}
+              <label>{msg('Numbering')}</label>
+              <div className="stamp-numbering">
+                <label>
+                  <input type="checkbox" checked={!!draft.sequence} onChange={(e) => setNumbered(e.target.checked)} /> {msg('Number each copy')}
+                </label>
+                {draft.sequence && (
+                  <>
+                    <SequenceFields
+                      sequence={draft.sequence}
+                      onChange={(next) => {
+                        setSequenceInvalid(!next);
+                        if (next) setDraft((d) => (d ? { ...d, sequence: next } : d));
+                      }}
+                    />
+                    <p className="pref-hint">{msg('Put \'{\'Number\'}\' where the number goes. Each copy takes the next number in the document.')}</p>
+                  </>
+                )}
+              </div>
               <label>{msg('Picture')}</label>
               <div className="stamp-picture-controls">
                 {draft.art ? (
@@ -895,7 +931,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
               <button type="button" className="btn" onClick={() => edit(null)}>
                 {msg('Cancel')}
               </button>
-              <button type="submit" className="btn primary" disabled={baking || !draft.name.trim() || !draft.lines.some((l) => l.trim()) || !!draft.fields?.some((f) => fieldNameProblem(draft.fields!, f))}>
+              <button type="submit" className="btn primary" disabled={baking || !draft.name.trim() || !draft.lines.some((l) => l.trim()) || !!draft.fields?.some((f) => fieldNameProblem(draft.fields!, f, !!draft.sequence)) || sequenceInvalid}>
                 {msg('Save Stamp')}
               </button>
             </div>

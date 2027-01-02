@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Markup, MarkupType } from '@nb/markup';
-import { canNumber, formatNumber, nextNumber, numberTemplate } from './sequence.ts';
+import { canNumber, formatNumber, nextNumber, nextStampNumber, numberTemplate } from './sequence.ts';
 
 let id = 0;
 const mk = (type: MarkupType, text?: string, extra: Partial<Markup> = {}): Markup => ({
@@ -70,4 +70,17 @@ test('which tools can be numbered', () => {
   assert.equal(canNumber({ type: 'flagLabel' }), true);
   assert.equal(canNumber({ type: 'rect' }), false);
   assert.equal(canNumber({ type: 'ellipse', markups: [mk('ellipse'), mk('text', '1')] }), true);
+});
+
+test("a stamp's next number is read from the numbers placed stamps were given", () => {
+  const stamp = (subject: string, number?: string) => mk('stamp', undefined, { subject, stamp: { lines: [], frame: 'box', ...(number ? { number } : {}) } });
+  const si = { name: 'Instruction', sequence: { start: 1, increment: 1, prefix: 'SI-', digits: 3 } };
+  assert.equal(nextStampNumber(si, []), 'SI-001');
+  // Gaps are left; stamps sharing the prefix share the run; text markups and other prefixes do not count.
+  assert.equal(nextStampNumber(si, [stamp('Instruction', 'SI-002'), stamp('Other', 'SI-007'), stamp('Instruction', 'RFI-040'), stamp('Instruction'), mk('text', 'SI-090')]), 'SI-008');
+  // A bare number belongs to the stamps of that name.
+  const bare = { name: 'Item', sequence: { start: 10, increment: 10 } };
+  assert.equal(nextStampNumber(bare, [stamp('Item', '30'), stamp('Photo', '500')]), '40');
+  assert.equal(nextStampNumber(bare, [stamp('Photo', '500')]), '10');
+  assert.equal(nextStampNumber({ name: 'Draft' }, []), undefined);
 });

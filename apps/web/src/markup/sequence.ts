@@ -1,5 +1,5 @@
 import { escapeRegExp } from '@nb/i18n';
-import { isTextType, type Markup, type ToolSequence } from '@nb/markup';
+import { formatNumber, isTextType, type Markup, type StampDef, type ToolSequence } from '@nb/markup';
 
 /**
  * A Tool Library tool's sequence (FW-1, FW-2, …): which text it numbers and the next number. The
@@ -16,10 +16,7 @@ export function canNumber(tool: { type: Markup['type']; markups?: readonly Pick<
   return NUMBERED_TYPES.has(tool.type) || !!tool.markups?.some(canHold);
 }
 
-/** Number `n` as the sequence writes it: FW-007. */
-export function formatNumber(sequence: ToolSequence, n: number): string {
-  return `${sequence.prefix ?? ''}${String(n).padStart(sequence.digits ?? 0, '0')}${sequence.suffix ?? ''}`;
-}
+export { formatNumber };
 
 const pattern = (s: ToolSequence) => new RegExp(`^${escapeRegExp(s.prefix ?? '')}(\\d+)${escapeRegExp(s.suffix ?? '')}$`);
 
@@ -45,13 +42,30 @@ function inRun(template: readonly Markup[], sequence: ToolSequence, all: readonl
 
 /** One increment past the highest number in `markups`, or the sequence's start when there is none. */
 export function nextNumber(sequence: ToolSequence, markups: readonly Pick<Markup, 'type' | 'text'>[]): number {
+  return after(sequence, markups.map((m) => (canHold(m) ? m.text : undefined)));
+}
+
+/** One increment past the highest of the sequence's numbers in `texts`, or its start. */
+function after(sequence: ToolSequence, texts: readonly (string | undefined)[]): number {
   const re = pattern(sequence);
   let last: number | null = null;
-  for (const m of markups) {
-    const found = canHold(m) ? re.exec(m.text?.trim() ?? '') : null;
+  for (const text of texts) {
+    const found = re.exec(text?.trim() ?? '');
     if (found) last = Math.max(last ?? -Infinity, Number(found[1]));
   }
   return last === null ? sequence.start : last + sequence.increment;
+}
+
+/**
+ * The number the next copy of a library stamp takes in the document `all`, or undefined when the
+ * stamp is not numbered. It is read from the numbers the placed stamps were given: with a prefix or
+ * suffix, from every stamp writing numbers that way; a bare number, from stamps of the same name.
+ */
+export function nextStampNumber(stamp: Pick<StampDef, 'name' | 'sequence'>, all: readonly Pick<Markup, 'type' | 'subject' | 'stamp'>[]): string | undefined {
+  const s = stamp.sequence;
+  if (!s) return undefined;
+  const run = all.filter((m) => m.type === 'stamp' && (s.prefix || s.suffix || m.subject === stamp.name));
+  return formatNumber(s, after(s, run.map((m) => m.stamp?.number)));
 }
 
 /**

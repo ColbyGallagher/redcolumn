@@ -1,5 +1,6 @@
 import type { Rect } from './model';
 import { escapeRegExp } from '@nb/sheets';
+import type { ToolSequence } from './toolchest';
 
 /** Text laid over a stamp's artwork. Positions are fractions of the stamp's box (y down). */
 export interface StampArtText {
@@ -42,6 +43,10 @@ export interface StampDef {
    * where its texts use them as `{Label}`, so each sits where its text is placed.
    */
   fields?: StampField[];
+  /** Numbers each copy placed: what {Number} in its wording says (SI-001, SI-002, ...). */
+  sequence?: ToolSequence;
+  /** The number a placed stamp was given, when placing another like it or filling it in again. */
+  number?: string;
   /** Built-in stamps cannot be deleted (they can be copied and changed). */
   builtIn?: boolean;
 }
@@ -99,6 +104,8 @@ export interface StampContent {
   kinds?: StampLineKind[];
   /** A stamp with fields: what is needed to fill them in again. */
   form?: StampForm;
+  /** The number {Number} was filled in with. The next copy's number is read back from these. */
+  number?: string;
 }
 
 export const STAMP_FIELDS: { token: string; label: string }[] = [
@@ -111,10 +118,19 @@ export const STAMP_FIELDS: { token: string; label: string }[] = [
   { token: '{dd}', label: 'Day of the month (01–31)' },
   { token: '{mm}', label: 'Month number (01–12)' },
   { token: '{yyyy}', label: 'Year (2026)' },
+  { token: '{Number}', label: 'Number' },
 ];
 
-/** The dynamic fields' names (User, Date, ...): a field of a stamp's own cannot have one. */
-export const DYNAMIC_FIELD_NAMES: readonly string[] = STAMP_FIELDS.map((f) => f.token.slice(1, -1));
+/**
+ * The dynamic fields' names (User, Date, ...): a field of a stamp's own cannot have one. Number is
+ * not among them: it is only filled in on a stamp that is numbered, so others may use the name.
+ */
+export const DYNAMIC_FIELD_NAMES: readonly string[] = STAMP_FIELDS.map((f) => f.token.slice(1, -1)).filter((n) => n !== 'Number');
+
+/** Number `n` as a sequence writes it: FW-007. */
+export function formatNumber(sequence: ToolSequence, n: number): string {
+  return `${sequence.prefix ?? ''}${String(n).padStart(sequence.digits ?? 0, '0')}${sequence.suffix ?? ''}`;
+}
 
 /** Whether a field name is a dynamic field's, whatever its case. */
 export const isDynamicFieldName = (label: string) => DYNAMIC_FIELD_NAMES.some((n) => n.toLowerCase() === label.trim().toLowerCase());
@@ -171,12 +187,14 @@ export interface StampValues {
   /** Where the file is, when known. */
   path?: string;
   now: Date;
+  /** {Number}, on a numbered stamp. */
+  number?: string;
 }
 
 /** Fills in {User}, {Date} and the other dynamic fields. */
 function fillFields(s: string, v: StampValues): string {
   const two = (n: number) => String(n).padStart(2, '0');
-  return s
+  return (v.number === undefined ? s : s.replace(/\{Number\}/gi, () => v.number!))
     .replace(/\{User\}/gi, v.user)
     .replace(/\{Date\}/gi, v.now.toLocaleDateString())
     .replace(/\{Time\}/gi, v.now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
@@ -237,9 +255,15 @@ export function withFieldValues<T extends Pick<StampDef, 'fields'>>(def: T, valu
 }
 
 /** A stamp's lines with its dynamic fields filled in; empty lines are dropped. */
-export function resolveStamp(def: Pick<StampDef, 'lines' | 'frame' | 'art' | 'fields'> & { color?: string }, v: StampValues, values?: Readonly<Record<string, string>>): StampContent {
+export function resolveStamp(def: Pick<StampDef, 'lines' | 'frame' | 'art' | 'fields' | 'sequence' | 'number'> & { color?: string }, values_: StampValues, values?: Readonly<Record<string, string>>): StampContent {
+  // A numbered stamp: the number given, else the one it already has, else (a preview) its first.
+  const number = def.sequence || def.number !== undefined ? (values_.number ?? def.number ?? formatNumber(def.sequence!, def.sequence!.start)) : undefined;
+  const v = { ...values_, number };
   const fill = (s: string) => fillFields(s, v);
   const fields = def.fields?.filter((f) => f.label.trim()) ?? [];
+  // The number is kept only when something on the stamp shows it.
+  const wording = [...(def.art ? def.art.texts.map((t) => t.text) : def.lines), ...Object.values({ ...stampFieldValues(fields), ...values })];
+  const numbered = number !== undefined && wording.some((s) => /\{Number\}/i.test(s)) ? { number } : {};
   const vals = { ...stampFieldValues(fields), ...values };
   const shown = (f: StampField) => (f.kind === 'text' ? fill(vals[f.id] ?? '') : (vals[f.id] ?? ''));
   const placed = { user: v.user, file: v.file, page: v.page, ...(v.path ? { path: v.path } : {}), now: v.now.getTime() };
@@ -248,7 +272,7 @@ export function resolveStamp(def: Pick<StampDef, 'lines' | 'frame' | 'art' | 'fi
   const byLabel = new Map<string, StampField>();
   // A field named like a dynamic field (stamps made before such names were refused) never takes
   // its token: {Date} is always the date. Such a field is listed under the wording instead.
-  for (const f of fields) if (!isDynamicFieldName(f.label) && !byLabel.has(f.label.trim().toLowerCase())) byLabel.set(f.label.trim().toLowerCase(), f);
+  for (const f of fields) if (!isDynamicFieldName(f.label) && !(number !== undefined && f.label.trim().toLowerCase() === 'number') && !byLabel.has(f.label.trim().toLowerCase())) byLabel.set(f.label.trim().toLowerCase(), f);
   const used = new Set<string>();
   const fillLine = (raw: string) =>
     raw.replace(/\{([^{}]{1,256})\}/g, (token, name: string) => {
@@ -260,11 +284,11 @@ export function resolveStamp(def: Pick<StampDef, 'lines' | 'frame' | 'art' | 'fi
   if (def.art) {
     // Each text in its place, with the fields it names filled in.
     const texts = def.art.texts.map((t) => ({ ...t, text: fillLine(t.text) })).filter((t) => t.text.trim());
-    const content: StampContent = { lines: texts.map((t) => t.text), frame: 'none', art: { ...def.art, texts } };
+    const content: StampContent = { lines: texts.map((t) => t.text), frame: 'none', art: { ...def.art, texts }, ...numbered };
     if (!fields.length) return content;
     return { ...content, form: { lines: [...def.lines], color: def.color ?? '#000000', fields: structuredClone(fields), values: vals, placed, artTexts: structuredClone(def.art.texts) } };
   }
-  if (!fields.length) return { lines: def.lines.map(fill).filter((l) => l.trim()), frame: def.frame };
+  if (!fields.length) return { lines: def.lines.map(fill).filter((l) => l.trim()), frame: def.frame, ...numbered };
   // The wording, with {Label} for each field it uses; those fields are not listed again.
   const lines: string[] = [];
   const kinds: StampLineKind[] = [];
@@ -287,7 +311,7 @@ export function resolveStamp(def: Pick<StampDef, 'lines' | 'frame' | 'art' | 'fi
       kinds.push('field');
     }
   }
-  return { lines, frame: def.frame, kinds, form: { lines: [...def.lines], color: def.color ?? '#000000', fields: structuredClone(fields), values: vals, placed } };
+  return { lines, frame: def.frame, ...numbered, kinds, form: { lines: [...def.lines], color: def.color ?? '#000000', fields: structuredClone(fields), values: vals, placed } };
 }
 
 /**
@@ -306,11 +330,11 @@ export function refillStamp(content: StampContent, values: Readonly<Record<strin
  * A placed stamp with fields as the library stamp it was placed from, before anything was filled
  * in (to fill it in again, or to place another like it). Null when it has no fields.
  */
-export function formStamp(content: StampContent): Pick<StampDef, 'lines' | 'frame' | 'color' | 'fields' | 'art'> | null {
+export function formStamp(content: StampContent): Pick<StampDef, 'lines' | 'frame' | 'color' | 'fields' | 'art' | 'number'> | null {
   const form = content.form;
   if (!form) return null;
   const art = form.artTexts && content.art ? { image: content.art.image, aspect: content.art.aspect, texts: structuredClone(form.artTexts) } : undefined;
-  return { lines: [...form.lines], frame: content.frame, color: form.color, fields: structuredClone(form.fields), ...(art ? { art } : {}) };
+  return { lines: [...form.lines], frame: content.frame, color: form.color, fields: structuredClone(form.fields), ...(art ? { art } : {}), ...(content.number !== undefined ? { number: content.number } : {}) };
 }
 
 /** Text with a field's `{Label}` taken out (the field was removed), spaces closed up. */
