@@ -1331,6 +1331,8 @@ export class MarkupTools implements ViewerOverlay {
     if (!store || this.state.selected.size === 0) return [];
     const ms = [...this.state.selected].map((id) => store.get(id)).filter((m): m is Markup => !!m);
     if (ms.length !== this.state.selected.size) return [];
+    // No handles on what this person may not change.
+    if (!ms.every((m) => store.mayEdit(m))) return [];
     if (ms.length === 1) return ms;
     // A Cloud+ (a cloud and its callout) keeps the handles of both; a callout comes first so its arrow
     // tip wins where it sits on a corner of the cloud.
@@ -2485,11 +2487,32 @@ export class MarkupTools implements ViewerOverlay {
     this.store.update(id, { points: m.points.slice(0, m.points.length - 2) });
   }
 
+  /** The selected markups a Delete takes away: none locked, and only what may be removed. */
+  private deletable(): string[] {
+    const store = this.store;
+    if (!store) return [];
+    const open = this.editable().map((m) => m.id);
+    if (open.length || !hasReplyFacet(store)) return open;
+    // Sent to another side and no longer open to change: a position carried here can still be taken off.
+    return [...this.state.selected].filter((id) => !store.get(id)?.locked && store.mayRemove(id));
+  }
+
+  /** Whether Delete does anything to the selection, for the menus to say the same as the key. */
+  canDeleteSelected(): boolean {
+    return this.deletable().length > 0;
+  }
+
   /** Deletes the selected markups, except locked ones (which stay selected). */
   deleteSelected() {
     if (!this.store || !this.state.selected.size) return;
-    const doomed = this.editable().map((m) => m.id);
-    if (!doomed.length) return;
+    const doomed = this.deletable();
+    if (!doomed.length) {
+      // What was sent to another side cannot go; asking the document to says why.
+      const store = this.store;
+      const held = hasReplyFacet(store) ? [...this.state.selected].filter((id) => !store.get(id)?.locked && store.releaseHold(id)) : [];
+      if (held.length) store.remove(held);
+      return;
+    }
     this.store.checkpoint();
     this.store.remove(doomed);
     this.setState({ selected: new Set([...this.state.selected].filter((id) => !doomed.includes(id))) });

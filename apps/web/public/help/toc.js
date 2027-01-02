@@ -299,6 +299,7 @@ window.HELP_TOC = [
       { id: 'projects', title: 'Projects' },
       { id: 'review-projects', title: 'Review projects (redcolumn server)' },
       { id: 'hosting', title: 'Host on this computer' },
+      { id: 'backups', title: 'Backups and restoring' },
     ],
   },
   {

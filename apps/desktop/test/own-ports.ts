@@ -2,10 +2,14 @@
 // port would fail where it has no fault, so each test uses ports of its own.
 import type { HostParts } from '../src/host/controller';
 
-/** Setup takes the first free port from 47321 up to 47341: a range in there, five long. */
-export const PORTS = { controller: 47321, update: 47326, restore: 47331 } as const;
+/**
+ * Ranges five long, away from 47321 to 47341, which a host takes: whoever runs the tests may be hosting on
+ * the same computer.
+ */
+export const PORTS = { controller: 47421, update: 47426, restore: 47431, ownSignIn: 47436 } as const;
 
 export function useOwnPorts(parts: HostParts, first: number): void {
   const { serverPortFree } = parts;
+  parts.firstServerPort = first;
   parts.serverPortFree = async (port) => port >= first && port < first + 5 && serverPortFree(port);
 }

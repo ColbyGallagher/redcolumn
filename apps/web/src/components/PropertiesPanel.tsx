@@ -1,3 +1,5 @@
+import { hasReplyFacet } from '../review/facets';
+import { releaseHoldMessage } from '../review/releaseHold';
 import { msg, msgParts } from '@nb/i18n';
 import { markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
@@ -59,7 +61,7 @@ import { customHatchName, HatchSwatch, LEGACY_HATCH_LABELS } from './HatchSwatch
 import { StampFieldsForm } from './StampsDialog';
 import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
-import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
+import { editedBy, isTicked, mayChooseStatus, mayTick, raisedBy, statusDisabledReason, tickDisabledReason } from '../review/statusUi';
 import { isCloudPlusSelection } from '../markup/selectionFormat';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { MarkupPhotos, type PhotoActions } from './MarkupPhotos';
@@ -195,8 +197,11 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
     if (Object.keys(own).length) tools?.applyCellStyle(own);
     if (Object.keys(rest).length) tools?.applyStyle(ids, rest);
   };
+  const holds = hasReplyFacet(store) ? chosen.map((c) => store.releaseHold(c.id)) : [];
+  const hold = holds.includes('edit') ? 'edit' : holds.includes('delete') ? 'delete' : null;
   return (
     <div className="props-panel">
+      {hold && <p className="hint-text">{releaseHoldMessage(hold)}</p>}
       {chosen.length > 1 && (
         <p className="empty">
           {types.length > 1
@@ -257,27 +262,39 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
             }}
           />
         </Row>
+        {(() => {
+          const ed = editedBy(store, m.id);
+          if (!ed) return null;
+          const when = new Date(ed.at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+          return <p className="hint-text">{msg('Edited by {name} · {time}', { name: ed.name, time: when })}</p>;
+        })()}
         <Row label={msg('Status')}>
           <select
             value={m.status}
             disabled={statusReadOnly}
+            title={cellContext.statuses.map((s) => statusDisabledReason(store, ids, s.id)).find((r): r is string => !!r)}
             onChange={(e) => {
               store?.checkpoint();
               store?.batch(() => ids.forEach((id) => store.update(id, { status: e.target.value })));
             }}
           >
             {cellContext.statuses.map((s) => (
-              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, ids, s.id)}>
+              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, ids, s.id)} title={statusDisabledReason(store, ids, s.id) ?? undefined}>
                 {s.id === 'none' ? '—' : s.name}
               </option>
             ))}
           </select>
         </Row>
+        {(() => {
+          const reason = cellContext.statuses.map((s) => statusDisabledReason(store, ids, s.id)).find((r): r is string => !!r);
+          return reason ? <p className="hint-text">{reason}</p> : null;
+        })()}
         <Row label={msg('Checked')} title={msg('A review mark, separate from the status (Bluebeam\'s checkmark)')}>
           <input
             type="checkbox"
             checked={isTicked(store, m)}
-            disabled={statusReadOnly || !mayTick(store)}
+            disabled={statusReadOnly || !mayTick(store, ids)}
+            title={tickDisabledReason(store, ids) ?? undefined}
             onChange={(e) => {
               store?.checkpoint();
               store?.batch(() => ids.forEach((id) => store.update(id, { checked: e.target.checked || undefined })));

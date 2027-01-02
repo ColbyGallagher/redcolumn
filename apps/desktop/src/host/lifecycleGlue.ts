@@ -1,7 +1,7 @@
 // The Electron side of closing, quitting, the notification area and sleep while hosting. What it
 // decides is in lifecycle.ts and residency.ts. Made only where hosting is offered, so elsewhere the
 // app quits as it always has.
-import { app, BaseWindow, dialog, Menu, powerSaveBlocker, Tray, type BrowserWindow, type MessageBoxOptions } from 'electron';
+import { app, BaseWindow, dialog, Menu, powerMonitor, powerSaveBlocker, Tray, type BrowserWindow, type MessageBoxOptions } from 'electron';
 import path from 'node:path';
 import { t } from '../i18n';
 import type { HostBridge } from './bridge';
@@ -30,6 +30,7 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
 
   const session = createSessionEnd({
     hosting: () => hostingOn(bridge.current().phase),
+    working: () => bridge.current().busy !== undefined,
     stop: () => bridge.stop(),
     start: () => bridge.start(),
     shutdown: () => bridge.shutdown(),
@@ -76,9 +77,10 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
       bridge.request('invite');
     },
     stop: () => {
-      const people = bridge.current().people ?? 0;
+      const { people = 0, busy } = bridge.current();
+      const restoring = busy === 'restore';
       // Looked at again afterwards: a stop that ends a wait for Windows may change nothing else.
-      void stopFromTray({ people, ask: () => confirm(stopQuestion(people, t)), stop: () => bridge.stop(), after: () => residency.update() });
+      void stopFromTray({ people, restoring, ask: () => confirm(stopQuestion(people, t, restoring)), stop: () => bridge.stop(), after: () => residency.update() });
     },
     retry: () => void bridge.retry(),
     quit: () => app.quit(),
@@ -128,11 +130,14 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
   });
 
   bridge.onChange(() => residency.update());
+  // A backup that fell due while the computer slept is made now, not at the next tick.
+  powerMonitor.on('resume', () => void bridge.wake());
+  powerMonitor.on('suspend', () => bridge.suspend());
 
   const gate = createQuitGate({
     view: () => bridge.current(),
     pending: hooks.pending,
-    ask: (people) => confirm(quitQuestion(people, t)),
+    ask: (people, restoring) => confirm(quitQuestion(people, t, restoring)),
     quit: () => app.quit(),
     cancelled: hooks.cancelled,
   });
@@ -164,7 +169,7 @@ export function hostLifecycle(bridge: HostBridge, hooks: LifecycleHooks) {
     beforeInstall: () =>
       stopForUpdate({
         current: () => bridge.current(),
-        ask: (people) => confirm(updateQuestion(people, t)),
+        ask: (people, restoring) => confirm(updateQuestion(people, t, restoring)),
         stop: () => bridge.stop(),
         mayStillRun: () => bridge.mayStillRun(),
         start: () => bridge.start(),

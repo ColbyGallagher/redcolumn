@@ -4,12 +4,14 @@ import { extractSessionToken, lookupSession, type UserProfile } from './auth.ts'
 import type { Broadcaster } from './broadcaster.ts';
 import type { ServerConfig } from './config.ts';
 import type { Database } from './db.ts';
+import type { NotificationDispatchDeps } from './notificationStore.ts';
 import { addScopeRevision, readScopeRevisions } from './scopeRevisions.ts';
 
 export interface ScopeRevisionRoutesOptions {
   config: ServerConfig;
   db: Kysely<Database>;
   broadcaster?: Broadcaster;
+  notifications?: NotificationDispatchDeps;
 }
 
 interface Params {
@@ -19,7 +21,7 @@ interface Params {
 
 /** The revisions a review or session includes, and adding a newer one (see `scopeRevisions.ts`). */
 export function registerScopeRevisionRoutes(app: FastifyInstance, options: ScopeRevisionRoutesOptions): void {
-  const { config, db, broadcaster } = options;
+  const { config, db, broadcaster, notifications } = options;
   const path = '/api/projects/:projectId/scopes/:scopeId/revisions';
 
   async function authenticate(request: FastifyRequest, reply: FastifyReply): Promise<UserProfile | null> {
@@ -56,6 +58,7 @@ export function registerScopeRevisionRoutes(app: FastifyInstance, options: Scope
       revisionId,
       actorId: user.id,
       ...(broadcaster ? { broadcaster } : {}),
+      ...(notifications ? { notifications } : {}),
     });
     if (!result.ok) return reply.code(result.status).send({ error: result.code });
     return reply.code(result.added ? 201 : 200).send({ added: result.added });

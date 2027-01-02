@@ -37,6 +37,22 @@ describe('accessPreview web helpers', () => {
     assert.equal(needsAccessConfirmation(withGain), true);
   });
 
+  it('names no side or firm to a project that is shown no sides', () => {
+    const gain = { userId: 'u1', displayName: 'Rey Reviewer', laneId: 'lane-a', laneName: 'Team' } as const;
+    assert.equal(formatGainSummary({ ...gain, reason: 'added_to_lane', existingSharedItemCount: 0 }, false), 'Rey Reviewer joins the project');
+    assert.equal(
+      formatGainSummary({ ...gain, reason: 'added_to_lane', existingSharedItemCount: 2 }, false),
+      'Rey Reviewer joins the project (2 existing shared items become visible)',
+    );
+    assert.equal(formatGainSummary({ ...gain, reason: 'party_visibility_widened', existingSharedItemCount: 0 }, false), 'Rey Reviewer sees more comments');
+    assert.equal(
+      formatGainSummary({ ...gain, reason: 'party_visibility_widened', existingSharedItemCount: 1 }, false),
+      'Rey Reviewer sees more comments (1 existing shared item becomes visible)',
+    );
+    assert.equal(formatLossSummary({ ...gain, reason: 'removed_from_lane' }, false), 'Rey Reviewer loses access to the project');
+    assert.equal(formatLossSummary({ ...gain, reason: 'party_visibility_narrowed' }, false), 'Rey Reviewer sees fewer comments');
+  });
+
   it('formats gain summaries for lane additions, party widening, and role upgrades', () => {
     assert.equal(
       formatGainSummary({

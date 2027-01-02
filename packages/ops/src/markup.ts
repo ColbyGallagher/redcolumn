@@ -6,6 +6,7 @@ import { bumped, created, invalid, own, patched, reject, setDeleted, staleDeleti
 type MarkupOp = OperationOf<'markup.create' | 'markup.patch' | 'markup.delete' | 'markup.restore'>;
 
 const CONTENT = new Set<string>(CONTENT_KEYS);
+const WORDING_KEYS = new Set<string>(['comment', 'text', 'subject']);
 
 /** Applies a markup operation: make one, change its content, delete or restore it. */
 export function reduceMarkup(state: OpsState, op: MarkupOp, ctx: ApplyContext): ApplyResult {
@@ -56,5 +57,11 @@ export function reduceMarkup(state: OpsState, op: MarkupOp, ctx: ApplyContext): 
     const columns = patched(current.content.fields ?? {}, fields);
     content = patched(content, { fields: Object.keys(columns).length ? columns : null });
   }
-  return done({ ...current, content, ...bumped(current, groups, op, ctx.now) });
+  const wordingChanged = Object.entries(set).some(([key, value]) => value !== undefined && WORDING_KEYS.has(key));
+  return done({
+    ...current,
+    content,
+    ...bumped(current, groups, op, ctx.now),
+    ...(wordingChanged ? { wordingModifiedBy: ctx.actor.userId, wordingModifiedAt: ctx.now } : {}),
+  });
 }

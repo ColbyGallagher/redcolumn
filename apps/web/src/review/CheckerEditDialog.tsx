@@ -23,15 +23,17 @@ export interface CheckerEditDialogProps {
   mode: CheckerDialogMode;
   offline: boolean;
   fetchImpl: FetchLike;
+  /** False for a project that is shown no sides. */
+  sides?: boolean;
   onClose: () => void;
   /** Called after a change is saved, so the register can be read again. */
   onChanged: () => void;
 }
 
 /** What checkers have done to the item, as the original beside each change and who made it. */
-function HistoryList({ rows }: { rows: readonly HistoryRow[] }) {
+function HistoryList({ rows, label }: { rows: readonly HistoryRow[]; label: string }) {
   return (
-    <ol className="checker-history" aria-label={msg('Changes made before release')}>
+    <ol className="checker-history" aria-label={label}>
       {rows.map((row) => (
         <li key={row.id} className="checker-history-entry">
           <div className="checker-history-head">
@@ -73,6 +75,7 @@ export function CheckerEditDialog({
   mode,
   offline,
   fetchImpl,
+  sides = true,
   onClose,
   onChanged,
 }: CheckerEditDialogProps) {
@@ -92,13 +95,13 @@ export function CheckerEditDialog({
     try {
       const history = await getCheckerHistory(projectId, { itemKind: item.kind, itemId: item.id, scopeId }, fetchImpl);
       if (read !== reading.current) return;
-      setRows(history.entries.map(describeHistoryEntry));
+      setRows(history.entries.map((entry) => describeHistoryEntry(entry, sides)));
       setHistoryError(null);
     } catch (err) {
       if (read !== reading.current) return;
-      setHistoryError(describeCheckerError(err));
+      setHistoryError(describeCheckerError(err, sides));
     }
-  }, [wantsHistory, projectId, scopeId, item.kind, item.id, fetchImpl]);
+  }, [wantsHistory, projectId, scopeId, item.kind, item.id, fetchImpl, sides]);
 
   useEffect(() => {
     void loadHistory();
@@ -135,7 +138,7 @@ export function CheckerEditDialog({
       onChanged();
       onClose();
     } catch (err) {
-      setError(describeCheckerError(err));
+      setError(describeCheckerError(err, sides));
     } finally {
       setBusy(false);
     }
@@ -155,14 +158,16 @@ export function CheckerEditDialog({
       onChanged();
       onClose();
     } catch (err) {
-      setError(describeCheckerError(err));
+      setError(describeCheckerError(err, sides));
     } finally {
       setBusy(false);
     }
   };
 
-  const title =
-    mode === 'edit' ? msg('Edit before release') : mode === 'delete' ? msg('Delete before release') : msg('Changes before release');
+  const title = sides
+    ? mode === 'edit' ? msg('Edit before release') : mode === 'delete' ? msg('Delete before release') : msg('Changes before release')
+    : mode === 'edit' ? msg('Edit as checker') : mode === 'delete' ? msg('Delete as checker') : msg('Changes by checkers');
+  const changesLabel = sides ? msg('Changes made before release') : msg('Changes made by checkers');
 
   return createPortal(
     <Dialog title={title} className="wide" onClose={onClose}>
@@ -176,7 +181,9 @@ export function CheckerEditDialog({
         {mode === 'edit' && (
           <>
             <p className="connect-muted">
-              {msg('The author keeps their original wording in the history. Only the edited wording is released.')}
+              {sides
+                ? msg('The author keeps their original wording in the history. Only the edited wording is released.')
+                : msg('The author keeps their original wording in the history. Everyone else sees the edited wording.')}
             </p>
             <label className="release-dialog-field">
               <span>{item.kind === 'issue' ? msg('Title') : msg('Wording')}</span>
@@ -205,7 +212,9 @@ export function CheckerEditDialog({
         {mode === 'delete' && (
           <>
             <p>
-              {msg('Delete this before it is released? It is never shown to the other side. Its author will still see that it was removed, by whom, and why.')}
+              {sides
+                ? msg('Delete this before it is released? It is never shown to the other side. Its author will still see that it was removed, by whom, and why.')
+                : msg('Delete this? Its author will still see that it was removed, by whom, and why.')}
             </p>
             <blockquote className="checker-delete-quote">{item.title || item.id}</blockquote>
             <label className="release-dialog-field">
@@ -230,7 +239,7 @@ export function CheckerEditDialog({
 
         {wantsHistory && (
           <section className="checker-history-section">
-            {mode !== 'history' && <h4>{msg('Changes made before release')}</h4>}
+            {mode !== 'history' && <h4>{changesLabel}</h4>}
             {historyError && (
               <div className="connect-error" role="alert">
                 {historyError}
@@ -238,7 +247,7 @@ export function CheckerEditDialog({
             )}
             {!historyError && rows === null && <p className="connect-muted">{msg('Loading changes…')}</p>}
             {rows !== null && rows.length === 0 && <p className="connect-muted">{msg('Nothing has been changed.')}</p>}
-            {rows !== null && rows.length > 0 && <HistoryList rows={rows} />}
+            {rows !== null && rows.length > 0 && <HistoryList rows={rows} label={changesLabel} />}
           </section>
         )}
 
@@ -250,7 +259,7 @@ export function CheckerEditDialog({
           )}
           {mode === 'delete' && (
             <button type="button" className="btn primary" disabled={!canDelete} onClick={() => void remove()}>
-              {busy ? msg('Deleting…') : msg('Delete before release')}
+              {busy ? msg('Deleting…') : sides ? msg('Delete before release') : msg('Delete as checker')}
             </button>
           )}
           <button type="button" className="btn" disabled={busy} onClick={onClose}>

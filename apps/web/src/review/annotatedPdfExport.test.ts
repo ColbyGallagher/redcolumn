@@ -276,3 +276,16 @@ test('an open revision exports only the markups whose position on it is confirme
   assert.deepEqual(confirmedMarkups([markups[2]!], doc), []);
   assert.equal(markups.length, 4);
 });
+
+test('annotatedPdfExportFileName gives a name every system can save', () => {
+  // Control characters, which no file system takes, become one underscore.
+  assert.equal(annotatedPdfExportFileName('A\u0000\t\n1', '', 'B\u007f'), 'A_1 Rev B_.pdf');
+  // Windows drops dots and spaces at the end of a name.
+  assert.equal(annotatedPdfExportFileName('A-1. . ', '', ''), 'A-1.pdf');
+  assert.equal(annotatedPdfExportFileName('...', 'Plan.', 'C..'), 'Plan Rev C.pdf');
+  // A device's name is not a file's, whatever its case or extension.
+  for (const name of ['CON', 'nul', 'Aux', 'PRN', 'COM1', 'lpt9']) assert.equal(annotatedPdfExportFileName(name, '', ''), `_${name}.pdf`);
+  assert.equal(annotatedPdfExportFileName('CON.plan', '', 'A'), '_CON.plan Rev A.pdf');
+  assert.equal(annotatedPdfExportFileName('CONCRETE', '', ''), 'CONCRETE.pdf');
+  assert.equal(annotatedPdfExportFileName('CON', '', 'A'), 'CON Rev A.pdf');
+});

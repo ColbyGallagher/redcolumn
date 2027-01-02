@@ -37,7 +37,10 @@ test('the server listens on this computer only unless it is told that the firewa
     const plain = await createHostParts(options).network();
     assert.equal(plain.listen, false);
     assert.equal(plain.reachable, undefined);
-    assert.equal((await createHostParts({ ...options, listenOnNetwork: async () => true }).network()).listen, true);
+    const allowed = createHostParts({ ...options, listenOnNetwork: async () => true });
+    assert.equal((await allowed.network(true)).listen, true);
+    // Asked only as the server starts: a look at the firewall takes seconds.
+    assert.equal((await allowed.network()).listen, false);
     // A test's address is the only one given out, and changes nothing about listening.
     assert.deepEqual(await createHostParts({ ...options, testAddress: 'studio-pc' }).network(), { candidates: ['studio-pc'], listen: false, reachable: true });
   } finally {

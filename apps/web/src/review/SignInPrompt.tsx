@@ -9,6 +9,7 @@ import { SignInForm } from '../connect/SignInForm';
 import '../connect/connect.css';
 import { desktop } from '../desktop/host';
 import type { ServerWorkspace } from './serverWorkspace';
+import { SignInHeading } from './SignInHeading';
 import { useServerWorkspace } from './useServerWorkspace';
 import { useUnreachableText } from './useUnreachableText';
 import './review.css';
@@ -80,6 +81,7 @@ export function SignInPrompt({ config, workspace, focusButton = false, onSignedI
           {msg("Offline. You can't sign in until the server can be reached. Changes not yet sent stay on this device until the same person signs in again.")}
         </div>
       )}
+      <SignInHeading config={config} workspace={workspace} level="h3" />
       <p>{msg('Sign in to see your server projects.')}</p>
       {desktopServers && method === 'form' ? (
         formFor === workspace.storageKey ? (

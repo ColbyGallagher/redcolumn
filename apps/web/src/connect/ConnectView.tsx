@@ -13,8 +13,11 @@ import { MfaRequiredError, ServerClientError, type InvitePreview } from './clien
 import { clearInviteFromUrl, type ServerModeConfig } from './config';
 import { signInMethod } from './directSignIn';
 import { DirectSignInForm } from './DirectSignInForm';
+import { FormField } from './FormField';
 import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
+import { SignInHeading } from '../review/SignInHeading';
 import { SignInForm } from './SignInForm';
+import { ForgotPassword } from './ForgotPassword';
 import './connect.css';
 
 export interface ConnectViewProps {
@@ -318,74 +321,18 @@ export function ConnectView({
                     {msg('Sign in with your existing password to accept this invitation.')}
                   </p>
                   {!invitePreview.email && (
-                    <label className="connect-field">
-                      <span>{msg('Email')}</span>
-                      <input
-                        type="email"
-                        autoComplete="username"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                      />
-                    </label>
+                    <FormField label={msg('Email')} type="email" autoComplete="username" required value={email} onChange={setEmail} />
                   )}
-                  <label className="connect-field">
-                    <span>{msg('Password')}</span>
-                    <input
-                      type="password"
-                      autoComplete="current-password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </label>
+                  <FormField label={msg('Password')} type="password" autoComplete="current-password" required value={password} onChange={setPassword} />
                 </>
               ) : (
                 <>
                   {!invitePreview.email && (
-                    <label className="connect-field">
-                      <span>{msg('Email')}</span>
-                      <input
-                        type="email"
-                        autoComplete="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                      />
-                    </label>
+                    <FormField label={msg('Email')} type="email" autoComplete="email" required value={email} onChange={setEmail} />
                   )}
-                  <label className="connect-field">
-                    <span>{msg('Display name')}</span>
-                    <input
-                      type="text"
-                      autoComplete="name"
-                      required
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                    />
-                  </label>
-                  <label className="connect-field">
-                    <span>{msg('Password')}</span>
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={8}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </label>
-                  <label className="connect-field">
-                    <span>{msg('Confirm password')}</span>
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={8}
-                      required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                    />
-                  </label>
+                  <FormField label={msg('Display name')} type="text" autoComplete="name" required value={displayName} onChange={setDisplayName} />
+                  <FormField label={msg('Password')} type="password" autoComplete="new-password" minLength={8} required value={password} onChange={setPassword} />
+                  <FormField label={msg('Confirm password')} type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={setConfirmPassword} />
                 </>
               )}
 
@@ -463,8 +410,8 @@ export function ConnectView({
       <div className="connect-screen">
         <div className="connect-card">
           <div className="connect-header">
-            <span className="connect-badge">{hostLabel}</span>
-            <h1>{msg('Sign in to redcolumn')}</h1>
+            {!desktopServers && <span className="connect-badge">{hostLabel}</span>}
+            <SignInHeading config={config} workspace={workspace} level="h1" />
             <p className="connect-muted">{msg('Sign in to access your server projects and review sessions.')}</p>
           </div>
 
@@ -513,6 +460,8 @@ export function ConnectView({
             )
           )}
 
+          {config.auth.local && method !== 'unsupported' && <ForgotPassword key={`forgot:${workspace.storageKey}`} server={workspace.storageKey} />}
+
           <div className="connect-divider">
             <span>{msg('Local files')}</span>
           </div>
@@ -554,7 +503,7 @@ export function ConnectView({
         </div>
 
         <p className="connect-muted">
-          {msg('Your projects are listed in the Projects panel at the side, which stays there while a document is open. Open one to see its documents.')}
+          {msg('Your projects are listed in the Collaborate panel at the side, which stays there while a document is open. Open one to see its documents.')}
         </p>
         <div className="connect-actions">
           <button ref={showProjectsButton} type="button" className="btn primary" onClick={onShowProjects}>

@@ -50,9 +50,10 @@ import {
   type NotificationDispatchDeps,
   type NotificationRecipient,
 } from './notificationStore.ts';
+import { sharedTicks } from './received.ts';
 import type { JobRunner } from './pdfJob.ts';
 import { approvedPlacementRev, PLACEMENT_APPROVAL_KEY, withoutPlacementApproval } from './placementApproval.ts';
-import { processConfigFor, projectConfigFor } from './processSettings.ts';
+import { detectPreset, processConfigFor, projectConfigFor, type ProcessPresetId } from './processSettings.ts';
 import { callerOf, loadProcess, type Caller, type LoadedProcess } from './processStore.ts';
 import type { ReleaseBatchStatus } from './schema.ts';
 import { retryTransient } from './txRetry.ts';
@@ -197,6 +198,7 @@ export interface WorkflowItemSummary {
 export interface WorkflowOverview {
   projectId: string;
   scopeId: string;
+  preset?: ProcessPresetId | 'custom';
   actorLaneIds: string[];
   lanes: { id: string; name: string }[];
   gates: {
@@ -633,6 +635,7 @@ export async function buildPolicyStateForItems(
   // Load releases and draft access rows for all loaded items.
   const allIds = [...new Set([...loadedItems.values()].map((i) => i.id))];
   const releasesByKey = new Map<string, Record<string, ReleasedVersionRecord[]>>();
+  const ticks = await sharedTicks(db, Object.keys(issues));
   const draftAccessByKey = new Map<string, DraftAccessRef[]>();
 
   if (allIds.length > 0) {
@@ -721,6 +724,7 @@ export async function buildPolicyStateForItems(
       assignedCheckers,
       releasesByLane,
       latestRev: item.rev,
+      ...(ticks.has(item.id) ? { markedRevs: ticks.get(item.id)!.map((tick) => tick.rev) } : {}),
       history: [],
     };
     meta[key] = itemMeta;
@@ -3113,6 +3117,7 @@ export async function listWorkflowItems(
     overview: {
       projectId: input.projectId,
       scopeId,
+      preset: detectPreset(ctx.loaded.settings, ctx.loaded.directory),
       actorLaneIds: ctx.actorLaneIds,
       lanes: ctx.process.lanes.map((l) => ({ id: l.id, name: l.name })),
       gates: outgoingGates.map((g) => ({

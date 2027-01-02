@@ -7,6 +7,7 @@ import {
   buildViewAsPreview,
   derivedSettings,
   detectPreset,
+  isOpenProcess,
   parseProcessSettings,
   processAuditDiff,
   processConfigFor,
@@ -153,6 +154,49 @@ describe('presets', () => {
     const s = twoSides();
     assert.equal(detectPreset({ ...s, gates: s.gates.slice(0, 1) }), 'custom');
     assert.equal(detectPreset({ ...s, lanes: [...s.lanes, { id: 'x', name: 'Extra', members: [] }] }), 'custom');
+  });
+
+  it('one side is custom if firms are separated, drafts are private, or an active member is missing', () => {
+    const dir = directory();
+    const open = oneSide(dir);
+    assert.equal(isOpenProcess(open, dir), true);
+    assert.equal(detectPreset(open, dir), 'one_side');
+
+    // Separated firms on the single side must be Custom, not Everyone sees everything.
+    const separated: ProcessSettings = {
+      ...open,
+      lanes: [{ ...open.lanes[0]!, partyVisibility: { mode: 'separated', leadPartyId: 'p-lead' } }],
+    };
+    assert.equal(isOpenProcess(separated, dir), false);
+    assert.equal(detectPreset(separated, dir), 'custom');
+
+    // Custom firm matrix on the single side must also be Custom.
+    const customFirms: ProcessSettings = {
+      ...open,
+      lanes: [{ ...open.lanes[0]!, partyVisibility: { mode: 'custom', pairs: [] } }],
+    };
+    assert.equal(isOpenProcess(customFirms, dir), false);
+    assert.equal(detectPreset(customFirms, dir), 'custom');
+
+    // Private default draft visibility or lane draft visibility must be Custom.
+    const privateDefault: ProcessSettings = { ...open, defaultDraftVisibility: 'private' };
+    assert.equal(isOpenProcess(privateDefault, dir), false);
+    assert.equal(detectPreset(privateDefault, dir), 'custom');
+
+    const privateLane: ProcessSettings = {
+      ...open,
+      lanes: [{ ...open.lanes[0]!, defaultDraftVisibility: 'private' }],
+    };
+    assert.equal(isOpenProcess(privateLane, dir), false);
+    assert.equal(detectPreset(privateLane, dir), 'custom');
+
+    // An active member missing from the single side must be Custom.
+    const missingMember: ProcessSettings = {
+      ...open,
+      lanes: [{ ...open.lanes[0]!, members: open.lanes[0]!.members.filter((m) => m.id !== VIC.userId) }],
+    };
+    assert.equal(isOpenProcess(missingMember, dir), false);
+    assert.equal(detectPreset(missingMember, dir), 'custom');
   });
 });
 

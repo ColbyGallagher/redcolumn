@@ -53,6 +53,7 @@ export interface LaneJoinNotice {
   userId: string;
   displayName: string;
   createdAt: string;
+  singleSide?: boolean;
 }
 
 export type MemberChangeAction =
@@ -113,9 +114,18 @@ export function needsAccessConfirmation(preview: AccessChangePreview): boolean {
   return preview.hasAccessChanges;
 }
 
-export function formatGainSummary(gain: AccessGain): string {
+/** `sides` is false for a project that is shown none: no side or firm is named. */
+export function formatGainSummary(gain: AccessGain, sides = true): string {
   switch (gain.reason) {
     case 'added_to_lane':
+      if (!sides) {
+        return gain.existingSharedItemCount > 0
+          ? msg(
+              '{name} joins the project ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
+              { name: gain.displayName, count: gain.existingSharedItemCount },
+            )
+          : msg('{name} joins the project', { name: gain.displayName });
+      }
       if (gain.existingSharedItemCount > 0) {
         return msg(
           '{name} joins {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
@@ -124,6 +134,14 @@ export function formatGainSummary(gain: AccessGain): string {
       }
       return msg('{name} joins {side}', { name: gain.displayName, side: gain.laneName });
     case 'party_visibility_widened':
+      if (!sides) {
+        return gain.existingSharedItemCount > 0
+          ? msg(
+              '{name} sees more comments ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
+              { name: gain.displayName, count: gain.existingSharedItemCount },
+            )
+          : msg('{name} sees more comments', { name: gain.displayName });
+      }
       if (gain.existingSharedItemCount > 0) {
         return msg(
           '{name} sees more firms on {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})',
@@ -136,21 +154,27 @@ export function formatGainSummary(gain: AccessGain): string {
   }
 }
 
-export function formatLossSummary(loss: AccessLoss): string {
+export function formatLossSummary(loss: AccessLoss, sides = true): string {
   switch (loss.reason) {
     case 'removed_from_lane':
+      if (!sides) return msg('{name} loses access to the project', { name: loss.displayName });
       return msg('{name} loses access to {side}', { name: loss.displayName, side: loss.laneName });
     case 'party_visibility_narrowed':
+      if (!sides) return msg('{name} sees fewer comments', { name: loss.displayName });
       return msg('{name} sees fewer firms on {side}', { name: loss.displayName, side: loss.laneName });
     case 'role_downgraded':
       return msg('{name} loses {capability}', { name: loss.displayName, capability: loss.laneName });
   }
 }
 
-export function formatDraftVisibilityWidened(laneName: string): string {
+export function formatDraftVisibilityWidened(laneName: string, sides = true): string {
+  if (!sides) return msg('New drafts will be shared with everyone on the project by default');
   return msg('New drafts on {side} will be shared with the whole side by default', { side: laneName });
 }
 
-export function formatLaneJoinNotice(notice: Pick<LaneJoinNotice, 'displayName' | 'laneName'>): string {
+export function formatLaneJoinNotice(notice: Pick<LaneJoinNotice, 'displayName' | 'laneName' | 'singleSide'>): string {
+  if (notice.singleSide) {
+    return msg('{name} joined the project', { name: notice.displayName });
+  }
   return msg('{name} joined your side ({side})', { name: notice.displayName, side: notice.laneName });
 }

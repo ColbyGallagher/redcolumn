@@ -765,6 +765,55 @@ test('moving a suggested position on a newer revision confirms it by hand, and u
   await Promise.all([first.destroy(), second.destroy()]);
 });
 
+test('a position carried to this revision can still be taken off it once the comment has been sent', async () => {
+  const server = new FakeSyncServer();
+  const { doc: first, transport } = await openClient(server, ANN);
+  first.add(makeMarkup('m1'));
+  transport.send([
+    {
+      opId: 'carry-m1',
+      schemaVersion: PROTOCOL_VERSION,
+      streamId: 'doc-1',
+      type: 'placement.create',
+      entityId: 'carried',
+      payload: { markupId: 'm1', revisionId: 'rev-2', pageId: 'page-b101', geometry: { points: [[14, 11], [114, 71]] }, method: 'aligned', confidence: 0.9, state: 'confirmed' },
+    },
+  ]);
+  const { doc } = await openClient(server, BEN, { revisionId: 'rev-2', pages: ['page-b101'] });
+  for (const amend of [true, false]) {
+    doc.setReleased({ ids: ['m1'], amend });
+    assert.equal(doc.releaseHold('m1'), amend ? null : 'edit');
+    doc.remove(['m1']);
+    assert.equal(doc.get('m1'), undefined);
+    assert.equal(server.state.markups.m1!.deleted, false);
+    assert.equal((await doc.undo()).ok, true);
+  }
+  await Promise.all([first.destroy(), doc.destroy()]);
+});
+
+test('without amendments a sent comment is not moved to another page, by hand or by undo and redo', async () => {
+  const server = new FakeSyncServer();
+  const { doc } = await openClient(server, ANN, { pages: ['page-a', 'page-b'] });
+  const pageOf = () => doc.get('m1')!.pageIndex;
+  doc.add(makeMarkup('m1'));
+  doc.update('m1', { pageIndex: 1 });
+  assert.equal(pageOf(), 1);
+  doc.setReleased({ ids: ['m1'], amend: false });
+  const sent = JSON.stringify(server.state.placements);
+  doc.update('m1', { pageIndex: 0 });
+  assert.equal(pageOf(), 1);
+  assert.deepEqual(await doc.undo(), { ok: false, reason: 'forbidden' });
+  assert.equal(pageOf(), 1);
+  assert.equal(JSON.stringify(server.state.placements), sent);
+  doc.setReleased({ ids: ['m1'], amend: true });
+  assert.equal((await doc.undo()).ok, true);
+  assert.equal(pageOf(), 0);
+  doc.setReleased({ ids: ['m1'], amend: false });
+  assert.deepEqual(await doc.redo(), { ok: false, reason: 'forbidden' });
+  assert.equal(pageOf(), 0);
+  await doc.destroy();
+});
+
 test('unconfirmed placements are those suggested or not found on the revision in front', async () => {
   const server = new FakeSyncServer();
   const { doc: first, transport } = await openClient(server, ANN);
@@ -912,4 +961,83 @@ test('only a person moving or reshaping a carried position confirms it', async (
   assert.equal(second.sync.inbox.length, 0);
 
   await Promise.all([first.destroy(), second.destroy()]);
+});
+
+test('what has been released cannot be deleted, and with amendments off cannot be changed either', async () => {
+  const server = new FakeSyncServer();
+  const { doc } = await openClient(server, ANN);
+  doc.add(makeMarkup('sent', { comment: 'as sent' }));
+  doc.addReply('sent', { id: 'r1', author: 'Ann', text: 'reply', createdAt: 100 });
+  const reply = doc.get('sent')!.replies![0]!.id;
+  doc.add(makeMarkup('draft', { comment: 'not sent' }));
+
+  // Amendments allowed: a released markup and reply can be reworded, and neither can be deleted.
+  doc.setReleased({ ids: ['sent', reply], amend: true });
+  assert.equal(doc.mayEdit(doc.get('sent')!), true);
+  assert.equal(doc.mayChangeReply('sent', reply), true);
+  assert.equal(doc.mayDeleteReply('sent', reply), false);
+  assert.deepEqual([doc.releaseHold('sent'), doc.releaseHold(reply), doc.releaseHold('draft')], ['delete', 'delete', null]);
+  doc.update('sent', { comment: 'reworded' });
+  doc.deleteReply('sent', reply);
+  doc.remove(['sent', 'draft']);
+  assert.deepEqual([doc.get('sent')?.comment, doc.get('draft'), doc.get('sent')?.replies?.length], ['reworded', undefined, 1]);
+
+  // Amendments not allowed: nothing about it changes, though others still do.
+  doc.setReleased({ ids: ['sent', reply], amend: false });
+  assert.equal(doc.mayEdit(doc.get('sent')!), false);
+  assert.equal(doc.mayChangeReply('sent', reply), false);
+  assert.equal(doc.releaseHold('sent'), 'edit');
+  doc.update('sent', { comment: 'changed after sending' });
+  assert.equal(doc.get('sent')?.comment, 'reworded');
+
+  doc.setReleased(null);
+  assert.deepEqual([doc.releaseHold('sent'), doc.mayEdit(doc.get('sent')!), doc.mayDeleteReply('sent', reply)], [null, true, true]);
+  await doc.destroy();
+});
+
+test('undo does not delete a markup that has been released since it was made', async () => {
+  const server = new FakeSyncServer();
+  const { doc } = await openClient(server, ANN);
+  doc.add(makeMarkup('sent'));
+  doc.setReleased({ ids: ['sent'], amend: true });
+  assert.deepEqual(await doc.undo(), { ok: false, reason: 'forbidden' });
+  assert.ok(doc.get('sent'));
+  await doc.destroy();
+});
+
+test('where ticking closes, a tick on an open comment closes it in the same undoable step', async () => {
+  const statuses = [
+    { id: 'open', name: 'Open', color: '#d97706', category: 'open' as const },
+    { id: 'answered', name: 'Answered', color: '#2563eb', category: 'open' as const },
+    { id: 'closed', name: 'Closed', color: '#16a34a', category: 'closed' as const },
+  ];
+  const server = new FakeSyncServer({ statuses });
+  const { doc } = await openClient(server, ANN, { statuses });
+  doc.add(makeMarkup('m1'));
+  doc.update('m1', { status: 'answered' });
+  const steps = doc.undoHistory().length;
+
+  doc.setTickCloses(true);
+  doc.update('m1', { checked: true });
+  assert.deepEqual([doc.isTicked('m1'), doc.get('m1')?.status], [true, 'closed']);
+  assert.equal(doc.undoHistory().length, steps + 1);
+
+  assert.deepEqual(await doc.undo(), { ok: true });
+  assert.deepEqual([doc.isTicked('m1'), doc.get('m1')?.status], [false, 'answered']);
+  assert.deepEqual(await doc.redo(), { ok: true });
+  assert.deepEqual([doc.isTicked('m1'), doc.get('m1')?.status], [true, 'closed']);
+
+  // Unticking does not reopen, and ticking again what is closed adds no status change.
+  doc.update('m1', { checked: undefined });
+  assert.deepEqual([doc.isTicked('m1'), doc.get('m1')?.status], [false, 'closed']);
+  const events = doc.get('m1')!.statusHistory!.length;
+  doc.update('m1', { checked: true });
+  assert.equal(doc.get('m1')!.statusHistory!.length, events);
+
+  // Without the option a tick leaves the status alone.
+  doc.setTickCloses(false);
+  doc.add(makeMarkup('m2'));
+  doc.update('m2', { checked: true });
+  assert.deepEqual([doc.isTicked('m2'), doc.get('m2')?.status], [true, 'open']);
+  await doc.destroy();
 });

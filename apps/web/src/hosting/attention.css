@@ -1,0 +1,59 @@
+/* The "needs your attention" notice, in the hosting window, the Projects panel and by an invite. */
+.host-attention {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--warn-text);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-on);
+}
+
+.host-attention p {
+  margin: 0;
+}
+
+.host-attention-heading {
+  font-weight: 700;
+}
+
+.host-attention ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.host-attention li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-block-start: 8px;
+}
+
+.host-attention-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The mark on the entry button. */
+.host-entry-mark {
+  display: inline-block;
+  min-width: 16px;
+  margin-inline-start: 8px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn-on);
+  font-weight: 700;
+}
+
+.host-entry-running {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 8px;
+  border-radius: 50%;
+  background: var(--ok-text);
+}

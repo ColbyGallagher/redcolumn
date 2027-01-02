@@ -261,6 +261,8 @@ export interface ProcessConfig {
   tickClosesIssue: boolean;
   /** Whether released items may be amended while the stage is open. */
   allowAmendmentWhileOpen: boolean;
+  /** Whether only a comment's author may change or delete it, whatever else a grant covers. Checkers keep their powers. */
+  onlyAuthorMayEdit?: boolean;
   /** Closing rules for this scope (overrides project default). */
   closing: ClosingConfig;
   /** Per-issue overrides of closing rules. */
@@ -427,6 +429,8 @@ export interface ItemMeta {
   initialStatus?: string | null;
   /** Latest rev number for this item. */
   latestRev: number;
+  /** Revisions that changed only what a receiving side marked (its ticks), not what was written. */
+  markedRevs?: readonly number[];
   /** History entries with explicit lane visibility. */
   history: readonly ItemHistoryEntry[];
 }

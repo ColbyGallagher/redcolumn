@@ -100,7 +100,7 @@ test('hosting switched on: the page is answered, others are not, and opening the
           await other.loadURL(url);
           try {
             return await other.webContents.executeJavaScript(
-              `window.redcolumn?.host ? window.redcolumn.host.state().then(() => 'answered', () => 'refused') : 'refused'`,
+              `window.redcolumn?.host ? Promise.allSettled([window.redcolumn.host.state(), window.redcolumn.host.backupStatus(), window.redcolumn.host.recoveryKey(), window.redcolumn.host.restore({})]).then((all) => all.every((one) => one.status === 'rejected') ? 'refused' : 'answered') : 'refused'`,
             );
           } finally {
             other.destroy();

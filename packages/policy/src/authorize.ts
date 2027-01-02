@@ -528,11 +528,13 @@ export function authorizeOp(op: AnyOperation, ctx: PolicyContext): PolicyDecisio
       }
 
       // Closing transitions are governed by the closer list (and optional `closerNotResponder`).
+      // A viewer (anyone without a status.change grant) may never close an issue, even if their
+      // side or user id appears in the closer list.
       if (targetStatus.category === 'closed') {
+        const hasStatusChangeGrant = grants.some((g) => g.action === 'status.change');
+        if (!hasStatusChangeGrant) return forbidden('status.change');
         const closeCheck = canMemberCloseIssue(member, lanes, ctx.project, ctx.process, issue.meta);
         if (!closeCheck.allowed) return forbidden('status.change', closeCheck.reason);
-        // Also require a status.change grant covering this transition if any status.change grants exist,
-        // or allow closers explicitly named in the closing list.
         return allow();
       }
 
@@ -699,14 +701,33 @@ function hasUncheckedPlacement(member: ProjectMember, issue: ItemMeta, ctx: Poli
 }
 
 /**
- * Whether the item is in a state to be submitted for check: a draft, one sent back, or an issue
- * already approved or released that has gained a position nobody has checked (one confirmed on a
- * newer revision), which a gate that requires a check refuses until then.
+ * Whether an approved or sent item has changed since, and has not been sent as it now is: what a gate
+ * that requires a check refuses until it is approved again.
+ */
+function amendedSinceChecked(meta: ItemMeta): boolean {
+  const sent = Object.keys(meta.releasesByLane)
+    .filter((laneId) => laneId !== meta.originLaneId)
+    .flatMap((laneId) => activeReleases(meta, laneId));
+  // The revision its wording last changed at: what was marked on it since is no amendment.
+  let written = meta.latestRev;
+  while (meta.markedRevs?.includes(written)) written -= 1;
+  if (sent.some((release) => release.rev >= written)) return false;
+  const approved = meta.approvedRev ?? null;
+  return approved === null ? sent.length > 0 : approved < written;
+}
+
+/**
+ * Whether the item is in a state to be submitted for check: a draft, one sent back, or an issue or
+ * reply already approved or released that has been amended since (see `amendedSinceChecked`), or an
+ * issue that has gained a position nobody has checked (one confirmed on a newer revision).
  */
 function canBeSubmitted(member: ProjectMember, meta: ItemMeta, ctx: PolicyContext): boolean {
   const checking = meta.checkingState;
   if (checking === 'draft' || checking === 'returned') return true;
-  return meta.kind === 'issue' && (checking === 'approved' || checking === 'released') && hasUncheckedPlacement(member, meta, ctx);
+  if (checking !== 'approved' && checking !== 'released') return false;
+  // Comments and positions go back to draft when they are changed; issues and replies keep their state.
+  if ((meta.kind === 'issue' || meta.kind === 'response') && amendedSinceChecked(meta)) return true;
+  return meta.kind === 'issue' && hasUncheckedPlacement(member, meta, ctx);
 }
 
 /**

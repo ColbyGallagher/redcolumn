@@ -67,3 +67,17 @@ test('a refusal does not leave, and does not report an error', async () => {
   const leave = createLeaveGuard(async () => false, () => assert.fail('no error expected'));
   await leave(() => assert.fail('must not leave'), (e) => e);
 });
+
+test('files still being added or exported are asked about first', async () => {
+  const log: string[] = [];
+  const d = deps({ log, settleFiles: async () => (log.push('files'), true) });
+  assert.equal(await settleBeforeLeaving(d), true);
+  assert.deepEqual(log, ['files', 'show a.pdf', 'ask a.pdf', 'show b.pdf', 'ask b.pdf', 'sessions']);
+});
+
+test('saying no about files still going keeps the app running and asks nothing more', async () => {
+  const log: string[] = [];
+  const d = deps({ log, settleFiles: async () => (log.push('files'), false) });
+  assert.equal(await settleBeforeLeaving(d), false);
+  assert.deepEqual(log, ['files']);
+});

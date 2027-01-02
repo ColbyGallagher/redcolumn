@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { DesktopHostCheck, DesktopHostState } from '../desktop/host.ts';
 import { formatBytes } from '../offline/storage.ts';
-import { canBegin, canStop, CONTROL_CHARACTERS, detailErrors, downloadPercent, HIDDEN_CHARACTERS, LIMITS, progressStep, screenFor, shownFreeBytes, statusKind, type Flow } from './model.ts';
+import { canBegin, canStop, CONTROL_CHARACTERS, detailErrors, downloadPercent, HIDDEN_CHARACTERS, LIMITS, createErrors, newPasswordErrors, runFinished, screenFor, shownFreeBytes, statusKind, type Flow } from './model.ts';
 
 const flow: Flow = { stage: 'intro', submitted: false, asked: false };
 
@@ -17,19 +17,49 @@ test('the screen follows the state, and setup stays one piece of work until it i
   assert.equal(screen('stopped', { submitted: true, asked: true }), 'progress');
   assert.equal(screen('failed', { submitted: true }), 'progress');
   assert.equal(screen('failed'), 'failed');
-  assert.equal(screen('running', { asked: true }), 'done');
+  // An update with no folder for its backup has not failed: it is a step of the start that waits.
+  assert.equal(screenFor({ phase: 'failed', updateRefused: 'no_folder' }, flow), 'progress');
+  assert.equal(screenFor({ phase: 'failed', updateRefused: 'folder_unreachable' }, flow), 'failed');
+  // Setup ends with the network step; "Not now" finishes it.
+  assert.equal(screen('running', { asked: true }), 'network');
+  assert.equal(screen('running', { asked: true, networkDone: true }), 'done');
+  // Already open to others: there is nothing to ask.
+  assert.equal(screenFor({ phase: 'running', reachable: true }, { ...flow, asked: true }), 'done');
+  // Hosting starts again once Windows has the rule, and the step stays through it.
+  for (const phase of ['stopping', 'stopped'] as const) assert.equal(screen(phase, { asked: true, allowing: true }), 'network');
+  assert.equal(screen('failed', { asked: true, allowing: true }), 'failed');
+  assert.equal(screen('stopped', { asked: true }), 'status');
   assert.equal(screen('running'), 'status');
   assert.equal(screen('stopped'), 'status');
-  assert.equal(screen('starting'), 'status');
+  assert.equal(screen('starting'), 'progress');
+  assert.equal(screen('updating'), 'progress');
 });
 
-test('the step under way', () => {
-  assert.equal(progressStep({ phase: 'setting-up', step: 'installing' }), 0);
-  assert.equal(progressStep({ phase: 'downloading' }), 0);
-  assert.equal(progressStep({ phase: 'setting-up', step: 'database' }), 1);
-  assert.equal(progressStep({ phase: 'setting-up', step: 'account' }), 2);
-  assert.equal(progressStep({ phase: 'stopped' }), 3);
-  assert.equal(progressStep({ phase: 'starting', step: 'server' }), 3);
+test('signing in holds the progress screen until it has worked or is put off', () => {
+  for (const ownHost of ['connecting', 'needs_sign_in', 'wrong_password', 'code_needed'] as const) {
+    assert.equal(screenFor({ phase: 'running', ownHost }, flow), 'progress', ownHost);
+    assert.equal(screenFor({ phase: 'running', ownHost }, { ...flow, notNow: true }), 'status', ownHost);
+  }
+  assert.equal(screenFor({ phase: 'running', ownHost: 'connected' }, flow), 'status');
+  // First setup: the steps end before backups and the network.
+  assert.equal(screenFor({ phase: 'running', ownHost: 'connecting' }, { ...flow, asked: true }), 'progress');
+  assert.equal(screenFor({ phase: 'running', ownHost: 'connected' }, { ...flow, asked: true }), 'network');
+});
+
+test('a new password and a new account are judged as at first setup', () => {
+  assert.deepEqual(newPasswordErrors('eight888', 'eight888'), {});
+  assert.deepEqual(newPasswordErrors('seven77', ''), { password: 'short' });
+  assert.deepEqual(newPasswordErrors('eight888', 'eight889'), { again: 'mismatch' });
+  assert.deepEqual(createErrors({ name: ' ', email: 'sam', password: 'eight888', again: 'eight888' }), { name: 'missing', email: 'email' });
+  assert.deepEqual(createErrors({ name: 'Sam', email: 'sam@example.test', password: 'eight888', again: 'eight888' }), {});
+});
+
+test('a run is finished when every step is done', () => {
+  assert.equal(runFinished(null), false);
+  assert.equal(runFinished({ phase: 'running' }), false);
+  const run = (mark: 'done' | 'current') => ({ kind: 'start' as const, steps: [{ id: 'database' as const, mark: 'done' as const }, { id: 'signin' as const, mark }] });
+  assert.equal(runFinished({ phase: 'running', run: run('current') }), false);
+  assert.equal(runFinished({ phase: 'running', run: run('done') }), true);
 });
 
 test('the share of the download, in whole per cent', () => {

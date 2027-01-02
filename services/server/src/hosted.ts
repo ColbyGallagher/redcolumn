@@ -262,6 +262,7 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
         setImmediate(() => void end(0, { type: 'migrations-pending', count: found.pending.length }));
         return;
       }
+      await send({ type: 'checked' });
     }
     if (aborted.signal.aborted) return;
     server = await startServer(env, {
@@ -271,6 +272,7 @@ async function start(message: Extract<ToServer, { type: 'start' }>): Promise<voi
       Client: SignInClient,
       logger,
       signal: aborted.signal,
+      onMigrated: () => send({ type: 'checked' }),
       frontPage: true,
       requestTimeoutMs: REQUEST_TIMEOUT_MS,
       maxConnections: MAX_CONNECTIONS,

@@ -26,13 +26,13 @@ export function unreachableText({ storageKey, computer: named, list, projectId, 
     const host = list?.hostedBy;
     if (host && host.email === self) return msg('{computer} cannot be reached. This computer hosts it: check in the hosting window that hosting is running.', { computer });
     if (host) {
-      return msg('{computer} cannot be reached. It is hosted by {name} ({email}). Ask them whether that computer is on, awake and hosting, and that you are on the same network.', {
+      return msg('{computer} cannot be reached. It is hosted by {name} ({email}). It may be that the computer is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask them to check.', {
         computer,
         name: host.name,
         email: host.email,
       });
     }
-    return msg('{computer} cannot be reached. Ask the person hosting it whether that computer is on, awake and hosting, and that you are on the same network.', { computer });
+    return msg('{computer} cannot be reached. It may be that the computer is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask the person hosting it to check.', { computer });
   }
   const projects = list?.projects.filter((p) => projectId === null || p.id === projectId) ?? [];
   const admins = [...new Map(projects.flatMap((p) => p.admins ?? []).map((a) => [a.email, a])).values()].filter((a) => a.email !== self).slice(0, MOST_NAMED);

@@ -39,7 +39,10 @@ export type FailureCode =
 
 export type FromServer =
   | { type: 'ready'; port: number }
-  | { type: 'status'; people: number; connections: number }
+  /** The data has been looked at and is as this build needs it. The server is being started. */
+  | { type: 'checked' }
+  /** `elsewhere`: one of the connections is from another device. */
+  | { type: 'status'; people: number; connections: number; elsewhere?: true }
   | { type: 'project-creation'; value: HostProjectCreation }
   | { type: 'migrations-pending'; count: number }
   | { type: 'failed'; code: FailureCode; message: string }

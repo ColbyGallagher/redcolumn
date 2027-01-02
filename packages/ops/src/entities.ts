@@ -34,6 +34,9 @@ export interface VersionedRecord {
   /** Server time of creation and of the last change, ms since the epoch. */
   createdAt: number;
   modifiedAt: number;
+  /** User id and server time of whoever last changed wording (comment, text, subject, reply body). */
+  wordingModifiedBy?: string | null;
+  wordingModifiedAt?: number | null;
   /** The client's clock when the record was made, shown as "made offline at". Information only. */
   clientTime: number | null;
   /** Deleted records are kept, so they can be restored. */

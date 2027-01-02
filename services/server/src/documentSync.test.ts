@@ -198,6 +198,18 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     return { ada, ben, fixture };
   }
 
+  /** Switches a default open-process fixture to locked-down rules (admin-only closing, reviewers edit own only). */
+  async function lockDown(scopeId: string) {
+    await dbHandle.db
+      .updateTable('scopes')
+      .set({
+        closing_json: JSON.stringify({ allowedClosers: [{ kind: 'role', role: 'project_admin' }] }),
+        reviewers_may_edit_any: false,
+      })
+      .where('id', '=', scopeId)
+      .execute();
+  }
+
   /** Another document of the same project, with one revision of two pages. */
   async function secondDocument(fixture: DocumentFixture, owner: UserProfile, documentId: string = randomUUID()): Promise<DocumentFixture> {
     const next: DocumentFixture = { ...fixture, documentId, revisionId: randomUUID(), pageIds: [randomUUID(), randomUUID()] };
@@ -550,6 +562,31 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     for (const v of [a, b]) v.ws.close();
   });
 
+  it('takes a pointer away when the admin saves a process that keeps firms apart', async () => {
+    const { ada, ben, fixture } = await team();
+    await firm(fixture, ada);
+    await firm(fixture, ben);
+    // Keeping firms apart needs a lead firm with someone on the side; Lee opens nothing.
+    const lee = await person('Lee Lead');
+    await addMember(dbHandle.db, fixture, lee.user.id, 'reviewer');
+    const lead = await firm(fixture, lee);
+    const a = await rawViewer(ada, fixture, ['pointers']);
+    const b = await rawViewer(ben, fixture, ['pointers']);
+    a.point({ pageIndex: 0, x: 1, y: 1 });
+    await waitFor(() => b.moves().length === 1, 'Ben to see Ada on an open side');
+
+    const path = `/api/projects/${fixture.projectId}/process`;
+    const current = (await (await api(ada, path)).json()) as { version: string; settings: { lanes: { id: string; partyVisibility?: unknown }[] } };
+    current.settings.lanes.find((l) => l.id === fixture.laneId)!.partyVisibility = { mode: 'separated', leadPartyId: lead };
+    const saved = await api(ada, path, { method: 'PUT', body: JSON.stringify({ settings: current.settings, baseVersion: current.version }), headers: { 'content-type': 'application/json' } });
+    assert.equal(saved.status, 200, await saved.clone().text());
+
+    await waitFor(() => b.moves().at(-1)?.at === null, 'Ben to be told Ada’s pointer is gone');
+    await waitFor(() => listed(b).length === 1 && listed(a).length === 1, 'the lists to part');
+    assert.deepEqual(await seenBy({ a, b }), { a: [], b: [] });
+    for (const v of [a, b]) v.ws.close();
+  });
+
   it('takes someone moved to another side from the first and shows them to the second', async () => {
     const { ada, ben, fixture } = await team();
     const cy = await person('Cy Checker');
@@ -596,6 +633,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('lets reviewers change only their own markups, and viewers change nothing', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const vic = await person('Vic Viewer');
     await addMember(dbHandle.db, fixture, vic.user.id, 'viewer');
     const a = await openClient(ada, fixture);
@@ -939,6 +977,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('lets neither another reviewer nor a viewer send any change to someone else\'s markup, alone or in a batch', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const vic = await person('Vic Viewer');
     await addMember(dbHandle.db, fixture, vic.user.id, 'viewer');
     const other = await addRevision(fixture, ada.user.id);
@@ -1361,6 +1400,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('lets only the closing list close, records the revision checked, and numbers nothing twice', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const a = await openClient(ada, fixture);
     const b = await openClient(ben, fixture);
     const markup = rectangle(ada.user.name);
@@ -1422,6 +1462,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('checks what a modified client could send about issues', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const sections = await secondDocument(fixture, ada.user);
     const outsider = await person('Olive Outsider');
     const elsewhere = await createDocumentFixture(dbHandle.db, outsider.user);
@@ -1598,6 +1639,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('raises an issue and its first status in one transaction, once however often it is sent', async () => {
     const { ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const b = await openClient(ben, fixture);
     const markup = rectangle(ben.user.name);
     b.doc.add(markup);
@@ -1733,6 +1775,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('raises every issue in the first open status, so none is born closed or past the rules', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const a = await openClient(ada, fixture);
     const markup = rectangle(ada.user.name);
     a.doc.add(markup);
@@ -1765,6 +1808,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('links a markup to an issue only for someone who may edit it, and keeps who raised the issue', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const a = await openClient(ada, fixture);
     const b = await openClient(ben, fixture);
     const [bens, bens2, bens3] = [rectangle(ben.user.name), rectangle(ben.user.name), rectangle(ben.user.name)];
@@ -1815,6 +1859,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
   it('lets whoever may edit a markup take it off an issue, which keeps at least one', async () => {
     const { ada, ben, fixture } = await team();
+    await lockDown(fixture.scopeId);
     const cara = await person('Cara Reviewer');
     await addMember(dbHandle.db, fixture, cara.user.id, 'reviewer');
     const a = await openClient(ada, fixture);
@@ -2365,9 +2410,13 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
       return (await res.json()) as { statuses: { id: string; category: string }[]; rules: unknown };
     };
     const asAdmin = await open(ada);
+    const defaultClosers = [
+      { kind: 'role', role: 'project_admin' },
+      { kind: 'role', role: 'reviewer' },
+    ];
     assert.deepEqual(asAdmin.statuses.map((s) => [s.id, s.category]), DEFAULT_STATUSES.map((s) => [s.id, s.category]));
-    assert.deepEqual(asAdmin.rules, { changeStatus: true, tick: true, close: 'any' });
-    assert.deepEqual((await open(ben)).rules, { changeStatus: true, tick: true, close: 'none' });
+    assert.deepEqual(asAdmin.rules, { changeStatus: true, tick: true, close: 'any', editAny: true, closers: defaultClosers });
+    assert.deepEqual((await open(ben)).rules, { changeStatus: true, tick: true, close: 'any', editAny: true, closers: defaultClosers });
 
     const b = await openClient(ben, fixture);
     const heard: unknown[] = [];
@@ -2379,7 +2428,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
     });
     assert.equal(res.status, 200);
     await waitFor(() => heard.length === 1, 'the new role');
-    assert.deepEqual(heard[0], ['viewer', { changeStatus: false, tick: false, close: 'none' }]);
+    assert.deepEqual(heard[0], ['viewer', { changeStatus: false, tick: false, close: 'none', editAny: false, closers: defaultClosers }]);
   });
 
   describe('responses and history', () => {
@@ -2587,6 +2636,7 @@ describe('server documents over WebSocket (Postgres 17)', { skip: !DATABASE_URL 
 
     it('lets a reviewer change only their own replies, and an admin anyone', async () => {
       const { ada, ben, fixture } = await team();
+      await lockDown(fixture.scopeId);
       const a = await openClient(ada, fixture);
       const { issueId } = await raised(a, ada);
       const byAda = respond(fixture, issueId, 'Ada answer');

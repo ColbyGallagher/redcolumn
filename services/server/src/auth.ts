@@ -168,6 +168,9 @@ export function extractSessionToken(
   return extractBearerToken(headers);
 }
 
+/** Sentinel stored in users.password_hash for OIDC-provisioned accounts; Argon2 never matches it. */
+export const OIDC_NO_PASSWORD_SENTINEL = '!oidc-no-password';
+
 export async function createLocalUser(
   db: Kysely<Database>,
   input: { email: string; name: string; password: string; role?: 'user' | 'admin' },
@@ -438,7 +441,12 @@ export async function createSession(
   return { sessionId, token, expiresAt };
 }
 
-export async function lookupSession(db: Kysely<Database>, token: string): Promise<SessionInfo | null> {
+export async function lookupSession(
+  db: Kysely<Database>,
+  token: string,
+  options: { touchLastSeen?: boolean } = {},
+): Promise<SessionInfo | null> {
+  const touchLastSeen = options.touchLastSeen !== false;
   const tokenHash = hashSessionToken(token);
   const now = new Date();
   const row = await db
@@ -474,7 +482,7 @@ export async function lookupSession(db: Kysely<Database>, token: string): Promis
       .returning('id')
       .executeTakeFirst();
     if (!first) return null;
-  } else {
+  } else if (touchLastSeen) {
     await db
       .updateTable('sessions')
       .set({ last_seen_at: now })

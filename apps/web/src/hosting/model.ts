@@ -3,37 +3,46 @@
 import type { DesktopHostCheck, DesktopHostSetUpInput, DesktopHostState } from '../desktop/host';
 
 export interface Flow {
-  /** Where the person is while nothing is set up (plan 6.2, steps 1 and 2). Backups and the network step go after these. */
+  /** Where the person is while nothing is set up (plan 6.2, steps 1 and 2). */
   stage: 'intro' | 'details';
   /** This dialog asked for setup and has not had the answer. */
   submitted: boolean;
   /** This dialog asked for setup at some point, so a running server is the end of it. */
   asked: boolean;
+  /** "Not now" at the network step. */
+  networkDone?: boolean;
+  /** Windows is being asked for the firewall rule, or hosting is starting again because of it. */
+  allowing?: boolean;
+  /** "Not now" at the sign-in step. */
+  notNow?: boolean;
 }
 
-export type Screen = 'loading' | 'intro' | 'details' | 'progress' | 'done' | 'failed' | 'status';
+export type Screen = 'loading' | 'intro' | 'details' | 'progress' | 'network' | 'done' | 'failed' | 'status';
 
 export function screenFor(state: DesktopHostState | null, flow: Flow): Screen {
   if (!state) return 'loading';
-  if (state.phase === 'downloading' || state.phase === 'setting-up') return 'progress';
+  if (['downloading', 'setting-up', 'starting', 'updating'].includes(state.phase)) return 'progress';
   // Between setup and the first start the state says `stopped`; it is still one piece of work.
   if (flow.submitted) return 'progress';
-  if (state.phase === 'failed') return 'failed';
+  if (state.phase === 'failed') return waitsForFolder(state) ? 'progress' : 'failed';
   if (state.phase === 'not-set-up') return flow.stage;
+  // Signing in is the last step of starting, and stays until it has worked or is put off.
+  if (signInPending(state) && !flow.notNow) return 'progress';
+  // Setup ends with the network step, where this computer is not open to others yet. It stays while
+  // hosting starts again to open it.
+  if (flow.asked && !flow.networkDone && !state.reachable && (state.phase === 'running' || flow.allowing)) return 'network';
   if (flow.asked && state.phase === 'running') return 'done';
   return 'status';
 }
 
-export const PROGRESS_STEPS = ['program', 'database', 'account', 'start'] as const;
+/** The start stopped at an update that no backup folder has been chosen for, and carries on once one is. */
+export const waitsForFolder = (state: DesktopHostState): boolean => state.phase === 'failed' && state.updateRefused === 'no_folder';
 
-/** Which of PROGRESS_STEPS is under way. */
-export function progressStep(state: DesktopHostState): number {
-  if (state.phase === 'downloading') return 0;
-  if (state.phase === 'setting-up') return state.step === 'database' ? 1 : state.step === 'account' ? 2 : 0;
-  // Setup has finished: the server is being started.
-  if (state.phase === 'starting' || state.phase === 'updating' || state.phase === 'running' || state.phase === 'stopped') return 3;
-  return 0;
-}
+/** Hosting runs and this app is not yet signed in to it. */
+export const signInPending = (state: DesktopHostState): boolean => (state.phase === 'running' || state.phase === 'backing-up') && !!state.ownHost && state.ownHost !== 'connected';
+
+/** Every step of the last setup or start was done. */
+export const runFinished = (state: DesktopHostState | null): boolean => !!state?.run && state.run.steps.every((s) => s.mark === 'done');
 
 export function downloadPercent(state: DesktopHostState): number | null {
   const { received, total } = state.progress ?? {};
@@ -101,3 +110,15 @@ export function statusKind(state: DesktopHostState): StatusKind {
 
 /** Whether there is something to stop, rather than to start. */
 export const canStop = (state: DesktopHostState): boolean => ['running', 'backing-up', 'starting', 'updating'].includes(state.phase);
+
+/** A new password, typed twice. */
+export function newPasswordErrors(password: string, again: string): Partial<Record<'password' | 'again', DetailError>> {
+  const { password: wrong, again: unlike } = detailErrors({ displayName: 'x', name: 'x', email: 'x@x', password, again });
+  return { ...(wrong && { password: wrong }), ...(unlike && { again: unlike }) };
+}
+
+/** A new account, under the rules of first setup. */
+export function createErrors({ name, email, password, again }: { name: string; email: string; password: string; again: string }): Partial<Record<'name' | 'email' | 'password' | 'again', DetailError>> {
+  const { displayName: _none, ...errors } = detailErrors({ displayName: 'x', name, email, password, again });
+  return errors;
+}

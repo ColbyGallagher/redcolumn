@@ -16,6 +16,8 @@ export interface AccessChangeConfirmDialogProps {
   title?: string;
   confirmLabel?: string;
   busy?: boolean;
+  /** False for a project that is shown no sides. */
+  sides?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -44,6 +46,7 @@ export function AccessChangeConfirmDialog({
   title,
   confirmLabel,
   busy = false,
+  sides = true,
   onConfirm,
   onCancel,
 }: AccessChangeConfirmDialogProps) {
@@ -62,11 +65,11 @@ export function AccessChangeConfirmDialog({
             <ul className="access-confirm-list">
               {preview.gains.map((gain, i) => (
                 <li key={`gain-${gain.userId ?? gain.partyId ?? gain.groupId ?? ''}-${gain.laneId}-${gain.reason}-${i}`}>
-                  {formatGainSummary(gain)}
+                  {formatGainSummary(gain, sides)}
                 </li>
               ))}
               {widenedDrafts.map((lane) => (
-                <li key={`draft-${lane.laneId}`}>{formatDraftVisibilityWidened(lane.laneName)}</li>
+                <li key={`draft-${lane.laneId}`}>{formatDraftVisibilityWidened(lane.laneName, sides)}</li>
               ))}
             </ul>
           </section>
@@ -78,7 +81,7 @@ export function AccessChangeConfirmDialog({
             <ul className="access-confirm-list">
               {preview.losses.map((loss, i) => (
                 <li key={`loss-${loss.userId ?? loss.partyId ?? loss.groupId ?? ''}-${loss.laneId}-${loss.reason}-${i}`}>
-                  {formatLossSummary(loss)}
+                  {formatLossSummary(loss, sides)}
                 </li>
               ))}
             </ul>

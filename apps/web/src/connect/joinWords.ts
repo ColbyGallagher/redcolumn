@@ -17,7 +17,7 @@ export function joinProblemText(problem: DesktopJoinProblem, computer: string | 
       return msg('This is not the computer the link was made for, so redcolumn did not connect. Ask for a new link.');
     case 'unreachable':
       return msg(
-        '{computer} cannot be reached. Ask the person hosting it whether that computer is on, awake and hosting, and that you are on the same network. If it still fails, its firewall may be blocking connections.',
+        '{computer} cannot be reached. It may be that the computer is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask the person hosting it to check.',
         { computer: computer ?? msg('That computer') },
       );
     case 'used':

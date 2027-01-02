@@ -259,8 +259,10 @@ test('a managed list does not keep the app off the server it hosts itself, and n
       const tried = await servers.tryHosted(claim);
       assert.deepEqual(tried, { result: 'not-allowed' }, JSON.stringify(claim));
     }
-    const added = await servers.addHostedServer({ ...own, addresses: ['studio-pc:47321', ...own.addresses] });
+    const added = await servers.addHostedServer({ ...own, name: 'Studio PC', addresses: ['studio-pc:47321', ...own.addresses] });
     assert.equal(added.result, 'added');
+    // Called by the computer's name from the start, not by its address until something connects to it.
+    assert.deepEqual(servers.list().servers.map((s) => s.name), ['Studio PC']);
     assert.deepEqual(servers.list().servers.map((s) => s.origin), ['https://127.0.0.1:47321']);
     assert.deepEqual(servers.allowedOrigins(), ['https://127.0.0.1:47321']);
     await servers.select(`host:${own.hostId}`);

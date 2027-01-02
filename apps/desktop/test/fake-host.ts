@@ -33,6 +33,9 @@ export class FakeServer implements ServerHandle {
   private gone!: (end: ServerEnd) => void;
   readonly ready = new Promise<boolean>((resolve) => (this.listening = resolve));
   readonly ended = new Promise<ServerEnd>((resolve) => (this.gone = resolve));
+  /** Says the data has been looked at. */
+  check!: () => void;
+  readonly checked = new Promise<void>((resolve) => (this.check = resolve));
 
   constructor(world: FakeHost, settings: Record<string, string>, tls: HostTls, behaviour: ServerBehaviour) {
     this.world = world;
@@ -96,6 +99,8 @@ export class FakeHost {
   lockHeld = false;
   /** A restore cut off in its switch. Taking the lock finishes it if it `canFinish`, with this config. */
   restoring: { canFinish: boolean; config: HostConfig } | null = null;
+  /** Deleting everything cut off. Taking the lock finishes it if it `canFinish`. */
+  removing: { canFinish: boolean } | null = null;
   servers: FakeServer[] = [];
   /** What the next servers do; `ready` when it runs out. */
   behaviours: ServerBehaviour[] = [];
@@ -144,6 +149,16 @@ export class FakeHost {
       await this.step('lock');
       if (this.lockHeld) throw new HostError('instance_locked');
       this.lockHeld = true;
+      if (this.removing) {
+        if (!this.removing.canFinish) {
+          this.lockHeld = false;
+          throw new HostError('removal_unfinished');
+        }
+        this.removing = null;
+        this.config = null;
+        this.secrets = null;
+        this.database = null;
+      }
       if (this.restoring?.canFinish) {
         this.config = this.restoring.config;
         this.restoring = null;
@@ -155,6 +170,7 @@ export class FakeHost {
       };
     },
     restoreUnfinished: async () => this.restoring !== null,
+    removalUnfinished: async () => this.removing !== null,
     readConfig: async () => {
       await this.step('readConfig');
       return this.config && structuredClone(this.config);
