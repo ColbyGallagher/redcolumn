@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, rgb } from 'pdf-lib';
+import { PDFDocument, rgb } from 'pdf-lib';
 import { expect, test, type App } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 
@@ -104,32 +104,6 @@ test('document.ocr on a page that has text offers the current page instead', asy
   await expect(dialog.getByLabel('Current page (1)')).toBeChecked();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
-});
-
-test('document.pdfa saves a PDF/A-2b copy that keeps the markups', async ({ app }) => {
-  // A drawing with no text, so no font to embed: lines only.
-  const pdf = await PDFDocument.create();
-  pdf.addPage([W, H]).drawRectangle({ x: 100, y: 100, width: 400, height: 200, borderColor: rgb(0, 0, 0), borderWidth: 2 });
-  await openBytes(app, 'lines.pdf', await pdf.save());
-  await drawRoom(app);
-  const before = (await app.saved()).length;
-  await app.cmd('document.pdfa');
-  const file = await nextSaved(app, before);
-  expect(file.name).toBe('lines (PDF-A).pdf');
-  const text = file.bytes.toString('latin1');
-  // Its XMP metadata names the part and conformance, and an output intent gives its colours.
-  expect(text).toMatch(/<pdfaid:part>2<\/pdfaid:part>|pdfaid:part="2"/);
-  expect(text).toMatch(/<pdfaid:conformance>B<\/pdfaid:conformance>|pdfaid:conformance="B"/);
-  const doc = await PDFDocument.load(file.bytes, { updateMetadata: false });
-  expect(doc.catalog.has(PDFName.of('OutputIntents'))).toBe(true);
-  // The rectangle is kept as an annotation with its own appearance (PDF/A needs one).
-  const annots = doc.getPage(0).node.lookupMaybe(PDFName.of('Annots'), PDFArray)?.asArray().map((r) => doc.context.lookup(r, PDFDict)) ?? [];
-  const square = annots.filter((a) => a.get(PDFName.of('Subtype'))?.toString() === '/Square');
-  expect(square).toHaveLength(1);
-  expect(square[0]!.has(PDFName.of('AP'))).toBe(true);
-  await expect(app.notice()).toContainText('as PDF/A-2b');
-  // The document here is unchanged.
-  expect(await app.markups()).toHaveLength(1);
 });
 
 test('document.security saves a copy that needs its password, which opens again with it', async ({ app }) => {

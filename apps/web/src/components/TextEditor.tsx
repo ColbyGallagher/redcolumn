@@ -3,7 +3,7 @@ import { ColorMenu } from './ColorMenu';
 import { useCommitOnRequest } from './openEditors';
 import { editorBackground } from './editorBackground';
 import { useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTextStyle, contentBox, continueList, cssFont, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, shiftList, shiftSpans, styleRuns, textBlockShift, textLineHeight, textMeasurer, textPadding, textColor, toggleList, toggleSpanFlag, type ListKind, type Markup, type MarkupDocument, type Point, type SpanFlag, type StyledMeasure, type TextEdit, type TextSpan } from '@nb/markup';
+import { applySpanStyle, autoFormatList, autoSizedPoints, backspaceList, baseTextStyle, continueList, cssFont, layoutRuns, lineSize, normalizeSpans, rangeHasFlag, shiftList, shiftSpans, styleRuns, textArea, textBlockShift, textLineHeight, textMeasurer, textPadding, textColor, toggleList, toggleSpanFlag, type ListKind, type Markup, type MarkupDocument, type Point, type SpanFlag, type StyledMeasure, type TextEdit, type TextSpan } from '@nb/markup';
 import { isMarkupClip } from '../markupClipboard';
 import { addRecentColor } from '../workspace/customColors';
 import { updateWorkspace } from '../workspace/profiles';
@@ -259,7 +259,8 @@ export function TextEditor({ markup, store, viewer, onDone }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const box = contentBox(markup);
+  // Inside a shaped box, where its text is drawn.
+  const box = textArea(markup);
   const [x0, y0] = viewer.pageToClient([box.x, box.y], markup.pageIndex);
   const fontSize = style.fontSize ?? 12;
   // When zoomed out, enlarge the editor so the text being typed stays readable.

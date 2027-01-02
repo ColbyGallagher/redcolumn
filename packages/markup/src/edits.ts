@@ -2,6 +2,7 @@ import { isMeasureKind, MIN_POINTS, pageLengthFor, planValue, slopeApplies, slop
 import { boundsOf, contentBox, flagTip, isTextType, mapGeometry, measureProps, rotatePoint, rotationCentre, segmentCount, type CubicCurve, type Geometry, type Markup, type MarkupStyle, type Point } from './model';
 import { layoutParagraphs } from './textLists';
 import { baseTextStyle, layoutRuns, lineSize, spansOf, styleRuns, type StyledMeasure } from './textSpans';
+import { boxForTextArea, textArea } from './boxShape';
 import { textLineHeight, textPadding } from './geometry';
 import { TYPE_INFO } from './types';
 
@@ -57,7 +58,7 @@ export function autoSizedPoints(m: Markup, measure: (s: string) => number, style
   if (!canAutoSize(m) || TYPE_INFO[m.type].content !== 'text') return null;
   const size = m.style.fontSize ?? 12;
   const pad = textPadding(m.style);
-  const box = contentBox(m);
+  const box = textArea(m);
   const spans = styled ? spansOf(m) : [];
   const lines: { text: string; indent: number; width?: number; start?: number; end?: number }[] = styled && spans.length ? layoutRuns(m.text ?? '', spans, baseTextStyle(m), box.w - pad * 2, styled) : layoutParagraphs(m.text ?? '', box.w - pad * 2, measure);
   const textW = Math.max(0, ...lines.map((l) => l.indent + (l.width ?? measure(l.text.trimEnd()))));
@@ -67,12 +68,15 @@ export function autoSizedPoints(m: Markup, measure: (s: string) => number, style
   const runs = styleRuns(m.text ?? '', spans, baseTextStyle(m));
   const sizes = lines.map((l) => (l.start !== undefined && l.end !== undefined ? lineSize(runs, l.start, l.end, size) : size));
   const h = Math.ceil(sizes.reduce((sum, s) => sum + s * textLineHeight(m.style), 0) + pad * 2);
+  // The box around the fitted text area keeps its top-left corner.
+  const outer = contentBox(m);
+  const fitted = boxForTextArea(m, w, h);
   let pts: Point[];
   if (m.type === 'callout') {
     if (m.points.length < 4) return null;
     pts = m.points.map((p) => [p[0], p[1]] as Point);
-    pts[2] = [box.x, box.y];
-    pts[3] = [box.x + w, box.y + h];
+    pts[2] = [outer.x, outer.y];
+    pts[3] = [outer.x + fitted.w, outer.y + fitted.h];
   } else if (m.type === 'flagLabel') {
     // The pointed end grows with the box's height; solve for the outer width that leaves `w` for text.
     const b = boundsOf(m.points);
@@ -80,7 +84,7 @@ export function autoSizedPoints(m: Markup, measure: (s: string) => number, style
     for (let i = 0; i < 4; i++) outer = w + flagTip({ x: 0, y: 0, w: outer, h });
     pts = [[b.x, b.y], [b.x + outer, b.y + h]];
   } else {
-    pts = [[box.x, box.y], [box.x + w, box.y + h]];
+    pts = [[outer.x, outer.y], [outer.x + fitted.w, outer.y + fitted.h]];
   }
   if (!m.rotation) return pts;
   // Turned about its centre, a smaller box would swing its corner away: slide it back.

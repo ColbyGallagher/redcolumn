@@ -91,7 +91,15 @@ function readTool(v: unknown): ToolChestItem {
     if (image) tool.image = image;
   }
   if (v.tool === 'cloudPlus') tool.tool = 'cloudPlus';
-  if (isObject(v.sequence) && Number.isFinite(v.sequence.start) && Number.isFinite(v.sequence.increment)) tool.sequence = { start: Number(v.sequence.start), increment: Number(v.sequence.increment) };
+  if (isObject(v.sequence) && Number.isFinite(v.sequence.start) && Number.isFinite(v.sequence.increment)) {
+    tool.sequence = { start: Number(v.sequence.start), increment: Number(v.sequence.increment) };
+    const prefix = optText(v.sequence.prefix, 40, "a tool's sequence prefix");
+    if (prefix) tool.sequence.prefix = prefix;
+    const suffix = optText(v.sequence.suffix, 40, "a tool's sequence suffix");
+    if (suffix) tool.sequence.suffix = suffix;
+    const digits = Number(v.sequence.digits);
+    if (Number.isInteger(digits) && digits > 1 && digits <= 12) tool.sequence.digits = digits;
+  }
   if (typeof v.metersPerPoint === 'number' && Number.isFinite(v.metersPerPoint) && v.metersPerPoint > 0) tool.metersPerPoint = v.metersPerPoint;
   if (v.markups !== undefined) {
     if (!Array.isArray(v.markups) || v.markups.length > MAX_TOOL_MARKUPS) fail("a tool's markups are not a list");

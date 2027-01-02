@@ -29,6 +29,8 @@ import {
   eraseStroke,
   calloutKneeForSide,
   calloutKneeIndices,
+  boxForTextArea,
+  boxShapeOf,
   calloutLanding,
   calloutLeaders,
   calloutPoints,
@@ -154,9 +156,11 @@ import {
   type ManualRoute,
   type FlowShapeKind,
   type Side,
+  type ToolSequence,
 } from '@nb/markup';
 import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatElevation, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Scale, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
+import { nextStampNumber, numberTemplate } from './sequence';
 import { pageGray, scanFillPrefs, scanScale } from './pageGray';
 import type { PdfDocument } from '@nb/pdf-core';
 import { hasReplyFacet } from '../review/facets';
@@ -302,6 +306,13 @@ const TEXT_REACH_PX = 6;
 /** A new callout's box (points) and the on-screen length of its leader's landing. */
 const CALLOUT_BOX = { w: 140, h: 36 };
 const CALLOUT_LANDING_PX = 14;
+
+/** Sizes a new callout's points so its text has `CALLOUT_BOX` of room, whatever the box's shape. */
+function placeCallout(m: Markup, tip: Point, at: Point, landing: number, right?: boolean): Markup {
+  const { w, h } = boxForTextArea(m, CALLOUT_BOX.w, CALLOUT_BOX.h);
+  m.points = calloutPoints(tip, at, w, h, landing, right);
+  return m;
+}
 /** On-screen width of an image placed with a click instead of a drag. */
 const IMAGE_PX = 240;
 /** Drag distance (screen px) that turns a click into a drag. */
@@ -464,8 +475,8 @@ export interface ToolPreset {
    * centred on the pointer instead of drawing a new shape.
    */
   template?: Markup[];
-  /** Template text that numbers on: each copy's number follows the last one in the document. */
-  sequence?: { start: number; increment: number };
+  /** Text that numbers on: each new markup's number follows the last one in the document. */
+  sequence?: ToolSequence;
 }
 
 /** Per-tool metadata saved by "Set as Default" alongside the tool's style. */
@@ -1834,7 +1845,8 @@ export class MarkupTools implements ViewerOverlay {
     if (!this.store) return undefined;
     const page = this.viewer.pageNearClient(clientX, clientY);
     this.page = page;
-    return this.hitAt(toPoint(this.viewer.clientToPage(clientX, clientY, page)));
+    const p = toPoint(this.viewer.clientToPage(clientX, clientY, page));
+    return this.hitAt(p) ?? this.overhangMarkupAt(p, page)?.markup;
   }
 
   /** Selects markups, together with the rest of any group they belong to. */
@@ -2349,7 +2361,7 @@ export class MarkupTools implements ViewerOverlay {
 
   /** The markup a click at a point on a page would take (for right-click menus). */
   markupAt(pt: PagePoint, pageIndex: number): Markup | undefined {
-    return this.hitAt(pt as Point, pageIndex);
+    return this.hitAt(pt as Point, pageIndex) ?? this.overhangMarkupAt(pt, pageIndex)?.markup;
   }
 
   /** Copies of the selected markups, for the clipboard. */
@@ -2439,7 +2451,7 @@ export class MarkupTools implements ViewerOverlay {
    */
   placeTemplate(template: readonly Markup[], pageIndex: number, at: PagePoint, keepTool = false, sequence = this.state.preset?.sequence) {
     if (!this.store || this.store.readOnly || !template.length) return;
-    if (sequence) template = this.numbered(template, sequence);
+    if (sequence) template = numberTemplate(template, sequence, this.store.all());
     const b = boundsOf(template.flatMap((m) => m.points));
     const dx = at[0] - (b.x + b.w / 2);
     const dy = at[1] - (b.y + b.h / 2);
@@ -2470,26 +2482,6 @@ export class MarkupTools implements ViewerOverlay {
     if (keepTool) return;
     this.setTool('select');
     this.select(ids);
-  }
-
-  /**
-   * A numbered template with the next number in the document: one more step than the highest in
-   * groups placed from it before (the same types and subject, with a number for text).
-   */
-  private numbered(template: readonly Markup[], sequence: { start: number; increment: number }): Markup[] {
-    const numberedText = (m: Markup) => isTextType(m.type) && /^\d+$/.test(m.text?.trim() ?? '');
-    if (!this.store || !template.some(numberedText)) return [...template];
-    const shape = (ms: readonly Markup[]) => ms.map((m) => `${m.type}:${m.subject ?? ''}`).sort().join('|');
-    const want = shape(template);
-    const groups = new Map<string, Markup[]>();
-    for (const m of this.store.all()) if (m.groupId) groups.set(m.groupId, [...(groups.get(m.groupId) ?? []), m]);
-    let last: number | null = null;
-    for (const g of groups.values()) {
-      if (shape(g) !== want) continue;
-      for (const m of g) if (numberedText(m)) last = Math.max(last ?? -Infinity, Number(m.text!.trim()));
-    }
-    const next = last === null ? sequence.start : last + sequence.increment;
-    return template.map((m) => (numberedText(m) ? { ...m, text: String(next) } : m));
   }
 
   /** Bring to front / forward / backward / send to back: markups draw in creation order. */
@@ -3921,13 +3913,49 @@ export class MarkupTools implements ViewerOverlay {
     return hit;
   }
 
-  /** Where a press on `pageIndex` lands on a selected markup that hangs over onto it, in that markup's page. */
-  private overhangTarget(pt: PagePoint, pageIndex: number): { pt: PagePoint; pageIndex: number } | null {
-    if (!this.store || this.state.tool !== 'select' || this.gesture) return null;
+  /**
+   * Finds the topmost visible markup belonging to another placed page whose shape or label reaches
+   * `pt` on `pageIndex` (for example, a markup straddling two pages in continuous view).
+   */
+  private overhangMarkupAt(pt: PagePoint, pageIndex: number): { markup: Markup; pt: PagePoint } | null {
+    const store = this.store;
+    if (!store || !this.viewer.isPlaced(pageIndex)) return null;
+    const mapped = new Map<number, { q: Point; tol: number; size: { width: number; height: number } | null }>();
+    const stitched = this.viewer.isStitched;
+    const candidates: Markup[] = [];
+    for (const m of store.all()) {
+      if (m.pageIndex === pageIndex || !this.viewer.isPlaced(m.pageIndex)) continue;
+      let entry = mapped.get(m.pageIndex);
+      if (!entry) {
+        const next = {
+          q: toPoint(this.viewer.mapPoint(pageIndex, m.pageIndex, pt)),
+          tol: this.hitPx / this.viewer.zoomFor(m.pageIndex),
+          size: this.viewer.pageSize(m.pageIndex),
+        };
+        mapped.set(m.pageIndex, next);
+        entry = next;
+      }
+      const { q, tol, size } = entry;
+      // Outside stitched views, pages do not overlap, so a hit on another page's markup lies outside
+      // that page's own bounds. (This also avoids false cross-page hits when a test viewer maps
+      // every point to itself.)
+      if (!stitched && size && q[0] >= 0 && q[0] <= size.width && q[1] >= 0 && q[1] <= size.height) continue;
+      if (hitTest(m, q, tol) || labelHit(this.onScreen(m), q, store.scaleOf(m), tol / 2)) candidates.push(m);
+    }
+    if (!candidates.length) return null;
+    const top = this.shownMarkups(candidates).at(-1);
+    return top ? { markup: top, pt: mapped.get(top.pageIndex)!.q } : null;
+  }
+
+  /** Where a press on `pageIndex` lands on a markup that hangs over onto it, in that markup's page. */
+  private overhangTarget(pt: PagePoint, pageIndex: number): { pt: PagePoint; pageIndex: number; selected: boolean } | null {
+    const { tool } = this.state;
+    if (!this.store || (tool !== 'select' && tool !== 'pan' && tool !== 'selectText') || this.gesture) return null;
+    const onPage = this.hitAt(toPoint(pt), pageIndex);
     const single = this.handleTargets();
     // Several selected markups on one page move together by their strokes (the group frame's own handles stay on its page).
-    const targets = single.length ? single : [...this.state.selected].map((id) => this.store!.get(id)).filter((m): m is Markup => !!m);
-    if (!single.length && (targets.length < 2 || targets.some((m) => m.pageIndex !== targets[0]!.pageIndex))) return null;
+    const selectedTargets = single.length ? single : tool === 'select' ? [...this.state.selected].map((id) => this.store!.get(id)).filter((m): m is Markup => !!m) : [];
+    const targets = single.length || (selectedTargets.length >= 2 && selectedTargets.every((m) => m.pageIndex === selectedTargets[0]!.pageIndex)) ? selectedTargets : [];
     for (const m of targets) {
       // Only between two pages the view lays out together (otherwise a point maps to itself), and never
       // for a locked markup, which has no handles to grab.
@@ -3947,9 +3975,55 @@ export class MarkupTools implements ViewerOverlay {
         })())
       );
       // A handle wins; a stroke only when no markup on the pressed page is drawn over that spot.
-      if (onHandle || (hitTest(m, toPoint(q), tol) && !this.hitAt(toPoint(pt), pageIndex))) return { pt: q, pageIndex: m.pageIndex };
+      if (onHandle || (hitTest(m, toPoint(q), tol) && !onPage)) return { pt: q, pageIndex: m.pageIndex, selected: true };
+    }
+    // Unselected markups hanging over onto this page are selectable too, unless a markup on this page sits on top.
+    if (!onPage) {
+      const over = this.overhangMarkupAt(pt, pageIndex);
+      if (over && !(this.state.selected.has(over.markup.id) && this.frozen(over.markup))) {
+        return { pt: over.pt, pageIndex: over.markup.pageIndex, selected: this.state.selected.has(over.markup.id) };
+      }
     }
     return null;
+  }
+
+  /**
+   * The page a moved markup (or group of markups) lands on when its centre drops on another sheet
+   * placed with `from`. Returns `null` when it stays on `from` (or falls in a gap between sheets).
+   */
+  private dropPage(from: number, movedMarkups: readonly Markup[]): number | null {
+    if (!movedMarkups.length || !this.viewer.isPlaced(from)) return null;
+    const rects = movedMarkups.map(shapeBounds);
+    const x0 = Math.min(...rects.map((r) => r.x));
+    const y0 = Math.min(...rects.map((r) => r.y));
+    const x1 = Math.max(...rects.map((r) => r.x + r.w));
+    const y1 = Math.max(...rects.map((r) => r.y + r.h));
+    const target = this.viewer.pageUnder(from, [(x0 + x1) / 2, (y0 + y1) / 2]);
+    return target !== null && target !== from && this.viewer.isPlaced(target) ? target : null;
+  }
+
+  /**
+   * The affine mapping from page `from` into page `to`, derived from `viewer.mapPoint`.
+   * Handles continuous vertical offsets, side-by-side layouts, and stitched sheet rotations/scales.
+   */
+  private pageAffine(from: number, to: number): MarkupAffine {
+    const o = this.viewer.mapPoint(from, to, [0, 0]);
+    const ex = this.viewer.mapPoint(from, to, [1, 0]);
+    const ey = this.viewer.mapPoint(from, to, [0, 1]);
+    return { a: ex[0] - o[0], b: ex[1] - o[1], c: ey[0] - o[0], d: ey[1] - o[1], e: o[0], f: o[1] };
+  }
+
+  /** Moves `m` by `(dx, dy)` in its own page space, and onto `to` if dropped on another page. */
+  private movedPatch(m: Markup, dx: number, dy: number, to: number | null): Partial<Omit<Markup, 'id'>> {
+    const shifted = moved(m, dx, dy);
+    if (to === null || to === m.pageIndex) return shifted;
+    const t = this.pageAffine(m.pageIndex, to);
+    const isTranslation = Math.abs(t.a - 1) < 1e-9 && Math.abs(t.b) < 1e-9 && Math.abs(t.c) < 1e-9 && Math.abs(t.d - 1) < 1e-9;
+    const geometry: Partial<Markup> = isTranslation ? moved(m, dx + t.e, dy + t.f) : transformMarkup({ ...m, ...shifted }, t);
+    const { id: _id, ...rest } = geometry;
+    // Clearing `pdfAnnot` prevents the moved markup from falsely matching an annotation at the same
+    // index on the destination page; the old page's annotation is removed on save.
+    return { ...rest, pageIndex: to, ...(m.pdfAnnot ? { pdfAnnot: undefined } : {}) };
   }
 
   pointerDown(e: PointerEvent, pt: PagePoint, pageIndex: number): boolean {
@@ -4270,7 +4344,7 @@ export class MarkupTools implements ViewerOverlay {
         const tip = this.resolve(pt, e, null);
         const zoom = this.viewer.zoomFor(pageIndex);
         const land = CALLOUT_LANDING_PX / zoom;
-        const markup = this.newMarkup('callout', pageIndex, calloutPoints(tip, [tip[0] + land, tip[1]], CALLOUT_BOX.w, CALLOUT_BOX.h, land));
+        const markup = placeCallout(this.newMarkup('callout', pageIndex, [tip, tip]), tip, [tip[0] + land, tip[1]], land);
         this.setGesture({ kind: 'calloutPlace', markup, tip, down: tip });
         return true;
       }
@@ -4611,7 +4685,7 @@ export class MarkupTools implements ViewerOverlay {
         m.points = [m.points[0]!, fitAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
       } else if (m.type === 'callout') {
         // The arrow tip stays where the drag began; the box follows the pointer.
-        m.points = calloutPoints(m.points[0]!, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
+        placeCallout(m, m.points[0]!, toPoint(pt), CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
       } else if (m.type === 'connector') {
         const p = toPoint(pt);
         const next = this.connectorBetween(m, this.connectStart ?? m.points[0]!, p);
@@ -4727,7 +4801,7 @@ export class MarkupTools implements ViewerOverlay {
         } else {
           const moving = new Set(g.linkedIndices ?? [g.index]);
           const otherKnees = calloutKneeIndices(m.points).filter((k) => !moving.has(k)).map((k) => m.points[k]!);
-          const snap = snapCalloutKnee(raw, contentBox(m), otherKnees, snapPx() / this.viewer.zoomFor(this.page));
+          const snap = snapCalloutKnee(raw, contentBox(m), otherKnees, snapPx() / this.viewer.zoomFor(this.page), boxShapeOf(m));
           g.point = snap.point;
           g.calloutSnap = snap.snappedTo;
         }
@@ -4929,25 +5003,53 @@ export class MarkupTools implements ViewerOverlay {
           // Ctrl-drag: the originals stay and copies land at the drop point, selected.
           const copies = this.copySelected().filter((m) => !this.frozen(m));
           if (copies.length) {
-            const b = boundsOf(copies.flatMap((m) => m.points));
-            this.paste(copies, copies[0]!.pageIndex, [b.x + g.dx, b.y + g.dy]);
+            const allOnOrigin = copies.every((m) => m.pageIndex === pageIndex);
+            const to = allOnOrigin ? this.dropPage(pageIndex, copies.map((m) => ({ ...m, ...moved(m, g.dx, g.dy) }))) : null;
+            if (to !== null) {
+              const placed = copies.map((m) => ({ ...m, ...this.movedPatch(m, g.dx, g.dy, to) }));
+              this.paste(placed, to, 'inPlace');
+            } else {
+              const b = boundsOf(copies.flatMap((m) => m.points));
+              this.paste(copies, copies[0]!.pageIndex, [b.x + g.dx, b.y + g.dy]);
+            }
           }
         } else {
           // Turned group boxes moved whole keep their turn.
           const turned = [...this.groupAngles].flatMap(([groupId, { angle }]) => {
             const ms = store.all().filter((m) => m.groupId === groupId);
             const whole = ms.every((m) => this.state.selected.has(m.id) && !this.frozen(m));
-            return ms.length && whole && this.groupAngle(groupId, ms) === angle ? [{ groupId, angle, ids: ms.map((m) => m.id) }] : [];
+            return ms.length && whole && this.groupAngle(groupId, ms) === angle ? [{ groupId, angle, fromPage: ms[0]!.pageIndex, ids: ms.map((m) => m.id) }] : [];
           });
-          store.batch(() => {
-            for (const id of this.state.selected) {
-              const m = store.get(id);
-              if (m && !this.frozen(m)) store.update(id, moved(m, g.dx, g.dy));
+          // Markups dropped onto another page move into that page's space and pageIndex.
+          // Grouped markups stay together on the page under their combined centre.
+          const targets = new Map<string, number | null>();
+          const moving = [...this.state.selected].map((id) => store.get(id)).filter((m): m is Markup => !!m && !this.frozen(m));
+          const groups = new Map<string, Markup[]>();
+          for (const m of moving) {
+            if (m.pageIndex !== pageIndex) continue;
+            const shifted = { ...m, ...moved(m, g.dx, g.dy) };
+            if (m.groupId) {
+              const list = groups.get(m.groupId) ?? [];
+              list.push(shifted);
+              groups.set(m.groupId, list);
+            } else {
+              targets.set(m.id, this.dropPage(m.pageIndex, [shifted]));
             }
+          }
+          for (const list of groups.values()) {
+            const to = this.dropPage(pageIndex, list);
+            for (const m of list) targets.set(m.id, to);
+          }
+          store.batch(() => {
+            for (const m of moving) store.update(m.id, this.movedPatch(m, g.dx, g.dy, targets.get(m.id) ?? null));
           });
-          for (const { groupId, angle, ids } of turned) {
+          for (const { groupId, angle, fromPage, ids } of turned) {
             const after = ids.map((id) => store.get(id)).filter((m): m is Markup => !!m);
-            this.groupAngles.set(groupId, { angle, sig: groupSig(after) });
+            const nextPage = after[0]?.pageIndex;
+            const turn = nextPage !== undefined && nextPage !== fromPage && this.viewer.isPlaced(fromPage) && this.viewer.isPlaced(nextPage)
+              ? (() => { const t = this.pageAffine(fromPage, nextPage); return (Math.atan2(t.b, t.a) * 180) / Math.PI; })()
+              : 0;
+            this.groupAngles.set(groupId, { angle: angle + turn, sig: groupSig(after) });
           }
         }
       } else if (g.toggle) {
@@ -5031,13 +5133,15 @@ export class MarkupTools implements ViewerOverlay {
       this.finish();
       return;
     }
-    const hit = this.state.tool === 'select' ? this.hitAt(toPoint(pt)) : undefined;
+    const onPage = this.state.tool === 'select' ? this.hitAt(toPoint(pt)) : undefined;
+    const over = this.state.tool === 'select' && !onPage ? this.overhangMarkupAt(pt, pageIndex) : null;
+    const hit = onPage ?? over?.markup;
     // Ctrl+double-click on a selected elbow connector (away from its text) adds a bend there; a plain one edits its text.
     if (hit && lastModifiers.ctrlKey && this.state.selected.has(hit.id) && this.reroutable(hit)) {
-      const p = toPoint(pt);
+      const p = toPoint(over ? over.pt : pt);
       const label = connectorLabel(hit);
       const onLabel = label && Math.abs(p[0] - label.at[0]) <= label.size * Math.max(2, label.text.length * 0.35) && Math.abs(p[1] - label.at[1]) <= label.size;
-      const bends = onLabel ? null : addBend(hit.points, p, this.hitPx / this.viewer.zoomFor(pageIndex));
+      const bends = onLabel ? null : addBend(hit.points, p, this.hitPx / this.viewer.zoomFor(hit.pageIndex));
       if (bends) {
         this.store?.checkpoint();
         this.setBends(hit, bends);
@@ -5090,7 +5194,7 @@ export class MarkupTools implements ViewerOverlay {
     if (tool !== 'pan' && tool !== 'selectText') return false;
     const prev = this.page;
     this.page = pageIndex;
-    const hit = !!this.hitAt(toPoint(pt));
+    const hit = !!this.hitAt(toPoint(pt)) || !!this.overhangMarkupAt(pt, pageIndex);
     this.page = prev;
     return hit;
   }
@@ -5141,8 +5245,9 @@ export class MarkupTools implements ViewerOverlay {
     }
     this.updatePickTargets(pageIndex, toPoint(pt));
     if (this.linkPick) return this.pickIds.length ? 'copy' : 'grab';
-    // A selected markup hanging over onto this page can be grabbed here.
-    if (tool === 'select' && !this.gesture && this.overhangTarget(pt, pageIndex)) return 'move';
+    // A markup hanging over onto this page can be grabbed or selected here.
+    const over = tool === 'select' && !this.gesture ? this.overhangTarget(pt, pageIndex) : null;
+    if (over) return over.selected ? 'move' : 'pointer';
     if (tool === 'stitchMove') return this.viewer.isStitched ? 'move' : 'not-allowed';
     if ((tool === 'select' || tool === 'matchLine') && this.gesture?.kind !== 'multi' && this.guideEndAt(toPoint(pt), pageIndex)) return 'grab';
     if (tool === 'painter') return this.hitAt(toPoint(pt)) ? 'copy' : 'not-allowed';
@@ -5398,14 +5503,17 @@ export class MarkupTools implements ViewerOverlay {
       ...(preset?.image ? { image: preset.image } : {}),
       ...(preset?.attachment ? { attachment: preset.attachment } : {}),
       ...(preset?.signature ? { signature: preset.signature } : {}),
-      ...(preset?.stamp ? { stamp: resolveStamp(preset.stamp, { user: this.options.author(), now: new Date(now), ...(this.options.stampValues?.(pageIndex) ?? { file: '', page: String(pageIndex + 1) }) }) } : {}),
+      ...(preset?.stamp ? { stamp: resolveStamp(preset.stamp, { user: this.options.author(), now: new Date(now), number: nextStampNumber(preset.stamp, this.store?.all() ?? []), ...(this.options.stampValues?.(pageIndex) ?? { file: '', page: String(pageIndex + 1) }) }) } : {}),
       ...(fields && Object.keys(fields).length ? { fields } : {}),
       ...(type === 'flowShape' ? { flowShape: this.state.flowShape } : {}),
       ...(type === 'connector' ? { connect: { route: this.state.connectorRoute } } : {}),
     };
     if (drawnDefaults?.assemblyId && type !== 'angle' && !drawnDefaults.assemblyInputs && !preset?.assemblyId) delete markup.assemblyInputs;
     if (preset?.assemblyId && !preset.assemblyInputs) delete markup.assemblyInputs;
-    return Object.assign(markup, this.toolFieldsFor(markup, preset));
+    Object.assign(markup, this.toolFieldsFor(markup, preset));
+    // A Cloud+ tool is armed as its cloud; its callout takes the number.
+    const sequence = preset?.sequence ?? (type === 'callout' && this.state.tool === 'cloudPlus' ? this.state.preset?.sequence : undefined);
+    return sequence && this.store ? numberTemplate([markup], sequence, this.store.all())[0]! : markup;
   }
 
   /** The Subject, Label, Layer, slope and depth the active tool gives a markup it places: the active layer, the armed preset's (or saved tool defaults), then the ribbon's edits. */
@@ -5879,7 +5987,7 @@ export class MarkupTools implements ViewerOverlay {
       const box = m.points.length >= 4 ? m.points[2]! : tip;
       // A click (or a drag that barely moved the box) puts the box up and to the right.
       if (m.points.length < 4 || Math.hypot(box[0] - tip[0], box[1] - tip[1]) * zoom < this.dragPx * 4) {
-        m.points = calloutPoints(tip, [tip[0] + 60 / zoom, tip[1] - 50 / zoom], CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom);
+        placeCallout(m, tip, [tip[0] + 60 / zoom, tip[1] - 50 / zoom], CALLOUT_LANDING_PX / zoom);
       }
     } else if (TYPE_INFO[m.type].draw === 'freehand') {
       if (m.points.length < 2) m.points = [a, [a[0] + 0.01, a[1]]];
@@ -5953,7 +6061,7 @@ export class MarkupTools implements ViewerOverlay {
     const right = at[0] >= b.x + b.w / 2;
     const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
     const tip = nearestPointOnCloud(cloud, knee);
-    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing, right));
+    const callout = placeCallout(this.newMarkup('callout', cloud.pageIndex, [tip, at]), tip, at, landing, right);
     // The callout takes the cloud's colour and uses a plain connecting line (no arrowhead).
     callout.style = { ...callout.style, stroke: cloud.style.stroke, startCap: 'none', endCap: 'none' };
     if (cloud.subject) callout.subject = cloud.subject;
@@ -5969,9 +6077,9 @@ export class MarkupTools implements ViewerOverlay {
       const right = at[0] >= b.x + b.w / 2;
       const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
       g.tip = nearestPointOnCloud(g.cloud, knee);
-      g.markup.points = calloutPoints(g.tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing, right);
+      placeCallout(g.markup, g.tip, at, landing, right);
     } else {
-      g.markup.points = calloutPoints(g.tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing);
+      placeCallout(g.markup, g.tip, at, landing);
     }
   }
 
@@ -5982,7 +6090,7 @@ export class MarkupTools implements ViewerOverlay {
     const groupId = crypto.randomUUID();
     const at: Point = [b.x + b.w + 40 / zoom, b.y - 40 / zoom];
     const tip = nearestPointOnCloud(cloud, at);
-    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom));
+    const callout = placeCallout(this.newMarkup('callout', cloud.pageIndex, [tip, at]), tip, at, CALLOUT_LANDING_PX / zoom);
     // The callout takes the cloud's colour and uses a plain connecting line (no arrowhead).
     callout.style = { ...callout.style, stroke: cloud.style.stroke, startCap: 'none', endCap: 'none' };
     if (cloud.subject) callout.subject = cloud.subject;

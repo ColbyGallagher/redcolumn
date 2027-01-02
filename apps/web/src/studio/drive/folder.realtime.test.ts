@@ -13,7 +13,10 @@ import { makeTempDir } from '../../../../../scripts/lib/safe-node.mjs';
 /**
  * Attendees on a real folder with the session's own timers running: it checks the folder every
  * POLL_MS and saves FLUSH_MS after an edit. Each draws a markup about every EDIT_GAP_MS for SECONDS,
- * and the test times how long each markup takes to reach everyone else. Not committed: run by hand.
+ * and the test times how long each markup takes to reach everyone else.
+ *
+ * Takes over a minute, so it is skipped unless RUN_REALTIME_TESTS=1: set that when a change touches the
+ * Drive session or folder code (AGENTS.md). The release workflow sets it.
  */
 const ATTENDEES = Number(process.env.STRESS_ATTENDEES ?? 8);
 const POLL_MS = Number(process.env.POLL_MS ?? 3000);
@@ -61,7 +64,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const pct = (xs: number[], p: number) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))] ?? 0;
 const PDF = new TextEncoder().encode('%PDF-1.7').buffer as ArrayBuffer;
 
-test(`real timers: ${ATTENDEES} attendees, check every ${POLL_MS} ms, save ${FLUSH_MS} ms after an edit`, { timeout: 600_000 }, async () => {
+test(`real timers: ${ATTENDEES} attendees, check every ${POLL_MS} ms, save ${FLUSH_MS} ms after an edit`, { timeout: 600_000, skip: process.env.RUN_REALTIME_TESTS !== '1' }, async () => {
   const root = makeTempDir('nb-realtime-');
   const sessions: DriveSession[] = [];
   try {

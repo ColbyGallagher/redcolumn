@@ -195,6 +195,8 @@ import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
+import { stampFromMarkups } from './stamps/stampFromMarkups';
+import { nextStampNumber } from './markup/sequence';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
 import { CountSymbolsDialog, MANAGE_COUNT_SYMBOLS_EVENT } from './components/CountSymbolsDialog';
@@ -283,6 +285,7 @@ import { ServerChooser } from './connect/ServerChooser';
 import { onAnnounced } from './review/announce';
 import { serverDirectory } from './review/serverDirectory';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
+import { watchAccount } from './review/accountWatch';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { useReopenServerDrawings } from './review/useReopenServerDrawings';
@@ -1724,6 +1727,8 @@ export function App() {
   }, []);
   /** Manage Stamps opened on the new-stamp editor (the toolbar menu's New Stamp). */
   const [stampsCreating, setStampsCreating] = useState(false);
+  /** Right-click › Make Stamp: the new stamp the Stamps window opens on. */
+  const [stampDraft, setStampDraft] = useState<StampDef | undefined>(undefined);
   /** The current commands by id, for the keyboard handler (rebuilt every render). */
   const commandsRef = useRef<ReadonlyMap<string, Command>>(new Map());
   /** The current Tool Library tool runner and whether it may run, for the Quick Tools keys. */
@@ -4784,7 +4789,7 @@ export function App() {
               const margin = 36;
               for (const pageIndex of pages) {
                 const size = cur.doc.pages[pageIndex]!;
-                const content = resolveStamp(def, { user: authorRef.current, now: new Date(now), ...stampValuesFor(cur, pageIndex) });
+                const content = resolveStamp(def, { user: authorRef.current, now: new Date(now), number: nextStampNumber(def, cur.store.all()), ...stampValuesFor(cur, pageIndex) });
                 const w = Math.min(command.width, size.width - margin * 2);
                 const h = w / stampAspect(content);
                 const x = command.position === 'center' ? (size.width - w) / 2 : command.position.endsWith('Left') ? margin : size.width - margin - w;
@@ -5572,6 +5577,10 @@ export function App() {
       }),
     [closeOthersTabs],
   );
+
+  // While a server drawing is open, a change of account that no window announced is looked for.
+  const drawingOwner = pdfTabs([...tabsA, ...tabsB]).map((t) => (isReviewDocument(t.store) ? t.store.info.userId : null)).find(Boolean) ?? null;
+  useEffect(() => (drawingOwner ? watchAccount(drawingOwner) : undefined), [drawingOwner]);
 
   /** Pops the most recently closed file- or library-backed tab and reopens it, restoring its last page. */
   const reopenClosedTab = useCallback(async () => {
@@ -8039,7 +8048,7 @@ export function App() {
     const stamp = carried?.stamp
       ? form
         ? withFieldValues({ id: item.id, name: item.subject || item.label, ...formStamp(carried.stamp)! }, form.values)
-        : { id: item.id, name: item.subject || item.label, lines: carried.stamp.lines, color: item.style.stroke, frame: carried.stamp.frame, ...(carried.stamp.art ? { art: carried.stamp.art } : {}) }
+        : { id: item.id, name: item.subject || item.label, lines: carried.stamp.lines, color: item.style.stroke, frame: carried.stamp.frame, ...(carried.stamp.art ? { art: carried.stamp.art } : {}), ...(carried.stamp.number !== undefined ? { number: carried.stamp.number } : {}) }
       : undefined;
     tools.setTool(item.tool ?? item.type, {
       id: item.id,
@@ -8051,6 +8060,7 @@ export function App() {
       ...(carried?.image ? { image: carried.image, ...(aspect ? { aspect } : {}) } : {}),
       ...(stamp ? { stamp } : {}),
       ...(carried?.attachment ? { attachment: carried.attachment } : {}),
+      ...(item.sequence ? { sequence: item.sequence } : {}),
     });
   };
   useToolItemRef.current = (item) => {
@@ -9084,6 +9094,27 @@ export function App() {
       // A picture's own colours are swapped, not the line and fill colours the other markups have.
       { label: msg('Change Colours…'), disabled: ro || allLocked, onClick: () => (one && first.type === 'image' && first.image ? setPictureColoursFor({ pane, id: first.id }) : setChangeColoursFor({ pane, ids })) },
       { label: msg('Auto-size Text Box'), shortcut: shortcutLabel('edit.autoSize'), disabled: ro || allLocked || !ms.some(canAutoSize), onClick: () => autoSizeTextBoxes(store, ms) },
+      // A picture or signature, or a whole group, as a picture stamp in the library.
+      ...((one && isImageType(first.type) && first.image) || (!one && oneGroup)
+        ? [
+            {
+              label: msg('Make Stamp…'),
+              onClick: () => {
+                const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+                // In the order they are drawn on the page.
+                const picked = store.forPage(first.pageIndex).filter((m) => ids.includes(m.id));
+                stampFromMarkups(picked, first.subject || msg('New Stamp'), (m) => store.scaleOf(m), legends).then(
+                  (stamp) => {
+                    setStampDraft(stamp);
+                    setStampsCreating(false);
+                    setStampsOpen(true);
+                  },
+                  (err) => setNotice(msg('The stamp could not be made: {reason}', { reason: err instanceof Error ? err.message : String(err) })),
+                );
+              },
+            } as MenuEntry,
+          ]
+        : []),
       // What only some kinds of markup have.
       // Right-click on a measurement's segment: curve it, or straighten it.
       ...(() => {
@@ -14503,7 +14534,8 @@ export function App() {
       )}
       {stampToFill && (
         <FillStampDialog
-          stamp={stampToFill}
+          // A numbered stamp shows the number it is about to take.
+          stamp={{ ...stampToFill, number: nextStampNumber(stampToFill, activeOpen?.store.all() ?? []) ?? stampToFill.number }}
           author={author}
           title={stampToFill.name}
           applyLabel={msg('Place')}
@@ -14621,13 +14653,16 @@ export function App() {
         <StampsDialog
           key={stampsCreating ? 'new' : 'library'}
           creating={stampsCreating}
+          initialDraft={stampDraft}
           author={author}
           onClose={() => {
             setStampsOpen(false);
             setStampsCreating(false);
+            setStampDraft(undefined);
           }}
           onDownload={download}
           onPlace={(s) => {
+            setStampDraft(undefined);
             setStampsOpen(false);
             setStampsCreating(false);
             placeStamp(s);

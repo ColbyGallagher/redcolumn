@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { imageDimensions, imageStamp, imageStampName, MAX_STAMP_IMAGE_BYTES, MAX_STAMP_IMAGE_PIXELS, STAMP_IMAGE_BUDGET, STAMP_IMAGE_SIDES, type StampDef } from '@nb/markup';
+import { base64ToBytes, imageDimensions, imageStamp, imageStampName, MAX_STAMP_IMAGE_BYTES, MAX_STAMP_IMAGE_PIXELS, STAMP_IMAGE_BUDGET, STAMP_IMAGE_SIDES, type StampDef } from '@nb/markup';
 
 /** What the Stamps dialog's file picker offers: stamp PDFs, pictures and stamp library files (SVG is listed so it can be refused with a reason). */
 export const STAMP_FILE_ACCEPT = '.pdf,application/pdf,.json,application/json,.png,.jpg,.jpeg,.gif,.bmp,.webp,.svg,image/png,image/jpeg,image/gif,image/bmp,image/webp,image/svg+xml';
@@ -100,6 +100,21 @@ export async function stampFromImage(file: File, env: PictureEnv = browserPictur
   } finally {
     bitmap.close();
   }
+}
+
+/**
+ * A PNG or JPEG data URL (a picture drawn or changed here) as a picture stamp named `name`, made
+ * smaller as `stampFromImage` does until it fits in the library.
+ */
+export function stampFromDataUrl(url: string, name: string, env: PictureEnv = browserPictureEnv): Promise<StampDef> {
+  const comma = url.indexOf(',');
+  const type = /^data:([^;,]+)/.exec(url)?.[1] ?? 'image/png';
+  return stampFromImage(new File([base64ToBytes(url.slice(comma + 1)) as BlobPart], `${name}.${type === 'image/jpeg' ? 'jpg' : 'png'}`, { type }), env);
+}
+
+/** A changed stamp picture, made smaller if the change pushed it over what the library keeps. */
+export async function fitStampPicture(url: string, env: PictureEnv = browserPictureEnv): Promise<string> {
+  return url.length <= STAMP_IMAGE_BUDGET ? url : (await stampFromDataUrl(url, 'picture', env)).art!.image;
 }
 
 /** A stamp made only of a picture (not one with text on it, nor a text stamp). */
