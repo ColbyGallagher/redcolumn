@@ -36,11 +36,25 @@ On pages of another size, each box keeps its distance from the nearest edge, so 
 
 ## Cut Content
 
-Like Erase, but first copies what was there to the clipboard as a picture, so you can paste it somewhere else (as an [Image](#tool-image)).
+Copies an area of the drawing to the clipboard as a picture, then removes it from the page, so you can put it somewhere else (as an [Image](#tool-image)). It works like a Snapshot and Erase Content in one step.
 
 1. Choose {{Edit > PDF Content > Cut Content}}.
 2. Drag a box over the area, or click its corners to outline it (click the first corner again, double-click or press [[Enter]] to finish).
-3. Click where you want it and press [[Ctrl+V]].
+3. Paste the piece:
+   - **Paste in Place** ([[Ctrl+Shift+V]]) puts it back where it was cut from, on the page you are looking at.
+   - **Paste** ([[Ctrl+V]]) puts its top left corner at the pointer, at the size it was cut.
+
+The pasted piece is an ordinary image markup: drag it to move it, drag its handles to resize it, or right-click it and choose **Change Colours…** to recolour it.
+
+If the area cannot be copied, nothing is removed.
+
+### What is removed
+
+- Text, lines, shapes and pictures of the page itself, as described for Erase Content. This includes content hidden under something else.
+- Markups are left alone and are not part of the copy.
+- Filled shapes and embedded drawings that reach outside the area stay on the page.
+
+One [[Ctrl+Z]] puts the removed content back.
 
 ## Edit Text
 
