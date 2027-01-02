@@ -12,6 +12,7 @@ import { listDocuments, type DocumentSummary, type FetchLike } from './documents
 import { getProjectRegister, type ProjectRegisterData } from './registerApi.ts';
 import { closeView, leaveView, NO_SERVER_VIEWS, recentView, showView, viewKey, type ServerView, type ServerViewTabs } from './serverViews.ts';
 import { forgetStoredSection } from './projectPlace.ts';
+import { noteSignOut } from './signOutMarks.ts';
 import { forgetDrawings } from './serverDrawings.ts';
 import { holdsUnsaved, unlessUnsaved } from './unsavedProcess.ts';
 import { IndexedDbCacheBackend, MAX_OFFLINE_AGE_MS, OfflineCache } from './offlineCache.ts';
@@ -671,6 +672,8 @@ export class ServerWorkspace {
   async signOut(on: string = this.storageKey): Promise<void> {
     if (on !== this.storageKey) return;
     this.stopWork();
+    // Before the server is told, which closes the drawings' sockets.
+    noteSignOut(on);
     const was = this.userId;
     const cache = this.offlineCache;
     let confirmed = false;
