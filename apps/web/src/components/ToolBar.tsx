@@ -2,11 +2,12 @@ import { msg, msgc } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
 import { Children, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BLEND_MODES, effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type BlendMode, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
+import { BLEND_MODES, effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, takesBoxShape, type BlendMode, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
 import { formatLength, isPixelGap, METERS_PER_UNIT, parseLength, type LengthUnit, type Scale, type VectorPickKind } from '@nb/measure';
 import { FILL_TYPES, isMarkupTool, PICK_LINE_TYPES, toolLabel, type FillType, type MarkupTools, type PickLineType, type Tool, type ToolsState } from '../markup/MarkupTools';
 import { ComboField, FONT_SIZES } from './ComboField';
+import { BoxShapeSelect } from './BoxShapeSelect';
 import { LineStyleSelect } from './LineStyleSelect';
 import { CountSymbolSelect } from './CountSymbolSelect';
 import { FontPicker } from './FontPicker';
@@ -893,6 +894,17 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
                 onChange={(e) => applyType(textType, e.target.checked ? { noBox: undefined, borderless: undefined } : { noBox: undefined, borderless: true })}
               />
               {msg('Border')}
+            </label>
+          )}
+          {textStyle && (cloudPlus || (takesBoxShape(styleType) && (!sel || sel.markups.every((m) => takesBoxShape(m.type))))) && (
+            <label className="field" title={msg('The outline of the text box')}>
+              {msg('Box shape')}
+              <BoxShapeSelect
+                value={textStyle.boxShape}
+                mixed={textMixedOf('boxShape')}
+                disabled={!enabled}
+                onChange={(boxShape) => (cloudPlus ? applyType('callout', { boxShape }) : apply(styleType, { boxShape }))}
+              />
             </label>
           )}
           </PropLine>

@@ -349,7 +349,7 @@ msgstr "{count, plural, one {# Markierung} other {# Markierungen}} erfasst. Die 
 msgid "Center in Document"
 msgstr "Im Dokument zentrieren"
 
-#: apps/web/src/App.tsx apps/web/src/components/AdjustImageDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AdjustImageDialog.tsx
 msgid "Change Colours…"
 msgstr "Farben ändern…"
 
@@ -642,8 +642,16 @@ msgid "Cut"
 msgstr "Ausschneiden"
 
 #: apps/web/src/App.tsx
+msgid "Cut Content: the area could not be copied, so nothing was removed."
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Cut Pages"
 msgstr "Seiten ausschneiden"
+
+#: apps/web/src/App.tsx
+msgid "Cut: removed {what}. {paste} pastes it at the pointer; {inPlace} pastes it back in place."
+msgstr ""
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/GroupingReview.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MarkupList.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProfilesDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScriptsDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/standardsWizard/StandardSettings.tsx apps/web/src/model3d/Issues.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/RegisterCells.tsx
 msgid "Delete"
@@ -2752,6 +2760,10 @@ msgid "{count, plural, one {# photo was} other {# photos were}} not added: a mar
 msgstr ""
 
 #: apps/web/src/App.tsx
+msgid "{count, plural, one {# shape reaching outside the area is hidden inside it; its data stays in the file.} other {# shapes reaching outside the area are hidden inside it; their data stays in the file.}}"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "{count, plural, one {Flatten # markup into the page? It becomes part of the drawing and can no longer be edited.} other {Flatten # markups into the page? They become part of the drawing and can no longer be edited.}} The file as it is now is kept as a revision."
 msgstr ""
 
@@ -3838,10 +3850,6 @@ msgstr "Seite einrichten…"
 #: apps/web/src/commands/appCommands.ts
 msgid "Paste in Place"
 msgstr "An Originalposition einfügen"
-
-#: apps/web/src/commands/appCommands.ts
-msgid "Picture Colours…"
-msgstr "Bildfarben…"
 
 #: apps/web/src/commands/appCommands.ts apps/web/src/components/PreferencesDialog.tsx
 msgid "Polar Tracking"
@@ -5764,6 +5772,30 @@ msgstr "{name}, Seite {page}"
 msgid "{page} (zoomed view)"
 msgstr "{page} (vergrößerte Ansicht)"
 
+#: apps/web/src/components/BoxShapeSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/ToolBar.tsx
+msgid "Box shape"
+msgstr ""
+
+#: apps/web/src/components/BoxShapeSelect.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ShapeGeometry.tsx
+msgid "Circle"
+msgstr "Kreis"
+
+#: apps/web/src/components/BoxShapeSelect.tsx
+msgid "Hexagon"
+msgstr ""
+
+#: apps/web/src/components/BoxShapeSelect.tsx apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
+msgid "Mixed"
+msgstr "Gemischt"
+
+#: apps/web/src/components/BoxShapeSelect.tsx
+msgid "Rectangle"
+msgstr ""
+
+#: apps/web/src/components/BoxShapeSelect.tsx apps/web/src/components/CountSymbolsDialog.tsx
+msgid "Triangle"
+msgstr "Dreieck"
+
 #: apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/ExportDialog.tsx
 msgid "Add Files…"
 msgstr "Dateien hinzufügen…"
@@ -6385,10 +6417,6 @@ msgstr "{open} offen, {closed} geschlossen auf {count, plural, one {# Blatt} oth
 #: apps/web/src/components/ColorMenu.tsx
 msgid "Empty: drag a recent color here to save it"
 msgstr ""
-
-#: apps/web/src/components/ColorMenu.tsx apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/PropertiesPanel.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SnapshotScaleField.tsx apps/web/src/components/ToolBar.tsx
-msgid "Mixed"
-msgstr "Gemischt"
 
 #: apps/web/src/components/ColorMenu.tsx
 msgid "More colors…"
@@ -7502,10 +7530,6 @@ msgstr "{pageLabel} · Treffer {number}"
 msgid "Actions"
 msgstr "Aktionen"
 
-#: apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ShapeGeometry.tsx
-msgid "Circle"
-msgstr "Kreis"
-
 #: apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx
 msgid "In this document"
 msgstr "In diesem Dokument"
@@ -7621,10 +7645,6 @@ msgstr "Textfarbe"
 #: apps/web/src/components/CountSymbolsDialog.tsx
 msgid "Text only"
 msgstr "Nur Text"
-
-#: apps/web/src/components/CountSymbolsDialog.tsx
-msgid "Triangle"
-msgstr "Dreieck"
 
 #: apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/TemplatesDialog.tsx
 msgid "Use"
@@ -12793,6 +12813,10 @@ msgstr "Das Bild hat keine Farben zum Ändern."
 #: apps/web/src/components/PictureColoursDialog.tsx
 msgid "The picture with the new colours"
 msgstr "Das Bild mit den neuen Farben"
+
+#: apps/web/src/components/PictureColoursDialog.tsx
+msgid "These colours cannot be changed in the snapshot's lines, so it will become a plain picture."
+msgstr ""
 
 #: apps/web/src/components/PictureColoursDialog.tsx
 msgid "{input}Fill see-through parts"
@@ -21360,6 +21384,10 @@ msgstr ""
 #: apps/web/src/components/ToolBar.tsx
 msgid "Text style"
 msgstr "Textstil"
+
+#: apps/web/src/components/ToolBar.tsx
+msgid "The outline of the text box"
+msgstr ""
 
 #: apps/web/src/components/ToolBar.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/RegisterCells.tsx
 msgid "Tick"

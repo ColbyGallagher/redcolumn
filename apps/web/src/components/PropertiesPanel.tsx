@@ -22,6 +22,7 @@ import {
   measureProps,
   refillStamp,
   styleCapabilities,
+  takesBoxShape,
   TEXT_PADDING,
   type FontFamily,
   type LineEnding,
@@ -52,6 +53,7 @@ import { startLinkPicking } from '../columns/linkPicking';
 import { isMarkupTool, type MarkupTools, type ToolsState } from '../markup/MarkupTools';
 import { cellsFor, customKey, type CellContext } from '../columns/listColumns';
 import { useWorkspace } from '../workspace/profiles';
+import { BoxShapeSelect } from './BoxShapeSelect';
 import { LineStyleSelect } from './LineStyleSelect';
 import { CountSymbolSelect } from './CountSymbolSelect';
 import { ColorField, ColorMenu } from './ColorMenu';
@@ -62,7 +64,7 @@ import { StampFieldsForm } from './StampsDialog';
 import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
 import { editedBy, isTicked, mayChooseStatus, mayTick, raisedBy, statusDisabledReason, tickDisabledReason } from '../review/statusUi';
-import { isCloudPlusSelection } from '../markup/selectionFormat';
+import { isCloudPlusSelection, styleMixed } from '../markup/selectionFormat';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { MarkupPhotos, type PhotoActions } from './MarkupPhotos';
 import { PropsSection, PropsSectionsProvider } from './PropsSection';
@@ -411,6 +413,7 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
         caps={caps}
         disabled={disabled}
         markups={markups}
+        editing={chosen}
         segments={types.every((t) => t === 'polylength')}
         onChange={changeStyle}
         onPreview={disabled ? undefined : (patch) => tools?.previewStyle(patch, cellSel ? 'table' : undefined)}
@@ -678,11 +681,15 @@ interface EditorProps {
   onPreview?: (patch: Partial<MarkupStyle> | null) => void;
   /** Cloud+ pair (cloud + callout): cloud and text box widths, border, arcs and font edit their own part. */
   cloudPlus?: CloudPlusEditor;
+  /** The selected markups, where the editor edits a selection rather than a tool's defaults. */
+  editing?: readonly Markup[];
 }
 
 const WHOLE_OPACITY_TYPES = new Set<MarkupType>(['highlighter', 'textHighlight', 'image', 'signature', 'stamp']);
 
-function StyleEditor({ style, type, caps, disabled, markups, segments, onChange, onPreview, cloudPlus }: EditorProps) {
+function StyleEditor({ style, type, caps, disabled, markups, segments, onChange, onPreview, cloudPlus, editing }: EditorProps) {
+  // A Cloud+ shapes its text box; any other selection must be text boxes and callouts throughout.
+  const shaped = cloudPlus ? null : takesBoxShape(type) && (editing ?? []).every((m) => takesBoxShape(m.type));
   const [startCap, endCap] = lineEnds({ type, style });
   const set = <K extends keyof MarkupStyle>(key: K, value: MarkupStyle[K] | undefined) => onChange({ [key]: value } as Partial<MarkupStyle>);
   const previewColor = <K extends keyof MarkupStyle>(key: K, clearUndefined = false) =>
@@ -746,6 +753,15 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
               </Row>
             )}
           </>
+        )}
+        {(cloudPlus || shaped) && (
+          <Row label={msg('Box shape')}>
+            <BoxShapeSelect
+              value={(cloudPlus?.calloutStyle ?? style).boxShape}
+              mixed={!cloudPlus && !!editing && styleMixed(editing, 'boxShape')}
+              onChange={(boxShape) => (cloudPlus ? cloudPlus.onCalloutChange({ boxShape }) : onChange({ boxShape }))}
+            />
+          </Row>
         )}
         {caps.dash && (
           <Row label={msg('Line style')}>

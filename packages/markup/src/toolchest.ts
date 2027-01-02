@@ -1,7 +1,8 @@
-import { MARKUP_LABELS, isMeasureKind, type Attachment, type Markup, type MarkupStyle, type MarkupType } from './model';
+import { MARKUP_LABELS, isMeasureKind, type Attachment, type Markup, type MarkupStyle, type MarkupType, type BoxShape } from './model';
 import { COUNT_STYLE_FROM_PDF } from './countSymbol';
 import type { Dropped } from './diagnostics';
 import { toolSnapshot } from './toolSnapshot';
+import { asBoxShape, takesBoxShape } from './boxShape';
 import { mimeOf } from './import';
 import { removePredictor, rgbaToPngDataUrl, samplesToRgba } from './pdfExtras';
 import { importHatch, PATTERN_TILE, patternTileValue } from './bluebeamHatch';
@@ -407,6 +408,11 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
   return { id: newId('s'), title, items, importedAt: Date.now() };
 }
 
+/** A text box's or callout's shape, under our own key (`writeBtx`); Revu's own key for it is not known. */
+function boxShapeFromDict(type: MarkupType, d: PdfDict): BoxShape | undefined {
+  return takesBoxShape(type) ? asBoxShape(nm(d.NBBoxShape)) : undefined;
+}
+
 /** Revu's generated ids: 16 capital letters. */
 const REVU_ID = /^[A-Z]{16}$/;
 
@@ -624,7 +630,11 @@ async function readParts(parts: Part[], resources: Map<string, RawObj>, defaults
       }));
     }
     if (!found.length) return null;
-    out.push(...found);
+    // The PDF reader knows nothing of a tool's shape.
+    out.push(...found.map((m) => {
+      const boxShape = boxShapeFromDict(m.type, p.dict);
+      return boxShape ? { ...m, style: { ...m.style, boxShape } } : m;
+    }));
   }
   if (parts.length > 1) {
     for (const m of out) {
@@ -785,6 +795,8 @@ export function toolStyle(type: MarkupType, d: PdfDict, defaults: Defaults): Mar
   if (type === 'callout' && !stroke && textColor) style.stroke = textColor;
   // A text box with no border colour or width and no fill is just its text.
   if (type === 'text' && (!stroke || w === 0) && !fill) style.noBox = true;
+  const boxShape = boxShapeFromDict(type, d);
+  if (boxShape) style.boxShape = boxShape;
   const font = `${/\/([^\s/]+)\s+[\d.]+\s+Tf/.exec(da)?.[1] ?? ''} ${cssDeclaration(ds, ['font', 'font-family'])?.slice(0, MAX_FONT_STRING) ?? ''}`.toLowerCase();
   let family: FontFamily | null = /times|tiro|serif(?!-)/.test(font) && !/sans/.test(font) ? 'serif' : /cour|mono/.test(font) ? 'mono' : null;
   if (!family) {
