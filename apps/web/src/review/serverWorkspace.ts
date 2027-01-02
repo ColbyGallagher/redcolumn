@@ -988,11 +988,16 @@ export class ServerWorkspace {
     }
   }
 
-  /** Returns a `FetchLike` bound to the currently signed-in user (carries `EXPECTED_USER_HEADER`). */
+  /**
+   * `fetch` for what is begun now: by the person signed in here (carries `EXPECTED_USER_HEADER`), on
+   * this server and in this sign-in. Once either changes it sends nothing more.
+   */
   authenticatedFetch(): FetchLike {
     const userId = this.userId;
     if (userId === null) throw notSignedIn();
-    return this.fetchAs(userId);
+    const epoch = this.epoch;
+    const server = this.storageKey;
+    return this.fetchAs(userId, () => epoch === this.epoch && server === this.storageKey);
   }
 
   /** Reads the live register across all documents of `projectId` for the signed-in user. */
@@ -1088,14 +1093,17 @@ export class ServerWorkspace {
         },
       });
       if (!mine()) return;
-      this.set({
-        uploads: without(this.state.uploads, projectId),
-        uploaded: { ...this.state.uploaded, [projectId]: (this.state.uploaded[projectId] ?? 0) + 1 },
-      });
+      this.set({ uploads: without(this.state.uploads, projectId) });
+      this.noteUploaded(projectId);
     } catch (err) {
       const upload = mine();
       if (upload) put({ ...upload, busy: false, error: err });
     }
+  }
+
+  /** Says that a file has arrived in a project, so what lists its files reads again. */
+  noteUploaded(projectId: string): void {
+    this.set({ uploaded: { ...this.state.uploaded, [projectId]: (this.state.uploaded[projectId] ?? 0) + 1 } });
   }
 
   /** Runs `open` for a document's tab, once however often it is asked for while it runs. */

@@ -149,7 +149,7 @@ msgstr "Adicionar à sessão (apenas na aplicação de ambiente de trabalho)"
 msgid "Add to Tool Library"
 msgstr "Adicionar à biblioteca de ferramentas"
 
-#: apps/web/src/App.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/model3d/Review.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CompareResultsPanel.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/SemanticComparePanel.tsx apps/web/src/model3d/Review.tsx apps/web/src/review/AddDocuments.tsx
 msgid "Added"
 msgstr "Adicionado"
 
@@ -430,6 +430,10 @@ msgid "Close Tabs to the Right"
 msgstr "Fechar separadores à direita"
 
 #: apps/web/src/App.tsx
+msgid "Close anyway"
+msgstr ""
+
+#: apps/web/src/App.tsx
 msgid "Close the Markups list"
 msgstr "Fechar a lista de marcações"
 
@@ -697,7 +701,7 @@ msgstr "O acesso a ficheiros do ambiente de trabalho não está disponível."
 msgid "Dimension Text"
 msgstr "Texto da cota"
 
-#: apps/web/src/App.tsx apps/web/src/components/ReviewFindings.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/SyncStatusBar.tsx
+#: apps/web/src/App.tsx apps/web/src/components/ReviewFindings.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Dismiss"
 msgstr "Dispensar"
 
@@ -881,13 +885,21 @@ msgstr "Falha ao extrair: {value}"
 msgid "FDF {dir} failed: {value}"
 msgstr "Falha em FDF {dir}: {value}"
 
-#: apps/web/src/App.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ReportsDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/components/CommentsTableDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/review/DocumentsTable.tsx
 msgid "File"
 msgstr "Ficheiro"
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/components/PreferencesDialog.tsx
 msgid "File Access"
 msgstr "Acesso a ficheiros"
+
+#: apps/web/src/App.tsx
+msgid "Files are still being added or exported, and closing stops that. Close anyway?"
+msgstr ""
+
+#: apps/web/src/App.tsx
+msgid "Files still going"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Filled in {n, plural, one {# field} other {# fields}} from {name}."
@@ -1234,7 +1246,7 @@ msgstr ""
 msgid "Multiply…"
 msgstr "Multiplicar…"
 
-#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/InlineName.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/App.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CountSymbolsDialog.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/InlineName.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/takeoff/PortalDialog.tsx
 msgid "Name"
 msgstr "Nome"
 
@@ -1418,7 +1430,7 @@ msgstr "Sem ligação: foi aberta a sua cópia de {name} (revisão {rev}); o pro
 msgid "OneDrive, Apps/redcolumn/{folder}"
 msgstr ""
 
-#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/projectRegister.ts apps/web/src/review/serverText.ts
+#: apps/web/src/App.tsx apps/web/src/components/CloseOutDialog.tsx apps/web/src/components/Library.tsx apps/web/src/components/LinkPreview.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/RevisionsDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/projectRegister.ts apps/web/src/review/serverText.ts
 msgid "Open"
 msgstr "Abrir"
 
@@ -2846,6 +2858,10 @@ msgstr ""
 #: apps/web/src/App.tsx
 msgid "{name} was not opened: it needs its password."
 msgstr "{name} não foi aberto: requer palavra-passe."
+
+#: apps/web/src/App.tsx
+msgid "{name} was not opened: {reason}"
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "{name} was not saved: the browser did not allow writing to it."
@@ -4447,7 +4463,7 @@ msgstr "Ajusta a imagem selecionada. Anular repõe-na."
 msgid "Applies to the {count} selected pictures; the first is shown."
 msgstr "Aplica-se às {count} imagens selecionadas; é mostrada a primeira."
 
-#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RemoveScreen.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
+#: apps/web/src/components/AdjustImageDialog.tsx apps/web/src/components/ApplyRedactionsDialog.tsx apps/web/src/components/ApplyStitchingDialog.tsx apps/web/src/components/AskText.tsx apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/AssemblyInputs.tsx apps/web/src/components/BatchDialog.tsx apps/web/src/components/BulkInsertDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CalibrateDialog.tsx apps/web/src/components/CameraDialog.tsx apps/web/src/components/ChangeColoursDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/CombineDialog.tsx apps/web/src/components/CommentDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/ComparePagePicker.tsx apps/web/src/components/CountToolDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DigitalSignatures.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/FilterBuilderDialog.tsx apps/web/src/components/HeaderFooterDialog.tsx apps/web/src/components/HyperlinkDialog.tsx apps/web/src/components/ImportExcelDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/JobsBar.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/LinkFieldDialog.tsx apps/web/src/components/LinkPickBar.tsx apps/web/src/components/ManualQuantityDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/MultiplyDialog.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PictureColoursDialog.tsx apps/web/src/components/PreferencesDialog.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/ProcessDialog.tsx apps/web/src/components/ProductListsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/components/RevuMigrationDialog.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/ScaleRequiredDialog.tsx apps/web/src/components/ScaleToLengthDialog.tsx apps/web/src/components/SecurityDialog.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/components/SheetSyncDialog.tsx apps/web/src/components/SignaturesPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/SoundDialog.tsx apps/web/src/components/StampsDialog.tsx apps/web/src/components/StaplerDialog.tsx apps/web/src/components/StepUpDialog.tsx apps/web/src/components/TableDialog.tsx apps/web/src/components/TakeoffReview.tsx apps/web/src/components/TemplatesDialog.tsx apps/web/src/components/ToolLibraryReview.tsx apps/web/src/components/UnsavedChangesDialog.tsx apps/web/src/components/sessions/InviteDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/connect/AccountSecurityPanel.tsx apps/web/src/connect/ConnectView.tsx apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/AsideScreens.tsx apps/web/src/hosting/RemoveScreen.tsx apps/web/src/hosting/SetupScreens.tsx apps/web/src/review/AccessChangeConfirmDialog.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/AssignProjectAdminDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/CheckerEditDialog.tsx apps/web/src/review/CreateProjectForm.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/ReleasePreviewDialog.tsx apps/web/src/review/signOutDrafts.ts apps/web/src/takeoff/PortalDialog.tsx
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -4903,7 +4919,7 @@ msgstr "Fórmula de quantidade"
 msgid "Read {code} as: length × height (the measurement’s depth if it has one, else the Wall Height variable) × 2 sides ÷ the area of one board."
 msgstr "Leia {code} como: comprimento × altura (a profundidade da medição, se tiver, ou então a variável Wall Height) × 2 faces ÷ a área de uma placa."
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/review/ProjectMembersPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/ColumnsDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/GeospatialPanel.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/LineStylesDialog.tsx apps/web/src/components/MeasurementsPanel.tsx apps/web/src/components/ModifyPanel.tsx apps/web/src/components/OfflinePrefs.tsx apps/web/src/components/ReorderList.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/SlipSheetDialog.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/hosting/BackupFix.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Remove"
 msgstr "Remover"
 
@@ -4911,7 +4927,7 @@ msgstr "Remover"
 msgid "Remove variable {name}"
 msgstr "Remover variável {name}"
 
-#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx
+#: apps/web/src/components/AssembliesDialog.tsx apps/web/src/components/ItemsDialog.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SequencesDialog.tsx apps/web/src/components/sessions/AccessEditor.tsx apps/web/src/components/standardsWizard/StandardsWizard.tsx apps/web/src/model3d/Model3dPanel.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Remove {name}"
 msgstr "Remover {name}"
 
@@ -6057,7 +6073,7 @@ msgstr "Linhas"
 msgid "Not found: {list}. Add them here: drawings as DWG or DXF, pictures as PNG or JPEG, plot styles as CTB, matched by file name."
 msgstr "Não encontrados: {list}. Adicione-os aqui: desenhos como DWG ou DXF, imagens como PNG ou JPEG, estilos de impressão como CTB, associados pelo nome do ficheiro."
 
-#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/SetScaleDialog.tsx
+#: apps/web/src/components/CadConvertDialog.tsx apps/web/src/components/CompareDialog.tsx apps/web/src/components/DeletePagesDialog.tsx apps/web/src/components/DocumentPropertiesDialog.tsx apps/web/src/components/EraseRegionsPanel.tsx apps/web/src/components/ExportDialog.tsx apps/web/src/components/LabelRegionsPanel.tsx apps/web/src/components/NewPdfDialog.tsx apps/web/src/components/OcrDialog.tsx apps/web/src/components/PageToolsDialog.tsx apps/web/src/components/PagesPanel.tsx apps/web/src/components/PrintDialog.tsx apps/web/src/components/PublishDialog.tsx apps/web/src/components/Ribbon.tsx apps/web/src/components/ScaleRegionsPanel.tsx apps/web/src/components/SetScaleDialog.tsx apps/web/src/review/DocumentsTable.tsx
 msgid "Pages"
 msgstr "Páginas"
 
@@ -6329,7 +6345,7 @@ msgstr "Ir para este comentário na respetiva folha"
 msgid "Raised at {raisedRev}"
 msgstr "Levantado em {raisedRev}"
 
-#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/sheets/standardsWizard.ts
+#: apps/web/src/components/CloseOutDialog.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/sheets/standardsWizard.ts
 msgid "Revision"
 msgstr "Revisão"
 
@@ -7477,7 +7493,7 @@ msgstr "Mostrar na folha"
 msgid "{pageLabel} · match {number}"
 msgstr "{pageLabel} · correspondência {number}"
 
-#: apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/ProjectsPanel.tsx
+#: apps/web/src/components/CountSymbolSelect.tsx apps/web/src/components/LineStyleSelect.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/review/DocumentsTable.tsx
 msgid "Actions"
 msgstr "Ações"
 
@@ -14876,7 +14892,7 @@ msgstr "Adicionar nota"
 msgid "Add Note…"
 msgstr "Adicionar nota…"
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/SessionsPanel.tsx apps/web/src/components/sessions/SessionDialogs.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Add PDFs…"
 msgstr "Adicionar PDF…"
 
@@ -14956,7 +14972,7 @@ msgstr "A registar saída"
 msgid "Choose folder…"
 msgstr "Escolher pasta…"
 
-#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/processSettings.ts
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/model3d/Issues.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/review/processSettings.ts
 msgid "Comments"
 msgstr "Comentários"
 
@@ -16524,7 +16540,7 @@ msgstr "Exportar registo de comentários"
 msgid "Export comment register"
 msgstr "Exportar registo de comentários"
 
-#: apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
+#: apps/web/src/components/RegisterDialogs.tsx apps/web/src/components/ReportsDialog.tsx apps/web/src/review/AudienceExportDialog.tsx apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
 msgid "Exporting…"
 msgstr "A exportar…"
 
@@ -18788,7 +18804,7 @@ msgstr "Modelo{select}"
 msgid "revision {revision}"
 msgstr "revisão {revision}"
 
-#: apps/web/src/components/SetsPanel.tsx
+#: apps/web/src/components/SetsPanel.tsx apps/web/src/review/DocumentsTable.tsx
 msgid "{count, plural, one {# earlier revision} other {# earlier revisions}}"
 msgstr "{count, plural, one {# revisão anterior} other {# revisões anteriores}}"
 
@@ -20780,7 +20796,7 @@ msgstr "A medição a que se destinava desapareceu."
 msgid "Variables: {list}"
 msgstr "Variáveis: {list}"
 
-#: apps/web/src/components/TakeoffReview.tsx
+#: apps/web/src/components/TakeoffReview.tsx apps/web/src/review/AddDocuments.tsx apps/web/src/review/DocumentSelectionBar.tsx
 msgid "Waiting"
 msgstr "A aguardar"
 
@@ -23626,7 +23642,7 @@ msgstr ""
 msgid "This name comes from the link, so it does not prove whose computer it is. Nothing has been sent to it yet. Join only if someone you know told you to expect this link."
 msgstr ""
 
-#: apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
+#: apps/web/src/connect/JoinDialog.tsx apps/web/src/desktop/mainStrings.ts apps/web/src/hosting/BackupDialog.tsx apps/web/src/hosting/Failed.tsx apps/web/src/review/InboxPanel.tsx apps/web/src/review/ProcessSettingsPanel.tsx apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ServerProjects.tsx apps/web/src/review/ServerViewArea.tsx
 msgid "Try again"
 msgstr "Tentar novamente"
 
@@ -29197,6 +29213,98 @@ msgstr ""
 msgid "{step} ({session})"
 msgstr ""
 
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Add PDFs"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Add as"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Cancelled"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Document number"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Failed: {reason}"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Files being added"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Give the document a number."
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Give the revision a label."
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Left out:"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Looks like a new revision of {number}."
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "New document"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Next revision of {number}"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Retry failed"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/DocumentsTable.tsx
+msgid "Revision label"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "That number is already used. Give another, or add the file as a revision."
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "There is no PDF to add."
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "This document already has a revision with that label."
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "Uploading…"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "{count, plural, one {Upload # file} other {Upload # files}}"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "{done} of {total} added"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "{name}: already in the list"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "{name}: not a PDF"
+msgstr ""
+
+#: apps/web/src/review/AddDocuments.tsx
+msgid "{name}: the file is empty"
+msgstr ""
+
 #: apps/web/src/review/AssignProjectAdminDialog.tsx
 msgid "Assign a project admin"
 msgstr ""
@@ -29657,10 +29765,6 @@ msgstr ""
 msgid "Issuing…"
 msgstr ""
 
-#: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Revision label"
-msgstr ""
-
 #: apps/web/src/review/DerivedDraftBar.tsx
 msgid "Show project documents"
 msgstr ""
@@ -29672,10 +29776,6 @@ msgstr ""
 #: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "The file is empty or larger than the server accepts."
 msgstr "O ficheiro está vazio ou é maior do que o servidor aceita."
-
-#: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "This document already has a revision with that label."
-msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx apps/web/src/review/openRevision.ts
 msgid "This document is not available. You may no longer have access to it."
@@ -29695,6 +29795,166 @@ msgstr ""
 
 #: apps/web/src/review/DerivedDraftBar.tsx
 msgid "{count, plural, one {# redaction is marked but not applied. Apply or delete it before issuing.} other {# redactions are marked but not applied. Apply or delete them before issuing.}}"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/ProjectRegisterPanel.tsx
+msgid "Clear selection"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx apps/web/src/review/DocumentsTable.tsx apps/web/src/review/SyncStatusBar.tsx
+msgid "Export PDF with markups"
+msgstr "Exportar PDF com marcações"
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Export PDFs"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Export of PDFs"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Exported"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Not exported"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Open selected"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Open side by side"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Selected documents"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "Sent to your downloads"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "{count, plural, one {# document selected} other {# documents selected}}"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "{done} of {total} exported"
+msgstr ""
+
+#: apps/web/src/review/DocumentSelectionBar.tsx
+msgid "{done} of {total} sent to your downloads"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Add revision…"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Change a copy of this file and issue it as a new revision"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Choose PDF…"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Comments: {count}"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx apps/web/src/review/SheetMatchPanel.tsx
+msgid "Confirm sheets"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Confirm sheets ({number}, revision {label})"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Earlier revisions of {number} ({count})"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Edit as new revision…"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
+msgid "Export PDF"
+msgstr "Exportar PDF"
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Export PDF ({number}, revision {label})"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Made from revision {label}"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Made from revision {label} by {name}"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "More actions ({number}, revision {label})"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Not known"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Open comments…"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Open in a tab"
+msgstr "Abrir num separador"
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Open revision {label}"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Opening…"
+msgstr "A abrir…"
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Revision {label} open in a tab"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Select all documents"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Select {number}"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "Sheets…"
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "The comments you can see, on any revision. Open ones are not closed or void."
+msgstr ""
+
+#: apps/web/src/review/DocumentsTable.tsx apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "The server could not read this PDF."
+msgstr "O servidor não conseguiu ler este PDF."
+
+#: apps/web/src/review/DocumentsTable.tsx apps/web/src/review/scopeRevisions.ts
+msgid "The server is reading the PDF…"
+msgstr "O servidor está a ler o PDF…"
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "{count, plural, one {# page} other {# pages}}"
+msgstr "{count, plural, one {# página} other {# páginas}}"
+
+#: apps/web/src/review/DocumentsTable.tsx
+msgid "{open} open of {total}"
 msgstr ""
 
 #: apps/web/src/review/HistoryPanel.tsx
@@ -30113,26 +30373,6 @@ msgstr ""
 msgid "{route}: {kinds}, checked first"
 msgstr ""
 
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Add PDF…"
-msgstr "Adicionar PDF…"
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Add revision…"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Add revision… ({number})"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Change a copy of this file and issue it as a new revision"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Choose PDF…"
-msgstr ""
-
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Could not export the PDF."
 msgstr "Não foi possível exportar o PDF."
@@ -30166,20 +30406,8 @@ msgid "Documents in {name}"
 msgstr "Documentos em {name}"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Edit as new revision…"
+msgid "Drop PDFs here to add them to {name}"
 msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Edit as new revision… ({number}, revision {label})"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/SyncStatusBar.tsx
-msgid "Export PDF"
-msgstr "Exportar PDF"
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/SyncStatusBar.tsx
-msgid "Export PDF with markups"
-msgstr "Exportar PDF com marcações"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Import PDF with markups…"
@@ -30210,32 +30438,20 @@ msgid "Importing markups…"
 msgstr "A importar marcações…"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Made from revision {label}"
+msgid "Open all"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Made from revision {label} by {name}"
+msgid "Open documents"
 msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Open comments…"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Open comments… ({number}, revision {label})"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Open in a tab"
-msgstr "Abrir num separador"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Open local PDF to import"
 msgstr "Abrir PDF local para importar"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Opening…"
-msgstr "A abrir…"
+msgid "Open {count} documents, each in its own tab?"
+msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/ProjectHome.tsx apps/web/src/review/ProjectMembersPanel.tsx apps/web/src/review/ProjectRegisterPanel.tsx apps/web/src/review/processSettings.ts
 msgid "Project not found or you no longer have access."
@@ -30250,23 +30466,19 @@ msgid "Reading sheet numbers…"
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Refreshed from {server}."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Resume upload"
 msgstr "Retomar o carregamento"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Revision {label}"
-msgstr "Revisão {label}"
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Sheets not confirmed"
+msgid "Side by side needs a revision the server has read, for both documents."
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Sheets…"
-msgstr ""
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "Sheets… ({number}, revision {label})"
+msgid "That folder could not be used, so nothing was exported. Choose Export PDFs again and pick another folder, such as one inside Documents."
 msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
@@ -30274,12 +30486,8 @@ msgid "The file changed or was damaged on the way. Add it again."
 msgstr "O ficheiro mudou ou ficou danificado pelo caminho. Adicione-o novamente."
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "The server could not read this PDF."
-msgstr "O servidor não conseguiu ler este PDF."
-
-#: apps/web/src/review/ProjectDocumentsPanel.tsx apps/web/src/review/scopeRevisions.ts
-msgid "The server is reading the PDF…"
-msgstr "O servidor está a ler o PDF…"
+msgid "The server has not read its latest revision."
+msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "The server took too long to finish reading this PDF."
@@ -30302,6 +30510,10 @@ msgid "Waiting for the server to read {name}…"
 msgstr "A aguardar que o servidor leia {name}…"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
+msgid "Waiting for you to choose a folder."
+msgstr ""
+
+#: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "Your role on this project does not let you add documents."
 msgstr "A sua função neste projeto não lhe permite adicionar documentos."
 
@@ -30310,12 +30522,12 @@ msgid "{count, plural, one {# batch could not be imported; the rest were saved.}
 msgstr "{count, plural, one {# lote não pôde ser importado; os restantes foram guardados.} other {# lotes não puderam ser importados; os restantes foram guardados.}}"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "{count, plural, one {# markup was skipped (page out of range or invalid geometry).} other {# markups were skipped (page out of range or invalid geometry).}}"
-msgstr "{count, plural, one {# marcação foi ignorada (página fora do intervalo ou geometria inválida).} other {# marcações foram ignoradas (página fora do intervalo ou geometria inválida).}}"
+msgid "{count, plural, one {# document was not opened: the server has not read its latest revision.} other {# documents were not opened: the server has not read their latest revisions.}}"
+msgstr ""
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
-msgid "{count, plural, one {# page} other {# pages}}"
-msgstr "{count, plural, one {# página} other {# páginas}}"
+msgid "{count, plural, one {# markup was skipped (page out of range or invalid geometry).} other {# markups were skipped (page out of range or invalid geometry).}}"
+msgstr "{count, plural, one {# marcação foi ignorada (página fora do intervalo ou geometria inválida).} other {# marcações foram ignoradas (página fora do intervalo ou geometria inválida).}}"
 
 #: apps/web/src/review/ProjectDocumentsPanel.tsx
 msgid "{markups, plural, one {# markup} other {# markups}}, {issues, plural, one {# issue} other {# issues}}, {replies, plural, one {# reply} other {# replies}}, {statuses, plural, one {# status change} other {# status changes}}."
@@ -30402,10 +30614,6 @@ msgid "You are not a member of this project."
 msgstr "Não é membro deste projeto."
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members."
-msgstr ""
-
-#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Cannot demote or remove the last active project admin."
 msgstr "Não é possível despromover nem remover o último administrador ativo do projeto."
 
@@ -30428,10 +30636,6 @@ msgstr "Expira em {date}"
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Invite member"
 msgstr "Convidar membro"
-
-#: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses."
-msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Link-only invitation"
@@ -30466,10 +30670,6 @@ msgid "Project members"
 msgstr "Membros do projeto"
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
-msgid "Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker."
-msgstr ""
-
-#: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Reviewer"
 msgstr "Revisor"
 
@@ -30496,6 +30696,10 @@ msgstr ""
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "Shareable single-use invite link"
 msgstr "Ligação de convite partilhável, de uso único"
+
+#: apps/web/src/review/ProjectMembersPanel.tsx
+msgid "The project's Process settings decide who may close issues and who checks comments."
+msgstr ""
 
 #: apps/web/src/review/ProjectMembersPanel.tsx
 msgid "The project's Process settings decide who may close issues, who checks comments and which sides can send them. With more than one side, Admins may be unable to close."
@@ -30552,10 +30756,6 @@ msgstr ""
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Clear filters"
 msgstr "Limpar filtros"
-
-#: apps/web/src/review/ProjectRegisterPanel.tsx
-msgid "Clear selection"
-msgstr ""
 
 #: apps/web/src/review/ProjectRegisterPanel.tsx
 msgid "Closed (all)"
@@ -31041,6 +31241,10 @@ msgstr ""
 msgid "Close {name}"
 msgstr "Fechar {name}"
 
+#: apps/web/src/review/ServerViewTabs.tsx
+msgid "{title} on {server}"
+msgstr ""
+
 #: apps/web/src/review/SheetMatchPanel.tsx
 msgid "A sheet number no earlier revision has"
 msgstr ""
@@ -31055,10 +31259,6 @@ msgstr ""
 
 #: apps/web/src/review/SheetMatchPanel.tsx
 msgid "Another page of this revision has the same sheet number"
-msgstr ""
-
-#: apps/web/src/review/SheetMatchPanel.tsx
-msgid "Confirm sheets"
 msgstr ""
 
 #: apps/web/src/review/SheetMatchPanel.tsx
@@ -31380,6 +31580,10 @@ msgstr ""
 #: apps/web/src/review/derivedWorkingCopy.ts apps/web/src/review/openRevision.ts
 msgid "The file from the server does not match what was uploaded."
 msgstr "O ficheiro do servidor não corresponde ao que foi carregado."
+
+#: apps/web/src/review/documentExport.ts
+msgid "Every name tried for this file is already taken."
+msgstr ""
 
 #: apps/web/src/review/facetUi.ts
 msgid "Not available for documents on a server yet"
@@ -31971,6 +32175,26 @@ msgstr ""
 
 #: apps/web/src/review/releaseWorkflow.ts
 msgid "{ready} ready, {blocked} blocked"
+msgstr ""
+
+#: apps/web/src/review/roleSummary.ts
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. Can also change and delete the comments of other people. Cannot manage members."
+msgstr ""
+
+#: apps/web/src/review/roleSummary.ts
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. Cannot change the comments of other people or manage members."
+msgstr ""
+
+#: apps/web/src/review/roleSummary.ts
+msgid "Adds PDFs and revisions, marks up, comments, replies and changes statuses. Changes other people's comments only if the Process settings allow it. Cannot manage members."
+msgstr ""
+
+#: apps/web/src/review/roleSummary.ts
+msgid "Invites and removes people, sets roles and the Process and issues edited revisions, as well as adding PDFs, marking up, replying and changing statuses."
+msgstr ""
+
+#: apps/web/src/review/roleSummary.ts
+msgid "Reads and exports what they are shown. Cannot add, change or reply to anything, but can approve or return comments if named as a checker."
 msgstr ""
 
 #: apps/web/src/review/scopeRevisions.ts

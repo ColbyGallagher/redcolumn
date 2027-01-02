@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { documentRows } from '../../support/documents';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -40,10 +41,10 @@ const allProjects = (page: Page) => panel(page).getByRole('button', { name: 'All
 const view = (page: Page) => page.locator('.server-view');
 const viewHeading = (page: Page) => view(page).getByRole('heading', { level: 1 });
 const documents = (page: Page, project: string) => view(page).getByRole('region', { name: `Documents in ${project}` });
-const documentItem = (page: Page, project: string, number: string) => documents(page, project).locator('li.server-document', { hasText: number });
+const documentItem = (page: Page, project: string, number: string) => documentRows(documents(page, project), number);
 const openButton = (page: Page, project: string, number: string) => documentItem(page, project, number).getByRole('button', { name: 'Open' });
 /** The documents whose revisions are marked as open in a tab. */
-const markedOpen = (page: Page) => view(page).locator('li.server-document:has(.review-revision-tabbed) .server-document-title');
+const markedOpen = (page: Page) => view(page).locator('tbody.server-document:has(.review-revision-tabbed) .server-document-title');
 const card = (page: Page, project: string) => view(page).locator('.project-card', { hasText: project });
 const docTab = (page: Page, name: string) => page.locator('.doc-tab:not(.view-tab)', { hasText: name });
 const viewTab = (page: Page, name: string) => page.locator('.doc-tab.view-tab', { hasText: name });
@@ -58,7 +59,7 @@ const enabled = (page: Page, id: string) =>
 
 async function addPdf(page: Page, project: string, number: string, title: string): Promise<void> {
   const chooser = page.waitForEvent('filechooser');
-  await documents(page, project).getByRole('button', { name: 'Add PDF…' }).click();
+  await documents(page, project).getByRole('button', { name: 'Add PDFs…' }).click();
   await (await chooser).setFiles({ name: `${number}.pdf`, mimeType: 'application/pdf', buffer: await drawingPdf(title) });
   await expect(openButton(page, project, number)).toBeVisible({ timeout: 30_000 });
 }
@@ -108,7 +109,7 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
   await expect(projectRow(ada, project)).toHaveAttribute('aria-current', 'page');
   await expect(projectRow(ada, project)).toContainText('Admin');
   // The side panel lists projects only.
-  await expect(panel(ada).getByRole('button', { name: 'Add PDF…' })).toHaveCount(0);
+  await expect(panel(ada).getByRole('button', { name: 'Add PDFs…' })).toHaveCount(0);
   await expect(documents(ada, project)).toContainText('No documents yet.');
   await expect(view(ada).getByRole('heading', { name: 'Review sessions' })).toBeVisible();
   await addPdf(ada, project, 'A-101', 'GROUND FLOOR PLAN  A-101');
@@ -241,6 +242,8 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
   await expect(members.getByRole('combobox', { name: /^Role for / }).first()).toHaveAccessibleDescription(/Invites and removes people/);
   const inviteRole = members.locator('.review-invite-form select');
   await expect(inviteRole).toHaveAccessibleDescription(/Adds PDFs and revisions/);
+  // A new project lets reviewers change each other's comments, and the description says so.
+  await expect(inviteRole).toHaveAccessibleDescription(/Can also change and delete the comments of other people/);
   await inviteRole.selectOption('viewer');
   await expect(inviteRole).toHaveAccessibleDescription(/Cannot add, change or reply/);
   await expect(members).toContainText('Process settings decide who may close issues');
@@ -274,7 +277,7 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
   await expect(card(vic, project)).toContainText('2 documents');
   await card(vic, project).getByRole('button', { name: project }).click();
   await expect(openButton(vic, project, 'A-101')).toBeVisible();
-  await expect(view(vic).getByRole('button', { name: 'Add PDF…' })).toHaveCount(0);
+  await expect(view(vic).getByRole('button', { name: 'Add PDFs…' })).toHaveCount(0);
   await expect(view(vic).getByRole('button', { name: 'Members' })).toHaveCount(0);
   await openButton(vic, project, 'A-101').click();
   await expect(synced(vic)).toBeVisible();

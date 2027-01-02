@@ -42,6 +42,8 @@ export const readSheetsOfFile: SheetReader = async (file, signal) =>
 export interface UploadOptions {
   attempt?: UploadAttempt;
   revision?: NewRevision;
+  /** A new document's number, name and first label, where they were chosen. Without it the server takes them from the file. */
+  document?: { number: string; title: string; label: string };
   sheetSuggestions?: readonly SheetSuggestion[];
   /** Used when `sheetSuggestions` is not given. A file it cannot read is sent with none. */
   readSheetSuggestions?: SheetReader;
@@ -140,7 +142,13 @@ export async function uploadPdf(projectId: string, file: Blob & { name: string }
             expectedSha256: attempt.sha256,
             ...(options.revision
               ? { documentId: options.revision.documentId, revisionLabel: options.revision.revisionLabel }
-              : { documentTitle: file.name }),
+              : options.document
+                ? {
+                    documentNumber: options.document.number,
+                    documentTitle: options.document.title,
+                    revisionLabel: options.document.label,
+                  }
+                : { documentTitle: file.name }),
             ...(options.revision?.derivedFrom
               ? {
                   derivedFromRevisionId: options.revision.derivedFrom.revisionId,
