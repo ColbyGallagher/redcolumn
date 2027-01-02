@@ -233,11 +233,11 @@ jobs:
           files=""
           if [ -n "$base" ]; then files=$(git diff --name-only --no-renames "$base" HEAD); fi
           if [ "$(echo "$files" | node scripts/touches-3d.mjs)" = true ]; then
-            echo "PWTEST_SHARD_WEIGHTS=230:233:170:292" >> "$GITHUB_ENV"
+            echo "PWTEST_SHARD_WEIGHTS=231:228:185:287" >> "$GITHUB_ENV"
           else
             echo "No 3D code touched: leaving out the 3D specs."
             echo "E2E_SKIP_3D=1" >> "$GITHUB_ENV"
-            echo "PWTEST_SHARD_WEIGHTS=220:216:192:282" >> "$GITHUB_ENV"
+            echo "PWTEST_SHARD_WEIGHTS=221:211:205:279" >> "$GITHUB_ENV"
           fi
 
       - name: End-to-end tests (web)
