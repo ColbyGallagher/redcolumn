@@ -155,6 +155,8 @@ describe('checker edit and delete helpers', () => {
     assert.equal(describeCheckerError(new ServerClientError(401, 'unauthenticated')), 'Your session has expired. Please sign in again.');
     assert.equal(describeCheckerError(new ServerClientError(404, 'not_found')), 'This item is no longer available to you.');
     assert.equal(describeCheckerError(new ServerClientError(403, 'forbidden')), 'You are not a checker for this item.');
+    // The project leaves comments to their authors: a checker is told so, not that they are none.
+    assert.equal(describeCheckerError(new ServerClientError(403, 'only_author')), 'Only the author can edit this.');
     assert.equal(
       describeCheckerError(new ServerClientError(409, 'rev_mismatch')),
       'The item changed since you opened it. Close this and try again.',

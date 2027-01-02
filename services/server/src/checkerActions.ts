@@ -450,7 +450,12 @@ async function withCheckableItem<T>(
       },
       policyCtx,
     );
-    if (!decision.ok) return denyToError(decision.reason);
+    if (!decision.ok) {
+      const refused = decision.reason.code === 'forbidden' ? decision.reason.action : null;
+      // A checker stopped by "Only the author" is told that, not that they are no checker.
+      if (ctx.process.onlyAuthorMayEdit && (refused === 'comment.edit' || refused === 'comment.delete')) return { ok: false, status: 403, code: 'only_author' };
+      return denyToError(decision.reason);
+    }
 
     // The caller may see the item and is a checker for it; what follows is the state it is in.
     if (loaded.deleted) return { ok: false, status: 409, code: 'invalid_state', detail: 'The item is already deleted' };

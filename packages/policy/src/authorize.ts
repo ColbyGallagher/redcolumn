@@ -6,6 +6,7 @@ import {
   expandRoleAssignment,
   findActiveMember,
   hasAtLeastOneActiveAdmin,
+  isOwnItem,
   matchesSubject,
   scopeCoversTarget,
   transitionMatches,
@@ -292,6 +293,11 @@ function internalCheckOpen(meta: ItemMeta, power: CheckerPower): boolean {
   return !isReleasedAcrossWall(meta) || (power === 'return' && meta.checkingState === 'submitted');
 }
 
+/** Where only the author may change wording or delete, no checker's power to do either reaches another's item. */
+function keptForAuthor(member: ProjectMember, meta: ItemMeta, process: ProcessConfig, power: CheckerPower): boolean {
+  return process.onlyAuthorMayEdit === true && (power === 'editWording' || power === 'delete') && !isOwnItem(member, meta);
+}
+
 /** Checks whether a member can check an item in its origin lane (see `internalCheckOpen`), or has checker power across a gate. */
 function canCheckItem(
   member: ProjectMember,
@@ -301,6 +307,7 @@ function canCheckItem(
   process: ProcessConfig,
   power: CheckerPower,
 ): boolean {
+  if (keptForAuthor(member, meta, process, power)) return false;
   // Case 1: internal check within the item's originating lane.
   if (internalCheckOpen(meta, power) && isInternalChecker(member, lanes, grants, meta)) return true;
   // Case 2: cross-lane checker (e.g. independent certifier) acting on an item received through a gate.
@@ -800,6 +807,10 @@ export function authorizeAction(action: PolicyAction, ctx: PolicyContext): Polic
         'check.addNote': 'addNotes',
       } as const;
       const power = powerMap[action.type];
+      // Refused as the edit or delete it is, so the answer can say that only the author may.
+      if (keptForAuthor(member, target.meta, ctx.process, power)) {
+        return forbidden(power === 'delete' ? 'comment.delete' : 'comment.edit');
+      }
       if (internalCheckOpen(target.meta, power) && isInternalChecker(member, lanes, grants, target.meta)) {
         return action.gateId === undefined ? allow() : forbidden('check.review', 'An internal check does not go through a gate');
       }
