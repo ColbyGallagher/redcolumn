@@ -26,4 +26,6 @@ For a Rectangle, Ellipse or Cloud: click the first corner, type the **Width**, p
 
 Select a line, rectangle or polyline. With Draw to Scale on, its sizes show on the toolbar. Type new ones.
 
+On a page with a scale, a selected line, arrow, polyline, polygon, rectangle or ellipse also shows its dimensions on the drawing, whether Draw to Scale is on or off. Double-click the text of one to type a new value. An angle is counter-clockwise from its dashed line, which points right. The numbers are on screen only: they are not saved or printed. Zoom in if a short side shows none. Curved sides show none.
+
 > **Note:** Units come from the page's scale. If the page has no scale, sizes are on the paper (inches or millimetres). [Set the scale](#scale) first.

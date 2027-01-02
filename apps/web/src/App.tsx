@@ -109,6 +109,7 @@ import { quickLayout, quickPlace } from './workspace/quickSlots';
 import { documentDigest, signatures, type SavedSignature } from './signatures/signatures';
 import { TextEditor } from './components/TextEditor';
 import { MeasureLengthEditor } from './components/MeasureLengthEditor';
+import { ShapeDimensionEditor } from './components/ShapeDimensionEditor';
 import { hideFromRecents, setTemplate } from './storage/fileStore';
 import { recentFiles } from './storage/recents';
 import { attachmentBlob, fileToAttachment, imageToDataUrl, pickAttachment, pickImage } from './markup/pickImage';
@@ -1837,6 +1838,8 @@ export function App() {
   const formFieldRef = useRef<(pane: Pane, w: FormWidgetHit) => void>(() => {});
   const editLabelRef = useRef<(pane: Pane, id: string) => void>(() => {});
   const editMeasureRef = useRef<(pane: Pane, id: string, segment?: number) => void>(() => {});
+  /** A selected shape's on-screen dimension being edited in place. */
+  const [editingDimension, setEditingDimension] = useState<{ pane: Pane; id: string; key: string } | null>(null);
   /** The last Snapshot taken: its picture's pixel size and the image markup it pastes as. */
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
   const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
@@ -2131,6 +2134,7 @@ export function App() {
       onOpenAttachment: openAttachment,
       onEditLabel: (id) => editLabelRef.current(pane, id),
       onEditMeasure: (id, segment) => editMeasureRef.current(pane, id, segment),
+      onEditDimension: (id, key) => setEditingDimension({ pane, id, key }),
       onSnapshot: (pageIndex, rect) => snapshotRef.current(pane, pageIndex, rect),
       onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
@@ -2296,6 +2300,7 @@ export function App() {
         indexAbort.current?.abort();
         setEditingText(null);
         setEditingMeasure(null);
+        setEditingDimension(null);
         setCalibration(null);
         history.current = [];
         setCanGoBack(false);
@@ -12609,6 +12614,26 @@ export function App() {
       );
     })();
 
+  /** The shape dimension being edited in place, over its pane's page. */
+  const dimensionEditor = () =>
+    editingDimension &&
+    (() => {
+      const o = editingDimension.pane === 'b' ? openB : open;
+      const c = editingDimension.pane === 'b' ? ctlB : ctl;
+      const m = o?.store.get(editingDimension.id);
+      if (!o || !c || !m) return null;
+      return (
+        <ShapeDimensionEditor
+          key={`${o.file.id}:${m.id}:${editingDimension.key}`}
+          markup={m}
+          dimension={editingDimension.key}
+          store={o.store}
+          viewer={c.viewer}
+          onDone={() => setEditingDimension(null)}
+        />
+      );
+    })();
+
   /** The form field being filled in, over its pane's page. */
   const fieldEditor = () =>
     formFieldEdit &&
@@ -12651,6 +12676,7 @@ export function App() {
         {paneB && inlineEditors()}
         {formFieldEdit?.pane === 'b' && fieldEditor()}
         {editingMeasure?.pane === 'b' && measureEditor()}
+        {editingDimension?.pane === 'b' && dimensionEditor()}
       </div>
     </PopOutWindow>
   );
@@ -14027,6 +14053,7 @@ export function App() {
         })()}
       {!(formFieldEdit?.pane === 'b' && splitWindow) && fieldEditor()}
       {!(editingMeasure?.pane === 'b' && splitWindow) && measureEditor()}
+      {!(editingDimension?.pane === 'b' && splitWindow) && dimensionEditor()}
       {compareResults && (
         <CompareResultsPanel
           results={compareResults}

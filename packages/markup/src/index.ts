@@ -147,6 +147,7 @@ export { align, arrangeUnits, centerOnPage, distribute, flip, matchSize, insideP
 export { BOX_OPPOSITE, dimensionText, drawMarkup, drawSelection, type LegendSource, handlePositions, labelHandles, labelMoveKnob, measurementLabel, segmentLabelHit, segmentLabels, drawnLabels, totalShown, labelHit, onImageLoad, notifyImagesChanged, setVectorPainter, type VectorPainter, rotateHandle, textBaselineOffset, textBlockShift, textBoxLines, textMeasurer, type LineRun, type TextLine } from './render';
 export { importAnnotations, isCustomNoteIcon, type ImportableAnnotation, type ImportResult } from './import';
 export { markupDigest, unchangedSinceImport } from './digest';
+export { DIMENSION_FONT_PX, shapeDimensionAt, shapeDimensions, withShapeDimension, type ShapeDimension, type ShapeDimensionKind } from './shapeDimensions';
 export { autoSizedPoints, canAutoSize, canResizeAngle, canResizeLength, canResizeSegment, canRoundCorners, defaultCornerRadius, markupColours, recolouredStyle, resizedAngle, resizedMeasurement, resizedSegment } from './edits';
 export { bluebeamColumnId, importColumns, importStatuses, statusIdOf, type PdfExtras } from './bluebeam';
 export { pageAfter, planPageOps, rotatePagePoint, type PageOperation, type PagePlan } from './pages';

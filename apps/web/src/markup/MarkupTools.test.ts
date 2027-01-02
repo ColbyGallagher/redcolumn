@@ -3495,6 +3495,33 @@ test('disposed tools hear nothing more, so a closed second window can be freed',
   assert.equal(told, before);
 });
 
+test('a selected shape on a scaled page has dimensions: a press keeps it selected and a double-click edits one', async () => {
+  const edited: [string, string][] = [];
+  const h = await setup({ onEditDimension: (id, key) => edited.push([id, key]) });
+  h.store.add({ id: 'ln', type: 'line', pageIndex: 0, points: [[100, 100], [300, 100]], style: { ...DEFAULT_STYLES.line }, status: 'none', author: 'Ben', createdAt: 1, modifiedAt: 1 });
+  h.tools.setTool('select');
+  h.tools.select(['ln']);
+  // The length's text sits in its dimension line, 28 px above the line's middle.
+  const above: Point = [200, 72];
+
+  // No scale on the page: the spot is empty paper.
+  h.tools.doubleClick(above, 0);
+  click(h.tools, above);
+  assert.equal(edited.length, 0);
+  assert.equal(h.tools.getState().selected.size, 0);
+
+  h.store.setScale([0], { metersPerPoint: 0.01, unit: 'm', precision: 2, feetInches: false, label: '1 pt = 10 mm' });
+  h.tools.select(['ln']);
+  click(h.tools, above);
+  assert.deepEqual([...h.tools.getState().selected], ['ln']);
+  // Resting on the text shows the text cursor, for the hint drawn with it.
+  assert.equal(h.tools.hover(above, 0), 'text');
+  h.tools.doubleClick(above, 0);
+  h.tools.doubleClick([138, 122], 0);
+  assert.deepEqual(edited, [['ln', 'length:0'], ['ln', 'angle:0']]);
+  await h.store.destroy();
+});
+
 test('double-clicking a length measurement invokes onEditMeasure unless locked or finishing a drawing', async () => {
   const edited: [string, number | undefined][] = [];
   const h = await setup({ onEditMeasure: (id, seg) => edited.push([id, seg]) });

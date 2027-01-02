@@ -140,6 +140,33 @@ test.describe('measure tools', () => {
     await expect.poll(async () => (await app.markups())[0]!.measurement).toBe(`20'-0"`);
   });
 
+  test('a selected line on a scaled page shows dimensions that edit its length and angle', async ({ app }) => {
+    // The scale is the file's own: 200 pt reads 20 ft, as the measurements above.
+    await app.tool('line');
+    await app.drag([300, 450], [500, 450]);
+    const [m] = await app.markups();
+    await app.tool('select');
+    await app.page.evaluate((id) => window.__nb.tools.select([id]), m!.id);
+    const input = app.page.locator('input.shape-dimension-editor');
+    // The length's dimension line stands 28 px above the line.
+    const length = await app.at([400, 450]);
+    await app.page.mouse.dblclick(length.x, length.y - 28);
+    await expect(input).toHaveValue(`20'-0"`);
+    // The typed text must show against the field's white, in every theme.
+    await expect(input).toHaveCSS('color', 'rgb(220, 38, 38)');
+    await input.fill(`35'`);
+    await input.press('Enter');
+    await expect(input).toBeHidden();
+    await expect.poll(async () => Math.round((await app.markups())[0]!.points[1]![0])).toBe(650);
+    // A level line's angle reads below and right of its start: 30° down, clear of the 26 px arc.
+    const angle = await app.at([300, 450]);
+    await app.page.mouse.dblclick(angle.x + 36, angle.y + 21);
+    await expect(input).toHaveValue('0');
+    await input.fill('90');
+    await input.press('Enter');
+    await expect.poll(async () => (await app.markups())[0]!.points[1]!.map(Math.round)).toEqual([300, 100]);
+  });
+
   test('double-clicking a length measurement edits its length in place', async ({ app }) => {
     await app.tool('length');
     await app.clicks([
