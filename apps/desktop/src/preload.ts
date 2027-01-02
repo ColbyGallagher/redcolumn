@@ -46,6 +46,19 @@ contextBridge.exposeInMainWorld('redcolumn', {
       return Promise.resolve(null);
     }
   },
+  // Pages dragged out to the file manager: the main process writes the file and starts the drag.
+  dragOut: {
+    prepare: (name: string, data: Uint8Array) => call<string | null>('dragout:prepare', name, data),
+    start: (id: string) => ipcRenderer.send('dragout:start', id),
+    isOwn(file: File) {
+      try {
+        const filePath = webUtils.getPathForFile(file);
+        return !!filePath && ipcRenderer.sendSync('dragout:is-own', filePath) === true;
+      } catch {
+        return false;
+      }
+    },
+  },
   pickOpen: (kind?: 'document' | 'image' | 'any') => call('paths:pick-open', kind),
   pickSave: (suggestedName: string) => call('paths:pick-save', suggestedName),
   readToken: async (token: string) => new Uint8Array(await call<Uint8Array>('paths:read', token)),

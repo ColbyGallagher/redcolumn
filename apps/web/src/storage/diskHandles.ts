@@ -286,7 +286,8 @@ export async function droppedPdfs(dt: DataTransfer): Promise<File[]> {
   // DWG/DXF drawings and TIFF scans open too: they are converted to PDF. Other pictures are placed on a page, not opened.
   const isPdf = (f: { name: string; type: string }) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || isCadFile(f) || isModelFile(f) || isTiffFile(f);
   // Electron's drop files carry a path. A File System Access handle from the same drop does not.
-  if (desktop()) return bindDesktopPaths([...dt.files].filter(isPdf));
+  // Pages dragged out of the app and let go over it again are not a file to open.
+  if (desktop()) return bindDesktopPaths([...dt.files].filter((f) => isPdf(f) && !desktop()!.dragOut?.isOwn(f)));
   const asked = [...dt.items]
     .filter((i) => i.kind === 'file')
     .map((i) => (i as DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> }).getAsFileSystemHandle?.() ?? null);

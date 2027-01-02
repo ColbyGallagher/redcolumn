@@ -176,6 +176,7 @@ import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore'
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
 import { Ribbon, RIBBON_ICONS, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
+import { dragOut, dragOutName } from './documents/dragOut';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
 import { commandForCombo, comboOf, formatCombo, keyMap, removeKey } from './commands/keys';
@@ -974,6 +975,13 @@ async function recompressJpeg(jpeg: Uint8Array, quality: number): Promise<Uint8A
   } catch {
     return null;
   }
+}
+
+/** These pages as a PDF of their own, with their markups and layers: Extract Pages, and dragging pages out. */
+async function extractedPdf(cur: OpenFile, pages: readonly number[]): Promise<Uint8Array> {
+  const { splitPdf } = await import('./documents/pageTools');
+  const [part] = await splitPdf(await annotatedBytes(cur), [pages]);
+  return part!;
 }
 
 /**
@@ -5305,15 +5313,13 @@ export function App() {
       };
       switch (spec.kind) {
         case 'extract': {
-          // With their markups.
-          const bytes = await annotatedBytes(cur);
           if (spec.oneFilePerPage) {
-            const parts = await tools.splitPdf(bytes, spec.pages.map((p) => [p]));
+            const parts = await tools.splitPdf(await annotatedBytes(cur), spec.pages.map((p) => [p]));
             await zipDownload(`${base} (pages).zip`, parts, (i) => `${base} p${spec.pages[i]! + 1}.pdf`);
           } else {
-            const [part] = await tools.splitPdf(bytes, [spec.pages]);
+            const part = await extractedPdf(cur, spec.pages);
             const label = spec.pages.length === 1 ? `page ${spec.pages[0]! + 1}` : `${spec.pages.length} pages`;
-            download(`${base} (${label}).pdf`, new Blob([part! as BlobPart], { type: 'application/pdf' }));
+            download(`${base} (${label}).pdf`, new Blob([part as BlobPart], { type: 'application/pdf' }));
           }
           if (spec.deleteAfter && spec.pages.length < cur.doc.pages.length) await applyPageOps([{ type: 'delete', pages: spec.pages }]);
           return;
@@ -5373,6 +5379,30 @@ export function App() {
       job.end();
     }
   }, [ctl]);
+
+  /** A thumbnail drag leaving the window: the pages go with it as a PDF (desktop app). */
+  const dragPagesOut = (cur: OpenFile, pages: number[], onStarted: () => void) => {
+    // Only where Extract Pages is allowed.
+    if (!commandsRef.current.get('document.extractPages')?.enabled) return null;
+    const host = desktop()!.dragOut!;
+    const sorted = [...pages].sort((a, b) => a - b);
+    return dragOut(
+      {
+        build: async () => {
+          const job = startJob(`Extract · ${cur.file.name}`, PAGES_JOB);
+          try {
+            return await extractedPdf(cur, sorted);
+          } finally {
+            job.end();
+          }
+        },
+        prepare: (data) => host.prepare(dragOutName(cur.file.name, sorted), data),
+        start: (id) => host.start(id),
+      },
+      onStarted,
+      (err) => setError(msg('Extract failed: {value}', { value: err instanceof Error ? err.message : String(err) })),
+    );
+  };
 
   /**
    * Save writes the document with its markups as PDF annotations over the file it was opened from
@@ -11847,6 +11877,7 @@ export function App() {
             onCopyPages={(pages) => void copyPages(pages)}
             onPastePages={pastePages}
             onSelectionChange={(pages) => void (thumbSelectionRef.current = pages)}
+            onDragOut={activeOpen && desktop()?.dragOut ? (pages, onStarted) => dragPagesOut(activeOpen, pages, onStarted) : null}
           />
         ) : tab === 'forms' ? (
           <FormsPanel
