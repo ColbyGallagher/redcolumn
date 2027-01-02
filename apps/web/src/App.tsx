@@ -13117,6 +13117,16 @@ export function App() {
                       )}
                       onOpenRevision={async (target) => void (await openServerRevision(target))}
                       onOpenSideBySide={(left, right) => openServerPairRef.current(left, right)}
+                      getOpenReviewDocument={(documentId) => {
+                        const tab = pdfTabs([...tabsA, ...tabsB]).find(
+                          (t) =>
+                            isReviewDocument(t.store) &&
+                            t.store.info.documentId === documentId &&
+                            !t.store.closing &&
+                            !t.store.sessionEnded,
+                        );
+                        return tab && isReviewDocument(tab.store) ? tab.store : null;
+                      }}
                       onMakeDerivedRevision={openDerivedDraft}
                       registerTemplates={registerTemplates}
                     />

@@ -27,6 +27,7 @@ import { ProjectHelpPanel } from './ProjectHelpPanel';
 import { takeMembers } from './newProjectRequest';
 import { ProjectMembersPanel, projectRoleLabel } from './ProjectMembersPanel';
 import { ProjectRegisterPanel } from './ProjectRegisterPanel';
+import type { ReviewDocument } from './ReviewDocument';
 import { ReviewSessionsSection, type SessionFromSelection } from './ReviewSessionsSection';
 import { canCreateReviewSession, hasReviewSessionFocus, requestReviewSessionFocus } from './reviewSessions';
 import { rememberedSection, rememberSection, whereKey, type ProjectSection, staysOnPage } from './projectPlace';
@@ -66,6 +67,8 @@ export interface ProjectHomeProps {
   /** Opens a server document's revision in the viewer. */
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
   onOpenSideBySide?: (left: NamedRevision, right: NamedRevision) => Promise<void>;
+  /** Returns the open `ReviewDocument` for `documentId` if that document is already open in a tab. */
+  getOpenReviewDocument?: (documentId: string) => ReviewDocument | null;
   /** Opens a working copy of a revision, from which a new one can be issued. */
   onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
   /** User-saved register templates for Excel register export. */
@@ -78,7 +81,7 @@ export interface ProjectHomeProps {
 const RIGHTS_NOTICES: ReadonlySet<string> = new Set(['process_updated', 'member_role_changed', 'lane_join']);
 
 /** One project's home in the main area: its documents and revisions, live register, review sessions and members. */
-export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onOpenSideBySide, onMakeDerivedRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
+export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onOpenSideBySide, getOpenReviewDocument, onMakeDerivedRevision, registerTemplates = [], headingId }: ProjectHomeProps) {
   const { list, listing, listError, offline, refreshes, uploaded } = useServerWorkspace(workspace);
   const server = useServerLabel();
   const serverName = useServerName(workspace);
@@ -465,6 +468,9 @@ export function ProjectHome({ config, workspace, user, projectId, tabbedFileIds,
                 project={project}
                 registerTemplates={registerTemplates}
                 onOpenRevision={onOpenRevision}
+                getOpenReviewDocument={getOpenReviewDocument}
+                onOpenHelp={openHelp}
+                rightsKey={rightsKey}
               />
             </section>
           ) : (

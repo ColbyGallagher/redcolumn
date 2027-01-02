@@ -23,6 +23,8 @@ export interface CheckerEditDialogProps {
   mode: CheckerDialogMode;
   offline: boolean;
   fetchImpl: FetchLike;
+  /** False for a project that is shown no sides. */
+  sides?: boolean;
   onClose: () => void;
   /** Called after a change is saved, so the register can be read again. */
   onChanged: () => void;
@@ -73,6 +75,7 @@ export function CheckerEditDialog({
   mode,
   offline,
   fetchImpl,
+  sides = true,
   onClose,
   onChanged,
 }: CheckerEditDialogProps) {
@@ -205,7 +208,9 @@ export function CheckerEditDialog({
         {mode === 'delete' && (
           <>
             <p>
-              {msg('Delete this before it is released? It is never shown to the other side. Its author will still see that it was removed, by whom, and why.')}
+              {sides
+                ? msg('Delete this before it is released? It is never shown to the other side. Its author will still see that it was removed, by whom, and why.')
+                : msg('Delete this? Its author will still see that it was removed, by whom, and why.')}
             </p>
             <blockquote className="checker-delete-quote">{item.title || item.id}</blockquote>
             <label className="release-dialog-field">

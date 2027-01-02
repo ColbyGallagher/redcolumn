@@ -518,6 +518,49 @@ test('a document’s name opens it, by pointer and by keyboard, and ticks nothin
   await context.close();
 });
 
+test('a project comes back to the section left, also after a reload, with the register’s filter and place', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const { context, page, name, documents } = await newProject(browser, errors);
+  await page.getByTestId('add-pdf-input').setInputFiles([await file('A-1.pdf')]);
+  await expect(documents.getByRole('button', { name: 'Open', exact: true })).toHaveCount(1, { timeout: 120_000 });
+  const tabs = page.getByRole('tablist', { name: 'Project sections' });
+  const chosen = (section: string) => expect(tabs.getByRole('tab', { name: section })).toHaveAttribute('aria-selected', 'true');
+  const projectTab = page.locator('.doc-tab.view-tab', { hasText: name });
+  const view = page.locator('.server-view');
+
+  await tabs.getByRole('tab', { name: 'Register' }).click();
+  const search = page.getByLabel('Search register');
+  await search.fill('slab');
+  // A window so short that the view scrolls.
+  await page.setViewportSize({ width: 900, height: 320 });
+  await view.evaluate((el) => (el.scrollTop = 90));
+  await expect.poll(() => view.evaluate((el) => el.scrollTop)).toBe(90);
+
+  // Away to the overview, and back.
+  await page.getByRole('button', { name: 'All projects' }).first().click();
+  await expect(tabs).toHaveCount(0);
+  await projectTab.click();
+  await chosen('Register');
+  await expect(search).toHaveValue('slab');
+  await expect.poll(() => view.evaluate((el) => el.scrollTop)).toBe(90);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await tabs.getByRole('tab', { name: 'Process' }).click();
+  await page.reload();
+  await expect(projectTab).toBeVisible();
+  await chosen('Process');
+
+  // With its tab closed and the page loaded again, it starts at Documents.
+  await page.getByRole('button', { name: `Close ${name}` }).click();
+  await page.reload();
+  await page.locator('.project-card-open', { hasText: name }).click();
+  await chosen('Documents');
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test('two ticked documents open side by side, whatever is open already', async ({ browser }, info) => {
   test.skip(!SERVER, 'E2E_SERVER_URL is not set');
   test.setTimeout(240_000);
