@@ -74,6 +74,7 @@ export const markupName = cached<MarkupType>(() => ({
   area: msgc('tool', 'Area'),
   perimeter: msgc('tool', 'Perimeter'),
   count: msgc('tool', 'Count'),
+  elevation: msgc('tool', 'Elevation'),
   manual: msgc('tool', 'Manual'),
   angle: msgc('tool', 'Angle'),
 }));
@@ -102,6 +103,7 @@ export const cadToolName = cached<CadTool>(() => ({
 export const otherToolName = cached<OtherTool>(() => ({
   select: msgc('tool', 'Select'),
   calibrate: msgc('tool', 'Calibrate'),
+  calibrateElevation: msgc('tool', 'Set Elevation Datum'),
   labelRegion: msgc('tool', 'Page Label Region'),
   lasso: msgc('tool', 'Lasso'),
   painter: msgc('tool', 'Format Painter'),

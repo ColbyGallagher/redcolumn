@@ -2,7 +2,7 @@ import { msg, msgc } from '@nb/i18n';
 import { lazy } from '../i18n/lazy';
 import { Children, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BLEND_MODES, effectiveBlendMode, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type BlendMode, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
+import { BLEND_MODES, effectiveBlendMode, ELEVATION_SYMBOLS, HATCH_PATTERNS, isMeasureKind, TEXT_PADDING, lineEnds, MARKUP_LABELS, resolveHatch, styleCapabilities, type BlendMode, type ElevationSymbol, type FontFamily, type HatchPattern, type HatchSpec, type LineEnding, type Markup, type MarkupDocument, type MarkupStyle, type MarkupType, type StampDef, type StoredHatch, type TakeoffTemplate, type TextAlign, type VerticalAlign } from '@nb/markup';
 import { ALIGN_ICONS, LineSpacing, NumberField, VALIGN_ICONS } from './PropertiesPanel';
 import { formatLength, isPixelGap, METERS_PER_UNIT, parseLength, type LengthUnit, type Scale, type VectorPickKind } from '@nb/measure';
 import { FILL_TYPES, isMarkupTool, PICK_LINE_TYPES, toolLabel, type FillType, type MarkupTools, type PickLineType, type Tool, type ToolsState } from '../markup/MarkupTools';
@@ -192,6 +192,16 @@ export const MEASURE_GROUPS: ToolGroup[] = [
     ],
   },
   {
+    id: 'Elevation',
+    get label() {
+      return msg('Elevation');
+    },
+    tools: [
+      { tool: 'elevation', icon: TOOL_ICONS.elevation },
+      { tool: 'calibrateElevation', icon: TOOL_ICONS.calibrateElevation },
+    ],
+  },
+  {
     id: 'Counts',
     get label() {
       return msg('Counts');
@@ -234,6 +244,8 @@ const TOOL_HINTS = lazy((): Partial<Record<Tool, string>> => ({
   note: msg('click to place a note, then type its comment'),
   image: msg('choose a picture, then click or drag to place it'),
   calibrate: msg('click two points a known distance apart'),
+  calibrateElevation: msg('click a PDF line or click two points to draw a reference elevation line'),
+  elevation: msg('click a point to place an elevation relative to the page datum'),
   polylength: msg('click points; double-click or Enter to finish'),
   area: msg('click vertices; click the first point, double-click or Enter to finish'),
   perimeter: msg('click vertices; double-click or Enter to finish'),
@@ -765,6 +777,26 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           </PropLine>
         </Cluster>
       )}
+      {state.tool === 'calibrateElevation' && (
+        <Cluster id="Elevation Datum" label={msg('Elevation Datum')}>
+          <PropLine>
+            <label className="field" title={msg('Select a PDF vector line or draw two points for the reference elevation line')}>
+              {msg('Line')}
+              <select
+                value={state.elevationCalibrateMode}
+                disabled={!enabled}
+                onChange={(e) => {
+                  tools.setElevationCalibrateMode(e.target.value as 'pick' | 'draw');
+                  e.currentTarget.blur();
+                }}
+              >
+                <option value="pick">{msg('Select PDF line')}</option>
+                <option value="draw">{msg('Draw line')}</option>
+              </select>
+            </label>
+          </PropLine>
+        </Cluster>
+      )}
       {state.tool === 'pickLine' && (
         <Cluster id="Pick Line" label={msg('Pick Line')}>
           <PropLine>
@@ -1222,6 +1254,56 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           </PropLine>
         </Cluster>
       )}
+      {style && styleType === 'elevation' && !mixedTypes && (
+        <Cluster id="Elevation" label={msg('Elevation')}>
+          <PropLine>
+            <label className="field" title={msg('CAD symbol style for elevation markers')}>
+              {msg('Symbol')}
+              <select
+                value={mixedOf('elevationSymbol', (v) => v ?? 'triangle') ? '' : (style.elevationSymbol ?? 'triangle')}
+                disabled={!enabled}
+                onChange={(e) => {
+                  if (e.target.value) apply('elevation', { elevationSymbol: e.target.value as ElevationSymbol });
+                  e.currentTarget.blur();
+                }}
+              >
+                {mixedOf('elevationSymbol', (v) => v ?? 'triangle') && <option value="" disabled>{msg('Mixed')}</option>}
+                {ELEVATION_SYMBOLS.map((sym) => (
+                  <option key={sym} value={sym}>
+                    {sym === 'triangle' ? msg('Level Triangle') : sym === 'target' ? msg('Target Circle') : sym === 'arrow' ? msg('Arrow') : msg('Filled Flag')}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </PropLine>
+          <PropLine>
+            <label className="field" title={msg('Size of the elevation symbol (pt)')}>
+              {msg('Size')}
+              <ComboField
+                title={msg('Marker size')}
+                value={mixedOf('arcRadius') ? undefined : style.arcRadius}
+                options={MARKER_SIZES}
+                min={0.5}
+                max={200}
+                unit="pt"
+                placeholder={mixedOf('arcRadius') ? msg('Mixed') : msg('Auto')}
+                disabled={!enabled}
+                onChange={(v) => apply('elevation', { arcRadius: v })}
+                onPreview={(v) => preview('elevation', v === null ? null : { arcRadius: v })}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn"
+              disabled={!enabled}
+              title={msg('Pick or draw a new reference elevation line for this page')}
+              onClick={() => tools.setTool('calibrateElevation')}
+            >
+              {msg('Set Datum')}
+            </button>
+          </PropLine>
+        </Cluster>
+      )}
       {style && styleType === 'count' && !mixedTypes && (
         <Cluster id="Count" label={msg('Count')}>
           <PropLine>
@@ -1395,6 +1477,38 @@ export function StyleControls({ tools, state, styleType: toolStyleType, textType
           onChange={(c) => applyText(textType, { textColor: c ?? undefined })}
           onPreview={(c) => previewText(textType, c === undefined ? null : { textColor: c ?? undefined })}
         />
+      )}
+      {textStyle && textType && textCaps!.label && (
+        <>
+          <ColorMenu
+            label={msg('Text fill')}
+            short={msg('Text fill')}
+            title={msg('Background fill color behind the measurement label text')}
+            icon={STYLE_ICONS.fill}
+            value={textStyle.labelBackground === undefined ? '#ffffff' : textStyle.labelBackground}
+            mixed={textMixedOf('labelBackground', (v) => (v === undefined ? '#ffffff' : v))}
+            noneLabel={msg('No fill')}
+            disabled={!enabled}
+            onChange={(c) => applyText(textType, { labelBackground: c })}
+            onPreview={(c) => previewText(textType, c === undefined ? null : { labelBackground: c })}
+          />
+          {textStyle.labelBackground !== null && (
+            <label className="field" title={msg('Opacity of the text background fill (%)')}>
+              {msg('Fill %')}
+              <NumberField
+                key={`lbo-${textType}`}
+                value={textMixedOf('labelBackgroundOpacity', (v) => v ?? 0.85) ? undefined : Math.round((textStyle.labelBackgroundOpacity ?? 0.85) * 100)}
+                placeholder="85"
+                min={0}
+                max={100}
+                step={5}
+                unit="%"
+                disabled={!enabled}
+                onChange={(v) => applyText(textType, { labelBackgroundOpacity: v === undefined ? undefined : Math.max(0, Math.min(1, v / 100)) })}
+              />
+            </label>
+          )}
+        </>
       )}
       </PropLine>
       <PropLine>

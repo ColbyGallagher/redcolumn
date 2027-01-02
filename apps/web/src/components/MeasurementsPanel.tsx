@@ -108,6 +108,7 @@ const TOOLS: { tool: PanelMeasureTool; menu?: { tool: Tool; label: string }[] }[
   { tool: 'angle' },
   { tool: 'radius', menu: [{ tool: 'radius', get label() { return msgc('tool', 'Radius'); } }, { tool: 'arcLength', get label() { return msgc('tool', 'Arc Length'); } }] },
   { tool: 'volume' },
+  { tool: 'elevation' },
   { tool: 'count' },
 ];
 

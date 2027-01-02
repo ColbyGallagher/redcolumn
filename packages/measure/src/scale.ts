@@ -1,4 +1,5 @@
 import { formatFixed, formatTrimmed, normalizeNumberText } from '@nb/i18n';
+import type { ElevationDatum } from './elevation.ts';
 
 export type LengthUnit = 'in' | 'ft' | 'yd' | 'mi' | 'mm' | 'cm' | 'm' | 'km';
 
@@ -53,6 +54,8 @@ export interface Scale {
   precision: number;
   /** Human-readable scale, e.g. `1/8" = 1'-0"` or `Calibrated`. */
   label: string;
+  /** Page elevation reference level (datum), attached by the store when set. */
+  elevationDatum?: ElevationDatum;
 }
 
 export interface ScalePreset {

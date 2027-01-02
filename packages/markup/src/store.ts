@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import { DEFAULT_SCALE, inPreferredLengthUnit, scalesInPreferredLengthUnit, withScalesInPreferredLengthUnit, type GeoRegion, type Scale } from '@nb/measure';
+import { DEFAULT_SCALE, elevationDatumFromLine, inPreferredLengthUnit, scalesInPreferredLengthUnit, withScalesInPreferredLengthUnit, type ElevationDatum, type GeoRegion, type Scale } from '@nb/measure';
 import { SOURCE_RANK, type DetectedLink, type SheetInfo } from '@nb/sheets';
 import { DEFAULT_STATUSES, type ColumnSet, type CustomColumn, type MarkupStatusDef } from './columns';
 import { mergeAssemblies, sanitizeAssemblies, type Assembly } from './assemblies';
@@ -98,6 +98,7 @@ export interface ImportedExtras {
 export interface PageClip {
   markups: Markup[];
   scale: Scale | null;
+  elevationDatum?: ElevationDatum | null;
   viewports: Viewport[];
   /** /Annots indices of the page's PDF annotations that its markups stand for. */
   imported: number[];
@@ -174,6 +175,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   readonly map: Y.Map<Markup>;
   /** Drawing scale per page, keyed by page index. */
   readonly scales: Y.Map<Scale>;
+  /** Elevation reference level (datum) per page, keyed by page index. */
+  readonly elevationDatums: Y.Map<ElevationDatum>;
   /** Sheet number/title per page, keyed by page index. */
   readonly sheets: Y.Map<SheetInfo>;
   /** Hyperlinks between sheets, keyed by the link's stable id. */
@@ -196,6 +199,8 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   private listeners = new Set<() => void>();
   private snapshot: Markup[] = [];
   private scaleSnapshot: Readonly<Record<number, Scale>> = {};
+  private elevationDatumSnapshot: Readonly<Record<number, ElevationDatum>> = {};
+  private scaleWithDatumCache = new WeakMap<Scale, { datum: ElevationDatum; scale: Scale }>();
   private sheetSnapshot: Readonly<Record<number, SheetInfo>> = {};
   private linkSnapshot: StoredLink[] = [];
   private stitchSnapshot: StoredStitchGroup[] = [];
@@ -234,6 +239,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     this.context = context;
     this.map = this.doc.getMap<Markup>('markups');
     this.scales = this.doc.getMap<Scale>('scales');
+    this.elevationDatums = this.doc.getMap<ElevationDatum>('elevationDatums');
     this.sheets = this.doc.getMap<SheetInfo>('sheets');
     this.links = this.doc.getMap<StoredLink>('links');
     this.meta = this.doc.getMap('meta');
@@ -241,10 +247,10 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     this.viewports = this.doc.getMap<Viewport>('viewports');
     this.files = this.doc.getMap<FileState>('files');
     this.aiReviewMap = this.doc.getMap('aiReview');
-    this.undoManager = new Y.UndoManager([this.map, this.scales, this.sheets, this.links, this.outline, this.viewports, this.files, this.meta, this.aiReviewMap], { trackedOrigins: new Set<unknown>([LOCAL, PORTAL]), captureTimeout: 300 });
+    this.undoManager = new Y.UndoManager([this.map, this.scales, this.elevationDatums, this.sheets, this.links, this.outline, this.viewports, this.files, this.meta, this.aiReviewMap], { trackedOrigins: new Set<unknown>([LOCAL, PORTAL]), captureTimeout: 300 });
     // Each undo step is labelled with what it did, for the Undo History list.
     const label = (event: { stackItem: { meta: Map<unknown, unknown> }; changedParentTypes: Map<Y.AbstractType<Y.YEvent<never>>, Y.YEvent<never>[]> }) => {
-      const text = event.changedParentTypes.has(this.files as never) ? (this.files.get('current')?.label || 'Change document') : describeChange(event.changedParentTypes, this.map, this.scales, this.viewports, this.outline, this.meta, this.aiReviewMap);
+      const text = event.changedParentTypes.has(this.files as never) ? (this.files.get('current')?.label || 'Change document') : describeChange(event.changedParentTypes, this.map, this.scales, this.elevationDatums, this.viewports, this.outline, this.meta, this.aiReviewMap);
       const had = event.stackItem.meta.get('label') as string | undefined;
       // Changes merged into one step (typing, dragging) keep the first description unless it said less.
       if (!had || had === 'Edit') event.stackItem.meta.set('label', text);
@@ -358,6 +364,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
       this.hasConnectors = this.snapshot.some((m) => m.type === 'connector');
     }
     if (has(this.scales)) this.scaleSnapshot = Object.fromEntries([...this.scales.entries()].map(([k, v]) => [Number(k), v]));
+    if (has(this.elevationDatums)) this.elevationDatumSnapshot = Object.fromEntries([...this.elevationDatums.entries()].map(([k, v]) => [Number(k), v]));
     if (has(this.sheets)) this.sheetSnapshot = Object.fromEntries([...this.sheets.entries()].map(([k, v]) => [Number(k), v]));
     if (has(this.links)) this.linkSnapshot = [...this.links.values()];
     if (has(this.viewports)) this.viewportSnapshot = [...this.viewports.values()];
@@ -452,12 +459,22 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
   scaleFor(pageIndex: number): Scale {
     const own = this.scaleSnapshot[pageIndex];
     // Lengths in the preferred unit (Preferences › Units); what is stored is unchanged.
-    return own ? inPreferredLengthUnit(own) : DEFAULT_SCALE;
+    const base = own ? inPreferredLengthUnit(own) : DEFAULT_SCALE;
+    const datum = this.elevationDatumSnapshot[pageIndex];
+    if (!datum) return base;
+    const hit = this.scaleWithDatumCache.get(base);
+    if (hit && hit.datum === datum) return hit.scale;
+    const combined: Scale = { ...base, elevationDatum: datum };
+    this.scaleWithDatumCache.set(base, { datum, scale: combined });
+    return combined;
   }
 
   /** The scale at a point: its viewport's, else the page's. */
   scaleAt(pageIndex: number, p: Point): Scale {
-    return viewportAt(this.allViewports(), pageIndex, p)?.scale ?? this.scaleFor(pageIndex);
+    const vp = viewportAt(this.allViewports(), pageIndex, p)?.scale;
+    const page = this.scaleFor(pageIndex);
+    if (!vp) return page;
+    return page.elevationDatum && !vp.elevationDatum ? { ...vp, elevationDatum: page.elevationDatum } : vp;
   }
 
   /** The scale a markup is measured at: its viewport's, else its page's. */
@@ -561,6 +578,26 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     this.undoManager.stopCapturing();
     this.doc.transact(() => {
       for (const [i, scale] of entries) this.scales.set(String(i), scale);
+    }, LOCAL);
+  }
+
+  /** The page's elevation reference level (datum), or null when not set. */
+  elevationDatum(pageIndex: number): ElevationDatum | null {
+    return this.elevationDatumSnapshot[pageIndex] ?? null;
+  }
+
+  /** Every page's elevation datum (stable until the next change). */
+  allElevationDatums(): Readonly<Record<number, ElevationDatum>> {
+    return this.elevationDatumSnapshot;
+  }
+
+  /** Sets or clears a page's elevation reference level (datum). */
+  setElevationDatum(pageIndex: number, datum: ElevationDatum | null) {
+    if (this.locked) return;
+    this.undoManager.stopCapturing();
+    this.doc.transact(() => {
+      if (datum) this.elevationDatums.set(String(pageIndex), datum);
+      else this.elevationDatums.delete(String(pageIndex));
     }, LOCAL);
   }
 
@@ -942,6 +979,27 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
           if (n !== null) ymap.set(String(n), v);
         }
       }
+      {
+        const entries = [...this.elevationDatums.entries()];
+        this.elevationDatums.clear();
+        for (const [k, d] of entries) {
+          const oldPage = Number(k);
+          const n = to(oldPage);
+          if (n === null) continue;
+          if (d.line) {
+            const p0 = turn(oldPage, [d.line[0][0], d.line[0][1]]);
+            const p1 = turn(oldPage, [d.line[1][0], d.line[1][1]]);
+            this.elevationDatums.set(String(n), elevationDatumFromLine(p0, p1, d.elevation));
+          } else {
+            const o = turn(oldPage, [d.origin[0], d.origin[1]]);
+            const tip = turn(oldPage, [d.origin[0] + d.up[0], d.origin[1] + d.up[1]]);
+            const ux = tip[0] - o[0];
+            const uy = tip[1] - o[1];
+            const len = Math.hypot(ux, uy) || 1;
+            this.elevationDatums.set(String(n), { origin: o, up: [ux / len, uy / len], elevation: d.elevation });
+          }
+        }
+      }
       const imported: Record<number, number[]> = {};
       for (const [k, v] of Object.entries(this.importedAnnotations())) {
         const n = to(Number(k));
@@ -1028,6 +1086,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
     return pages.map((p) => ({
       markups: structuredClone(this.forPage(p)),
       scale: this.scaleSnapshot[p] ?? null,
+      elevationDatum: this.elevationDatumSnapshot[p] ?? null,
       viewports: structuredClone(this.viewportSnapshot.filter((v) => v.pageIndex === p)),
       imported: imported[p] ?? [],
       spaces: spaces[p] ?? [],
@@ -1074,6 +1133,7 @@ export class MarkupStore implements MarkupDocument, TakeoffFacet, AiReviewFacet,
       const spaces = { ...this.importedSpaces() };
       clips.forEach((c, k) => {
         if (c.scale) this.scales.set(String(at + k), c.scale);
+        if (c.elevationDatum) this.elevationDatums.set(String(at + k), c.elevationDatum);
         for (const v of c.viewports) {
           const id = crypto.randomUUID();
           this.viewports.set(id, { ...v, id, pageIndex: at + k });
@@ -1682,6 +1742,7 @@ function describeChange(
   changed: Map<Y.AbstractType<Y.YEvent<never>>, Y.YEvent<never>[]>,
   markups: Y.Map<Markup>,
   scales: Y.Map<Scale>,
+  elevationDatums: Y.Map<ElevationDatum>,
   viewports: Y.Map<Viewport>,
   outline: Y.Map<unknown>,
   meta: Y.Map<unknown>,
@@ -1714,6 +1775,7 @@ function describeChange(
     return 'Edit markups';
   }
   if (changed.has(scales as never)) return 'Set scale';
+  if (changed.has(elevationDatums as never)) return 'Set elevation datum';
   if (changed.has(viewports as never)) return 'Change viewports';
   if (changed.has(outline as never)) return 'Edit bookmarks';
   if (changed.has(aiReview as never)) return 'Review AI takeoff';

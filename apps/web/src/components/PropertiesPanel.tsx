@@ -1080,9 +1080,14 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
                   </Row>
                 </>
               )}
-              <Row label={msg('Background')}>
-                <ColorMenu wide label={msg('Label background')} short={msg('Background')} icon={STYLE_ICONS.fill} value={style.labelBackground === undefined ? '#ffffff' : style.labelBackground} noneLabel={msg('No background')} onChange={(c) => set('labelBackground', c)} onPreview={previewColor('labelBackground')} />
+              <Row label={msg('Text fill')}>
+                <ColorMenu wide label={msg('Text fill')} short={msg('Text fill')} icon={STYLE_ICONS.fill} value={style.labelBackground === undefined ? '#ffffff' : style.labelBackground} noneLabel={msg('No fill')} onChange={(c) => set('labelBackground', c)} onPreview={previewColor('labelBackground')} />
               </Row>
+              {style.labelBackground !== null && (
+                <Row label={msg('Text fill opacity')}>
+                  <Percent value={style.labelBackgroundOpacity ?? 0.85} onChange={(v) => set('labelBackgroundOpacity', v)} />
+                </Row>
+              )}
             </>
           )}
           </fieldset>

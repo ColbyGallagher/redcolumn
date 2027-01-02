@@ -1575,8 +1575,9 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       };
       break;
     }
+    case 'elevation':
     case 'manual': {
-      // Other viewers see the tag as a text box; ours comes back as the quantity from NBData.
+      // Other viewers see the tag as a text box; ours comes back as the measurement from NBData.
       const [r, g, bl] = rgb(textColor(m.style));
       specific = {
         Subtype: 'FreeText',

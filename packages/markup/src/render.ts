@@ -329,9 +329,22 @@ export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): Measu
   if (!isMeasureKind(m.type) || m.points.length === 0 || m.style.showLabel === false) return null;
   const line = dimensionLine(m);
   const shift = line ? undefined : m.style.labelShift;
-  const home = line ? line.text : labelAnchor(m.type, m.points);
+  let home: [number, number];
+  if (line) {
+    home = line.text;
+  } else if (m.type === 'elevation') {
+    const [x, y] = m.points[0]!;
+    const s = Math.max(4, markerSize(m));
+    const fontSize = labelStyle(m).size;
+    const sym = m.style.elevationSymbol ?? 'triangle';
+    if (sym === 'target') home = [x + s * 2.85, y - fontSize * 0.65];
+    else if (sym === 'arrow') home = [x + s * 2.2, y - s * 1.25 - fontSize * 0.65];
+    else home = [x + s * 2.75, y - s - fontSize * 0.65];
+  } else {
+    home = labelAnchor(m.type, m.points);
+  }
   const at: [number, number] = shift ? [home[0] + shift[0], home[1] + shift[1]] : [home[0], home[1]];
-  const computed = measureLabel(m.type, m.points, scale, measureProps(m));
+  const computed = measureLabel(m.type, m.points, scale, measureProps(m, scale));
   const shown = m.pdfAnnot?.shownValue;
   const value = shown?.computed === computed ? shown.saved : computed;
   if (m.type === 'manual') {
@@ -928,7 +941,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       ctx.strokeRect(x - w / 2, y - h / 2, w, h);
       ctx.setLineDash([]);
     } else if (background) {
-      ctx.globalAlpha = 0.85 * style.opacity;
+      ctx.globalAlpha = (style.labelBackgroundOpacity ?? 0.85) * style.opacity;
       ctx.fillStyle = background;
       ctx.fillRect(x - w / 2, y - h / 2, w, h);
     }
