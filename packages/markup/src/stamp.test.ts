@@ -6,7 +6,7 @@ import { exportWithAnnotations } from './export.ts';
 import { importAnnotations, type ImportableAnnotation } from './import.ts';
 import { DEFAULT_STYLES, type Markup } from './model.ts';
 import { readPdfExtras } from './pdfExtras.ts';
-import { DEFAULT_STAMPS, fillStampFieldsNow, formStamp, isDynamicFieldName, refillStamp, removeFieldToken, renameFieldToken, resolveStamp, setStampField, stampAspect, stampFieldValues, stampFormColor, stampLayout } from './stamp.ts';
+import { DEFAULT_STAMPS, fillStampFieldsNow, formStamp, isDynamicFieldName, refillStamp, removeFieldToken, renameFieldToken, resolveStamp, setStampField, stampAspect, stampFieldValues, stampFormColor, stampLayout, type StampDef } from './stamp.ts';
 
 const values = { user: 'Jane Doe', file: 'A-101.pdf', page: 'A-101', now: new Date(2026, 0, 2, 9, 30) };
 
@@ -229,4 +229,56 @@ test('a text field with choices is filled in like any other, and its choices are
   const c = resolveStamp(def, values, { s: 'Closed' });
   assert.deepEqual(c.lines, ['CHECKED', 'Status: Closed']);
   assert.deepEqual(c.form!.fields[0]!.choices, ['Open', 'Closed']);
+});
+
+const SI: StampDef = { id: 'si', name: 'Instruction', lines: ['INSTRUCTION', '{Number}'], color: '#1d4ed8', frame: 'box', sequence: { start: 4, increment: 1, prefix: 'SI-', digits: 3 } };
+const AT = { user: 'A', file: 'f.pdf', page: '1', now: new Date(0) };
+
+test('a numbered stamp fills {Number} with the number given and keeps it; a preview shows the start', () => {
+  const placed = resolveStamp(SI, { ...AT, number: 'SI-007' });
+  assert.deepEqual(placed.lines, ['INSTRUCTION', 'SI-007']);
+  assert.equal(placed.number, 'SI-007');
+  assert.deepEqual(resolveStamp(SI, AT).lines, ['INSTRUCTION', 'SI-004']);
+});
+
+test('without numbering {Number} is left as written, and a field called Number still works', () => {
+  const plain = resolveStamp({ ...SI, sequence: undefined }, AT);
+  assert.deepEqual(plain.lines, ['INSTRUCTION', '{Number}']);
+  assert.equal(plain.number, undefined);
+  const own = resolveStamp({ ...SI, sequence: undefined, fields: [{ id: 'n', label: 'Number', kind: 'text', value: '12' }] }, AT);
+  assert.deepEqual(own.lines, ['INSTRUCTION', '12']);
+});
+
+test('a numbered stamp that shows no number is given none', () => {
+  assert.equal(resolveStamp({ ...SI, lines: ['INSTRUCTION'] }, { ...AT, number: 'SI-007' }).number, undefined);
+});
+
+test('filling in the fields again keeps the number, also one shown by a field', () => {
+  const def: StampDef = { ...SI, fields: [{ id: 'ref', label: 'Ref', kind: 'text', value: 'No. {Number}' }] };
+  const placed = resolveStamp(def, { ...AT, number: 'SI-009' });
+  const again = refillStamp(placed, { ref: 'Item {Number}' })!;
+  assert.deepEqual(again.stamp.lines, ['INSTRUCTION', 'SI-009', 'Ref: Item SI-009']);
+  assert.equal(again.stamp.number, 'SI-009');
+  assert.equal(formStamp(placed)!.number, 'SI-009');
+});
+
+test('a picture stamp numbers its texts', () => {
+  const art = { image: 'data:image/png;base64,AAAA', aspect: 2, texts: [{ text: 'No {Number}', x: 0, y: 0, w: 1, h: 1, size: 0.2, color: '#000000', bold: false, italic: false, align: 'center' as const }] };
+  const placed = resolveStamp({ ...SI, art }, { ...AT, number: 'SI-010' });
+  assert.deepEqual(placed.lines, ['No SI-010']);
+  assert.equal(placed.number, 'SI-010');
+});
+
+test("a placed numbered stamp's number is saved in the PDF and comes back with the markup", async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 400]);
+  const stamp = resolveStamp(SI, { ...AT, number: 'SI-011' });
+  const m: Markup = { id: 'n1', type: 'stamp', pageIndex: 0, points: [[20, 20], [220, 120]], style: DEFAULT_STYLES.stamp, stamp, subject: 'Instruction', status: 'none', author: 'A', createdAt: 1, modifiedAt: 1 };
+  const bytes = await exportWithAnnotations((await doc.save()).buffer as ArrayBuffer, [m]);
+  const out = await PDFDocument.load(bytes);
+  const annot = out.context.lookup(out.getPage(0).node.Annots()!.get(0), PDFDict);
+  const appData = annot.lookup(PDFName.of('NBData'), PDFString, PDFHexString).decodeText();
+  const found: ImportableAnnotation[] = [{ index: 0, subtype: 'Stamp', rect: { x: 20, y: 280, w: 200, h: 100 }, color: null, interior: null, opacity: 1, borderWidth: 1, contents: '', author: 'A', intent: '', cloudy: false, da: '', appData, flags: 4, vertices: [], ink: [], line: null, link: null }];
+  const [back] = importAnnotations(0, found, undefined, await readPdfExtras(bytes)).markups;
+  assert.equal(back!.stamp!.number, 'SI-011');
 });

@@ -69,6 +69,29 @@ function expectAroundRoom(rect: number[]) {
   }
 }
 
+/** The system's share sheet, answered here: it keeps the file it was given. */
+async function stubShareSheet(app: App) {
+  await app.page.evaluate(() => {
+    Object.assign(navigator, {
+      canShare: (d: { files?: File[] }) => !!d.files?.length,
+      share: async (d: { files: File[] }) => {
+        const f = d.files[0]!;
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        Object.assign(window, { __shared: { name: f.name, b64: btoa(bin) } });
+      },
+    });
+  });
+}
+
+/** The file the stubbed share sheet was given. */
+async function sharedFile(app: App) {
+  await expect.poll(() => app.page.evaluate(() => !!(window as unknown as { __shared?: object }).__shared)).toBe(true);
+  const { name, b64 } = await app.page.evaluate(() => (window as unknown as { __shared: { name: string; b64: string } }).__shared);
+  return { name, bytes: Buffer.from(b64, 'base64') };
+}
+
 test.describe('file round trips', () => {
   test.beforeEach(async ({ app }) => {
     await app.open('plan.pdf');
@@ -115,25 +138,78 @@ test.describe('file round trips', () => {
 
   test('file.share hands the PDF, with its markups, to the system’s share sheet', async ({ app }) => {
     await drawRoom(app);
-    // The share sheet, answered here: it keeps the file it was given.
-    await app.page.evaluate(() => {
-      Object.assign(navigator, {
-        canShare: (d: { files?: File[] }) => !!d.files?.length,
-        share: async (d: { files: File[] }) => {
-          const f = d.files[0]!;
-          const bytes = new Uint8Array(await f.arrayBuffer());
-          let bin = '';
-          for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-          Object.assign(window, { __shared: { name: f.name, b64: btoa(bin) } });
-        },
-      });
-    });
+    await stubShareSheet(app);
     await app.cmd('file.share');
-    await expect.poll(() => app.page.evaluate(() => (window as unknown as { __shared?: { name: string } }).__shared?.name ?? null)).toBe('plan (markups).pdf');
-    const shared = await app.page.evaluate(() => (window as unknown as { __shared: { b64: string } }).__shared.b64);
-    const annots = await annotations(Buffer.from(shared, 'base64'));
+    const shared = await sharedFile(app);
+    expect(shared.name).toBe('plan (markups).pdf');
+    const annots = await annotations(shared.bytes);
     expect(annots.map((a) => a.length)).toEqual([1, 0, 0]);
     expectAroundRoom(annots[0]![0]!.rect);
+  });
+
+  // #756: the thumbnail menu shared the whole document, whichever pages were selected.
+  test('Email Pages… on a thumbnail shares only that page, with its markups and scale', async ({ app }) => {
+    await app.calibrate();
+    await drawRoom(app);
+    await app.cmd('document.thumbnails');
+    const thumbs = app.page.locator('.thumbs .thumb');
+    await thumbs.nth(1).click();
+    await expect.poll(() => app.page.evaluate(() => window.__nb.viewer.currentPageIndex)).toBe(1);
+    // A second markup, on page 2: an ellipse, so the two pages' markups can't be mistaken.
+    await app.tool('ellipse');
+    await app.drag([700, 450], [800, 550]);
+    await app.tool('select');
+    await expect.poll(async () => (await app.markups()).length).toBe(2);
+    await stubShareSheet(app);
+    await thumbs.nth(1).click({ button: 'right' });
+    await app.page.locator('.ctx-menu .menu-item', { hasText: 'Email Pages…' }).click();
+
+    const shared = await sharedFile(app);
+    expect(shared.name).toBe('plan (page 2).pdf');
+    const annots = await annotations(shared.bytes);
+    expect(annots.map((a) => a.map((x) => x.subtype))).toEqual([['/Circle']]);
+    const doc = await PDFDocument.load(shared.bytes);
+    expect(doc.getPage(0).node.lookupMaybe(PDFName.of('VP'), PDFArray)?.size()).toBe(1);
+    // No other page travels with it.
+    const pages = doc.context.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Page'));
+    expect(pages).toHaveLength(1);
+    // The open document keeps its pages and markups.
+    expect((await app.documents())[0]!.pageCount).toBe(3);
+    expect(await app.markups()).toHaveLength(2);
+  });
+
+  /** Page 2's thumbnail › Email Pages…. */
+  async function emailPage2(app: App) {
+    await app.cmd('document.thumbnails');
+    await app.page.locator('.thumbs .thumb').nth(1).click({ button: 'right' });
+    await app.page.locator('.ctx-menu .menu-item', { hasText: 'Email Pages…' }).click();
+  }
+
+  // #756: the Windows desktop app said "Attached: …" in an email with nothing attached.
+  test('Email Pages… on Windows desktop opens a draft with the page attached', async ({ app }) => {
+    test.skip(app.kind !== 'desktop' || process.platform !== 'win32', 'the Windows desktop app only');
+    const mail = await app.stubMail(true);
+    await emailPage2(app);
+    await expect(app.notice()).toContainText('Asked Windows to open a new email with plan (page 2).pdf attached.');
+    const [draft, ...more] = await mail.drafts();
+    expect(more).toEqual([]);
+    expect(draft!.split('\r\n').slice(0, 2)).toEqual(['X-Unsent: 1', 'Subject: plan.pdf']);
+    expect(draft).toContain('filename="plan (page 2).pdf"');
+    const base64 = draft!.split('Content-Transfer-Encoding: base64\r\n\r\n')[1]!.split('\r\n--')[0]!;
+    expect((await PDFDocument.load(Buffer.from(base64, 'base64'))).getPageCount()).toBe(1);
+    expect(await app.saved()).toEqual([]);
+  });
+
+  test('Email Pages… with no program for drafts saves the file and says to attach it', async ({ app }) => {
+    test.skip(app.kind === 'desktop' && process.platform !== 'win32', 'covered by the web project');
+    if (app.kind === 'desktop') await app.stubMail(false);
+    else await app.page.evaluate(() => Object.assign(navigator, { canShare: () => false }));
+    await emailPage2(app);
+    await expect.poll(async () => (await app.saved()).map((f) => f.name), { timeout: 30_000 }).toEqual(['plan (page 2).pdf']);
+    // Read from the DOM: in Electron a locator waits for ever on the mailto: navigation the app cancels.
+    await expect
+      .poll(() => app.page.evaluate(() => [...document.querySelectorAll('.notice')].at(-1)?.textContent ?? ''))
+      .toContain(app.kind === 'desktop' ? 'It could not be attached automatically, so attach it to the new email yourself.' : 'Saved plan (page 2).pdf; attach it to the new email.');
   });
 
   test('file.revert undoes every change since the document was opened, and Redo brings them back', async ({ app }) => {

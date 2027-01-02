@@ -139,3 +139,10 @@ test('the seed packs are packs the app reads, with the same ids every time they 
   assert.equal(civil.standards[0]!.id, 'kestrel-road-demo');
   assert.ok(civil.estimating.assemblies.length >= 9);
 });
+
+test("a tool's sequence keeps its prefix, suffix and digits", () => {
+  const json = JSON.parse(packJson()) as { toolSets: { items: Record<string, unknown>[] }[] };
+  const sequence = { start: 1, increment: 1, prefix: 'FW-', suffix: '-A', digits: 3 };
+  json.toolSets[0]!.items[0]!.sequence = sequence;
+  assert.deepEqual(parseTradePack(JSON.stringify(json)).toolSets[0]!.items[0]!.sequence, sequence);
+});

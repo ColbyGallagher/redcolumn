@@ -1,9 +1,10 @@
 import { arcPoints } from './arc';
 import { expandArcs } from '@nb/measure';
+import { boxShapeOf, shapeVertices } from './boxShape';
 import { calloutLanding, calloutLeaders } from './callout';
 import { markupLines } from './textSelect';
 import { wrapParagraph } from './textLists';
-import { boundsOf, expandCurves, flowBar, flowRim, flowSlant, type CubicCurve, type FlowShapeKind, type Rect, outlinePoints, rotatePoint, rotationCentre, capSize, circleOf, cloudRadius, cloudBumps, cloudCorners, hookedCloudSpacing, mapGeometry, type Geometry, contentBox, manualBox, dimensionLine, flagTip, markerSize, markupBounds, unrotate, type CountShape, type Markup, type Point } from './model';
+import { boundsOf, expandCurves, flowBar, flowRim, flowSlant, type CubicCurve, type FlowShapeKind, type Rect, outlinePoints, rotatePoint, rotationCentre, capSize, circleOf, cloudRadius, cloudBumps, cloudCorners, hookedCloudSpacing, mapGeometry, type Geometry, contentBox, manualBox, dimensionLine, flagTip, markerSize, markupBounds, unrotate, type CountShape, type BoxShape, type Markup, type Point } from './model';
 import { TYPE_INFO } from './types';
 import { resolveHatch, type HatchSpec } from './hatches';
 import { lineEnds, type LineEnding } from './style';
@@ -87,6 +88,65 @@ function baseShape(m: Markup): ShapePart[] {
     // anchor only shows when the tag is hidden.
     case 'manual':
       return points.map(([x, y]) => ({ path: ellipsePath({ x: x - 2, y: y - 2, w: 4, h: 4 }), stroke: true, fill: style.stroke }));
+    case 'elevation': {
+      const p = points[0];
+      if (!p) return [];
+      const [x, y] = p;
+      const s = Math.max(4, markerSize(m));
+      const sym = style.elevationSymbol ?? 'triangle';
+      const fillCol = style.fill ?? style.stroke;
+      if (sym === 'target') {
+        const r = s * 0.75;
+        const k = r * KAPPA;
+        // Top-right and bottom-left filled quadrants inside the target circle.
+        const tr: PathCmd[] = [
+          ['M', x, y],
+          ['L', x, y - r],
+          ['C', x + k, y - r, x + r, y - k, x + r, y],
+          ['Z'],
+        ];
+        const bl: PathCmd[] = [
+          ['M', x, y],
+          ['L', x, y + r],
+          ['C', x - k, y + r, x - r, y + k, x - r, y],
+          ['Z'],
+        ];
+        return [
+          { path: ellipsePath({ x: x - r, y: y - r, w: r * 2, h: r * 2 }), stroke: true, fill: null },
+          { path: tr, stroke: false, fill: fillCol, decoration: true },
+          { path: bl, stroke: false, fill: fillCol, decoration: true },
+          { path: [['M', x - s * 1.2, y], ['L', x + s * 4.5, y]], stroke: true, fill: null },
+          { path: [['M', x, y - s * 1.2], ['L', x, y + s * 1.2]], stroke: true, fill: null },
+        ];
+      }
+      if (sym === 'arrow') {
+        const lift = style.width * 0.5;
+        return [
+          { path: [['M', x - s * 0.85, y - s], ['L', x, y - lift], ['L', x + s * 0.85, y - s]], stroke: true, fill: null },
+          { path: [['M', x, y - lift], ['L', x, y - s * 1.25], ['L', x + s * 4.2, y - s * 1.25]], stroke: true, fill: null },
+        ];
+      }
+      if (sym === 'flag') {
+        // Fill-only triangle + butt-capped diagonals meeting at (x, y) keep the apex flush on the baseline without miter spikes.
+        return [
+          { path: [['M', x, y], ['L', x - s, y - s], ['L', x + s, y - s], ['Z']], stroke: false, fill: fillCol, decoration: true },
+          { path: [['M', x - s * 1.4, y], ['L', x + s * 1.4, y]], stroke: true, fill: null },
+          { path: [['M', x - s, y - s], ['L', x, y]], stroke: true, fill: null },
+          { path: [['M', x + s, y - s], ['L', x, y]], stroke: true, fill: null },
+          { path: [['M', x - s, y - s], ['L', x + s * 4.5, y - s]], stroke: true, fill: null },
+        ];
+      }
+      // Default: 'triangle' — ISO/Revit half-filled level triangle.
+      // Separate fill-only right half and butt-capped segments at (x, y) prevent miter spikes from poking below the baseline.
+      return [
+        { path: [['M', x, y], ['L', x, y - s], ['L', x + s, y - s], ['Z']], stroke: false, fill: fillCol, decoration: true },
+        { path: [['M', x - s * 1.4, y], ['L', x + s * 1.4, y]], stroke: true, fill: null },
+        { path: [['M', x - s, y - s], ['L', x, y]], stroke: true, fill: null },
+        { path: [['M', x + s, y - s], ['L', x, y]], stroke: true, fill: null },
+        { path: [['M', x, y - s], ['L', x, y]], stroke: true, fill: null },
+        { path: [['M', x - s, y - s], ['L', x + s * 4.5, y - s]], stroke: true, fill: null },
+      ];
+    }
     case 'line':
     case 'arrow':
       return withEnds(m, points.slice(0, 2));
@@ -118,7 +178,8 @@ function baseShape(m: Markup): ShapePart[] {
       const r = m.type === 'rect' ? Math.min(style.cornerRadius ?? 0, b.w / 2, b.h / 2) : 0;
       // A rectangle starts at its bottom-left corner and runs along the bottom first, as Revu draws
       // it, so its dashes and line style fall in the same places.
-      const path: PathCmd[] = r > 0 ? roundedRect(b, r) : m.type === 'rect' ? [['M', b.x, b.y + b.h], ['L', b.x + b.w, b.y + b.h], ['L', b.x + b.w, b.y], ['L', b.x, b.y], ['Z']] : rectPath(b);
+      const shape = boxShapeOf(m);
+      const path: PathCmd[] = shape ? shapedPath(shape, b) : r > 0 ? roundedRect(b, r) : m.type === 'rect' ? [['M', b.x, b.y + b.h], ['L', b.x + b.w, b.y + b.h], ['L', b.x + b.w, b.y], ['L', b.x, b.y], ['Z']] : rectPath(b);
       const boxless = style.noBox && m.type === 'text';
       // Without a border the fill still draws.
       return [{ path, stroke: !boxless && !(style.borderless && m.type === 'text') && (m.type === 'rect' || style.width > 0), fill: style.fill }];
@@ -132,11 +193,12 @@ function baseShape(m: Markup): ShapePart[] {
     case 'callout': {
       if (points.length < 4) return withEnds(m, points.slice(0, 2));
       const box = contentBox(m);
+      const shape = boxShapeOf(m);
       const leaders = calloutLeaders(points).flatMap(([tip, knee]) => {
-        const land = calloutLanding(knee, box);
+        const land = calloutLanding(knee, box, shape);
         return withEnds(m, [tip, land.knee, land.attach]);
       });
-      const rect: PathCmd[] = [['M', box.x, box.y], ['L', box.x + box.w, box.y], ['L', box.x + box.w, box.y + box.h], ['L', box.x, box.y + box.h], ['Z']];
+      const rect: PathCmd[] = shape ? shapedPath(shape, box) : [['M', box.x, box.y], ['L', box.x + box.w, box.y], ['L', box.x + box.w, box.y + box.h], ['L', box.x, box.y + box.h], ['Z']];
       return [{ path: rect, stroke: style.width > 0 && !style.noBox && !style.borderless, fill: style.fill }, ...leaders];
     }
     case 'note':
@@ -784,6 +846,11 @@ function ellipsePath(b: { x: number; y: number; w: number; h: number }): PathCmd
   ];
 }
 
+/** A text box's or callout's outline in `b`, other than a rectangle. */
+function shapedPath(shape: BoxShape, b: { x: number; y: number; w: number; h: number }): PathCmd[] {
+  return shape === 'ellipse' ? ellipsePath(b) : [...polyline(shapeVertices(shape, b)), ['Z']];
+}
+
 /** An ellipse starting at its bottom and running right first, where Revu starts its dashes. */
 function ellipseFromBottom(b: { x: number; y: number; w: number; h: number }): PathCmd[] {
   const rx = b.w / 2;
@@ -980,6 +1047,10 @@ export function hitTest(m: Markup, p: Point, tolerance: number): boolean {
   } else if (m.type === 'count') {
     const r = markerSize(m) + tolerance;
     if (m.points.some(([x, y]) => Math.hypot(x - p[0], y - p[1]) <= r)) return true;
+  } else if (m.type === 'elevation' && m.points.length) {
+    const [x, y] = m.points[0]!;
+    const s = Math.max(4, markerSize(m));
+    if (p[0] >= x - s * 1.4 - tolerance && p[0] <= x + s * 4.5 + tolerance && p[1] >= y - s * 1.4 - tolerance && p[1] <= y + s * 1.2 + tolerance) return true;
   } else if (TYPE_INFO[m.type].draw === 'text') {
     // Text markups: anywhere on one of their lines.
     return markupLines(m.points).some((r) => p[0] >= r.x - tolerance && p[0] <= r.x + r.w + tolerance && p[1] >= r.y - tolerance && p[1] <= r.y + r.h + tolerance);

@@ -32,7 +32,12 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'web', use: { browserName: 'chromium', launchOptions: { args: FAKE_MEDIA } } },
+    {
+      name: 'web',
+      use: { browserName: 'chromium', launchOptions: { args: FAKE_MEDIA } },
+      // CI leaves the 3D specs out when a change touches no 3D code (scripts/touches-3d.mjs).
+      testIgnore: process.env.E2E_SKIP_3D === '1' ? '**/model3d*.spec.ts' : [],
+    },
     // One Electron app per test, each with its own profile folder; fewer workers keep the machine responsive.
     { name: 'desktop', workers: 2 },
   ],

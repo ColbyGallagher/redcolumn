@@ -47,6 +47,22 @@
   !insertmacro RegisterRedcolumnContextMenu "webp" "$0" "$1"
   !insertmacro RegisterRedcolumnContextMenu "dwg" "$0" "$1"
   !insertmacro RegisterRedcolumnContextMenu "dxf" "$0" "$1"
+
+  ; Windows Explorer "print" and "printto" shell verbs for PDF files (#748).
+  ; Registered on both the electron-builder ProgID ("PDF") and Applications\redcolumn.exe
+  ; (used when a user picks redcolumn.exe directly via "Open with -> Choose another app").
+  ; Leaving the "print" key's default value empty lets Windows show its localized "Print" label.
+  WriteRegStr HKCU "Software\Classes\PDF\shell\print\command" "" '"$INSTDIR\redcolumn.exe" --print "%1"'
+  WriteRegStr HKCU "Software\Classes\PDF\shell\printto\command" "" '"$INSTDIR\redcolumn.exe" --print-to "%2" "%1"'
+
+  WriteRegStr HKCU "Software\Classes\Applications\redcolumn.exe\shell" "" "open"
+  WriteRegStr HKCU "Software\Classes\Applications\redcolumn.exe\shell\open\command" "" '"$INSTDIR\redcolumn.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\redcolumn.exe\shell\print\command" "" '"$INSTDIR\redcolumn.exe" --print "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\redcolumn.exe\shell\printto\command" "" '"$INSTDIR\redcolumn.exe" --print-to "%2" "%1"'
+
+  !ifmacrodef UPDATEFILEASSOC
+    !insertmacro UPDATEFILEASSOC
+  !endif
 !macroend
 
 !macro customUnInstall
@@ -61,4 +77,12 @@
   !insertmacro UnregisterRedcolumnContextMenu "webp"
   !insertmacro UnregisterRedcolumnContextMenu "dwg"
   !insertmacro UnregisterRedcolumnContextMenu "dxf"
+
+  DeleteRegKey HKCU "Software\Classes\PDF\shell\print"
+  DeleteRegKey HKCU "Software\Classes\PDF\shell\printto"
+  DeleteRegKey HKCU "Software\Classes\Applications\redcolumn.exe"
+
+  !ifmacrodef UPDATEFILEASSOC
+    !insertmacro UPDATEFILEASSOC
+  !endif
 !macroend

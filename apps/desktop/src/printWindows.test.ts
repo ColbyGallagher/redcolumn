@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { printPdfWindows } from './printWindows.ts';
+import { printPdfFileWindows, printPdfWindows } from './printWindows.ts';
 import { makeTempDir } from './safe.ts';
 
 function hasMicrosoftPrintToPdf(): boolean {
@@ -48,6 +48,21 @@ test('Windows Direct2D vector print preserves vector fonts and avoids rasterizin
   try {
     await fs.writeFile(inFile, minimalVectorPdf(595, 842));
     await printPdfWindows(inFile, { deviceName: 'Microsoft Print to PDF', copies: 1, width: 595, height: 842, greyscale: false }, outFile);
+    const printed = (await fs.readFile(outFile)).toString('latin1');
+    assert.match(printed, /\/Font\b/, 'printed PDF keeps vector font objects');
+    assert.doesNotMatch(printed, /\/Subtype\s*\/Image\b/, 'printed PDF does not rasterize the page to an image');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+test('Windows shell-verb direct print uses default printer settings and preserves vector output', { skip: !hasMicrosoftPrintToPdf() }, async () => {
+  const dir = makeTempDir('redcolumn-winprint-shell-test-');
+  const inFile = path.join(dir, 'sheet.pdf');
+  const outFile = path.join(dir, 'out.pdf');
+  try {
+    await fs.writeFile(inFile, minimalVectorPdf(595, 842));
+    await printPdfFileWindows(inFile, 'Microsoft Print to PDF', outFile);
     const printed = (await fs.readFile(outFile)).toString('latin1');
     assert.match(printed, /\/Font\b/, 'printed PDF keeps vector font objects');
     assert.doesNotMatch(printed, /\/Subtype\s*\/Image\b/, 'printed PDF does not rasterize the page to an image');

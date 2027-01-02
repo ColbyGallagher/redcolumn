@@ -125,6 +125,8 @@ function element(m: Markup, user: (p: Point) => Point): { tag: string; attrs: Re
     case 'typewriter':
     case 'callout':
     case 'legend':
+    case 'elevation':
+    case 'manual':
       return {
         tag: 'freetext',
         attrs: m.type === 'typewriter' ? { IT: 'FreeTextTypeWriter' } : m.type === 'callout' ? { IT: 'FreeTextCallout' } : {},

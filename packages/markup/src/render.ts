@@ -3,6 +3,7 @@ import { DEFAULT_SCALE, labelAnchor, measureLabel, polygonCentroid, type Scale }
 import { spaceName } from './spaces';
 import { layoutParagraphs } from './textLists';
 import { adjustedRunWidth, baseTextStyle, layoutRuns, lineSize, runsWithin, spansOf, styleRuns, type StyledMeasure } from './textSpans';
+import { textArea } from './boxShape';
 import { hasDots, markupShape, strokeEnds, TEXT_LINE_HEIGHT, textLineHeight, textPadding, type PathCmd, type ShapePart } from './geometry';
 import { bulgeMidpoint } from './cad';
 import { boundsOf, contentBox, curveHandles, dimensionLine, MITER_LIMIT, isImageType, isMeasureKind, isTextType, markerSize, markupBounds, markupLabel, measureProps, pointsInOwnFrame, rotatePoint, rotationCentre, ROTATABLE, segmentCount, TURNED_BY_POINTS, type Markup, type Point } from './model';
@@ -62,6 +63,18 @@ function markupImage(src: string): HTMLImageElement | null {
     images.set(src, img);
   }
   return img.complete && img.naturalWidth ? img : null;
+}
+
+/** Loads the pictures the markups draw, so a one-off drawing (`drawMarkup` is synchronous) has them. */
+export async function loadMarkupImages(markups: readonly Markup[]): Promise<void> {
+  const sources = (m: Markup): (string | undefined)[] => [m.image, m.stamp?.art?.image, m.style.countSymbol?.image, ...(m.style.countSymbol?.markups?.flatMap(sources) ?? [])];
+  await Promise.all(
+    [...new Set(markups.flatMap(sources))].map(async (src) => {
+      if (!src || markupImage(src)) return;
+      // A picture that cannot be decoded is left out of the drawing, as it is on the page.
+      await images.get(src)!.decode().catch(() => {});
+    }),
+  );
 }
 
 function tracePath(ctx: CanvasRenderingContext2D, path: PathCmd[]) {
@@ -329,9 +342,22 @@ export function measurementLabel(m: Markup, scale: Scale = DEFAULT_SCALE): Measu
   if (!isMeasureKind(m.type) || m.points.length === 0 || m.style.showLabel === false) return null;
   const line = dimensionLine(m);
   const shift = line ? undefined : m.style.labelShift;
-  const home = line ? line.text : labelAnchor(m.type, m.points);
+  let home: [number, number];
+  if (line) {
+    home = line.text;
+  } else if (m.type === 'elevation') {
+    const [x, y] = m.points[0]!;
+    const s = Math.max(4, markerSize(m));
+    const fontSize = labelStyle(m).size;
+    const sym = m.style.elevationSymbol ?? 'triangle';
+    if (sym === 'target') home = [x + s * 2.85, y - fontSize * 0.65];
+    else if (sym === 'arrow') home = [x + s * 2.2, y - s * 1.25 - fontSize * 0.65];
+    else home = [x + s * 2.75, y - s - fontSize * 0.65];
+  } else {
+    home = labelAnchor(m.type, m.points);
+  }
   const at: [number, number] = shift ? [home[0] + shift[0], home[1] + shift[1]] : [home[0], home[1]];
-  const computed = measureLabel(m.type, m.points, scale, measureProps(m));
+  const computed = measureLabel(m.type, m.points, scale, measureProps(m, scale));
   const shown = m.pdfAnnot?.shownValue;
   const value = shown?.computed === computed ? shown.saved : computed;
   if (m.type === 'manual') {
@@ -635,7 +661,7 @@ export function textMeasurer(ctx: Pick<CanvasRenderingContext2D, 'font' | 'measu
  * run: each line then lists its `runs`.
  */
 export function textBoxLines(m: Markup, measure: (s: string) => number, styled?: StyledMeasure): TextLine[] {
-  const b = contentBox(m);
+  const b = textArea(m);
   const pad = textPadding(m.style);
   const size = m.style.fontSize ?? 12;
   const inner = b.w - pad * 2;
@@ -928,7 +954,7 @@ export function drawMarkup(ctx: CanvasRenderingContext2D, m: Markup, zoom = Infi
       ctx.strokeRect(x - w / 2, y - h / 2, w, h);
       ctx.setLineDash([]);
     } else if (background) {
-      ctx.globalAlpha = 0.85 * style.opacity;
+      ctx.globalAlpha = (style.labelBackgroundOpacity ?? 0.85) * style.opacity;
       ctx.fillStyle = background;
       ctx.fillRect(x - w / 2, y - h / 2, w, h);
     }

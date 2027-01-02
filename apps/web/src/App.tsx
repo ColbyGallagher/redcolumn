@@ -176,6 +176,8 @@ import { isToolGroupLocked, lockToolGroup } from './components/toolbarDockStore'
 import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, toolShortcut, type ToolBarProps, type ToolEntry, type ToolGroup } from './components/ToolBar';
 import { Ribbon, RIBBON_ICONS, ToolbarDisplayMenu } from './components/Ribbon';
 import { copyLayers, keepExtractedLayers, keepInsertedLayers } from './documents/importedLayers';
+import { shareFile } from './documents/shareFile';
+import { dragOut, dragOutName } from './documents/dragOut';
 import { buildCommands, type Command, type CommandActions } from './commands/appCommands';
 import { commandPolicy } from './commands/commandPolicy';
 import { commandForCombo, comboOf, formatCombo, keyMap, removeKey } from './commands/keys';
@@ -189,11 +191,14 @@ import { ChangeColoursDialog } from './components/ChangeColoursDialog';
 import { PictureColoursDialog } from './components/PictureColoursDialog';
 import { AdjustImageDialog } from './components/AdjustImageDialog';
 import { bakePicture } from './markup/pictureBake';
+import { recolourSnapshot } from './markup/recolourSnapshot';
 import { MENU_ICONS } from './components/menuIcons';
 import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
+import { stampFromMarkups } from './stamps/stampFromMarkups';
+import { nextStampNumber } from './markup/sequence';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
 import { CountSymbolsDialog, MANAGE_COUNT_SYMBOLS_EVENT } from './components/CountSymbolsDialog';
@@ -252,6 +257,7 @@ import type { PageText, SheetInfo } from '@nb/sheets';
 import type { IncomingPage } from './documents/slipSheet';
 import { migrateLegacyToolSets } from './toolchest/toolSets';
 import { CalibrateDialog } from './components/CalibrateDialog';
+import { ElevationDatumDialog } from './components/ElevationDatumDialog';
 import { ScaleToLengthDialog } from './components/ScaleToLengthDialog';
 import { SetScaleDialog } from './components/SetScaleDialog';
 import { ScaleRequiredDialog } from './components/ScaleRequiredDialog';
@@ -281,6 +287,7 @@ import { ServerChooser } from './connect/ServerChooser';
 import { onAnnounced } from './review/announce';
 import { serverDirectory } from './review/serverDirectory';
 import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
+import { watchAccount } from './review/accountWatch';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
 import { useReopenServerDrawings } from './review/useReopenServerDrawings';
@@ -971,6 +978,13 @@ async function recompressJpeg(jpeg: Uint8Array, quality: number): Promise<Uint8A
   }
 }
 
+/** These pages as a PDF of their own, with their markups and layers: Extract Pages, and dragging pages out. */
+async function extractedPdf(cur: OpenFile, pages: readonly number[]): Promise<Uint8Array> {
+  const { splitPdf } = await import('./documents/pageTools');
+  const [part] = await splitPdf(await annotatedBytes(cur), [pages]);
+  return part!;
+}
+
 /**
  * The document with its markups written as PDF annotations. With `keepSigned`, a digitally signed
  * file keeps every byte: the markups are appended as an incremental update (none to write leaves
@@ -1030,6 +1044,18 @@ async function projectCopyBytes(libraryId: string): Promise<ArrayBuffer> {
   const file = (await listFiles()).find((f) => f.id === libraryId);
   if (!file) throw new Error(msg('Your copy is no longer in the library.'));
   return readFile(file.hash);
+}
+
+/** Pages `pages` of `bytes` as a PDF of their own, their layers listed. `bytes` is transferred. */
+async function pagesOf(engine: PdfEngine, bytes: ArrayBuffer, pages: number[]): Promise<ArrayBuffer> {
+  // The engine takes ownership of the buffer it is given, so the layers are read from a copy.
+  return keepExtractedLayers(bytes.slice(0), await engine.extractPages(bytes, pages), pages);
+}
+
+/** The file name for some pages of `name`: "plan (page 2).pdf", "plan (3 pages).pdf". */
+function pagesFileName(name: string, pages: readonly number[]): string {
+  const label = pages.length === 1 ? `page ${pages[0]! + 1}` : `${pages.length} pages`;
+  return `${name.replace(/\.pdf$/i, '')} (${label}).pdf`;
 }
 
 type Pane = 'a' | 'b';
@@ -1293,6 +1319,7 @@ export function App() {
   /** Scale to Length or a measuring tool was used on a page with no scale. */
   const [scaleNeeded, setScaleNeeded] = useState<{ pane: Pane; pageIndex: number; tool: Tool } | null>(null);
   const [calibration, setCalibration] = useState<{ pageIndex: number; lengthPoints: number; at: [number, number]; delta: [number, number] } | null>(null);
+  const [elevationCalibration, setElevationCalibration] = useState<{ pageIndex: number; line: [[number, number], [number, number]] } | null>(null);
   /** Scale to Length: the reference points picked, waiting for the length they should be. */
   const [scaleAsk, setScaleAsk] = useState<{ pane: Pane; pageIndex: number; points: [[number, number], [number, number]] } | null>(null);
   /** Subject, label and assembly the Measurements panel gives the next measurement. */
@@ -1721,6 +1748,8 @@ export function App() {
   }, []);
   /** Manage Stamps opened on the new-stamp editor (the toolbar menu's New Stamp). */
   const [stampsCreating, setStampsCreating] = useState(false);
+  /** Right-click › Make Stamp: the new stamp the Stamps window opens on. */
+  const [stampDraft, setStampDraft] = useState<StampDef | undefined>(undefined);
   /** The current commands by id, for the keyboard handler (rebuilt every render). */
   const commandsRef = useRef<ReadonlyMap<string, Command>>(new Map());
   /** The current Tool Library tool runner and whether it may run, for the Quick Tools keys. */
@@ -1853,14 +1882,14 @@ export function App() {
   /** Symbol Search: the symbol box the user drew, and in which pane. */
   const [visualSearchBox, setVisualSearchBox] = useState<{ pane: Pane; pageIndex: number; rect: { x: number; y: number; w: number; h: number } } | null>(null);
   const followHyperlinkRef = useRef<(m: Markup) => void>(() => {});
-  const eraseRef = useRef<(pageIndex: number, rect: { x: number; y: number; w: number; h: number }, polygon?: Point[]) => void>(() => {});
+  const eraseRef = useRef<(pageIndex: number, rect: { x: number; y: number; w: number; h: number }, polygon?: Point[], cut?: boolean) => void>(() => {});
   const editTextRef = useRef<(pageIndex: number, at: [number, number]) => void>(() => {});
   const formFieldRef = useRef<(pane: Pane, w: FormWidgetHit) => void>(() => {});
   const editLabelRef = useRef<(pane: Pane, id: string) => void>(() => {});
   const editMeasureRef = useRef<(pane: Pane, id: string, segment?: number) => void>(() => {});
   /** The last Snapshot taken: its picture's pixel size and the image markup it pastes as. */
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
-  const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
+  const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<boolean>>(async () => false);
   const pasteImageRef = useRef<(file: Blob, at?: { pane: Pane; x: number; y: number }) => void>(() => {});
   const pasteTextRef = useRef<(text: string) => void>(() => {});
   /** Images dropped on an open document, at a point on screen (Preferences › Images › Image Drag/Drop Behaviour). */
@@ -2096,6 +2125,7 @@ export function App() {
       author: () => authorRef.current,
       onEditText: setEditingText,
       onCalibrate: (pageIndex, lengthPoints, at, delta) => setCalibration({ pageIndex, lengthPoints, at, delta }),
+      onCalibrateElevation: (pageIndex, p0, p1) => setElevationCalibration({ pageIndex, line: [p0, p1] }),
       onScaleToLength: (pageIndex, points) => setScaleAsk({ pane, pageIndex, points }),
       onScaleRequired: (pageIndex, tool) => setScaleNeeded({ pane, pageIndex, tool }),
       measureDefaults: () => {
@@ -2155,8 +2185,13 @@ export function App() {
       onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
       onCutContent: (pageIndex, rect, points) => {
-        // The copy is made before the content is erased.
-        void snapshotRef.current(pane, pageIndex, rect, false, points).then(() => eraseRef.current(pageIndex, rect, points));
+        // The copy is made before the content is erased, and nothing is erased without it. The erase is
+        // taken now, so it changes the document the area was drawn on.
+        const erase = eraseRef.current;
+        void snapshotRef.current(pane, pageIndex, rect, false, points).then((copied) => {
+          if (copied) erase(pageIndex, rect, points, true);
+          else setError(msg('Cut Content: the area could not be copied, so nothing was removed.'));
+        });
       },
     });
   };
@@ -3956,6 +3991,7 @@ export function App() {
       areas: { pageIndex: number; rect: { x: number; y: number; w: number; h: number }; polygon?: Point[] }[],
       options?: RedactOptions,
       erase?: Pick<EraseRegionsSpec, 'textOnly' | 'cover' | 'removeMarkups'>,
+      cut?: boolean,
     ) => {
       if (!ctl || !areas.length) return;
       const regions = [...new Set(areas.map((a) => a.pageIndex))].map((pageIndex) => {
@@ -3977,6 +4013,9 @@ export function App() {
           imageFill: covering ? fill : [1, 1, 1],
           ...(redacting && options?.text ? { overlayText: options.text, overlayTextColor: contrastOn(hex) } : {}),
           ...(erase?.textOnly ? { textOnly: true } : {}),
+          // Erase Content and Cut (no `erase` settings) also hide what reaches into the area and could
+          // not be removed. Never Redaction: hiding leaves the data in the file.
+          ...(!redacting && !erase ? { findCrossing: true } : {}),
         },
         { signal, onProgress: (done, total) => progress(done, total, `Page ${regions[done]!.pageIndex + 1} (${done + 1} of ${total})`) },
       );
@@ -3986,6 +4025,10 @@ export function App() {
       if (redacting && options?.stripMetadata) {
         const { stripMetadata } = await import('./documents/process');
         bytes = (await stripMetadata(bytes)).slice().buffer;
+      }
+      if (report.hide.length) {
+        const { hideAreas } = await import('./documents/hideAreas');
+        bytes = await hideAreas(bytes, report.hide);
       }
       const overlaps = (m: Markup) => {
         const b = boundsOf(m.points);
@@ -4019,20 +4062,23 @@ export function App() {
       const markupNote = gone.filter((m) => m.type !== 'redaction').length ? msg(', and {count} markup(s) over them', { count: gone.filter((m) => m.type !== 'redaction').length }) : '';
       const onPages = erase ? ` on ${regions.length} page${regions.length === 1 ? '' : 's'}` : '';
       if (left || report.skipped) setError(msg('{value} removed {what}{markupNote}{onPages}, but {value2}{value3}. Check the file before sharing it.', { value: redacting ? msg('Redaction') : msg('Erase'), what, markupNote, onPages, value2: left ? msg('{left} word(s) can still be read inside the areas', { left }) : msg('{skipped} item(s) inside embedded forms could not be removed', { skipped: report.skipped }), value3: covering ? ' ' + msg('(they are covered by the box)') : '' }));
-      else setNotice(msg('{value}: removed {what}{markupNote}{onPages}. Checked: no text is left in the {value2} areas.', { value: redacting || erase ? msg('Redacted') : msg('Erased'), what, markupNote, onPages, value2: redacting || erase ? msg('redacted') : msg('erased') }));
+      const hiddenNote = report.crossing ? ' ' + msg('{count, plural, one {# shape reaching outside the area is hidden inside it; its data stays in the file.} other {# shapes reaching outside the area are hidden inside it; their data stays in the file.}}', { count: report.crossing }) : '';
+      // A cut says how to get the copy back, beside any warning about what stayed.
+      if (cut) setNotice(msg('Cut: removed {what}. {paste} pastes it at the pointer; {inPlace} pastes it back in place.', { what, paste: shortcutLabel('edit.paste'), inPlace: shortcutLabel('edit.pasteInPlace') }) + hiddenNote);
+      else if (!left && !report.skipped) setNotice(msg('{value}: removed {what}{markupNote}{onPages}. Checked: no text is left in the {value2} areas.', { value: redacting || erase ? msg('Redacted') : msg('Erased'), what, markupNote, onPages, value2: redacting || erase ? msg('redacted') : msg('erased') }) + hiddenNote);
     },
     [ctl, ctlB, swapDocument],
   );
 
   /** `redactPages` as a job, so a large document shows its progress and can be cancelled before it is changed. */
   const runRedact = useCallback(
-    async (cur: OpenFile, intoB: boolean, mode: 'redact' | 'erase', areas: Parameters<typeof redactPages>[4], options?: RedactOptions, erase?: Parameters<typeof redactPages>[6]) => {
+    async (cur: OpenFile, intoB: boolean, mode: 'redact' | 'erase', areas: Parameters<typeof redactPages>[4], options?: RedactOptions, erase?: Parameters<typeof redactPages>[6], cut?: boolean) => {
       if (!ctl || !areas.length) return;
       if (studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so its content cannot be changed here.'));
       if (!(await rewriteSigned(cur.doc, mode === 'redact' ? 'Redaction' : 'Erase Content'))) return;
       const pages = new Set(areas.map((a) => a.pageIndex)).size;
       try {
-        await runJob(`${mode === 'redact' ? 'Redact' : 'Bulk Redact'} · ${cur.file.name}`, (ctx) => redactPages(ctx, cur, intoB, mode, areas, options, erase), { ...PAGES_JOB, cancellable: true, shown: pages > 1 });
+        await runJob(`${mode === 'redact' ? 'Redact' : 'Bulk Redact'} · ${cur.file.name}`, (ctx) => redactPages(ctx, cur, intoB, mode, areas, options, erase, cut), { ...PAGES_JOB, cancellable: true, shown: pages > 1 });
       } catch (err) {
         if (!isAbort(err)) throw err;
         setNotice(msg('{value} cancelled; the document was not changed.', { value: mode === 'redact' ? msg('Redaction') : msg('Erase') }));
@@ -4067,9 +4113,9 @@ export function App() {
       if (!keptFont) setNotice(msg('The text\'s own font does not have all the new characters, so it is set in Helvetica.'));
     })().catch((err) => setError(msg('Edit text failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
   };
-  eraseRef.current = (pageIndex, rect, polygon) => {
+  eraseRef.current = (pageIndex, rect, polygon, cut) => {
     const cur = activeOpen;
-    if (cur && hasFacet(cur.store, 'fileSteps')) void runRedact(cur, paneB, 'erase', [{ pageIndex, rect, ...(polygon ? { polygon } : {}) }]).catch((err) => setError(msg('Erase failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
+    if (cur && hasFacet(cur.store, 'fileSteps')) void runRedact(cur, paneB, 'erase', [{ pageIndex, rect, ...(polygon ? { polygon } : {}) }], undefined, undefined, cut).catch((err) => setError(msg('Erase failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
   };
 
   /** Flatten, Unflatten, Repair, Reduce File Size and Colour Processing (Document menu). */
@@ -4764,7 +4810,7 @@ export function App() {
               const margin = 36;
               for (const pageIndex of pages) {
                 const size = cur.doc.pages[pageIndex]!;
-                const content = resolveStamp(def, { user: authorRef.current, now: new Date(now), ...stampValuesFor(cur, pageIndex) });
+                const content = resolveStamp(def, { user: authorRef.current, now: new Date(now), number: nextStampNumber(def, cur.store.all()), ...stampValuesFor(cur, pageIndex) });
                 const w = Math.min(command.width, size.width - margin * 2);
                 const h = w / stampAspect(content);
                 const x = command.position === 'center' ? (size.width - w) / 2 : command.position.endsWith('Left') ? margin : size.width - margin - w;
@@ -5280,15 +5326,13 @@ export function App() {
       };
       switch (spec.kind) {
         case 'extract': {
-          // With their markups.
-          const bytes = await annotatedBytes(cur);
           if (spec.oneFilePerPage) {
-            const parts = await tools.splitPdf(bytes, spec.pages.map((p) => [p]));
+            const parts = await tools.splitPdf(await annotatedBytes(cur), spec.pages.map((p) => [p]));
             await zipDownload(`${base} (pages).zip`, parts, (i) => `${base} p${spec.pages[i]! + 1}.pdf`);
           } else {
-            const [part] = await tools.splitPdf(bytes, [spec.pages]);
+            const part = await extractedPdf(cur, spec.pages);
             const label = spec.pages.length === 1 ? `page ${spec.pages[0]! + 1}` : `${spec.pages.length} pages`;
-            download(`${base} (${label}).pdf`, new Blob([part! as BlobPart], { type: 'application/pdf' }));
+            download(`${base} (${label}).pdf`, new Blob([part as BlobPart], { type: 'application/pdf' }));
           }
           if (spec.deleteAfter && spec.pages.length < cur.doc.pages.length) await applyPageOps([{ type: 'delete', pages: spec.pages }]);
           return;
@@ -5338,16 +5382,38 @@ export function App() {
     if (!cur || !ctl) return;
     const job = startJob(`Extract · ${cur.file.name}`, PAGES_JOB);
     try {
-      const whole = await readFile(cur.file.hash);
-      const out = await keepExtractedLayers(whole.slice(0), await ctl.engine.extractPages(whole, pages), pages);
-      const label = pages.length === 1 ? `page ${pages[0]! + 1}` : `${pages.length} pages`;
-      download(`${cur.file.name.replace(/\.pdf$/i, '')} (${label}).pdf`, new Blob([out], { type: 'application/pdf' }));
+      const out = await pagesOf(ctl.engine, await readFile(cur.file.hash), pages);
+      download(pagesFileName(cur.file.name, pages), new Blob([out], { type: 'application/pdf' }));
     } catch (err) {
       setError(msg('Extract failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
     } finally {
       job.end();
     }
   }, [ctl]);
+
+  /** A thumbnail drag leaving the window: the pages go with it as a PDF (desktop app). */
+  const dragPagesOut = (cur: OpenFile, pages: number[], onStarted: () => void) => {
+    // Only where Extract Pages is allowed.
+    if (!commandsRef.current.get('document.extractPages')?.enabled) return null;
+    const host = desktop()!.dragOut!;
+    const sorted = [...pages].sort((a, b) => a - b);
+    return dragOut(
+      {
+        build: async () => {
+          const job = startJob(`Extract · ${cur.file.name}`, PAGES_JOB);
+          try {
+            return await extractedPdf(cur, sorted);
+          } finally {
+            job.end();
+          }
+        },
+        prepare: (data) => host.prepare(dragOutName(cur.file.name, sorted), data),
+        start: (id) => host.start(id),
+      },
+      onStarted,
+      (err) => setError(msg('Extract failed: {value}', { value: err instanceof Error ? err.message : String(err) })),
+    );
+  };
 
   /**
    * Save writes the document with its markups as PDF annotations over the file it was opened from
@@ -5552,6 +5618,10 @@ export function App() {
       }),
     [closeOthersTabs],
   );
+
+  // While a server drawing is open, a change of account that no window announced is looked for.
+  const drawingOwner = pdfTabs([...tabsA, ...tabsB]).map((t) => (isReviewDocument(t.store) ? t.store.info.userId : null)).find(Boolean) ?? null;
+  useEffect(() => (drawingOwner ? watchAccount(drawingOwner) : undefined), [drawingOwner]);
 
   /** Pops the most recently closed file- or library-backed tab and reopens it, restoring its last page. */
   const reopenClosedTab = useCallback(async () => {
@@ -7228,11 +7298,12 @@ export function App() {
   // With a `polygon` the picture is the outline's box with everything outside the outline see-through.
   snapshotRef.current = (pane, pageIndex, rect, withMarkups = true, polygon) => {
     const { o } = paneParts(pane);
-    if (!o) return Promise.resolve();
+    if (!o) return Promise.resolve(false);
+    // Resolves to whether the area was copied: Cut Content erases only when it was.
     return (async () => {
       // The resolution set in Preferences › Snapshot, within 4096 px on the longest side.
       const region = await renderRegion(o, pageIndex, rect, (w, h) => Math.min(settings.get().snapshotDpi / 72, 4096 / Math.max(w, h)), withMarkups);
-      if (!region) return;
+      if (!region) return false;
       const { x0, y0, w, h } = region;
       let canvas = region.canvas;
       if (polygon) {
@@ -7249,7 +7320,7 @@ export function App() {
         canvas = clipped;
       }
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
-      if (!blob) return;
+      if (!blob) return false;
       // A rectangle also keeps the area as vector content (Preferences › Snapshot), as Revu does:
       // sharp at any zoom and snapped to like the drawing. The picture stays for everything else.
       const vector = !polygon && settings.get().snapshotVector ? await vectorSnapshot(o, pageIndex, region, withMarkups) : null;
@@ -7284,7 +7355,11 @@ export function App() {
       } catch {
         setNotice(msg('Snapshot copied. Ctrl+V pastes it as an image here.'));
       }
-    })().catch((err) => setError(msg('Snapshot failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
+      return true;
+    })().catch((err) => {
+      setError(msg('Snapshot failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+      return false;
+    });
   };
   // An image pasted from another app becomes an image markup at the pointer (or the view's centre).
   pasteImageRef.current = (file, dropped) => {
@@ -8014,7 +8089,7 @@ export function App() {
     const stamp = carried?.stamp
       ? form
         ? withFieldValues({ id: item.id, name: item.subject || item.label, ...formStamp(carried.stamp)! }, form.values)
-        : { id: item.id, name: item.subject || item.label, lines: carried.stamp.lines, color: item.style.stroke, frame: carried.stamp.frame, ...(carried.stamp.art ? { art: carried.stamp.art } : {}) }
+        : { id: item.id, name: item.subject || item.label, lines: carried.stamp.lines, color: item.style.stroke, frame: carried.stamp.frame, ...(carried.stamp.art ? { art: carried.stamp.art } : {}), ...(carried.stamp.number !== undefined ? { number: carried.stamp.number } : {}) }
       : undefined;
     tools.setTool(item.tool ?? item.type, {
       id: item.id,
@@ -8026,6 +8101,7 @@ export function App() {
       ...(carried?.image ? { image: carried.image, ...(aspect ? { aspect } : {}) } : {}),
       ...(stamp ? { stamp } : {}),
       ...(carried?.attachment ? { attachment: carried.attachment } : {}),
+      ...(item.sequence ? { sequence: item.sequence } : {}),
     });
   };
   useToolItemRef.current = (item) => {
@@ -9059,6 +9135,27 @@ export function App() {
       // A picture's own colours are swapped, not the line and fill colours the other markups have.
       { label: msg('Change Colours…'), disabled: ro || allLocked, onClick: () => (one && first.type === 'image' && first.image ? setPictureColoursFor({ pane, id: first.id }) : setChangeColoursFor({ pane, ids })) },
       { label: msg('Auto-size Text Box'), shortcut: shortcutLabel('edit.autoSize'), disabled: ro || allLocked || !ms.some(canAutoSize), onClick: () => autoSizeTextBoxes(store, ms) },
+      // A picture or signature, or a whole group, as a picture stamp in the library.
+      ...((one && isImageType(first.type) && first.image) || (!one && oneGroup)
+        ? [
+            {
+              label: msg('Make Stamp…'),
+              onClick: () => {
+                const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+                // In the order they are drawn on the page.
+                const picked = store.forPage(first.pageIndex).filter((m) => ids.includes(m.id));
+                stampFromMarkups(picked, first.subject || msg('New Stamp'), (m) => store.scaleOf(m), legends).then(
+                  (stamp) => {
+                    setStampDraft(stamp);
+                    setStampsCreating(false);
+                    setStampsOpen(true);
+                  },
+                  (err) => setNotice(msg('The stamp could not be made: {reason}', { reason: err instanceof Error ? err.message : String(err) })),
+                );
+              },
+            } as MenuEntry,
+          ]
+        : []),
       // What only some kinds of markup have.
       // Right-click on a measurement's segment: curve it, or straighten it.
       ...(() => {
@@ -9347,7 +9444,7 @@ export function App() {
         : []),
       ...(one && templateable(first) ? [{ label: msg('Save as Template…'), disabled: ro, onClick: () => void saveAsTemplate(first) }] : []),
       SEP,
-      { label: msg('Set as Default'), disabled: !one, onClick: () => c.tools.setDefaultFromMarkup(first) },
+      { label: msg('Set as Default'), disabled: !one, onClick: () => { c.tools.setDefaultFromMarkup(first); if (isMeasureKind(first.type)) setMeasureUnitOverride(null); } },
       {
         label: msg('Apply to Pages…'),
         disabled: ro || allLocked || pageCount < 2,
@@ -10108,8 +10205,7 @@ export function App() {
     if (!cur || !ctl || !pages.length || !hasFacet(cur.store, 'fileSteps')) return false;
     try {
       const clips = cur.store.copyPages(pages);
-      const whole = await readFile(cur.file.hash);
-      pageClipboard.current = { bytes: await keepExtractedLayers(whole.slice(0), await ctl.engine.extractPages(whole, pages), pages), clips };
+      pageClipboard.current = { bytes: await pagesOf(ctl.engine, await readFile(cur.file.hash), pages), clips };
       setNotice(msg('{value} copied. Paste ({combo}) inserts {value2} after the selected page.', { value: pages.length === 1 ? msg('Page') : msg('{count} pages', { count: pages.length }), combo: formatCombo('Ctrl+V'), value2: pages.length === 1 ? msg('it') : msg('them') }));
       return true;
     } catch (err) {
@@ -10204,7 +10300,7 @@ export function App() {
         label: msg('Export Pages'),
         items: [run('file.exportImages', 'Page Images…'), { label: msg('PDF…'), disabled: none || !cmds.get('document.extractPages')?.enabled, onClick: () => void extractPages(pages) }],
       },
-      run('file.share', 'Email Pages…'),
+      { label: msg('Email Pages…'), disabled: none || !cmds.get('file.share')?.enabled, onClick: () => void shareDocument(pages) },
       run('file.print', 'Print Pages…', MENU_ICONS.print),
       SEP,
       run('document.repair', 'Repair PDF'),
@@ -11187,21 +11283,42 @@ export function App() {
     }
   };
 
-  /** File › Share / Email: the PDF with markups to the system share sheet (mail, messages…), else a download and a new mail. */
-  const shareDocument = async () => {
+  /**
+   * File › Share / Email: the PDF with markups to the system share sheet (mail, messages…), else an
+   * email draft with it attached, else a saved copy and a new mail (documents/shareFile.ts). With
+   * `pages` (the thumbnails' Email Pages…), only those pages.
+   */
+  const shareDocument = async (pages?: number[]) => {
     const cur = activeOpen;
-    if (!cur) return;
+    if (!cur || !ctl) return;
     try {
-      const out = await annotatedBytes(cur);
-      const name = cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf';
+      let out = await annotatedBytes(cur);
+      if (pages) out = new Uint8Array(await pagesOf(ctl.engine, out.slice().buffer, pages));
+      const name = pages ? pagesFileName(cur.file.name, pages) : cur.file.name.replace(/\.pdf$/i, '') + ' (markups).pdf';
       const file = new File([out as BlobPart], name, { type: 'application/pdf' });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: cur.file.name, text: msg('{name}, with markups', { name: cur.file.name }) });
-        return;
-      }
-      download(name, file);
-      window.location.href = `mailto:?subject=${encodeURIComponent(cur.file.name)}&body=${encodeURIComponent(`Attached: ${name}\n`)}`;
-      setNotice(msg('Saved {name}; attach it to the new email.', { name }));
+      const host = desktop();
+      const shared = await shareFile({
+        ...(navigator.canShare?.({ files: [file] }) ? { sheet: () => navigator.share({ files: [file], title: cur.file.name, text: msg('{name}, with markups', { name: cur.file.name }) }) } : {}),
+        ...(host?.emailDraft ? { draft: () => host.emailDraft!(out, name, cur.file.name) } : {}),
+        save: async () => {
+          // As download() does, but waiting, so nothing is said about a file that was not saved.
+          const suggested = nameApartFrom(name, openDocumentFiles().map((f) => f.name), msg('copy'));
+          const picked = await saveAsWithPicker(suggested, 'application/pdf', file, allowExportTarget);
+          if (picked !== 'unsupported') return picked?.name ?? null;
+          anchorDownload(suggested, file);
+          return suggested;
+        },
+        mail: () => {
+          window.location.href = `mailto:?subject=${encodeURIComponent(cur.file.name)}`;
+        },
+      });
+      if (shared.by === 'draft') setNotice(msg('Asked Windows to open a new email with {name} attached. If it asks which app to use, choose your mail app.', { name }));
+      else if (shared.by === 'saved')
+        setNotice(
+          shared.draftFailed
+            ? msg('Saved {name}. It could not be attached automatically, so attach it to the new email yourself.', { name: shared.name })
+            : msg('Saved {name}; attach it to the new email.', { name: shared.name }),
+        );
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') setError(msg('Sharing failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
     }
@@ -11791,6 +11908,7 @@ export function App() {
             onCopyPages={(pages) => void copyPages(pages)}
             onPastePages={pastePages}
             onSelectionChange={(pages) => void (thumbSelectionRef.current = pages)}
+            onDragOut={activeOpen && desktop()?.dragOut ? (pages, onStarted) => dragPagesOut(activeOpen, pages, onStarted) : null}
           />
         ) : tab === 'forms' ? (
           <FormsPanel
@@ -12984,9 +13102,11 @@ export function App() {
               };
             }
 
-            const effective = applyMeasureOverride(pageScale, measureUnitOverride) ?? pageScale;
+            const activeDefaultUnit = isMeasureKind(toolsState.tool) ? (toolsState.defaults[toolsState.tool]?.measureUnit ?? null) : null;
+            const activeOverride = measureUnitOverride ?? activeDefaultUnit;
+            const effective = applyMeasureOverride(pageScale, activeOverride) ?? pageScale;
             const unitSystem = systemOf(effective.unit);
-            const unitValue: LengthUnit | 'default' = measureUnitOverride ? quantityUnitOf(effective, quantity) : 'default';
+            const unitValue: LengthUnit | 'default' = activeOverride ? quantityUnitOf(effective, quantity) : 'default';
             const precision = quantityPrecisionValue(effective, quantity);
             const fracOk = quantity === 'length' && (effective.unit === 'ft' || effective.unit === 'in');
             return {
@@ -13761,19 +13881,21 @@ export function App() {
               } : undefined}
               onApply={async (adjust) => {
                 // Bake every picture first, so a failure leaves them all as they were; then one undo step.
-                const baked: { id: string; from: string; image: string }[] = [];
+                const baked: { id: string; from: string; image: string; was?: VectorPicture; vector?: VectorPicture }[] = [];
                 // Re-resolved now, not when the dialog opened: a picture may have gone or been locked since.
                 const now = adjustImageFor.ids.map((id) => store.get(id)).filter((m): m is Markup => !!m && !!m.image && !m.locked && store.mayEdit(m));
-                for (const m of now) baked.push({ id: m.id, from: m.image!, image: await bakePicture(m.image!, (d) => adjustPixels(d, adjust)) });
+                const change = (d: Uint8ClampedArray) => adjustPixels(d, adjust);
+                // A vector Snapshot is drawn from its PDF, so that changes too, or it is dropped.
+                for (const m of now) baked.push({ id: m.id, from: m.image!, image: await bakePicture(m.image!, change), was: m.vector, vector: m.vector && ((await recolourSnapshot(m.vector, change, MAX_VECTOR_SNAPSHOT_BYTES)) ?? undefined) });
                 // Pictures deleted, locked or given another image under the dialog meanwhile are skipped, so
                 // a collaborator's change is not overwritten.
                 const live = baked.filter((b) => {
                   const m = store.get(b.id);
-                  return !!m?.image && !m.locked && store.mayEdit(m) && m.image === b.from;
+                  return !!m?.image && !m.locked && store.mayEdit(m) && m.image === b.from && m.vector === b.was;
                 });
                 if (live.length) {
                   store.checkpoint();
-                  store.batch(() => live.forEach((b) => store.update(b.id, { image: b.image })));
+                  store.batch(() => live.forEach((b) => store.update(b.id, { image: b.image, ...(b.was ? { vector: b.vector } : {}) })));
                 }
                 setAdjustImageFor(null);
               }}
@@ -13808,17 +13930,26 @@ export function App() {
           const m = store?.get(pictureColoursFor.id);
           if (!store || !m?.image || m.locked || !store.mayEdit(m)) return null;
           const source = m.image;
+          const { vector } = m;
+          const recolour = (mode: PictureColours) => recolourSnapshot(vector!, (d) => recolourPixels(d, { swaps: mode.swaps }), MAX_VECTOR_SNAPSHOT_BYTES, mode.background);
           return (
             <PictureColoursDialog
               source={source}
+              keepsVector={vector && (async (mode) => !!(await recolour(mode)))}
               onCancel={() => setPictureColoursFor(null)}
               onApply={async (mode) => {
-                const image = await bakePicture(source, (d) => recolourPixels(d, mode));
+                // A vector Snapshot is recoloured where its colours are written; one that cannot be becomes a plain picture.
+                const next = vector ? await recolour(mode) : null;
+                const image = await bakePicture(source, (d) => {
+                  if (!next) return recolourPixels(d, mode);
+                  // As the vector is: see-through colours show the background rather than holes in it.
+                  recolourPixels(d, { swaps: mode.swaps });
+                  recolourPixels(d, { swaps: mode.swaps.map((w) => ({ from: w.from, to: w.from })), background: mode.background });
+                });
                 const now = store.get(m.id);
-                if (!now?.image || now.locked || !store.mayEdit(now) || now.image !== source) return setPictureColoursFor(null);
+                if (!now?.image || now.locked || !store.mayEdit(now) || now.image !== source || now.vector !== vector) return setPictureColoursFor(null);
                 store.checkpoint();
-                // New colours are in the picture only, so a vector Snapshot becomes a plain picture.
-                store.batch(() => store.update(m.id, { image, vector: undefined }));
+                store.batch(() => store.update(m.id, { image, ...(vector ? { vector: next ?? undefined } : {}) }));
                 setPictureColoursFor(null);
               }}
             />
@@ -14465,7 +14596,8 @@ export function App() {
       )}
       {stampToFill && (
         <FillStampDialog
-          stamp={stampToFill}
+          // A numbered stamp shows the number it is about to take.
+          stamp={{ ...stampToFill, number: nextStampNumber(stampToFill, activeOpen?.store.all() ?? []) ?? stampToFill.number }}
           author={author}
           title={stampToFill.name}
           applyLabel={msg('Place')}
@@ -14583,13 +14715,16 @@ export function App() {
         <StampsDialog
           key={stampsCreating ? 'new' : 'library'}
           creating={stampsCreating}
+          initialDraft={stampDraft}
           author={author}
           onClose={() => {
             setStampsOpen(false);
             setStampsCreating(false);
+            setStampDraft(undefined);
           }}
           onDownload={download}
           onPlace={(s) => {
+            setStampDraft(undefined);
             setStampsOpen(false);
             setStampsCreating(false);
             placeStamp(s);
@@ -14674,6 +14809,52 @@ export function App() {
             else setPageScale(scale, allPages);
             setCalibration(null);
             activeTools?.setTool('length');
+          }}
+        />
+      )}
+      {toolsState.tool === 'calibrateElevation' && activeOpen && !elevationCalibration && !scaleNeeded && (
+        <div className="elevation-mode-dialog" role="dialog" aria-label={msg('Set elevation reference line')}>
+          <div className="elevation-mode-header">
+            <strong>{msg('Set Elevation Reference Line')}</strong>
+            <button type="button" className="btn" onClick={() => activeTools?.setTool('select')}>
+              {msg('Cancel')}
+            </button>
+          </div>
+          <div className="elevation-mode-toggle" role="group" aria-label={msg('Reference line mode')}>
+            <button
+              type="button"
+              className={`btn${toolsState.elevationCalibrateMode === 'pick' ? ' primary' : ''}`}
+              aria-pressed={toolsState.elevationCalibrateMode === 'pick'}
+              onClick={() => activeTools?.setElevationCalibrateMode('pick')}
+            >
+              {msg('Select Line')}
+            </button>
+            <button
+              type="button"
+              className={`btn${toolsState.elevationCalibrateMode === 'draw' ? ' primary' : ''}`}
+              aria-pressed={toolsState.elevationCalibrateMode === 'draw'}
+              onClick={() => activeTools?.setElevationCalibrateMode('draw')}
+            >
+              {msg('Draw Line')}
+            </button>
+          </div>
+          <p className="elevation-mode-hint">
+            {toolsState.elevationCalibrateMode === 'pick'
+              ? msg('Click an existing PDF line to use as the reference level.')
+              : msg('Click two points on the drawing to draw the reference line.')}
+          </p>
+        </div>
+      )}
+      {elevationCalibration && activeOpen && (
+        <ElevationDatumDialog
+          line={elevationCalibration.line}
+          scale={activeOpen.store.scaleFor(elevationCalibration.pageIndex)}
+          initialElevation={activeOpen.store.elevationDatum(elevationCalibration.pageIndex)?.elevation}
+          onCancel={() => setElevationCalibration(null)}
+          onApply={(datum) => {
+            activeOpen.store.setElevationDatum(elevationCalibration.pageIndex, datum);
+            setElevationCalibration(null);
+            activeTools?.setTool('elevation');
           }}
         />
       )}

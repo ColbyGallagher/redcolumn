@@ -39,7 +39,7 @@ Lighten, darken or tone a picture, such as a dull snapshot of a drawing.
 2. Move **Brightness** and **Contrast**, tick **Greyscale** or **Invert**, or raise **Make white see-through** to drop a white background. The preview shows the result.
 3. Click **Apply**. All the selected pictures change together, and one Undo puts them back.
 
-**Change Colours** (also {{Edit > Modify > Picture Colours}}) swaps one of the picture's main colours for another. Both change the picture's pixels for good: adjusting again works on the result, so Undo rather than adjusting in the other direction. A picture that came from a JPEG stays a JPEG unless part of it is made see-through. Very large pictures are reduced to 4096 pixels on their longest side.
+**Change Colours** (also {{Edit > Modify > Change Colours}}) swaps one of the picture's main colours for another. Both change the picture for good (a [vector snapshot](#tool-snapshot) stays vector where it can): adjusting again works on the result, so Undo rather than adjusting in the other direction. A picture that came from a JPEG stays a JPEG unless part of it is made see-through. Very large pictures are reduced to 4096 pixels on their longest side.
 
 > **Tip:** To lay a photo under the drawing, set its **Blend mode** to **Multiply** in Properties: the white paper shows the photo and the linework stays on top. [Align to Points](#mirror-rotate) with **Scale to fit** lines it up with two matching corners, and [Lock](#group-lock) keeps it from moving.
 

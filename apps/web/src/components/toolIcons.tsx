@@ -69,6 +69,24 @@ export const TOOL_ICONS = {
       <path d="M9.5 9.2 14 11l-2 .7-.7 2z" fill="currentColor" strokeWidth="1" />
     </>,
   ),
+  // A CAD half-filled level triangle resting on a baseline with a shelf for the elevation readout.
+  elevation: icon(
+    <>
+      <path d="M1.5 12.5h9" />
+      <path d="M6 12.5 2.5 6.5h3.5z" />
+      <path d="M6 12.5V6.5h3.5z" fill="currentColor" />
+      <path d="M9.5 6.5h5" />
+    </>,
+  ),
+  // A dashed datum reference line with a level marker on it.
+  calibrateElevation: icon(
+    <>
+      <path d="M1.5 12.5h13" strokeDasharray="2.2 1.8" />
+      <path d="M8 12.5 4.8 7h3.2z" />
+      <path d="M8 12.5V7h3.2z" fill="currentColor" />
+      <path d="M6 3.5h4M8 1.5v4" />
+    </>,
+  ),
 };
 
 /** Icons that name the style controls on the markup toolbar (fill, width, line style, …). */

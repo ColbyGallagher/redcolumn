@@ -55,5 +55,6 @@ export function scaleOfMarkup(m: Pick<Markup, 'points' | 'pageIndex' | 'measureS
   const set = (at && viewportAt(viewports, m.pageIndex, at)?.scale) || pageScale;
   const own = m.measureScale;
   const unset = set.label === DEFAULT_SCALE.label && set.metersPerPoint === DEFAULT_SCALE.metersPerPoint;
-  return own && (unset || Math.abs(own.metersPerPoint / set.metersPerPoint - 1) < 1e-6) ? own : set;
+  const chosen = own && (unset || Math.abs(own.metersPerPoint / set.metersPerPoint - 1) < 1e-6) ? own : set;
+  return pageScale.elevationDatum && !chosen.elevationDatum ? { ...chosen, elevationDatum: pageScale.elevationDatum } : chosen;
 }

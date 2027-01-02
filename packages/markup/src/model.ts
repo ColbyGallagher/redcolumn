@@ -1,3 +1,4 @@
+import { boxShapeOf, shapeVertices } from './boxShape.ts';
 import { effectiveKind, expandArcs, isMeasureKind, type ManualQuantity, type MeasureKind, type MeasureProps, type Scale, type Slope } from '@nb/measure';
 import { arcPoints } from './arc.ts';
 import { TYPE_INFO } from './types.ts';
@@ -204,6 +205,13 @@ export interface ManualRoute {
 /** Count markers (Bluebeam's count styles). */
 export type CountShape = 'circle' | 'check' | 'square' | 'diamond' | 'triangle' | 'cross';
 
+/** CAD elevation marker styles (level triangle, target circle, arrow, filled flag). */
+export type ElevationSymbol = 'triangle' | 'target' | 'arrow' | 'flag';
+
+export const ELEVATION_SYMBOLS: readonly ElevationSymbol[] = ['triangle', 'target', 'arrow', 'flag'];
+
+export type BoxShape = 'ellipse' | 'triangle' | 'hexagon';
+
 export interface MarkupStyle {
   /** CSS hex color, e.g. `#ff0000`. */
   stroke: string;
@@ -237,6 +245,8 @@ export interface MarkupStyle {
   countShape?: CountShape;
   /** Counts: a custom saved symbol (vector markups or picture) drawn instead of `countShape`. */
   countSymbol?: CountSymbol;
+  /** Elevations: the CAD symbol drawn at the measured point (`triangle` when unset). */
+  elevationSymbol?: ElevationSymbol;
   /** Fill opacity (0..1) multiplied with `opacity`; used for translucent area fills. */
   fillOpacity?: number;
   /** Line style; solid when unset. */
@@ -260,6 +270,8 @@ export interface MarkupStyle {
   hatchScale?: number;
   /** The pattern of an imported hatch (`hatch` is `set:…`), so the markup draws where the set is not installed. */
   hatchSpec?: HatchSpec;
+  /** Text boxes and callouts: the box's outline; a rectangle when unset. Kept in our own data, not a Revu key. */
+  boxShape?: BoxShape;
   /** Text boxes and callouts: draw the text without its box (no outline or fill). */
   noBox?: boolean;
   /** Text boxes and callouts: no outline around the text; its fill (and a callout's leader) still draw. */
@@ -281,6 +293,8 @@ export interface MarkupStyle {
   /** Measurement label visibility (default shown) and background (default white; null for none). */
   showLabel?: boolean;
   labelBackground?: string | null;
+  /** Measurement label background opacity (0..1; default 0.85). */
+  labelBackgroundOpacity?: number;
   /** Polylengths: label each segment's length as well as the total (default shown; false shows only the total). */
   showSegmentLabels?: boolean;
   /**
@@ -890,12 +904,13 @@ export function segmentCount(m: Pick<Markup, 'type' | 'points'>): number {
 }
 
 /** What a markup's measurement depends on besides its points. */
-export function measureProps(m: Pick<Markup, 'holes' | 'depth' | 'slope' | 'bulges' | 'holeBulges' | 'curves' | 'holeCurves' | 'manual'>): MeasureProps {
+export function measureProps(m: Pick<Markup, 'holes' | 'depth' | 'slope' | 'bulges' | 'holeBulges' | 'curves' | 'holeCurves' | 'manual'>, scale?: Scale): MeasureProps {
   return {
     holes: m.holes,
     depth: m.depth,
     slope: m.slope,
     ...(m.manual ? { manual: m.manual } : {}),
+    ...(scale?.elevationDatum ? { datum: scale.elevationDatum } : {}),
     ...(m.bulges?.some(Boolean) ? { bulges: m.bulges } : {}),
     ...(m.holeBulges ? { holeBulges: m.holeBulges } : {}),
     ...(m.curves?.some(Boolean) ? { curves: m.curves } : {}),
@@ -1109,6 +1124,12 @@ function unrotatedBounds(m: Markup): Rect {
     const pad = m.style.width / 2;
     return { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
   }
+  if (m.type === 'elevation' && m.points.length) {
+    const [x, y] = m.points[0]!;
+    const s = Math.max(4, markerSize(m));
+    const pad = m.style.width / 2 + 1;
+    return { x: x - s * 1.4 - pad, y: y - s * 1.4 - pad, w: s * 5.9 + pad * 2, h: s * 2.8 + pad * 2 };
+  }
   const circle = circleOf(m);
   // An arc bulges past its three defining points; a circle past its diameter.
   const b = circle ? { x: circle.cx - circle.r, y: circle.cy - circle.r, w: circle.r * 2, h: circle.r * 2 } : boundsOf(m.type === 'arc' || m.type === 'arcLength' ? arcPoints(m.points) : outlinePoints(m));
@@ -1168,12 +1189,16 @@ export const MITER_LIMIT = 10;
 
 /** The outer points of a path's pointed corners, which reach past half the line width. */
 function miterTips(m: Markup): Point[] {
-  const closed = m.type === 'polygon' || m.type === 'area' || m.type === 'perimeter' || m.type === 'volume' || m.type === 'space';
+  // A triangle or hexagon text box has corners of its own, not at the markup's points.
+  const shape = boxShapeOf(m);
+  const corners = shape === 'triangle' || shape === 'hexagon' ? shapeVertices(shape, contentBox(m)) : null;
+  const closed = !!corners || m.type === 'polygon' || m.type === 'area' || m.type === 'perimeter' || m.type === 'volume' || m.type === 'space';
   if (!closed && m.type !== 'polyline' && m.type !== 'polylength' && m.type !== 'connector' && m.type !== 'angle') return [];
-  const n = m.points.length;
-  return m.points.flatMap((p, i): Point[] => {
+  const points = corners ?? m.points;
+  const n = points.length;
+  return points.flatMap((p, i): Point[] => {
     if (!closed && (i === 0 || i === n - 1)) return [];
-    const [u, v] = [m.points[(i - 1 + n) % n]!, m.points[(i + 1) % n]!].map((q) => {
+    const [u, v] = [points[(i - 1 + n) % n]!, points[(i + 1) % n]!].map((q) => {
       const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
       return [(q[0] - p[0]) / d, (q[1] - p[1]) / d] as const;
     }) as [readonly [number, number], readonly [number, number]];

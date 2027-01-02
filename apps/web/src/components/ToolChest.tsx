@@ -20,11 +20,14 @@ import {
   type ToolDetailColumn,
   type ToolDetailColumns,
 } from '../toolchest/toolColumns';
+import { previewWidth } from '../toolchest/previewWidth';
 import { QUICK_TOOLS_ID, RECENT_TOOLS_ID, renameToolItem, updateWorkspace, useWorkspace, type ToolChestItem, type ToolSet } from '../workspace/profiles';
 import { QUICK_KEYS, quickEntries, quickPlace } from '../workspace/quickSlots';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from './ContextMenu';
 import { useSettings } from '../settings/settings';
 import { InlineName } from './InlineName';
+import { canNumber } from '../markup/sequence';
+import { ToolSequenceDialog } from './ToolSequenceDialog';
 import { ALL_TOOLS } from './ToolBar';
 
 /** Saves `blob` as a download named after `name` (characters a file name cannot hold become _). */
@@ -56,8 +59,7 @@ function drawTemplate(ctx: CanvasRenderingContext2D, template: readonly Markup[]
   ctx.scale(k, k);
   ctx.translate(-(b.x + w / 2), -(b.y + h / 2));
   for (const m of template) {
-    // Strokes keep a readable on-screen width however far the shape is scaled down.
-    const width = Math.min(Math.max(m.style.width * k, m.type === 'highlighter' ? 3 : 1), m.type === 'highlighter' ? 10 : 3) / k;
+    const width = previewWidth(m.type, m.style.width, k);
     drawMarkup(ctx, { ...m, style: { ...m.style, width, showLabel: false } }, k);
   }
   ctx.restore();
@@ -217,6 +219,7 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [naming, setNaming] = useState<{ setId: string | 'new'; itemId?: string } | null>(null);
   const [standardOpen, setStandardOpen] = useState(true);
+  const [numbering, setNumbering] = useState<{ setId: string; item: ToolChestItem } | null>(null);
   const [dragItem, setDragItem] = useState<{ setId: string; itemId: string } | null>(null);
   const [fileDrag, setFileDrag] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -410,6 +413,8 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
             ]
           : [{ label: msg('Use Tool'), disabled: !enabled, onClick: () => onUse(item) }]),
         { label: msg('Rename…'), onClick: () => setNaming({ setId: set.id, itemId: item.id }) },
+        // Recent Tools fills itself in, so settings there would not last.
+        ...(set.id !== RECENT_TOOLS_ID && canNumber(item) ? [{ label: msg('Sequence…'), checked: !!item.sequence, onClick: () => setNumbering({ setId: set.id, item }) }] : []),
         { label: set.id === RECENT_TOOLS_ID ? msg('Save to Tool Set') : msg('Move to Tool Set'), items: copyTo },
         {
           label: msg('Duplicate'),
@@ -664,6 +669,17 @@ export function ToolChestPanel({ tool, presetId, enabled, onUse, onRenameItem, o
         )}
       </section>
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
+      {numbering && (
+        <ToolSequenceDialog
+          name={numbering.item.label}
+          sequence={numbering.item.sequence}
+          onCancel={() => setNumbering(null)}
+          onOk={(sequence) => {
+            editSet(numbering.setId, (s) => ({ ...s, items: s.items.map((i) => (i.id === numbering.item.id ? { ...i, sequence } : i)) }));
+            setNumbering(null);
+          }}
+        />
+      )}
     </div>
   );
 }

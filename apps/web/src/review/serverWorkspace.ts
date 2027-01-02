@@ -465,6 +465,16 @@ export class ServerWorkspace {
     this.channel?.postMessage({ userId, server: this.storageKey });
   }
 
+  /** Whether the server is being asked who is signed in. */
+  get asking(): boolean {
+    return this.checking !== null;
+  }
+
+  /** This window has itself found that `userId`, or nobody, is signed in now: as if another window had said so. */
+  heardElsewhere(userId: string | null): void {
+    this.heard({ userId, server: this.storageKey });
+  }
+
   /**
    * Another window has found someone else signed in to this window's server, or nobody. The server
    * is asked who.

@@ -8,6 +8,7 @@ import { COUNT_STYLE_FROM_PDF, COUNT_STYLE_TO_PDF, COUNT_SYMBOL_REF, countSymbol
 import { connectorLabel } from './flowchart';
 import { lineStyleFonts, lineStyleReach, styledParts, type ArtText, type LineArt } from './lineStyle';
 import { arcPoints, circleThrough } from './arc';
+import { boxShapeOf } from './boxShape';
 import { calloutLanding, calloutLeaders } from './callout';
 import { markupLines } from './textSelect';
 import { legendLayout, legendRows, legendSymbol } from './legend';
@@ -1575,8 +1576,9 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       };
       break;
     }
+    case 'elevation':
     case 'manual': {
-      // Other viewers see the tag as a text box; ours comes back as the quantity from NBData.
+      // Other viewers see the tag as a text box; ours comes back as the measurement from NBData.
       const [r, g, bl] = rgb(textColor(m.style));
       specific = {
         Subtype: 'FreeText',
@@ -1674,7 +1676,7 @@ function annotationDict(ctx: Ctx, source: Markup): PDFDict {
       const c = rotationCentre(m);
       const paths = (m.points.length >= 4
         ? calloutLeaders(m.points).map(([tip, knee]) => {
-            const land = calloutLanding(knee, box);
+            const land = calloutLanding(knee, box, boxShapeOf(m));
             return [tip, land.knee, land.attach];
           })
         : [m.points.slice(0, 2)]
