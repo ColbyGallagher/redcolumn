@@ -1,10 +1,16 @@
 import { formattingLocale, msg } from '@nb/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ServerClientError } from '../connect/client';
 import {
   applyMarkAllRead,
   applyMarkRead,
+  formatNotificationText,
   formatUnreadBadge,
+  mergeNotificationPages,
+  mergePolledNotifications,
+  notificationAction,
   notificationKindLabel,
+  type NotificationListSnapshot,
 } from './notifications';
 import type { FetchLike } from './documentsApi';
 import {
@@ -14,27 +20,50 @@ import {
   type UserNotification,
 } from './notificationsApi';
 
+/** Background polling interval while the tab is visible so new notifications appear without reloading. */
+const POLL_INTERVAL_MS = 30_000;
+const PAGE_LIMIT = 25;
+
 export interface NotificationsPopoverProps {
   /** The signed-in person's `fetch`, asked for when a call is made: in the desktop app it goes to the chosen server. */
   getFetch: () => FetchLike;
   offline?: boolean;
+  /** Signed-in user's id, used to phrase notifications about their own role ("your role"). */
+  currentUserId?: string;
   /** Increment to trigger a background refresh of the notification list and badge. */
   refreshKey?: number;
+  /** Called when the user clicks to open a notification target (e.g. a document, review session, members or process). */
+  /** Goes to what the notification is about, and calls `opened` if it does: the person may decide to stay. */
+  onOpenNotification?: (item: UserNotification, opened: () => void) => void;
+  /** Called when newly arrived or updated notifications are seen after initial load, so surrounding views can refresh. */
+  onActivity?: (changed: readonly UserNotification[]) => void;
 }
 
 const formatTimestamp = (iso: string): string =>
   new Intl.DateTimeFormat(formattingLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 
 /** Header button with unread count pill and expandable notification panel. */
-export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0 }: NotificationsPopoverProps) {
+export function NotificationsPopover({
+  getFetch,
+  offline = false,
+  currentUserId,
+  refreshKey = 0,
+  onOpenNotification,
+  onActivity,
+}: NotificationsPopoverProps) {
   const fetchRef = useRef(getFetch);
   fetchRef.current = getFetch;
+  const onActivityRef = useRef(onActivity);
+  onActivityRef.current = onActivity;
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [state, setState] = useState<{ notifications: UserNotification[]; unreadCount: number }>({
+  const [state, setState] = useState<NotificationListSnapshot>({
     notifications: [],
     unreadCount: 0,
+    hasMore: false,
+    nextCursor: null,
   });
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
@@ -42,8 +71,15 @@ export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0
   const mountedRef = useRef(true);
   const requestSeqRef = useRef(0);
   const inFlightLoadsRef = useRef(0);
+  const hasLoadedOnceRef = useRef(false);
+  const pollStoppedRef = useRef(false);
+  const pollInFlightRef = useRef(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const busyRef = useRef(false);
+  busyRef.current = loading || loadingMore || markingAll || busyId !== null;
 
-  const { notifications, unreadCount } = state;
+  const { notifications, unreadCount, hasMore, nextCursor } = state;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -54,16 +90,31 @@ export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0
 
   const load = useCallback(async () => {
     if (offline) return;
+    pollStoppedRef.current = false;
     const seq = ++requestSeqRef.current;
     inFlightLoadsRef.current += 1;
     setLoading(true);
     setError(null);
     try {
-      const res = await listNotifications({ limit: 50 }, fetchRef.current());
+      const res = await listNotifications({ limit: PAGE_LIMIT }, fetchRef.current());
       if (mountedRef.current && requestSeqRef.current === seq) {
-        setState({ notifications: res.notifications, unreadCount: res.unreadCount });
+        const wasLoaded = hasLoadedOnceRef.current;
+        const changed = wasLoaded ? mergePolledNotifications(stateRef.current, res).changed : [];
+        hasLoadedOnceRef.current = true;
+        setState({
+          notifications: res.notifications,
+          unreadCount: res.unreadCount,
+          hasMore: res.hasMore,
+          nextCursor: res.nextCursor,
+        });
+        if (wasLoaded && changed.length > 0) {
+          onActivityRef.current?.(changed);
+        }
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof ServerClientError && (err.status === 401 || err.status === 403)) {
+        pollStoppedRef.current = true;
+      }
       if (mountedRef.current && requestSeqRef.current === seq) {
         setError(msg('Could not load notifications.'));
       }
@@ -74,6 +125,60 @@ export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0
       }
     }
   }, [offline]);
+
+  const poll = useCallback(async () => {
+    if (offline || pollStoppedRef.current || pollInFlightRef.current || busyRef.current) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    pollInFlightRef.current = true;
+    const seqAtStart = requestSeqRef.current;
+    try {
+      const res = await listNotifications({ limit: PAGE_LIMIT, background: true }, fetchRef.current());
+      // If a user-initiated load, loadMore, or mark-read ran while this poll was in flight,
+      // do not overwrite or disturb its result.
+      if (!mountedRef.current || requestSeqRef.current !== seqAtStart || busyRef.current) return;
+      const wasLoaded = hasLoadedOnceRef.current;
+      const { next, changed } = mergePolledNotifications(stateRef.current, res);
+      hasLoadedOnceRef.current = true;
+      setState(next);
+      if (wasLoaded && changed.length > 0) {
+        onActivityRef.current?.(changed);
+      }
+    } catch (err) {
+      // Stop background polling if the session ended or access was revoked; never turn a
+      // failed background poll into a sign-out, offline state, or overwrite a user-facing error.
+      if (err instanceof ServerClientError && (err.status === 401 || err.status === 403)) {
+        pollStoppedRef.current = true;
+      }
+    } finally {
+      pollInFlightRef.current = false;
+    }
+  }, [offline]);
+
+  const loadMore = async () => {
+    if (offline || loadingMore || !hasMore || !nextCursor) return;
+    const seq = ++requestSeqRef.current;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const res = await listNotifications({ limit: PAGE_LIMIT, before: nextCursor }, fetchRef.current());
+      if (mountedRef.current && requestSeqRef.current === seq) {
+        setState((prev) => ({
+          notifications: mergeNotificationPages(prev.notifications, res.notifications),
+          unreadCount: res.unreadCount,
+          hasMore: res.hasMore,
+          nextCursor: res.nextCursor,
+        }));
+      }
+    } catch {
+      if (mountedRef.current && requestSeqRef.current === seq) {
+        setError(msg('Could not load more notifications.'));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  };
 
   useEffect(() => {
     if (offline) {
@@ -87,6 +192,23 @@ export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0
       requestSeqRef.current += 1;
     };
   }, [load, offline, refreshKey]);
+
+  // Poll periodically while the page is visible and refresh on focus/visibility return.
+  useEffect(() => {
+    if (offline) return;
+    const timer = window.setInterval(() => void poll(), POLL_INTERVAL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    const onFocus = () => void poll();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [poll, offline]);
 
   useEffect(() => {
     if (!open) return;
@@ -121,7 +243,10 @@ export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0
       await markNotificationRead(id, fetchRef.current());
       if (!mountedRef.current) return;
       requestSeqRef.current += 1;
-      setState((prev) => applyMarkRead(prev.notifications, prev.unreadCount, id));
+      setState((prev) => ({
+        ...prev,
+        ...applyMarkRead(prev.notifications, prev.unreadCount, id),
+      }));
     } catch {
       if (mountedRef.current) {
         setError(msg('Could not update notification.'));
@@ -141,7 +266,10 @@ export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0
       await markAllNotificationsRead(fetchRef.current());
       if (!mountedRef.current) return;
       requestSeqRef.current += 1;
-      setState((prev) => applyMarkAllRead(prev.notifications));
+      setState((prev) => ({
+        ...prev,
+        ...applyMarkAllRead(prev.notifications),
+      }));
     } catch {
       if (mountedRef.current) {
         setError(msg('Could not update notifications.'));
@@ -198,35 +326,67 @@ export function NotificationsPopover({ getFetch, offline = false, refreshKey = 0
           ) : notifications.length === 0 ? (
             <p className="connect-muted notifications-empty">{msg('No notifications yet.')}</p>
           ) : (
-            <ul className="notifications-list">
-              {notifications.map((item) => {
-                const unread = item.readAt === null;
-                return (
-                  <li key={item.id} className={unread ? 'notifications-item is-unread' : 'notifications-item'}>
-                    <div className="notifications-item-meta">
-                      <span className="connect-pill">{notificationKindLabel(item.kind)}</span>
-                      <time className="notifications-item-time" dateTime={item.createdAt}>
-                        {formatTimestamp(item.createdAt)}
-                      </time>
-                    </div>
-                    <p className="notifications-item-title">{item.title}</p>
-                    <p className="notifications-item-body">{item.body}</p>
-                    {unread && (
-                      <div className="notifications-item-actions">
-                        <button
-                          type="button"
-                          className="btn small flat"
-                          disabled={busyId === item.id}
-                          onClick={() => void onMarkOne(item.id)}
-                        >
-                          {msg('Mark read')}
-                        </button>
+            <>
+              <ul className="notifications-list">
+                {notifications.map((item) => {
+                  const unread = item.readAt === null;
+                  const formatted = formatNotificationText(item, { currentUserId });
+                  const action = onOpenNotification ? notificationAction(item) : null;
+                  return (
+                    <li key={item.id} className={unread ? 'notifications-item is-unread' : 'notifications-item'}>
+                      <div className="notifications-item-meta">
+                        <span className="connect-pill">{notificationKindLabel(item.kind, item.payload)}</span>
+                        <time className="notifications-item-time" dateTime={item.createdAt}>
+                          {formatTimestamp(item.createdAt)}
+                        </time>
                       </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+                      <p className="notifications-item-title">{formatted.title}</p>
+                      {formatted.body && <p className="notifications-item-body">{formatted.body}</p>}
+                      {(unread || action) && (
+                        <div className="notifications-item-actions">
+                          {action && onOpenNotification && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              onClick={() => {
+                                setOpen(false);
+                                onOpenNotification(item, () => {
+                                  if (unread) void onMarkOne(item.id);
+                                });
+                              }}
+                            >
+                              {action.label}
+                            </button>
+                          )}
+                          {unread && (
+                            <button
+                              type="button"
+                              className="btn small flat"
+                              disabled={busyId === item.id}
+                              onClick={() => void onMarkOne(item.id)}
+                            >
+                              {msg('Mark read')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {hasMore && (
+                <div className="notifications-footer">
+                  <button
+                    type="button"
+                    className="btn small flat"
+                    disabled={loadingMore}
+                    onClick={() => void loadMore()}
+                  >
+                    {loadingMore ? msg('Loading…') : msg('Show more')}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}

@@ -273,6 +273,143 @@ test('documents are sorted, ticked, exported and opened together', async ({ brow
   await context.close();
 });
 
+test('ticked documents start a review session, named as the table names them', async ({ browser }, info) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  const { context, page, name, documents } = await newProject(browser, errors);
+  await page.getByTestId('add-pdf-input').setInputFiles([await file('A-1.pdf'), await file('A-2.pdf'), await file('A-3.pdf')]);
+  await page.getByRole('dialog', { name: 'Add PDFs' }).getByRole('button', { name: 'Upload 3 files' }).click();
+  await expect(documents.getByRole('button', { name: 'Open', exact: true })).toHaveCount(3, { timeout: 120_000 });
+  // A-1 has a second revision, which a new session is to name.
+  await drop(page, documents, [await file('A-1 rev 2.pdf', 2)]);
+  await page.getByRole('dialog', { name: 'Add PDFs' }).getByRole('button', { name: 'Upload 1 file' }).click();
+  await expect(documents.getByRole('button', { name: /^Confirm sheets \(A-1, revision 2\)$/ })).toBeVisible({ timeout: 60_000 });
+
+  await box(page, 'A-1').click();
+  await box(page, 'A-2').click();
+  const bar = documents.getByRole('group', { name: 'Selected documents' });
+  const start = bar.getByRole('button', { name: 'Create review session…' });
+  const dialog = page.getByRole('dialog', { name: 'Create review session' });
+  const offered = dialog.getByRole('list', { name: 'Documents' });
+  await start.click();
+  await expect(offered.getByRole('checkbox', { name: /^A-1 rev 2\.pdf A-1/ })).toBeChecked();
+  await expect(offered.getByRole('checkbox', { name: /^A-2\.pdf A-2/ })).toBeChecked();
+  await expect(offered.getByRole('checkbox', { name: /^A-3\.pdf A-3/ })).not.toBeChecked();
+  await page.screenshot({ path: info.outputPath('session-from-selection-dialog.png') });
+  // Closing it makes nothing: the ticks stay, and focus goes back where it was.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(bar.getByRole('status')).toHaveText('2 documents selected');
+  await expect(start).toBeFocused();
+  await page.screenshot({ path: info.outputPath('selection-bar-with-session.png') });
+
+  await start.click();
+  await dialog.getByLabel('Session name').fill('Ground floor check');
+  await dialog.getByRole('list', { name: 'Reviewers' }).getByRole('checkbox', { name: /Admin/ }).check();
+  await dialog.getByRole('button', { name: 'Create review session' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+  const section = page.getByRole('region', { name: 'Review sessions', exact: true });
+  await expect(section.getByRole('status').filter({ hasText: 'created' })).toHaveText('Review session "Ground floor check" created.');
+  const card = section.getByRole('list', { name: `Review sessions in ${name}` }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Ground floor check' }) });
+  await expect(card).toBeFocused();
+  await expect(card.getByRole('button', { name: 'Open A-1 rev 2.pdf, A-1, A-1.pdf (Rev 2)', exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Open A-2.pdf, A-2 (Rev 1)', exact: true })).toBeVisible();
+
+  // A file arriving reads the sessions again, and Edit offers the newer revision.
+  const read = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/review-sessions'));
+  await drop(page, documents, [await file('A-2 rev 2.pdf')]);
+  await page.getByRole('dialog', { name: 'Add PDFs' }).getByRole('button', { name: 'Upload 1 file' }).click();
+  await read;
+  await expect(documents.getByRole('button', { name: /^Confirm sheets \(A-2, revision 2\)$/ })).toBeVisible({ timeout: 60_000 });
+  await card.getByRole('button', { name: 'Edit Ground floor check' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit review session' });
+  await expect(edit.getByRole('listitem').filter({ hasText: 'A-2' }).getByText('Newer revision available')).toBeVisible();
+  await edit.getByRole('button', { name: 'Cancel' }).click();
+
+  // A server without review sessions: the action says why it cannot be used.
+  await page.route('**/review-sessions', (route) => route.fulfill({ status: 404, json: {} }));
+  await page.getByText('Refresh', { exact: true }).click();
+  await box(page, 'A-3').click();
+  await expect(start).toBeDisabled();
+  await expect(bar.getByText('This server needs updating before it can manage review sessions.')).toBeVisible();
+
+  expect(errors, errors.join('\n')).toEqual([]);
+  await context.close();
+});
+
+test('Refresh says it worked only when documents and sessions came, and each list can try again', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const { context, page, documents } = await newProject(browser, errors);
+  const chooser = page.waitForEvent('filechooser');
+  await documents.getByRole('button', { name: 'Add PDFs…' }).click();
+  await (await chooser).setFiles([await file('K-1.pdf'), await file('K-2.pdf')]);
+  const add = page.getByRole('dialog', { name: 'Add PDFs' });
+  // The shared fields and buttons: 40px boxes, a drop-down that still has its arrow, white on the main button.
+  for (const field of ['Add as', 'Document number', 'Name', 'Revision label']) {
+    expect((await add.getByRole('listitem').first().getByLabel(field).boundingBox())!.height, field).toBeGreaterThanOrEqual(40);
+  }
+  await expect(add.getByLabel('Add as').first()).toHaveCSS('background-image', /svg/);
+  await expect(add.getByRole('button', { name: 'Upload 2 files' })).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await add.getByRole('button', { name: 'Upload 2 files' }).click();
+  await expect(box(page, 'K-1')).toBeVisible();
+
+  const sessions = page.getByRole('region', { name: 'Review sessions' });
+  await expect(sessions.getByText('No review sessions yet.')).toBeVisible();
+  const create = sessions.getByRole('button', { name: 'Create review session…' });
+  for (const main of [documents.getByRole('button', { name: 'Add PDFs…' }), create]) {
+    await expect(main).toHaveCSS('color', 'rgb(255, 255, 255)');
+  }
+  await create.click();
+  const dialog = page.getByRole('dialog', { name: 'Create review session' });
+  expect((await dialog.getByLabel('Session name').boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  const refresh = page.locator('.server-view-actions').getByRole('button', { name: /Refresh/ });
+  const headerFailed = page.locator('.server-view-actions .retry-failed');
+  const said = page.getByTestId('said');
+  for (const [pattern, list] of [
+    ['**/api/projects/*/documents', documents],
+    ['**/api/projects/*/review-sessions', sessions],
+  ] as const) {
+    const broken = (route: import('@playwright/test').Route) =>
+      route.request().method() === 'GET' ? route.fulfill({ status: 500, json: { error: 'internal' } }) : route.continue();
+    await page.route(pattern, broken);
+    await refresh.click();
+    // The server answered, with an error: nothing says it cannot be reached.
+    await expect(headerFailed).toContainText('answered, but with an error');
+    await expect(said).not.toHaveText(/^Refreshed from/);
+    const again = list.getByRole('button', { name: /Try again|Connecting/ });
+    await again.click();
+    await expect(list.locator('.retry-failed')).toContainText('answered, but with an error');
+    await expect(page.getByText(/can’t connect|cannot be reached/i)).toHaveCount(0);
+    await page.unroute(pattern, broken);
+    await again.click();
+    await expect(list.getByRole('alert')).toHaveCount(0);
+    await expect(again).toHaveCount(0);
+    // Both lists are there, so Refresh no longer says it failed.
+    await expect(headerFailed).toHaveCount(0);
+    await refresh.click();
+    await expect(said).toHaveText(/^Refreshed from/);
+    await expect(headerFailed).toHaveCount(0);
+  }
+
+  // Back from offline, the first Refresh reads everything and says so.
+  const unplugged = (route: import('@playwright/test').Route) => route.abort('internetdisconnected');
+  await page.route(/\/(api|auth)\//, unplugged);
+  await refresh.click();
+  await expect(page.getByTestId('offline-notice')).toBeVisible();
+  await expect(headerFailed).toContainText('Still can’t connect to');
+  await page.unroute(/\/(api|auth)\//, unplugged);
+  await refresh.click();
+  await expect(said).toHaveText(/^Refreshed from/);
+  await expect(headerFailed).toHaveCount(0);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test('signing out with files still waiting to be added asks first, and stops them', async ({ browser }) => {
   test.skip(!SERVER, 'E2E_SERVER_URL is not set');
   test.setTimeout(180_000);
@@ -443,5 +580,68 @@ test('two ticked documents open side by side, whatever is open already', async (
   await expect(both).toBeDisabled();
   await expect(bar.getByText('Side by side needs a revision the server has read, for both documents.')).toBeVisible();
   expect(errors, errors.join('\n')).toEqual([]);
+  await context.close();
+});
+
+test('a document another person adds appears in the open list, with what was ticked and the scroll left alone', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  // The page's timers are moved on by hand.
+  const { context, page, documents, projectId } = await newProject(browser, errors, (opening) => opening.clock.install());
+  const chooser = page.waitForEvent('filechooser');
+  await documents.getByRole('button', { name: 'Add PDFs…' }).click();
+  await (await chooser).setFiles([await file('S-1.pdf')]);
+  await expect.poll(() => rowNumbers(page)).toEqual(['S-1']);
+  // Read by the server first: the list reads itself again for as long as a file is being read.
+  await expect(async () => {
+    await page.clock.runFor(2_000);
+    await expect(documentRows(documents, 'S-1').getByRole('button', { name: 'Open', exact: true })).toBeVisible({ timeout: 1_000 });
+    await expect(documentRows(documents, 'S-1')).not.toContainText(/Reading|Processing|Waiting/, { timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+
+  const email = `lee.${randomUUID().slice(0, 6)}@ferry.example`;
+  const password = 'fictional-second-pass-24680';
+  const invite = await context.request.post(`${SERVER}/api/projects/${projectId}/invites`, { data: { email, name: 'Lee Second', role: 'project_admin' } });
+  expect(invite.ok()).toBe(true);
+  const other = await browser.newContext();
+  const accepted = await other.request.post(`${SERVER}/api/invites/${encodeURIComponent(((await invite.json()) as { token: string }).token)}/accept`, {
+    data: { email, name: 'Lee Second', password },
+  });
+  expect(accepted.ok()).toBe(true);
+
+  // A short window, scrolled, with a document ticked and its box still focused.
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await box(page, 'S-1').check();
+  await box(page, 'S-1').scrollIntoViewIfNeeded();
+  await expect(box(page, 'S-1')).toBeFocused();
+  // Where the ticked box is on screen says whether the list was moved under the reader.
+  const place = async () => Math.round((await box(page, 'S-1').boundingBox())!.y);
+  const before = await place();
+
+  const bytes = await pdf('S-2');
+  const created = await other.request.post(`${SERVER}/api/projects/${projectId}/uploads`, {
+    data: { filename: 'S-2.pdf', totalBytes: bytes.length, expectedSha256: createHash('sha256').update(bytes).digest('hex'), documentNumber: 'S-2', documentTitle: 'S-2', revisionLabel: '1' },
+  });
+  expect(created.ok()).toBe(true);
+  const { uploadId } = (await created.json()) as { uploadId: string };
+  const chunk = await other.request.put(`${SERVER}/api/projects/${projectId}/uploads/${uploadId}/chunks`, {
+    headers: { 'content-type': 'application/octet-stream', 'x-upload-offset': '0' },
+    data: bytes,
+  });
+  expect(chunk.ok()).toBe(true);
+  expect((await other.request.post(`${SERVER}/api/projects/${projectId}/uploads/${uploadId}/complete`)).ok()).toBe(true);
+
+  // What has happened is asked for every half minute. Nothing else is done with the window.
+  await expect(async () => {
+    await page.clock.runFor(31_000);
+    expect(await rowNumbers(page)).toEqual(['S-1', 'S-2']);
+  }).toPass({ timeout: 30_000 });
+  await expect(box(page, 'S-1')).toBeChecked();
+  await expect(box(page, 'S-1')).toBeFocused();
+  await expect(box(page, 'S-2')).not.toBeChecked();
+  expect(await place()).toBe(before);
+  expect(errors).toEqual([]);
+  await other.close();
   await context.close();
 });
