@@ -195,7 +195,7 @@ test('hosting set up without making a project, then making one later; and choosi
     await join(app, page, second.link, false);
     await select(page, null);
     await hosting(app, second.key);
-    await page.getByRole('button', { name: /^Projects/ }).first().click();
+    await page.getByRole('button', { name: /^Collaborate/ }).first().click();
     await expect(panelOf(page).getByRole('button', { name: 'New project' }).first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole('button', { name: 'Start hosting on this computer' })).toHaveCount(0);
     await shot(page, 'clarity-4-hosting-no-project');

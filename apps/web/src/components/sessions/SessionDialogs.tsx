@@ -776,7 +776,7 @@ export function EndSessionDialog({
               {keyed(msgParts('{input}OneDrive (a new folder in Apps/redcolumn)', { input: <input type="radio" name="end-dest" checked={destination === 'onedrive'} onChange={() => setDestination('onedrive')} /> }))}
             </label>
           )}
-          <label className="check" title={projects.length ? undefined : msg('You have no Projects. Make one in the Projects panel first.')}>
+          <label className="check" title={projects.length ? undefined : msg('You have no Projects. Make one in the Collaborate panel first.')}>
             <input type="radio" name="end-dest" checked={destination === 'project'} disabled={!projects.length} onChange={() => setDestination('project')} />
             {msg('A redcolumn Project')}
             {destination === 'project' && (

@@ -170,7 +170,7 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
 
     // Only the host creates projects, until they say that others may.
     const guestPanel = guest.page.locator('.panel.side');
-    if (!(await guestPanel.getByRole('button', { name: 'Refresh' }).isVisible())) await guest.page.getByRole('button', { name: /^Projects/ }).first().click();
+    if (!(await guestPanel.getByRole('button', { name: 'Refresh' }).isVisible())) await guest.page.getByRole('button', { name: /^Collaborate/ }).first().click();
     await expect(guestPanel.getByRole('button', { name: 'Refresh' })).toBeVisible();
     await expect(guestPanel.locator('.server-project-list')).toContainText('Kestrel Road');
     await expect(guestPanel.getByRole('button', { name: 'New project' })).toHaveCount(0);
@@ -266,7 +266,7 @@ test('this computer hosts, its app signs in by itself, and a second app joins fr
   }
 });
 
-test('the Projects panel follows who this app is signed in as from the hosting window, and hosting again', async () => {
+test('the Collaborate panel follows who this app is signed in as from the hosting window, and hosting again', async () => {
   test.skip(test.info().project.name !== 'desktop', 'hosting belongs to the desktop app');
   test.skip(process.platform !== 'win32' || process.arch !== 'x64', 'hosting is offered on 64-bit Windows only');
   test.skip(!PG_BIN || !existsSync(join(PG_BIN, 'pg_ctl.exe')), 'RC_PG_BIN does not name a folder of PostgreSQL 17 programs');
@@ -300,7 +300,7 @@ test('the Projects panel follows who this app is signed in as from the hosting w
     const showProjects = () =>
       expect(panel.getByRole('button', { name: 'Refresh' }))
         .toBeVisible()
-        .catch(() => page.getByRole('button', { name: /^Projects/ }).first().click());
+        .catch(() => page.getByRole('button', { name: /^Collaborate/ }).first().click());
     const signedIn = async (name: string, email: string) => {
       await expect(panel.getByText(`Signed in as ${name} (${email})`)).toBeVisible({ timeout: 60_000 });
       await expect(panel.getByRole('button', { name: 'New project' }).first()).toBeVisible();
@@ -518,7 +518,7 @@ test('an update with no backup folder waits for one, then finishes and signs in 
     // What was there is still there, and what the update added works on it.
     await dialog.getByRole('button', { name: 'Close' }).first().click();
     const panel = page.locator('.panel.side');
-    if (!(await panel.locator('.server-project-list').isVisible())) await page.getByRole('button', { name: /^Projects/ }).first().click();
+    if (!(await panel.locator('.server-project-list').isVisible())) await page.getByRole('button', { name: /^Collaborate/ }).first().click();
     await panel.locator('.server-project-list').getByText('Kestrel Road').click();
     const sessions = page.getByRole('region', { name: 'Review sessions', exact: true });
     await expect(sessions.getByText('No review sessions yet.')).toBeVisible({ timeout: 60_000 });

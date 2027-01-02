@@ -1,4 +1,4 @@
-// What the Projects panel shows when a project has no active admin, for a server admin, a member,
+// What the Collaborate panel shows when a project has no active admin, for a server admin, a member,
 // and an older server that does not report admin status. Server refusals and locking are tested in
 // services/server (projectAdminRescue.test.ts).
 // Skipped unless E2E_SERVER_URL names a server; see server-documents.spec.ts for how to run it.

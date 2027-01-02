@@ -142,7 +142,7 @@ test('a new person joins from a pasted link: nothing is sent before Join, Cancel
     await dialog.getByLabel('Email').fill(person);
     await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await dialog.getByRole('button', { name: 'Sign in and join' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('The project could not be opened. Open it from the Projects panel.', { timeout: 30_000 });
+    await expect(dialog.getByRole('alert')).toHaveText('The project could not be opened. Open it from the Collaborate panel.', { timeout: 30_000 });
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toHaveCount(0);
   } finally {
@@ -260,7 +260,7 @@ test('an existing account joins by signing in; unsaved work holds back the reloa
     await dialog.getByRole('button', { name: 'Later' }).click();
 
     // Meanwhile both places that list the server say that it is waiting.
-    await page.getByRole('button', { name: /^Projects/ }).first().click();
+    await page.getByRole('button', { name: /^Collaborate/ }).first().click();
     await expect.soft(page.getByText('Reload redcolumn to allow connections to the newly added server.')).toBeVisible({ timeout: 10_000 });
     await shot(page, 'join-10-projects-waiting');
     await page.evaluate(() => window.__nb.commands().get('file.preferences')!.run());
@@ -375,7 +375,7 @@ test('from a server that cannot be reached, the panel joins another, and what wa
 
     // The panel still has the way in, without the File menu.
     const panel = page.locator('.panel.side');
-    if (!(await panel.getByRole('button', { name: 'Join a Shared Workspace…' }).isVisible())) await page.getByRole('button', { name: /^Projects/ }).first().click();
+    if (!(await panel.getByRole('button', { name: 'Join a Shared Workspace…' }).isVisible())) await page.getByRole('button', { name: /^Collaborate/ }).first().click();
     // The panel learns of it when it next asks, as after a restart.
     await panel.getByRole('button', { name: 'Refresh' }).click();
     await expect(panel.getByRole('button', { name: 'Disconnect' })).toBeVisible({ timeout: 60_000 });

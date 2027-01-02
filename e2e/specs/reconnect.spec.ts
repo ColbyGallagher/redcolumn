@@ -18,7 +18,7 @@ async function serverPage(app: App) {
     return route.fulfill({ status: 401, json: { error: 'unauthenticated' } });
   });
   await app.page.reload();
-  await app.page.getByRole('button', { name: /^Projects/ }).first().click();
+  await app.page.getByRole('button', { name: /^Collaborate/ }).first().click();
   return { server, host: new URL(origin).host };
 }
 

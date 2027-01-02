@@ -420,7 +420,7 @@ test('a browser sign-in left waiting does not leave the next server’s button w
     });
     const card = page.locator('.connect-card');
     const prompt = page.locator('.server-projects-prompt').first();
-    await page.getByRole('button', { name: /^Projects/ }).first().click();
+    await page.getByRole('button', { name: /^Collaborate/ }).first().click();
     const waiting = { name: 'Waiting for browser sign-in…' };
     const ready = { name: 'Sign in in browser' };
     const switchTo = async (origin: string) => {
@@ -500,7 +500,7 @@ test('a hosted server that does not allow sign-in from the app is never offered 
     const prefs = page.locator('.servers-prefs');
     await prefs.getByRole('button', { name: 'Sign in', exact: true }).click();
     const note = prefs.locator('p[role="status"]');
-    await expect.soft(note).toHaveText('Close Preferences, open the Projects panel and choose Sign in.');
+    await expect.soft(note).toHaveText('Close Preferences, open the Collaborate panel and choose Sign in.');
     await prefs.getByRole('button', { name: 'Disconnect' }).click();
     await expect(prefs.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
     await expect.soft(note).toHaveCount(0);
@@ -589,13 +589,13 @@ test('a hosted server that takes a password: signed in on its own screen in the 
     running = await launch(profile);
     await expect(running.page.locator('.connect-card').getByText(`Signed in as Alex Example (${email})`)).toBeVisible({ timeout: 30_000 });
 
-    // And from the Projects panel, after signing out.
+    // And from the Collaborate panel, after signing out.
     const again = running.page;
     await again.locator('.connect-card').getByRole('button', { name: 'Sign out' }).click();
     await expect(again.locator('.connect-card').getByLabel('Email')).toBeVisible();
     const prompt = again.locator('.server-projects-prompt').first();
     // The panel may be open already, where choosing it again would close it.
-    if (!(await prompt.isVisible())) await again.getByRole('button', { name: /^Projects/ }).first().click();
+    if (!(await prompt.isVisible())) await again.getByRole('button', { name: /^Collaborate/ }).first().click();
     await prompt.getByRole('button', { name: 'Sign in', exact: true }).click();
     await prompt.getByLabel('Email').fill(email);
     await prompt.getByLabel('Password', { exact: true }).fill(PASSWORD);

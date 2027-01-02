@@ -166,9 +166,9 @@ test('Invite people from the notification area opens the hosting window where th
   await expect(heading(app, 'Hosting on this computer')).toBeVisible();
 });
 
-test('the Projects panel offers hosting when no server is chosen', async ({ app }) => {
+test('the Collaborate panel offers hosting when no server is chosen', async ({ app }) => {
   await installFakeHost(app);
-  await app.page.getByRole('button', { name: /^Projects/ }).click();
+  await app.page.getByRole('button', { name: /^Collaborate/ }).click();
   // Only as tall as its button: the panel gives each child an equal share of its height otherwise.
   await expect.poll(async () => (await app.page.locator('.host-entry').boundingBox())!.height).toBeLessThan(60);
   await app.page.getByRole('button', { name: 'Start hosting on this computer' }).click();

@@ -2,7 +2,7 @@
 
 Hosting turns your computer into the place your team's projects are kept, with no other server to set up. It is offered in the Windows desktop app where your version includes it. If you do not see it, your version does not include it yet.
 
-Choose {{File > Host on This Computer…}}. You can also open it from the Projects panel and from **Preferences › Servers**. The button in the panel reads **Start hosting on this computer** until hosting runs, then **Hosting on this computer**, with a green dot.
+Choose {{File > Host on This Computer…}}. You can also open it from the Collaborate panel and from **Preferences › Servers**. The button in the panel reads **Start hosting on this computer** until hosting runs, then **Hosting on this computer**, with a green dot.
 
 ## What works today
 
@@ -25,7 +25,7 @@ Choose {{File > Host on This Computer…}}. You can also open it from the Projec
 
 The last step of setup, after backups, is **Let others connect**. Choose **Allow on this network** and answer Yes when Windows asks for permission, or choose **Only this computer for now** to keep hosting on this computer only. The same button is in the hosting window later. A start is not shown as finished while this is still to do: it stays as one more step in the list.
 
-While hosting runs and other computers cannot connect, or redcolumn cannot tell whether they can, a **Needs your attention** notice shows at the top of the hosting window and in the Projects panel, and the button there carries a mark. The notice lists what else is waiting for you too, such as backups that are not set up. After **Only this computer for now**, the hosting window keeps one line saying so; the notice comes back when you make an invitation, which needs the network.
+While hosting runs and other computers cannot connect, or redcolumn cannot tell whether they can, a **Needs your attention** notice shows at the top of the hosting window and in the Collaborate panel, and the button there carries a mark. The notice lists what else is waiting for you too, such as backups that are not set up. After **Only this computer for now**, the hosting window keeps one line saying so; the notice comes back when you make an invitation, which needs the network.
 
 Allowing adds one rule to Windows Firewall, named `redcolumn host`. It lets other computers connect to redcolumn's server on its port, on private and company (domain) networks only. It also removes any rule that blocks that one program. Adding it needs an administrator.
 

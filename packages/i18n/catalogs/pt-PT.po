@@ -445,6 +445,10 @@ msgstr ""
 msgid "Close the panel"
 msgstr "Fechar o painel"
 
+#: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/MenuBar.tsx apps/web/src/connect/ServersPrefs.tsx
+msgid "Collaborate"
+msgstr ""
+
 #: apps/web/src/App.tsx apps/web/src/components/BookmarksPanel.tsx apps/web/src/components/LayersPanel.tsx apps/web/src/components/SetsPanel.tsx apps/web/src/model3d/Model3dPanel.tsx
 msgid "Collapse"
 msgstr "Recolher"
@@ -1379,8 +1383,8 @@ msgid "Not revoked, says the certificate authority’s {via}{when}.{trust}"
 msgstr "Não revogado, segundo {via} da autoridade de certificação{when}.{trust}"
 
 #: apps/web/src/App.tsx
-msgid "Not sent: {list}. Retry or discard them in the Projects panel."
-msgstr "Não enviados: {list}. Tente novamente ou descarte-os no painel Projetos."
+msgid "Not sent: {list}. Retry or discard them in the Collaborate panel."
+msgstr ""
 
 #: apps/web/src/App.tsx
 msgid "Not this set"
@@ -1617,10 +1621,6 @@ msgstr "Vista anterior"
 #: apps/web/src/App.tsx
 msgid "Project changes are being sent"
 msgstr "As alterações do projeto estão a ser enviadas"
-
-#: apps/web/src/App.tsx apps/web/src/components/MenuBar.tsx apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx apps/web/src/connect/ServersPrefs.tsx apps/web/src/review/ProjectsOverview.tsx
-msgid "Projects"
-msgstr "Projetos"
 
 #: apps/web/src/App.tsx apps/web/src/commands/appCommands.ts apps/web/src/components/FormulaBuilder.tsx apps/web/src/components/MenuBar.tsx
 msgid "Properties"
@@ -4199,6 +4199,11 @@ msgstr ""
 #. words people may type to find Print, separated by spaces (not shown).
 #: apps/web/src/commands/searchKeywords.ts
 msgid "plot"
+msgstr ""
+
+#. words people may type to find the Collaborate panel, separated by spaces (not shown).
+#: apps/web/src/commands/searchKeywords.ts
+msgid "projects project"
 msgstr ""
 
 #. words people may type to find Calibrate, separated by spaces (not shown).
@@ -15236,6 +15241,10 @@ msgstr "Ficheiros do projeto"
 msgid "Project name"
 msgstr "Nome do projeto"
 
+#: apps/web/src/components/ProjectsPanel.tsx apps/web/src/components/studio/DesktopOnlyNotice.tsx apps/web/src/review/ProjectsOverview.tsx
+msgid "Projects"
+msgstr "Projetos"
+
 #: apps/web/src/components/ProjectsPanel.tsx
 msgid "Projects are stored in a OneDrive folder, or in a folder on your computer that a sync app (OneDrive, Dropbox or a company file server) shares. Either way, the files stay in storage you control."
 msgstr "Os projetos são guardados numa pasta do OneDrive, ou numa pasta do seu computador que uma aplicação de sincronização (OneDrive, Dropbox ou um servidor de ficheiros da empresa) partilha. Em qualquer dos casos, os ficheiros ficam num armazenamento que controla."
@@ -22299,8 +22308,8 @@ msgid "You choose a folder everyone in the session can reach; the session gets i
 msgstr "Escolhe uma pasta que todas as pessoas da sessão consigam alcançar; a sessão fica com a sua própria pasta dentro dela. Sem início de sessão: quem conseguir abrir essa pasta adere escolhendo-a em Aderir à sessão."
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
-msgid "You have no Projects. Make one in the Projects panel first."
-msgstr "Não tem projetos. Crie um primeiro no painel Projetos."
+msgid "You have no Projects. Make one in the Collaborate panel first."
+msgstr ""
 
 #: apps/web/src/components/sessions/SessionDialogs.tsx
 msgid "You host as {b}{value}. {value2}"
@@ -23547,8 +23556,8 @@ msgid "Waiting for browser sign-in…"
 msgstr "A aguardar o início de sessão no navegador…"
 
 #: apps/web/src/connect/ConnectView.tsx
-msgid "Your projects are listed in the Projects panel at the side, which stays there while a document is open. Open one to see its documents."
-msgstr "Os seus projetos estão listados no painel Projetos ao lado, que permanece aí enquanto um documento está aberto. Abra um para ver os seus documentos."
+msgid "Your projects are listed in the Collaborate panel at the side, which stays there while a document is open. Open one to see its documents."
+msgstr ""
 
 #: apps/web/src/connect/ConnectView.tsx apps/web/src/connect/SignInForm.tsx
 msgid "or"
@@ -23627,7 +23636,7 @@ msgid "Start again"
 msgstr ""
 
 #: apps/web/src/connect/JoinDialog.tsx
-msgid "The project could not be opened. Open it from the Projects panel."
+msgid "The project could not be opened. Open it from the Collaborate panel."
 msgstr ""
 
 #: apps/web/src/connect/JoinDialog.tsx
@@ -31154,7 +31163,7 @@ msgid "Projects assigned to your account will appear here."
 msgstr ""
 
 #: apps/web/src/review/ProjectsOverview.tsx
-msgid "These are the projects on {server}. Those on other servers are listed in the Projects panel."
+msgid "These are the projects on {server}. Those on other servers are listed in the Collaborate panel."
 msgstr ""
 
 #: apps/web/src/review/ProjectsOverview.tsx apps/web/src/review/ReviewSessionsSection.tsx
@@ -33454,8 +33463,8 @@ msgid "Set status (cannot be undone)"
 msgstr "Definir estado (não pode ser anulado)"
 
 #: apps/web/src/review/syncText.ts
-msgid "Signed out. Sign in again in the Projects panel to carry on."
-msgstr "Sessão terminada. Inicie sessão novamente no painel Projetos para continuar."
+msgid "Signed out. Sign in again in the Collaborate panel to carry on."
+msgstr ""
 
 #: apps/web/src/review/syncText.ts
 msgid "Someone else changed the same thing first."

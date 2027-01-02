@@ -1,4 +1,4 @@
-// A server's projects against a real redcolumn server: the Projects side panel, the overview of
+// A server's projects against a real redcolumn server: the Collaborate side panel, the overview of
 // projects and a project's view in the main area, opening a document from there and moving back,
 // what a viewer is offered, and what is shown once the session has ended.
 // Skipped unless E2E_SERVER_URL names a server; see server-documents.spec.ts for how to run it.
@@ -88,7 +88,7 @@ test('sidebar, projects overview, project view and documents', async ({ browser 
   await expect(viewTabs(ada)).toHaveCount(0);
 
   // A server's Projects are not marked experimental. Sessions still is.
-  await expect(railButton(ada, 'projects')).toHaveAttribute('title', 'Projects');
+  await expect(railButton(ada, 'projects')).toHaveAttribute('title', 'Collaborate');
   await expect(railButton(ada, 'projects').locator('.rail-exp')).toHaveCount(0);
   await expect(railButton(ada, 'sessions').locator('.rail-exp')).toHaveCount(1);
 

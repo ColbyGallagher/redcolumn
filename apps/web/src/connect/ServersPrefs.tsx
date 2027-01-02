@@ -185,7 +185,7 @@ export function ServersPrefs() {
 
       {signInElsewhere && (
         <p className="pref-note" role="status">
-          {keyed(msgParts('Close Preferences, open the {projects} panel and choose {signIn}.', { projects: <strong>{msg('Projects')}</strong>, signIn: <strong>{msg('Sign in')}</strong> }))}
+          {keyed(msgParts('Close Preferences, open the {projects} panel and choose {signIn}.', { projects: <strong>{msg('Collaborate')}</strong>, signIn: <strong>{msg('Sign in')}</strong> }))}
         </p>
       )}
 

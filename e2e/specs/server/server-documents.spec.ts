@@ -53,7 +53,7 @@ const markups = (page: Page): Promise<Markup[]> =>
 /** The documents of the project whose view is in the main area. */
 const documentsList = (page: Page) => page.getByRole('region', { name: /^Documents in / });
 
-/** Shows a project's view, from its row in the Projects panel. */
+/** Shows a project's view, from its row in the Collaborate panel. */
 async function openProjectDocuments(page: Page, project: string): Promise<void> {
   await page.locator('.server-project-row', { hasText: project }).click();
   await expect(documentsList(page)).toBeVisible();

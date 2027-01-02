@@ -1,5 +1,5 @@
 // What the host has to see to: that others cannot connect is said in the hosting window, in the
-// Projects panel and on the button that leads to hosting, stays as the last step of a start, can be
+// Collaborate panel and on the button that leads to hosting, stays as the last step of a start, can be
 // put off, and comes back. Against a stand-in for the desktop app's hosting bridge.
 import { expect, test, type App } from '../support/app.ts';
 import { BACKUPS_SET_UP, emitHost, hostCalls, hostRun, installFakeHost } from '../support/hostFake.ts';
@@ -12,7 +12,7 @@ const local = { phase: 'running', people: 0, connections: 0, reachable: false, o
 const open = { phase: 'running', people: 0, connections: 0, reachable: true, others: 'waiting', network: { chosen: true, rule: 'ok' } };
 
 const projects = async (app: App) => {
-  await app.page.getByRole('button', { name: /^Projects/ }).first().click();
+  await app.page.getByRole('button', { name: /^Collaborate/ }).first().click();
 };
 const entry = (app: App, name: string) => panel(app).getByRole('button', { name, exact: true });
 

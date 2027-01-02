@@ -503,7 +503,7 @@ export function ConnectView({
         </div>
 
         <p className="connect-muted">
-          {msg('Your projects are listed in the Projects panel at the side, which stays there while a document is open. Open one to see its documents.')}
+          {msg('Your projects are listed in the Collaborate panel at the side, which stays there while a document is open. Open one to see its documents.')}
         </p>
         <div className="connect-actions">
           <button ref={showProjectsButton} type="button" className="btn primary" onClick={onShowProjects}>

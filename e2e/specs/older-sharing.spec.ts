@@ -28,7 +28,7 @@ test('somebody with neither is shown neither: no panel, command or way to start 
   await installFakeHost(app);
   expect(await ids(app)).not.toContain('window.sessions');
   await expect(rail(app, /^Sessions/)).toHaveCount(0);
-  await rail(app, /^Projects/).click();
+  await rail(app, /^Collaborate/).click();
   await expect(app.page.getByRole('button', { name: 'Start hosting on this computer' })).toBeVisible();
   await expect(app.page.getByRole('heading', { name: 'All Projects' })).toHaveCount(0);
   await expect(app.page.getByText('Projects are made on a server.', { exact: false })).toBeVisible();
@@ -50,7 +50,7 @@ test('somebody who has one still sees it, named as the older way, and cannot sta
   await expect(app.page.getByRole('menuitem', { name: 'Start session' })).toHaveCount(0);
   await app.page.keyboard.press('Escape');
 
-  await rail(app, /^Projects/).click();
+  await rail(app, /^Collaborate/).click();
   await expect(note(app)).toBeVisible();
   await app.page.getByRole('tab', { name: /^Not Joined/ }).click();
   await expect(app.page.getByText('Bravo drawings')).toBeVisible();
