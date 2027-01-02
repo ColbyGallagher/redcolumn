@@ -1,4 +1,4 @@
-import { expect, test, type App } from '../support/app.ts';
+import { expect, test, type App, clickThatCloses } from '../support/app.ts';
 import { PLAN } from '../support/driver.ts';
 import { boxInSetup, openSetup, setupPage, setupStep, startStandard } from '../support/setup.ts';
 
@@ -568,7 +568,7 @@ test.describe('view', () => {
     await expect.poll(searched).toBe(2);
     await wizard.getByLabel('Drawing standard for this document').selectOption('');
     await expect.poll(searched).toBe(0);
-    await Promise.all([win.waitForEvent('close'), wizard.getByRole('button', { name: 'Close the setup' }).click()]);
+    await clickThatCloses(win, wizard.getByRole('button', { name: 'Close the setup' }));
   });
 
   test('chainage links: to the cross section at a station, else the plan that covers it; kept once a drawing standard says how', async ({ app }) => {
@@ -589,7 +589,7 @@ test.describe('view', () => {
     await setupStep(wizard, 'Review');
     await wizard.getByRole('button', { name: 'Read this document with it' }).click();
     await expect.poll(chainage).toEqual(['1:12+00>2:auto', '1:13+00>2:auto', '2:STA 12+00>1:auto', '2:STA 13+00>1:auto', '3:STA 14+50>1:auto']);
-    await Promise.all([win.waitForEvent('close'), wizard.getByRole('button', { name: 'Close the setup' }).click()]);
+    await clickThatCloses(win, wizard.getByRole('button', { name: 'Close the setup' }));
   });
 
   test('next and previous document', async ({ app }) => {
