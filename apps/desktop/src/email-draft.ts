@@ -110,20 +110,54 @@ const regQuery: RegQuery = (args) =>
     execFile(path.win32.join(windowsRoot(), 'System32', 'reg.exe'), ['query', ...args], { windowsHide: true, timeout: 10_000, encoding: 'utf8' }, (err, stdout) => resolve(err ? '' : stdout));
   });
 
+const regValue = (out: string) => /\sREG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(out)?.[1];
+
+/** First token (the executable path, lowercased) of a Windows shell open command. */
+function commandExe(command: string | undefined): string {
+  if (!command) return '';
+  const trimmed = command.trim();
+  const exe = trimmed.startsWith('"') ? trimmed.slice(1, trimmed.indexOf('"', 1)) : (trimmed.split(/\s+/)[0] ?? '');
+  return exe.trim().toLowerCase();
+}
+
 /**
- * Whether the default Windows mail client registers a Simple MAPI DLL (`DLLPath` / `DLLPathEx`).
- * Checked first so we do not invoke `MAPISendMailW` on a machine with no MAPI client (which can
- * show Windows' modal "Either there is no default mail client..." alert).
+ * Whether the user's default Windows mail app is a registered Simple MAPI client (`DLLPath` /
+ * `DLLPathEx`). Checks `mailto` `UserChoice` too so switching the Windows default mail app to a
+ * non-MAPI client (New Outlook, MailCraft, webmail…) does not silently launch a stale MAPI client
+ * left in `Software\Clients\Mail`.
  */
 export async function hasMapiClient(query: RegQuery = regQuery): Promise<boolean> {
-  const value = (out: string) => /\sREG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(out)?.[1];
   const client =
-    value(await query(['HKCU\\Software\\Clients\\Mail', '/ve'])) ||
-    value(await query(['HKLM\\Software\\Clients\\Mail', '/ve']));
+    regValue(await query(['HKCU\\Software\\Clients\\Mail', '/ve'])) ||
+    regValue(await query(['HKLM\\Software\\Clients\\Mail', '/ve']));
   if (!client || client === '(value not set)' || !/^[\w. -]{1,200}$/.test(client)) return false;
+
+  let clientHive: string | null = null;
   for (const hive of ['HKCU', 'HKLM']) {
     const out = await query([`${hive}\\Software\\Clients\\Mail\\${client}`]);
-    if (/\s+DLLPath(?:Ex)?\s+REG_(?:EXPAND_)?SZ\s+\S/i.test(out)) return true;
+    if (/\s+DLLPath(?:Ex)?\s+REG_(?:EXPAND_)?SZ\s+\S/i.test(out)) {
+      clientHive = hive;
+      break;
+    }
+  }
+  if (!clientHive) return false;
+
+  // If Windows has a user-chosen default for mailto:, only use MAPI when it belongs to this client.
+  const mailtoProgId =
+    regValue(await query(['HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\mailto\\UserChoiceLatest\\ProgId', '/v', 'ProgId'])) ||
+    regValue(await query(['HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\mailto\\UserChoice', '/v', 'ProgId']));
+  if (!mailtoProgId || mailtoProgId === '(value not set)') return true;
+  if (!/^(Applications\\)?[\w.+ -]{1,200}$/.test(mailtoProgId)) return false;
+
+  for (const hive of ['HKCU', 'HKLM']) {
+    const cap = regValue(await query([`${hive}\\Software\\Clients\\Mail\\${client}\\Capabilities\\URLAssociations`, '/v', 'mailto']));
+    if (cap && cap.toLowerCase() === mailtoProgId.toLowerCase()) return true;
+  }
+  const chosenExe = commandExe(regValue(await query([`HKCR\\${mailtoProgId}\\shell\\open\\command`, '/ve'])));
+  if (!chosenExe) return false;
+  for (const sub of ['protocols\\mailto\\shell\\open\\command', 'shell\\open\\command']) {
+    const clientExe = commandExe(regValue(await query([`${clientHive}\\Software\\Clients\\Mail\\${client}\\${sub}`, '/ve'])));
+    if (clientExe && clientExe === chosenExe) return true;
   }
   return false;
 }
@@ -241,10 +275,10 @@ export function sendMapiDraft(filePath: string, fileName: string, subject: strin
  * openPath still reports success.
  */
 export async function hasEmlHandler(query: RegQuery = regQuery): Promise<boolean> {
-  const value = (out: string) => /\sREG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(out)?.[1];
   const ids = [
-    value(await query(['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.eml\\UserChoice', '/v', 'ProgId'])),
-    value(await query(['HKCR\\.eml', '/ve'])),
+    regValue(await query(['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.eml\\UserChoiceLatest\\ProgId', '/v', 'ProgId'])),
+    regValue(await query(['HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.eml\\UserChoice', '/v', 'ProgId'])),
+    regValue(await query(['HKCR\\.eml', '/ve'])),
     ...[...(await query(['HKCR\\.eml\\OpenWithProgids'])).matchAll(/^ {4}(.+?) {4}REG_/gm)].map((m) => m[1]),
   ];
   for (const id of new Set(ids)) {

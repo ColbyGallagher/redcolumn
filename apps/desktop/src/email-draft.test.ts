@@ -174,23 +174,40 @@ test('a MAPI client is used first when registered, and .eml is used if MAPI fail
   }
 });
 
-test('hasMapiClient requires a default mail client with a DLLPath', async () => {
+const MAILTO_CHOICE = 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\mailto\\UserChoice';
+
+test('hasMapiClient requires a default mail client with a DLLPath matching the mailto choice', async () => {
   assert.equal(await hasMapiClient(registry({})), false);
   assert.equal(await hasMapiClient(registry({ 'HKCU\\Software\\Clients\\Mail': sz('Mozilla Thunderbird') })), false);
+  const tbBase = {
+    'HKCU\\Software\\Clients\\Mail': sz('Mozilla Thunderbird'),
+    'HKLM\\Software\\Clients\\Mail\\Mozilla Thunderbird': '\r\nHKEY_X\r\n    DLLPath    REG_SZ    C:\\Program Files\\Mozilla Thunderbird\\mozMapi32_InUse.dll\r\n',
+    'HKLM\\Software\\Clients\\Mail\\Mozilla Thunderbird\\Capabilities\\URLAssociations': '\r\nHKEY_X\r\n    mailto    REG_SZ    Thunderbird.Url.mailto\r\n',
+  };
+  // No mailto UserChoice set: uses MAPI client.
+  assert.equal(await hasMapiClient(registry(tbBase)), true);
+  // mailto UserChoice matches Thunderbird: uses MAPI.
+  assert.equal(await hasMapiClient(registry({ ...tbBase, [MAILTO_CHOICE]: sz('Thunderbird.Url.mailto') })), true);
+  // mailto UserChoice switched to a different app (e.g. MailCraft / New Outlook): skips stale MAPI client.
   assert.equal(
     await hasMapiClient(
       registry({
-        'HKCU\\Software\\Clients\\Mail': sz('Mozilla Thunderbird'),
-        'HKLM\\Software\\Clients\\Mail\\Mozilla Thunderbird': '\r\nHKEY_X\r\n    DLLPath    REG_SZ    C:\\Program Files\\Mozilla Thunderbird\\mozMapi32_InUse.dll\r\n',
+        ...tbBase,
+        [MAILTO_CHOICE]: sz('MailCraft.Url.mailto'),
+        'HKCR\\MailCraft.Url.mailto\\shell\\open\\command': sz('"C:\\Program Files\\MailCraft\\mailcraft.exe" "%1"'),
       }),
     ),
-    true,
+    false,
   );
+  // Classic Outlook matches via protocols\mailto\shell\open\command executable path.
   assert.equal(
     await hasMapiClient(
       registry({
         'HKLM\\Software\\Clients\\Mail': sz('Microsoft Outlook'),
         'HKLM\\Software\\Clients\\Mail\\Microsoft Outlook': '\r\nHKEY_X\r\n    DLLPathEx    REG_SZ    C:\\Program Files\\Office\\msmapi32.dll\r\n',
+        'HKLM\\Software\\Clients\\Mail\\Microsoft Outlook\\protocols\\mailto\\shell\\open\\command': sz('"C:\\Program Files\\Office\\OUTLOOK.EXE" /mailto "%1"'),
+        [MAILTO_CHOICE]: sz('Outlook.URL.mailto.15'),
+        'HKCR\\Outlook.URL.mailto.15\\shell\\open\\command': sz('"C:\\Program Files\\Office\\OUTLOOK.EXE" -c IPM.Note /mailto "%1"'),
       }),
     ),
     true,
