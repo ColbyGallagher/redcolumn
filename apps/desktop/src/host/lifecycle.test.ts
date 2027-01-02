@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { createQuitGate, createQuitHold, createSessionEnd, hostingOn, installerHooks, keepComputerAwake, questionPending, quitQuestion, stopFromTray, stopForUpdate, stopQuestion, updateQuestion, type HostPhase, type QuitGateOptions } from './lifecycle';
+import { createQuitGate, createQuitHold, createSessionEnd, hostingOn, installerHooks, keepComputerAwake, questionPending, quitQuestion, stopFromTray, stopForInstaller, stopForUpdate, stopQuestion, updateQuestion, type HostPhase, type QuitGateOptions } from './lifecycle';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const english = (text: string) => text;
@@ -443,6 +443,45 @@ test('a launch while stopping starts the app again, but not beside an installer'
   }
 });
 
+function installer(phase: HostPhase, mayStillRun = false) {
+  const log: string[] = [];
+  return {
+    log,
+    run: () =>
+      stopForInstaller({
+        state: async () => ({ phase }),
+        mayStillRun: async () => mayStillRun,
+        marker: { set: async () => void log.push('mark') },
+        stop: async () => void log.push('stop'),
+      }),
+  };
+}
+
+test('for an installer, hosting is marked to be resumed and then stopped', async () => {
+  for (const phase of ['running', 'backing-up', 'starting', 'updating'] as const) {
+    const i = installer(phase);
+    await i.run();
+    // The note first: with no window, the app ends as soon as hosting has stopped.
+    assert.deepEqual(i.log, ['mark', 'stop'], phase);
+  }
+});
+
+test('for an installer, a database left behind is stopped and not resumed', async () => {
+  for (const phase of ['stopped', 'failed'] as const) {
+    const i = installer(phase, true);
+    await i.run();
+    assert.deepEqual(i.log, ['stop'], phase);
+  }
+});
+
+test('for an installer, nothing is done where nothing is hosted', async () => {
+  for (const phase of ['not-set-up', 'stopped', 'failed'] as const) {
+    const i = installer(phase);
+    await i.run();
+    assert.deepEqual(i.log, [], phase);
+  }
+});
+
 function trayStop(people: number, ask: () => Promise<boolean>) {
   const log: string[] = [];
   const done = stopFromTray({ people, ask, stop: async () => void log.push('stop'), after: () => log.push('after') });
@@ -552,6 +591,13 @@ describe('while a restore runs, or a workspace is changed', () => {
       limitMs: 10,
     });
     assert.equal(await never, null);
+  });
+
+  test('an installer stops a restore without asking', async () => {
+    // As HostBridge.mayStillRun answers while one runs, with hosting off.
+    const i = installer('stopped', true);
+    await i.run();
+    assert.deepEqual(i.log, ['stop']);
   });
 
   test('stopping a restore from the icon is asked first', async () => {
