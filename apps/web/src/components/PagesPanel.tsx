@@ -426,6 +426,8 @@ interface Props {
   onPastePages: (at: number) => boolean;
   /** The selected thumbnails changed (empty when none, and when the panel closes). */
   onSelectionChange: (pages: number[]) => void;
+  /** Starts pre-building the dragged pages' PDF once a thumbnail drag begins (desktop app). */
+  onPrewarmDragOut?: ((pages: number[]) => void) | null;
   /**
    * Starts the way out of the window for a drag of these pages (desktop app); `onStarted` when the
    * system's drag has taken over. Null where pages cannot be dragged out.
@@ -443,7 +445,7 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
 }
 
 /** Page thumbnails with selection, reordering by drag, and page operations. */
-export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onInsertFiles, canInsertFiles, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange, onDragOut }: Props) {
+export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy, onGoTo, onPageOps, onInsertFiles, canInsertFiles, onSetScale, onSetLabel, onCalibrate, onBulkScales, onPageLabels, onThumbMenu, onCopyPages, onPastePages, onSelectionChange, onPrewarmDragOut, onDragOut }: Props) {
   const [selected, setSelected] = useState<number[]>([]);
   const byPage = usePagedMarkups(store, view);
   const [anchor, setAnchor] = useState(0);
@@ -802,6 +804,8 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
     const height = Math.round(canvasRect?.height ?? thumbW);
     const offsetX = e.clientX - rect.left;
     const offsetY = e.clientY - rect.top;
+    let prewarmFrame = 0;
+    let prewarmTimer = 0;
     const onMove = (ev: PointerEvent) => {
       const d = pointerDrag.current;
       if (!d) return;
@@ -814,6 +818,16 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
         if (!selected.includes(page)) setSelected([page]);
         document.body.style.userSelect = 'none';
         setDragGhost({ label: d.label, pages: d.pages, width: d.width, height: d.height, offsetX: d.offsetX, offsetY: d.offsetY, srcCanvas: d.srcCanvas });
+        if (onPrewarmDragOut && e.pointerType === 'mouse') {
+          // Yield one frame so the drag ghost paints first and quick in-panel reorders stay smooth.
+          prewarmFrame = requestAnimationFrame(() => {
+            prewarmFrame = 0;
+            prewarmTimer = window.setTimeout(() => {
+              prewarmTimer = 0;
+              if (pointerDrag.current === d && d.active) onPrewarmDragOut(d.pages);
+            }, 0);
+          });
+        }
       }
       if (ghostRef.current) ghostRef.current.style.transform = `translate3d(${ev.clientX - d.offsetX}px, ${ev.clientY - d.offsetY}px, 0)`;
       const panelBox = panelRef.current?.getBoundingClientRect();
@@ -860,6 +874,8 @@ export function PagesPanel({ doc, store, view, currentPage, sheets, scales, busy
       }
     };
     const cleanup = () => {
+      cancelAnimationFrame(prewarmFrame);
+      window.clearTimeout(prewarmTimer);
       pointerDrag.current?.out?.end();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
