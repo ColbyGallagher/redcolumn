@@ -156,9 +156,11 @@ import {
   type ManualRoute,
   type FlowShapeKind,
   type Side,
+  type ToolSequence,
 } from '@nb/markup';
 import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Scale, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
+import { numberTemplate } from './sequence';
 import { pageGray, scanFillPrefs, scanScale } from './pageGray';
 import type { PdfDocument } from '@nb/pdf-core';
 import { hasReplyFacet } from '../review/facets';
@@ -472,8 +474,8 @@ export interface ToolPreset {
    * centred on the pointer instead of drawing a new shape.
    */
   template?: Markup[];
-  /** Template text that numbers on: each copy's number follows the last one in the document. */
-  sequence?: { start: number; increment: number };
+  /** Text that numbers on: each new markup's number follows the last one in the document. */
+  sequence?: ToolSequence;
 }
 
 /** Per-tool metadata saved by "Set as Default" alongside the tool's style. */
@@ -2419,7 +2421,7 @@ export class MarkupTools implements ViewerOverlay {
    */
   placeTemplate(template: readonly Markup[], pageIndex: number, at: PagePoint, keepTool = false, sequence = this.state.preset?.sequence) {
     if (!this.store || this.store.readOnly || !template.length) return;
-    if (sequence) template = this.numbered(template, sequence);
+    if (sequence) template = numberTemplate(template, sequence, this.store.all());
     const b = boundsOf(template.flatMap((m) => m.points));
     const dx = at[0] - (b.x + b.w / 2);
     const dy = at[1] - (b.y + b.h / 2);
@@ -2450,26 +2452,6 @@ export class MarkupTools implements ViewerOverlay {
     if (keepTool) return;
     this.setTool('select');
     this.select(ids);
-  }
-
-  /**
-   * A numbered template with the next number in the document: one more step than the highest in
-   * groups placed from it before (the same types and subject, with a number for text).
-   */
-  private numbered(template: readonly Markup[], sequence: { start: number; increment: number }): Markup[] {
-    const numberedText = (m: Markup) => isTextType(m.type) && /^\d+$/.test(m.text?.trim() ?? '');
-    if (!this.store || !template.some(numberedText)) return [...template];
-    const shape = (ms: readonly Markup[]) => ms.map((m) => `${m.type}:${m.subject ?? ''}`).sort().join('|');
-    const want = shape(template);
-    const groups = new Map<string, Markup[]>();
-    for (const m of this.store.all()) if (m.groupId) groups.set(m.groupId, [...(groups.get(m.groupId) ?? []), m]);
-    let last: number | null = null;
-    for (const g of groups.values()) {
-      if (shape(g) !== want) continue;
-      for (const m of g) if (numberedText(m)) last = Math.max(last ?? -Infinity, Number(m.text!.trim()));
-    }
-    const next = last === null ? sequence.start : last + sequence.increment;
-    return template.map((m) => (numberedText(m) ? { ...m, text: String(next) } : m));
   }
 
   /** Bring to front / forward / backward / send to back: markups draw in creation order. */
@@ -5308,7 +5290,10 @@ export class MarkupTools implements ViewerOverlay {
     };
     if (drawnDefaults?.assemblyId && type !== 'angle' && !drawnDefaults.assemblyInputs && !preset?.assemblyId) delete markup.assemblyInputs;
     if (preset?.assemblyId && !preset.assemblyInputs) delete markup.assemblyInputs;
-    return Object.assign(markup, this.toolFieldsFor(markup, preset));
+    Object.assign(markup, this.toolFieldsFor(markup, preset));
+    // A Cloud+ tool is armed as its cloud; its callout takes the number.
+    const sequence = preset?.sequence ?? (type === 'callout' && this.state.tool === 'cloudPlus' ? this.state.preset?.sequence : undefined);
+    return sequence && this.store ? numberTemplate([markup], sequence, this.store.all())[0]! : markup;
   }
 
   /** The Subject, Label, Layer, slope and depth the active tool gives a markup it places: the active layer, the armed preset's (or saved tool defaults), then the ribbon's edits. */

@@ -39,3 +39,17 @@ Right-click a tool and choose **Place Copy** or **Draw with Style** to use the o
 ![The Tool Library preferences](img/prefs-tool-library.png)
 
 Tick **Keep the Tool Active after Placing** to place several copies in a row.
+
+## Number the copies
+
+A text, typewriter, callout or flag tool (or a group holding one) can number what it places: *FW-1*, *FW-2*, *FW-3*.
+
+1. Right-click the tool and choose **Sequence…**.
+2. Type a **Prefix** (such as `FW-`) and, if you want one, a **Suffix**. Set the **Start** number, the **Increment** and the **Digits** to pad to (3 gives *001*).
+3. Click **OK**, then use the tool as usual.
+
+Each new markup takes the next number after the highest one in the document with the same prefix and suffix. With neither, only markups of the same kind and subject count. Undo a markup and its number is used again. Copying and pasting keeps the number, and you can always edit the text.
+
+To stop numbering, choose **Sequence…** again and clear **Number each copy**.
+
+**Export for Revu (.btx)…** keeps the start and increment. The prefix, suffix and digits stay in redcolumn only.
