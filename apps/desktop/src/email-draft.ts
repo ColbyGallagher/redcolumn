@@ -179,13 +179,10 @@ public static class RedColumnMapi {
         nFileCount = 1,
         lpFiles = filePtr,
       };
-      // MAPI_LOGON_UI (0x1) | MAPI_DIALOG_MODELESS (0x4)
-      int rc = MAPISendMailW(IntPtr.Zero, IntPtr.Zero, ref msg, 0x00000005, 0);
-      if (rc == 26) {
-        // MAPI_E_NOT_SUPPORTED: retry with standard MAPI_DIALOG (0x8)
-        rc = MAPISendMailW(IntPtr.Zero, IntPtr.Zero, ref msg, 0x00000009, 0);
-      }
-      return rc;
+      // MAPI_LOGON_UI (0x1) | MAPI_DIALOG (0x8): standard flag supported by Thunderbird, Outlook,
+      // and Explorer's "Send to -> Mail recipient". (MAPI_DIALOG_MODELESS without MAPI_DIALOG causes
+      // Thunderbird to try sending silently and fail with MAPI_E_UNKNOWN_RECIPIENT = 14.)
+      return MAPISendMailW(IntPtr.Zero, IntPtr.Zero, ref msg, 0x00000009, 0);
     } finally {
       Marshal.DestroyStructure(filePtr, typeof(MapiFileDescW));
       Marshal.FreeHGlobal(filePtr);
