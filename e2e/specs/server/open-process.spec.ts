@@ -3,7 +3,7 @@
 // Skipped unless E2E_SERVER_URL names a server.
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { offerSides } from '../../support/sides';
 
@@ -453,6 +453,35 @@ test('with “Only the author”, an admin can no longer change or delete a revi
   await admin.waitForTimeout(500);
   expect(await admin.evaluate(() => window.__nb.tools.store.all().length)).toBe(1);
   expect(await admin.evaluate(() => (window.__nb.tools as unknown as { canDeleteSelected(): boolean }).canDeleteSelected())).toBe(false);
+
+  // Nothing offers a change that would not be saved: no handles, and no field that takes one.
+  const ribbon = admin.getByRole('tabpanel', { name: 'Markup Format' });
+  await expect(ribbon.getByRole('combobox', { name: 'Subject' })).toBeDisabled();
+  /** The names of the controls in `root` that would take a change. */
+  const takingChanges = (root: Locator) =>
+    root.locator('input, select, textarea, button:not(.props-section-toggle)').evaluateAll((els) =>
+      els
+        .filter((el) => !el.matches(':disabled') && (el as HTMLElement).offsetParent !== null)
+        .map((el) => el.getAttribute('aria-label') || el.closest('label')?.textContent || el.getAttribute('title') || el.textContent || (el as HTMLInputElement).type),
+    );
+  expect(await takingChanges(ribbon.locator('.rb-props'))).toEqual([]);
+
+  await admin.evaluate(() => window.__nb.commands().get('window.properties')!.run());
+  const properties = admin.locator('.props-panel');
+  await expect(properties.locator('.prop-row', { hasText: 'Subject' }).locator('input')).toBeDisabled();
+  // The status and the tick are the comment's issue, open to all who can comment. "Set as default" changes no markup.
+  const stillOpen = (await takingChanges(properties)).filter((name) => !/Not applicable|^checkbox$|^Use this style/.test(name));
+  expect(stillOpen).toEqual([]);
+
+  expect(await admin.evaluate(() => (window.__nb.tools as unknown as { handleTargets(): unknown[] }).handleTargets().length)).toBe(0);
+
+  // The Register says who may edit, without offering an admin.
+  await admin.locator('.rail').getByRole('button', { name: /^Projects/ }).click();
+  await admin.locator('.server-project-row', { hasText: project }).click();
+  await view.getByRole('tab', { name: 'Register' }).click();
+  await expect(view.getByRole('table').getByRole('row')).toHaveCount(2, { timeout: 30_000 });
+  await expect(view.getByTitle('Only the author can edit this.')).not.toHaveCount(0);
+  await expect(view.getByTitle(/project admin can edit/)).toHaveCount(0);
 
   await adminCtx.close();
   await reyCtx.close();
