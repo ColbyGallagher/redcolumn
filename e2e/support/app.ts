@@ -181,7 +181,13 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
             const execFile = childProcess.execFile;
             childProcess.execFile = (...args: unknown[]) => {
               const query = args[1] as string[];
-              if (!String(args[0]).endsWith('reg.exe') || !/\\\.eml|RcE2eMail/.test(query[1] ?? '')) return execFile(...args);
+              if (!String(args[0]).endsWith('reg.exe')) return execFile(...args);
+              if (/\\Clients\\Mail/i.test(query[1] ?? '')) {
+                const done = args.at(-1) as (err: Error | null, stdout: string) => void;
+                done(null, '');
+                return;
+              }
+              if (!/\\\.eml|RcE2eMail/.test(query[1] ?? '')) return execFile(...args);
               const done = args.at(-1) as (err: Error | null, stdout: string) => void;
               done(null, handler ? '\r\n    (Default)    REG_SZ    RcE2eMail\r\n' : '');
             };

@@ -1,12 +1,15 @@
 /**
  * Email with an attachment (issue #756). A mailto: link cannot carry a file, so on Windows the page
- * hands the PDF to the main process, which writes a draft message (.eml, `X-Unsent: 1`) into a
- * private temporary folder and opens it with the program that handles .eml files.
+ * hands the PDF to the main process, which first tries Windows Simple MAPI (`MAPISendMailW`, the
+ * same mechanism as Explorer's "Send to → Mail recipient" — supported natively by Thunderbird and
+ * classic Outlook), and if no MAPI client is available or MAPI fails, writes a draft message (.eml,
+ * `X-Unsent: 1`) into a private temporary folder and opens it with the program that handles .eml.
  *
- * Nothing from the page reaches a path or a command line: the draft has a fixed name, and the file
- * name and subject go only into encoded MIME headers.
+ * Nothing from the page reaches a command line: the MAPI helper reads the path, attachment name,
+ * and subject from environment variables, and the .eml fallback uses a fixed file name with encoded
+ * MIME headers.
  */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -99,12 +102,141 @@ export function buildDraft({ bytes, fileName, subject }: Draft, boundary = `redc
 /** `reg query`'s output for one set of arguments; empty when the key or value is not there. */
 export type RegQuery = (args: string[]) => Promise<string>;
 
+const windowsRoot = () => (process.env.SystemRoot && /^[A-Za-z]:\\/.test(process.env.SystemRoot) ? process.env.SystemRoot : 'C:\\Windows');
+
 const regQuery: RegQuery = (args) =>
   new Promise((resolve) => {
     // reg.exe by its fixed path, not PATH.
-    const root = process.env.SystemRoot && /^[A-Za-z]:\\/.test(process.env.SystemRoot) ? process.env.SystemRoot : 'C:\\Windows';
-    execFile(path.win32.join(root, 'System32', 'reg.exe'), ['query', ...args], { windowsHide: true, timeout: 10_000, encoding: 'utf8' }, (err, stdout) => resolve(err ? '' : stdout));
+    execFile(path.win32.join(windowsRoot(), 'System32', 'reg.exe'), ['query', ...args], { windowsHide: true, timeout: 10_000, encoding: 'utf8' }, (err, stdout) => resolve(err ? '' : stdout));
   });
+
+/**
+ * Whether the default Windows mail client registers a Simple MAPI DLL (`DLLPath` / `DLLPathEx`).
+ * Checked first so we do not invoke `MAPISendMailW` on a machine with no MAPI client (which can
+ * show Windows' modal "Either there is no default mail client..." alert).
+ */
+export async function hasMapiClient(query: RegQuery = regQuery): Promise<boolean> {
+  const value = (out: string) => /\sREG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m.exec(out)?.[1];
+  const client =
+    value(await query(['HKCU\\Software\\Clients\\Mail', '/ve'])) ||
+    value(await query(['HKLM\\Software\\Clients\\Mail', '/ve']));
+  if (!client || client === '(value not set)' || !/^[\w. -]{1,200}$/.test(client)) return false;
+  for (const hive of ['HKCU', 'HKLM']) {
+    const out = await query([`${hive}\\Software\\Clients\\Mail\\${client}`]);
+    if (/\s+DLLPath(?:Ex)?\s+REG_(?:EXPAND_)?SZ\s+\S/i.test(out)) return true;
+  }
+  return false;
+}
+
+const MAPI_SCRIPT = `
+$code = @"
+using System;
+using System.Runtime.InteropServices;
+
+public static class RedColumnMapi {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct MapiFileDescW {
+    public int ulReserved;
+    public int flFlags;
+    public int nPosition;
+    public string lpszPathName;
+    public string lpszFileName;
+    public IntPtr lpFileType;
+  }
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct MapiMessageW {
+    public int ulReserved;
+    public string lpszSubject;
+    public string lpszNoteText;
+    public string lpszMessageType;
+    public string lpszDateReceived;
+    public string lpszConversationID;
+    public int flFlags;
+    public IntPtr lpOriginator;
+    public int nRecipCount;
+    public IntPtr lpRecips;
+    public int nFileCount;
+    public IntPtr lpFiles;
+  }
+
+  [DllImport("MAPI32.DLL", CharSet = CharSet.Unicode)]
+  private static extern int MAPISendMailW(IntPtr lhSession, IntPtr ulUIParam, ref MapiMessageW lpMessage, int flFlags, int ulReserved);
+
+  public static int Send(string path, string name, string subject) {
+    var file = new MapiFileDescW {
+      nPosition = -1,
+      lpszPathName = path,
+      lpszFileName = name,
+      lpFileType = IntPtr.Zero,
+    };
+    IntPtr filePtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(MapiFileDescW)));
+    try {
+      Marshal.StructureToPtr(file, filePtr, false);
+      var msg = new MapiMessageW {
+        lpszSubject = subject ?? "",
+        lpszNoteText = "",
+        nFileCount = 1,
+        lpFiles = filePtr,
+      };
+      // MAPI_LOGON_UI (0x1) | MAPI_DIALOG_MODELESS (0x4)
+      int rc = MAPISendMailW(IntPtr.Zero, IntPtr.Zero, ref msg, 0x00000005, 0);
+      if (rc == 26) {
+        // MAPI_E_NOT_SUPPORTED: retry with standard MAPI_DIALOG (0x8)
+        rc = MAPISendMailW(IntPtr.Zero, IntPtr.Zero, ref msg, 0x00000009, 0);
+      }
+      return rc;
+    } finally {
+      Marshal.DestroyStructure(filePtr, typeof(MapiFileDescW));
+      Marshal.FreeHGlobal(filePtr);
+    }
+  }
+}
+"@
+Add-Type -TypeDefinition $code -Language CSharp
+$rc = [RedColumnMapi]::Send($env:RC_MAIL_PATH, $env:RC_MAIL_NAME, $env:RC_MAIL_SUBJECT)
+if ($rc -eq 0 -or $rc -eq 1) { exit 0 }
+Write-Output ("MAPI error " + $rc)
+exit 1
+`;
+
+const MAPI_ENCODED = Buffer.from(MAPI_SCRIPT, 'utf16le').toString('base64');
+
+/**
+ * Opens a new compose window via Windows Simple MAPI (`MAPISendMailW`) with `filePath` attached.
+ * Returns `''` on success (or if the compose dialog stays open past `waitMs`), else an error string.
+ */
+export function sendMapiDraft(filePath: string, fileName: string, subject: string, waitMs = 6000): Promise<string> {
+  return new Promise((resolve) => {
+    const ps = path.win32.join(windowsRoot(), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    let settled = false;
+    const finish = (error: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(error);
+    };
+    const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', MAPI_ENCODED], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, RC_MAIL_PATH: filePath, RC_MAIL_NAME: fileName, RC_MAIL_SUBJECT: subject },
+    });
+    let output = '';
+    child.stdout?.on('data', (chunk: Buffer) => {
+      if (output.length < 1024) output += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (output.length < 1024) output += chunk.toString('utf8');
+    });
+    child.once('error', (err) => finish(err.message));
+    child.once('exit', (code) => finish(code === 0 ? '' : output.trim() || `MAPI exited with code ${code ?? 'unknown'}`));
+    // If MAPI_DIALOG blocks while the user edits the compose window, treat it as opened and let it run.
+    const timer = setTimeout(() => {
+      child.unref();
+      finish('');
+    }, waitMs);
+  });
+}
 
 /**
  * Whether any program is registered for .eml files. Asked first because Electron's shell.openPath
@@ -127,6 +259,10 @@ export async function hasEmlHandler(query: RegQuery = regQuery): Promise<boolean
 }
 
 export interface DraftSystem {
+  /** Whether a Simple MAPI client is registered; tried before `.eml` when provided. */
+  hasMapi?(): Promise<boolean>;
+  /** Sends a PDF attachment via Simple MAPI; returns `''` on success or an error string. */
+  sendMapi?(filePath: string, fileName: string, subject: string): Promise<string>;
   hasHandler(): Promise<boolean>;
   /** shell.openPath: an empty string, or why the file could not be opened. */
   open(file: string): Promise<string>;
@@ -136,6 +272,28 @@ export interface DraftSystem {
 
 /** Writes the draft and opens it. Throws, leaving nothing behind, when it cannot be opened. */
 export async function openDraft(draft: Draft, system: DraftSystem): Promise<void> {
+  if (system.sendMapi && (await system.hasMapi?.())) {
+    const dir = makeTempDir('redcolumn-email-');
+    const remove = () => {
+      try {
+        removeTempDir(dir);
+      } catch {
+        // Held open by the mail program: the system's temporary-file clean-up takes it.
+      }
+    };
+    try {
+      const pdfFile = path.join(dir, draft.fileName);
+      await fs.writeFile(pdfFile, draft.bytes, { mode: 0o600 });
+      const failed = await system.sendMapi(pdfFile, draft.fileName, draft.subject);
+      if (!failed) {
+        setTimeout(remove, 10 * 60_000).unref();
+        return;
+      }
+      remove();
+    } catch {
+      remove();
+    }
+  }
   if (!(await system.hasHandler())) throw new Error('No program opens .eml files.');
   const dir = makeTempDir('redcolumn-email-');
   const remove = () => {

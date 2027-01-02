@@ -39,7 +39,7 @@ import { copyPathByToken, revealFileByToken } from './reveal';
 import { pkiRequest } from './pki';
 import { TokenClient } from './token-ipc';
 import { addImagePage, beginImagePrint, cancelImagePrint, finishImagePrint, listPrinters, printBytes, printPdfDirect, printerProperties } from './print';
-import { checkDraft, hasEmlHandler, openDraft, sharingOff } from './email-draft';
+import { checkDraft, hasEmlHandler, hasMapiClient, openDraft, sendMapiDraft, sharingOff } from './email-draft';
 import { registerAppProtocol } from './protocol';
 import { harden, installMenu, installPermissions } from './security';
 import { DesktopServers } from './servers';
@@ -343,7 +343,14 @@ async function start(policyLoad: Promise<ManagedPolicy>) {
     await printBytes(bytes, 'verb');
   });
   if (emailDraft) {
-    handle('email:draft', (bytes, fileName, subject) => openDraft(checkDraft(bytes, fileName, subject), { hasHandler: () => hasEmlHandler(), open: (file) => shell.openPath(file) }));
+    handle('email:draft', (bytes, fileName, subject) =>
+      openDraft(checkDraft(bytes, fileName, subject), {
+        hasMapi: () => hasMapiClient(),
+        sendMapi: (filePath, name, subj) => sendMapiDraft(filePath, name, subj),
+        hasHandler: () => hasEmlHandler(),
+        open: (file) => shell.openPath(file),
+      }),
+    );
   }
   handle('print:begin', () => beginImagePrint());
   handle('print:page', (job, bytes, type, width, height) => {

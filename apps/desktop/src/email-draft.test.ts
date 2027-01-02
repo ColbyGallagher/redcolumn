@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { test } from 'node:test';
 import { removeTempDir } from './safe.ts';
-import { buildDraft, checkDraft, hasEmlHandler, MAX_ATTACHMENT_BYTES, openDraft, sharingOff } from './email-draft.ts';
+import { buildDraft, checkDraft, hasEmlHandler, hasMapiClient, MAX_ATTACHMENT_BYTES, openDraft, sharingOff } from './email-draft.ts';
 
 // Every byte value, after the PDF header, long enough to need many base64 lines.
 const pdf = new Uint8Array([...Buffer.from('%PDF-1.7\n'), ...Array.from({ length: 1000 }, (_, i) => i % 256)]);
@@ -132,6 +132,67 @@ test('a .eml handler is one with a command to open it', async () => {
   assert.equal(await hasEmlHandler(registry({ [CHOICE]: sz('Applications\\mail.exe'), 'HKCR\\Applications\\mail.exe\\shell\\open\\command': command })), true);
   assert.equal(
     await hasEmlHandler(registry({ 'HKCR\\.eml\\OpenWithProgids': '\r\nHKEY_X\r\n    Windows Mail.Message    REG_NONE    \r\n', 'HKCR\\Windows Mail.Message\\shell\\open\\command': command })),
+    true,
+  );
+});
+
+test('a MAPI client is used first when registered, and .eml is used if MAPI fails', async () => {
+  let mapiCall: { filePath: string; fileName: string; subject: string } | null = null;
+  let emlOpened = '';
+  await openDraft(checkDraft(pdf, 'plan (page 2).pdf', 'plan.pdf'), {
+    hasMapi: async () => true,
+    sendMapi: async (filePath, fileName, subject) => {
+      mapiCall = { filePath, fileName, subject };
+      return '';
+    },
+    hasHandler: async () => true,
+    open: async (file) => ((emlOpened = file), ''),
+  });
+  try {
+    assert.ok(mapiCall);
+    assert.equal(emlOpened, '');
+    assert.equal((mapiCall as { fileName: string }).fileName, 'plan (page 2).pdf');
+    assert.equal((mapiCall as { subject: string }).subject, 'plan.pdf');
+    assert.deepEqual(new Uint8Array(readFileSync((mapiCall as { filePath: string }).filePath)), pdf);
+  } finally {
+    if (mapiCall) removeTempDir(dirname((mapiCall as { filePath: string }).filePath));
+  }
+
+  // When MAPI fails, its temp folder is removed and .eml is tried next.
+  let failedMapiPath = '';
+  await openDraft(checkDraft(pdf, 'a.pdf', 's'), {
+    hasMapi: async () => true,
+    sendMapi: async (filePath) => ((failedMapiPath = filePath), 'MAPI error 2'),
+    hasHandler: async () => true,
+    open: async (file) => ((emlOpened = file), ''),
+  });
+  try {
+    assert.equal(existsSync(dirname(failedMapiPath)), false);
+    assert.match(emlOpened, /redcolumn-email-.*redcolumn-email\.eml$/);
+  } finally {
+    removeTempDir(dirname(emlOpened));
+  }
+});
+
+test('hasMapiClient requires a default mail client with a DLLPath', async () => {
+  assert.equal(await hasMapiClient(registry({})), false);
+  assert.equal(await hasMapiClient(registry({ 'HKCU\\Software\\Clients\\Mail': sz('Mozilla Thunderbird') })), false);
+  assert.equal(
+    await hasMapiClient(
+      registry({
+        'HKCU\\Software\\Clients\\Mail': sz('Mozilla Thunderbird'),
+        'HKLM\\Software\\Clients\\Mail\\Mozilla Thunderbird': '\r\nHKEY_X\r\n    DLLPath    REG_SZ    C:\\Program Files\\Mozilla Thunderbird\\mozMapi32_InUse.dll\r\n',
+      }),
+    ),
+    true,
+  );
+  assert.equal(
+    await hasMapiClient(
+      registry({
+        'HKLM\\Software\\Clients\\Mail': sz('Microsoft Outlook'),
+        'HKLM\\Software\\Clients\\Mail\\Microsoft Outlook': '\r\nHKEY_X\r\n    DLLPathEx    REG_SZ    C:\\Program Files\\Office\\msmapi32.dll\r\n',
+      }),
+    ),
     true,
   );
 });
