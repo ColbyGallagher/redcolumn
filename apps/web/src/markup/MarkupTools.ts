@@ -3851,19 +3851,20 @@ export class MarkupTools implements ViewerOverlay {
   private overhangMarkupAt(pt: PagePoint, pageIndex: number): { markup: Markup; pt: PagePoint } | null {
     const store = this.store;
     if (!store || !this.viewer.isPlaced(pageIndex)) return null;
-    const mapped = new Map<number, { q: Point; tol: number; size: { width: number; height: number } | undefined }>();
+    const mapped = new Map<number, { q: Point; tol: number; size: { width: number; height: number } | null }>();
     const stitched = this.viewer.isStitched;
     const candidates: Markup[] = [];
     for (const m of store.all()) {
       if (m.pageIndex === pageIndex || !this.viewer.isPlaced(m.pageIndex)) continue;
       let entry = mapped.get(m.pageIndex);
       if (!entry) {
-        entry = {
+        const next = {
           q: toPoint(this.viewer.mapPoint(pageIndex, m.pageIndex, pt)),
           tol: this.hitPx / this.viewer.zoomFor(m.pageIndex),
           size: this.viewer.pageSize(m.pageIndex),
         };
-        mapped.set(m.pageIndex, entry);
+        mapped.set(m.pageIndex, next);
+        entry = next;
       }
       const { q, tol, size } = entry;
       // Outside stitched views, pages do not overlap, so a hit on another page's markup lies outside
