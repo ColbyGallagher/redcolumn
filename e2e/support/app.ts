@@ -2,7 +2,7 @@
 // its own profile folder) plus the driver in driver.ts. Specs use it the same way in both projects.
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { test as base, expect, _electron as electron, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { driver, type Driver } from './driver.ts';
 import { FAKE_MEDIA } from './media.ts';
@@ -15,6 +15,11 @@ export interface App extends Driver {
   readonly kind: 'web' | 'desktop';
   /** Uncaught page errors and console errors since launch. */
   readonly errors: string[];
+  /**
+   * Desktop on Windows: stands in for the mail program, so none is started. `handler` is whether
+   * the registry names one for .eml; `drafts` returns each .eml file the app opened.
+   */
+  stubMail(handler: boolean): Promise<{ drafts(): Promise<string[]> }>;
   /** Files the app has saved (Save As, Extract, Split...), oldest first. */
   saved(): Promise<Saved[]>;
   /** Print jobs the app has sent, oldest first, with their page counts. Nothing reaches a printer. */
@@ -160,6 +165,35 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
             return next ? { canceled: false, filePaths: [next] } : { canceled: true, filePaths: [] };
           }) as typeof dialog.showOpenDialog;
         }, saves);
+        const stubMail = async (handler: boolean) => {
+          await electronApp.evaluate(({ shell }, handler) => {
+            const fs = process.getBuiltinModule('node:fs');
+            const childProcess = process.getBuiltinModule('node:child_process') as unknown as { execFile: (...args: unknown[]) => unknown };
+            const drafts: string[] = [];
+            Object.assign(globalThis, { __e2eDrafts: drafts });
+            const openPath = shell.openPath.bind(shell);
+            shell.openPath = async (file) => {
+              if (!file.endsWith('.eml')) return openPath(file);
+              drafts.push(fs.readFileSync(file, 'latin1'));
+              return '';
+            };
+            shell.openExternal = async () => {};
+            const execFile = childProcess.execFile;
+            childProcess.execFile = (...args: unknown[]) => {
+              const query = args[1] as string[];
+              if (!String(args[0]).endsWith('reg.exe')) return execFile(...args);
+              if (/\\Clients\\Mail/i.test(query[1] ?? '')) {
+                const done = args.at(-1) as (err: Error | null, stdout: string) => void;
+                done(null, '');
+                return;
+              }
+              if (!/\\\.eml|RcE2eMail/.test(query[1] ?? '')) return execFile(...args);
+              const done = args.at(-1) as (err: Error | null, stdout: string) => void;
+              done(null, handler ? '\r\n    (Default)    REG_SZ    RcE2eMail\r\n' : '');
+            };
+          }, handler);
+          return { drafts: () => electronApp.evaluate(() => (globalThis as unknown as { __e2eDrafts: string[] }).__e2eDrafts) };
+        };
         const windowCount = () => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
         const secondWindow = async () => {
           let other: Page | undefined;
@@ -210,7 +244,7 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
         await win.waitForSelector('.menubar', { timeout: 30_000 });
         await win.waitForFunction(() => !!window.__nb?.commands);
         const printSettings = () => electronApp.evaluate(() => (globalThis as unknown as { __e2ePrinted: { settings?: unknown }[] }).__e2ePrinted.at(-1)?.settings);
-        await use({ kind: 'desktop', errors, saved, printed, printSettings, answerOpenDialog, windowCount, secondWindow, electron: electronApp, ...driver(win) });
+        await use({ kind: 'desktop', errors, stubMail, saved, printed, printSettings, answerOpenDialog, windowCount, secondWindow, electron: electronApp, ...driver(win) });
       } finally {
         // app.exit skips the close handlers, so an unsaved document's "Save changes?" prompt
         // never opens and holds the window (close() would wait on it forever).
@@ -240,7 +274,7 @@ export const test = base.extend<{ app: App; settings: Record<string, unknown>; t
     const saved = async () =>
       (await page.evaluate(() => (window as unknown as { __e2eSaved: { name: string; b64: string }[] }).__e2eSaved)).map((f) => ({ name: f.name, bytes: Buffer.from(f.b64, 'base64') }));
     const printed = async () => Promise.all((await page.evaluate(() => (window as unknown as { __e2ePrinted: string[] }).__e2ePrinted)).map(async (b64) => ({ pages: await pdfPageCount(b64) })));
-    await use({ kind: 'web', errors, saved, printed, printSettings: async () => undefined, answerOpenDialog: async () => {}, windowCount: async () => 0, secondWindow: async () => { throw new Error('The web build has one window.'); }, ...driver(page) });
+    await use({ kind: 'web', errors, stubMail: async () => { throw new Error('The web build has no mail stub.'); }, saved, printed, printSettings: async () => undefined, answerOpenDialog: async () => {}, windowCount: async () => 0, secondWindow: async () => { throw new Error('The web build has one window.'); }, ...driver(page) });
   },
 });
 
@@ -253,3 +287,14 @@ export async function openRibbonGroup(app: App, groupId: string): Promise<void> 
 }
 
 export { expect };
+
+/** Clicks a button that closes its own window, and waits for the window to close. */
+export async function clickThatCloses(win: Page, button: Locator): Promise<void> {
+  await Promise.all([
+    win.waitForEvent('close'),
+    button.click().catch((error: unknown) => {
+      // The window can be gone before the click is reported done. Anything else is a failure.
+      if (!String(error).includes('has been closed')) throw error;
+    }),
+  ]);
+}

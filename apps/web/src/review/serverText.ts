@@ -98,7 +98,7 @@ export function signOutAllowed(work: UnsentWork, name: string, ask: (question: s
   if (work.changes && work.onlyInWindow) {
     parts.push(msg('Some changes have not been sent to the server yet. They are kept in this window until it closes, and will be sent if {name} signs in here again before then.', { name }));
   } else if (work.changes) {
-    parts.push(msg('Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again.', { name }));
+    parts.push(msg('Some changes have not been sent to the server yet. They are kept on this device and will be sent if {name} signs in here again and opens the drawing.', { name }));
   }
   if (work.upload) {
     parts.push(msg('A PDF is still being sent. It stops, and can be resumed if {name} signs in here again before this page is reloaded.', { name }));

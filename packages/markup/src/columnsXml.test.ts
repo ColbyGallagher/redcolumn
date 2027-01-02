@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bluebeamColumnsFromXml, importColumnsXml } from './columns.ts';
+import { bluebeamColumnsFromXml, columnsFromXml, columnsToXml, importColumnsXml } from './columns.ts';
 
 const choice = (index: number, name: string, order: number, values: string[], def?: string) =>
   `<BSIColumnItem Index="${index}" Subtype="Choice"><Name>${name}</Name><DisplayOrder>${order}</DisplayOrder>${def ? `<DefaultValue>${def}</DefaultValue>` : ''}<Deleted>False</Deleted><Format>Normal</Format><Precision>2</Precision><Items>${values.map((v, i) => `<Item Index="${i}"><Value>${v}</Value>${v === def ? '<Default>True</Default>' : ''}</Item>`).join('')}</Items><AllowCustom>False</AllowCustom></BSIColumnItem>`;
@@ -36,4 +36,24 @@ test('Bluebeam import skips deleted columns', () => {
   const cols = bluebeamColumnsFromXml(xml);
   assert.deepEqual(cols.map((c) => c.name), ['Photographed']);
   assert.equal(cols[0]!.defaultValue, 'true');
+});
+
+test('columnsFromXml round-trips columnsToXml without DOMParser and rejects invalid XML', () => {
+  const xml = columnsToXml({
+    columns: [
+      { id: 'c1', name: 'Zone', type: 'choice', required: true, options: ['A', 'B'], defaultValue: 'A' },
+      { id: 'c2', name: 'Cost', type: 'formula', decimals: 2, total: 'sum', formula: '[Qty] * [Rate]' },
+    ],
+    statuses: [
+      { id: 'none', name: 'None', color: '#9aa1a9' },
+      { id: 'ok', name: 'Approved', color: '#16a34a' },
+    ],
+  });
+  const parsed = columnsFromXml(xml);
+  assert.equal(parsed.columns.length, 2);
+  assert.deepEqual(parsed.columns[0], { id: 'c1', name: 'Zone', type: 'choice', required: true, options: ['A', 'B'], defaultValue: 'A' });
+  assert.deepEqual(parsed.columns[1], { id: 'c2', name: 'Cost', type: 'formula', required: false, decimals: 2, total: 'sum', formula: '[Qty] * [Rate]' });
+  assert.deepEqual(parsed.statuses.map((s) => s.id), ['none', 'ok']);
+  assert.throws(() => columnsFromXml('<NotColumns />'), /not a custom columns file/);
+  assert.throws(() => columnsFromXml('<CustomColumns><unclosed>'), /not a custom columns file/);
 });

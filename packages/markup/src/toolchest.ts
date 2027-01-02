@@ -789,11 +789,21 @@ export function toolStyle(type: MarkupType, d: PdfDict, defaults: Defaults): Mar
   // Text: /DA "r g b rg /Helv 12 Tf", or Revu's /DS "font: Arial 12pt; color:#FF0000".
   const da = str(d.DA);
   const ds = str(d.DS);
-  const size = Number(/([\d.]+)\s+Tf/.exec(da)?.[1] ?? /font(?:-size)?:[^;]*?([\d.]+)pt/i.exec(ds)?.[1]);
+  const daTokens = da ? da.trim().split(/\s+/) : [];
+  const isPdfNum = (tok: string | undefined) => !!tok && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(tok);
+  const tfIdx = daTokens.indexOf('Tf');
+  const daSize = tfIdx > 0 && isPdfNum(daTokens[tfIdx - 1]) ? daTokens[tfIdx - 1] : undefined;
+  const dsSizeDecl = cssDeclaration(ds, ['font-size', 'font']);
+  const dsSize = dsSizeDecl ? findLengths(dsSizeDecl, ['pt'])[0]?.value : undefined;
+  const size = Number(daSize ?? dsSize);
   if (size > 0) style.fontSize = size;
-  const rg = /([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg/.exec(da);
+  const rgIdx = daTokens.indexOf('rg');
+  const rg =
+    rgIdx >= 3 && isPdfNum(daTokens[rgIdx - 3]) && isPdfNum(daTokens[rgIdx - 2]) && isPdfNum(daTokens[rgIdx - 1])
+      ? ([daTokens[rgIdx - 3]!, daTokens[rgIdx - 2]!, daTokens[rgIdx - 1]!] as const)
+      : null;
   const dsColor = /(?:^|;)\s*color:\s*(#[0-9a-f]{6})/i.exec(ds)?.[1];
-  const textColor = dsColor?.toLowerCase() ?? (rg ? `#${hex2(Number(rg[1]))}${hex2(Number(rg[2]))}${hex2(Number(rg[3]))}` : null);
+  const textColor = dsColor?.toLowerCase() ?? (rg ? `#${hex2(Number(rg[0]))}${hex2(Number(rg[1]))}${hex2(Number(rg[2]))}` : null);
   if (textColor && (type === 'text' || type === 'typewriter' || type === 'callout')) style.textColor = textColor;
   if (type === 'text' || type === 'callout') {
     const align = /text-align:\s*(left|center|right)/i.exec(ds)?.[1]?.toLowerCase();

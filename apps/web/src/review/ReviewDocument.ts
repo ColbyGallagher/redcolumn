@@ -156,6 +156,8 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
   private _accessVersion = 0;
   /** Whether unsent and refused changes are saved on this device, and so outlast this document. */
   keptOnDevice = false;
+  /** Whether its server has been signed out of on purpose since it was opened. */
+  signedOutSinceOpened: () => boolean = () => false;
   /** `fetch` on the server this document came from, for what is asked about it after it has opened. */
   serverFetch?: FetchLike;
   /** When this device saved the copy of the revision it was opened from, when the server could not be reached to read it. */

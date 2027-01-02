@@ -1373,10 +1373,12 @@ export async function readAudienceRevisionSnapshot(
     issues[i.id] = i;
     userIds.add(i.owner.userId);
   }
-  const laneStatus: Record<string, Record<string, LaneStatus>> = {};
-  for (const [issueId, status] of filtered.laneStatuses.entries()) {
-    laneStatus[issueId] = { [audienceLaneId]: status };
-  }
+  const laneStatus: Record<string, Record<string, LaneStatus>> = Object.fromEntries(
+    Array.from(filtered.laneStatuses.entries(), ([issueId, status]) => [
+      issueId,
+      Object.fromEntries([[audienceLaneId, status]]),
+    ]),
+  );
   const statusEvents: Record<string, StatusEvent> = {};
   for (const ev of filtered.statusEvents) {
     // Normalize `laneId` to `audienceLaneId` so `projectMarkups(..., { laneId: audienceLaneId })`

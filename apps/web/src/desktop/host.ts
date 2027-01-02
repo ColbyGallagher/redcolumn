@@ -67,11 +67,16 @@ export interface DesktopFolders {
 }
 
 export type PrintMode = 'viewer' | 'verb' | 'images';
+export interface UpdateNoteSection {
+  title?: string;
+  items: string[];
+}
+
 /**
  * Where the desktop app stands on updates (apps/desktop/src/update-service.ts). It checks the
  * newest GitHub release at every launch. `available` is a newer version the app cannot install by
- * itself (open `url`); `downloading` and `ready` are the in-app update, installed at the next quit
- * or by `installUpdate`.
+ * itself (open `url`); `downloading` and `ready` are the in-app update, installed only when the
+ * person calls `installUpdate` (Restart to update).
  */
 export interface UpdateState {
   status: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'unavailable';
@@ -79,6 +84,7 @@ export interface UpdateState {
   latest?: string;
   url?: string;
   percent?: number;
+  notes?: UpdateNoteSection[];
 }
 
 export interface PrinterList {
@@ -502,6 +508,11 @@ export interface RedcolumnDesktop {
   stapler?: DesktopStapler;
   /** With settings, prints the vector PDF directly to the named printer; without, uses the system print verb. */
   printPdf(bytes: Uint8Array, settings?: PrintJobSettings): Promise<void>;
+  /**
+   * Opens a new email draft with the PDF attached, in the program that handles .eml files; rejects
+   * when it cannot. Windows only (absent elsewhere and where policy turns sharing off).
+   */
+  emailDraft?(bytes: Uint8Array, fileName: string, subject: string): Promise<void>;
   /** Pages drawn to images are sent one at a time; the main process builds and prints the document. */
   beginPrint(): Promise<string>;
   addPrintPage(job: string, bytes: Uint8Array, type: string, width: number, height: number): Promise<void>;
