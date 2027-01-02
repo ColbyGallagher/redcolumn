@@ -32,6 +32,18 @@ From here you can click a stamp and click **Place** to use it.
 
 Your stamp now appears in {{Tools > Stamp}}.
 
+## Make a stamp from a picture
+
+For a logo, seal or signature:
+
+- **From a file:** in the stamp editor, click **Add Picture…** and pick a picture (PNG, JPEG, GIF, BMP or WebP). The stamp's wording stays, as texts over the picture. Remove the ones you do not want with **✕**. (**Import…** in the Stamps window makes a stamp of the picture alone.)
+- **From the page:** right-click a Snapshot, a picture or a signature and choose **Make Stamp…**. A selected group is drawn into one picture. The stamp editor opens with it: type a name and click **Save Stamp**.
+
+In the editor, a picture is shown on a checkerboard, which you can see wherever the picture is see-through:
+
+- **Remove white background:** drag the slider to make white see-through. Further to the right also removes light greys. Drag it back to 0 to undo.
+- **Change Colours…:** swap the picture's colours for others. For a background that is not white, tick **See-through** beside its colour. There is no automatic cut-out of a subject.
+
 ## Add fields to fill in
 
 A stamp can ask for values when you place it, such as **Checked by** or **Status**. In the stamp editor, under **Fields**:

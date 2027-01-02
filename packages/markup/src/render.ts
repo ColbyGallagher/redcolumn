@@ -64,6 +64,18 @@ function markupImage(src: string): HTMLImageElement | null {
   return img.complete && img.naturalWidth ? img : null;
 }
 
+/** Loads the pictures the markups draw, so a one-off drawing (`drawMarkup` is synchronous) has them. */
+export async function loadMarkupImages(markups: readonly Markup[]): Promise<void> {
+  const sources = (m: Markup): (string | undefined)[] => [m.image, m.stamp?.art?.image, m.style.countSymbol?.image, ...(m.style.countSymbol?.markups?.flatMap(sources) ?? [])];
+  await Promise.all(
+    [...new Set(markups.flatMap(sources))].map(async (src) => {
+      if (!src || markupImage(src)) return;
+      // A picture that cannot be decoded is left out of the drawing, as it is on the page.
+      await images.get(src)!.decode().catch(() => {});
+    }),
+  );
+}
+
 function tracePath(ctx: CanvasRenderingContext2D, path: PathCmd[]) {
   ctx.beginPath();
   for (const c of path) {
