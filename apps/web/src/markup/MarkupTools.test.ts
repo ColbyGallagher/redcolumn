@@ -95,11 +95,16 @@ function click(t: Tools, p: Point) {
 /** Text markups wait for the page's words to load once. */
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-/** Arms a tool the way the toolbar does, with what it needs first (a picture, a file). */
+/** Arms a tool the way the toolbar does, with what it needs first (a picture, a file, an elevation datum). */
 function arm(h: Harness, type: MarkupType) {
   if (type === 'image' || type === 'signature') h.tools.setTool(type, { image: PNG, aspect: 2 });
   else if (type === 'attachment') h.tools.setTool(type, { attachment: { name: 'spec.txt', mime: 'text/plain', size: 2, data: 'aGk=' } });
-  else h.tools.setTool(type);
+  else {
+    if (type === 'elevation' && !h.store.elevationDatum(0)) {
+      h.store.setElevationDatum(0, { origin: [0, 300], up: [0, -1], elevation: 0, line: [[0, 300], [500, 300]] });
+    }
+    h.tools.setTool(type);
+  }
 }
 
 /** Draws one markup of `type` the way its tool works; returns the points the user put down. */
