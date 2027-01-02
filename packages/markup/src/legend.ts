@@ -56,7 +56,7 @@ export function legendRows(
   const plus = legend.legend?.keys ? cloudPlusGroups(all) : new Set<string>();
   for (const m of [...all].sort((a, b) => a.pageIndex - b.pageIndex || a.createdAt - b.createdAt)) {
     if (!listed(m, legend) || !onLegendPage(legend, m.pageIndex) || !inLegendKeys(legend, m, plus)) continue;
-    const shapeKey = m.type === 'count' ? `|${m.style.countSymbol ? `sym:${m.style.countSymbol.id}` : (m.style.countShape ?? 'circle')}` : '';
+    const shapeKey = m.type === 'count' ? `|${m.style.countSymbol ? `sym:${m.style.countSymbol.id}` : (m.style.countShape ?? 'circle')}` : m.type === 'elevation' ? `|${m.style.elevationSymbol ?? 'triangle'}` : '';
     const key = `${m.type}${m.manual?.kind ?? ''}|${m.subject ?? ''}|${m.style.stroke}|${m.style.fill ?? ''}${shapeKey}`;
     let row = rows.get(key);
     if (!row) {
@@ -112,7 +112,7 @@ export function legendSymbol(sample: Markup, r: Rect): Markup {
   const { x, y, w, h } = r;
   const mid = y + h / 2;
   let points: Point[];
-  if (sample.type === 'count') points = [[x + w / 2, mid]];
+  if (sample.type === 'count' || sample.type === 'elevation') points = [[x + w / 2, mid]];
   else if (sample.type === 'callout') points = [[x, y + h], [x + w * 0.3, mid], [x + w * 0.45, y], [x + w, y + h * 0.7]];
   else if (info.draw === 'text') points = [[x, y + h * 0.25], [x + w, y + h * 0.75]];
   else if (info.closed || info.content || info.draw === 'place')

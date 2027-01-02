@@ -2,7 +2,7 @@ import type { ColumnSet, EditorContext, EditRule, Markup, MarkupDocument, Point,
 import { DEFAULT_STATUSES } from '@nb/markup/columns';
 import { planAdd, planRemove, planUpdate, type AddPlan } from '@nb/markup/editing';
 import { scaleOfMarkup, viewportAt } from '@nb/markup/viewports';
-import { DEFAULT_SCALE, inPreferredLengthUnit, scalesInPreferredLengthUnit, withScalesInPreferredLengthUnit, type Scale } from '@nb/measure';
+import { DEFAULT_SCALE, inPreferredLengthUnit, scalesInPreferredLengthUnit, withScalesInPreferredLengthUnit, type ElevationDatum, type Scale } from '@nb/measure';
 import {
   applyBatch,
   applyOp,
@@ -232,6 +232,7 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   private seqHigh = 0;
 
   private scaleSnapshot: Readonly<Record<number, Scale>> = {};
+  private elevationDatumSnapshot: Readonly<Record<number, ElevationDatum>> = {};
   private viewportSnapshot: Viewport[] = [];
   private sheetSnapshot: Readonly<Record<number, SheetInfo>> = {};
   private columnSnapshot: ColumnSet = DEFAULT_COLUMN_SET;
@@ -1293,11 +1294,16 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
   scaleFor(pageIndex: number): Scale {
     const own = this.scaleSnapshot[pageIndex];
     // Lengths in the preferred unit (Preferences › Units); what is stored is unchanged.
-    return own ? inPreferredLengthUnit(own) : DEFAULT_SCALE;
+    const base = own ? inPreferredLengthUnit(own) : DEFAULT_SCALE;
+    const datum = this.elevationDatumSnapshot[pageIndex];
+    return datum ? { ...base, elevationDatum: datum } : base;
   }
 
   scaleAt(pageIndex: number, p: Point): Scale {
-    return viewportAt(this.allViewports(), pageIndex, p)?.scale ?? this.scaleFor(pageIndex);
+    const vp = viewportAt(this.allViewports(), pageIndex, p)?.scale;
+    const page = this.scaleFor(pageIndex);
+    if (!vp) return page;
+    return page.elevationDatum && !vp.elevationDatum ? { ...vp, elevationDatum: page.elevationDatum } : vp;
   }
 
   scaleOf(m: Pick<Markup, 'points' | 'pageIndex'>): Scale {
@@ -1316,6 +1322,23 @@ export class SyncDocument implements MarkupDocument, SyncFacet {
 
   allScales(): Readonly<Record<number, Scale>> {
     return scalesInPreferredLengthUnit(this.scaleSnapshot);
+  }
+
+  elevationDatum(pageIndex: number): ElevationDatum | null {
+    return this.elevationDatumSnapshot[pageIndex] ?? null;
+  }
+
+  allElevationDatums(): Readonly<Record<number, ElevationDatum>> {
+    return this.elevationDatumSnapshot;
+  }
+
+  setElevationDatum(pageIndex: number, datum: ElevationDatum | null): void {
+    if (this.readOnly) return;
+    const next: Record<number, ElevationDatum> = { ...this.elevationDatumSnapshot };
+    if (datum) next[pageIndex] = datum;
+    else delete next[pageIndex];
+    this.elevationDatumSnapshot = next;
+    this.notify();
   }
 
   setScale(pageIndexes: Iterable<number>, scale: Scale): void {

@@ -128,7 +128,7 @@ export function bsiLegendValue(
     }
     row.sample ??= m;
     const kind: string = m.type;
-    if (isMeasureKind(kind) && kind !== 'arcLength') {
+    if (isMeasureKind(kind) && kind !== 'arcLength' && kind !== 'elevation') {
       row.measured = effectiveKind(kind, m);
       if (row.measured === 'count') row.count += kind === 'manual' ? Math.round(measureValue(kind, m.points, 1, measureProps(m))) : m.points.length;
       else row.amount += measureValue(kind, m.points, scaleOf(m).metersPerPoint, measureProps(m), scaleOf(m).yMetersPerPoint);

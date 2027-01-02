@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { namesFile, pdfArguments, staplerArguments } from './pdf-args.ts';
+import { namesFile, pdfArguments, printArguments, staplerArguments } from './pdf-args.ts';
 
 test('pdf arguments keep existing pdf paths', () => {
   const found = pdfArguments(['electron', '--spike', 'C:\\Drawings\\A-101.pdf', 'missing.pdf', 'notes.txt'], (p) => p.endsWith('A-101.pdf'));
@@ -32,4 +32,29 @@ test('TIFF scans on the command line open too, in any case', () => {
 test('a launch keeps a file that is not there, so the page can say so, but not a link', () => {
   const argv = ['redcolumn', '--flag', 'C:\\Gone\\A-101.pdf', '/Volumes/gone/b.pdf', 'redcolumn://markup?name=c.pdf', 'https://example.com/d.pdf'];
   assert.deepEqual(pdfArguments(argv, namesFile), ['C:\\Gone\\A-101.pdf', '/Volumes/gone/b.pdf']);
+});
+
+test('printArguments detects --print and --print-to with existing PDFs', () => {
+  assert.equal(printArguments(['electron', 'C:\\Drawings\\A-101.pdf'], () => true), null);
+  assert.equal(printArguments(['electron', '--print-to-pdf', 'C:\\Drawings\\A-101.pdf'], () => true), null);
+  assert.deepEqual(
+    printArguments(['redcolumn.exe', '--print', 'C:\\Drawings\\A-101.pdf', 'C:\\Drawings\\photo.png', 'C:\\Drawings\\missing.pdf'], (p) => !p.includes('missing')),
+    { printer: null, files: ['C:\\Drawings\\A-101.pdf'] },
+  );
+  assert.deepEqual(
+    printArguments(['redcolumn.exe', '--print-to', 'HP LaserJet Pro', 'C:\\Drawings\\A-101.pdf', 'C:\\Drawings\\A-102.PDF'], () => true),
+    { printer: 'HP LaserJet Pro', files: ['C:\\Drawings\\A-101.pdf', 'C:\\Drawings\\A-102.PDF'] },
+  );
+  assert.deepEqual(
+    printArguments(['redcolumn.exe', '--print-to=Microsoft Print to PDF', 'C:\\Drawings\\A-101.pdf'], () => true),
+    { printer: 'Microsoft Print to PDF', files: ['C:\\Drawings\\A-101.pdf'] },
+  );
+  assert.deepEqual(
+    printArguments(['redcolumn.exe', '--print-to', '', 'C:\\Drawings\\A-101.pdf'], () => true),
+    { printer: null, files: ['C:\\Drawings\\A-101.pdf'] },
+  );
+  assert.deepEqual(
+    printArguments(['redcolumn.exe', '--print', 'C:\\Drawings\\missing.pdf'], () => false),
+    { printer: null, files: [] },
+  );
 });

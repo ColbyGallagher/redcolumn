@@ -668,6 +668,18 @@ export class ReviewDocument implements AppDocument, SyncFacet, SharedStatuses, R
     this.setupRefused();
   }
 
+  elevationDatum(pageIndex: number) {
+    return this.inner.elevationDatum(pageIndex);
+  }
+
+  allElevationDatums() {
+    return this.inner.allElevationDatums();
+  }
+
+  setElevationDatum(): void {
+    this.setupRefused();
+  }
+
   allViewports(): Viewport[] {
     return this.inner.allViewports();
   }

@@ -256,6 +256,7 @@ import type { PageText, SheetInfo } from '@nb/sheets';
 import type { IncomingPage } from './documents/slipSheet';
 import { migrateLegacyToolSets } from './toolchest/toolSets';
 import { CalibrateDialog } from './components/CalibrateDialog';
+import { ElevationDatumDialog } from './components/ElevationDatumDialog';
 import { ScaleToLengthDialog } from './components/ScaleToLengthDialog';
 import { SetScaleDialog } from './components/SetScaleDialog';
 import { ScaleRequiredDialog } from './components/ScaleRequiredDialog';
@@ -1298,6 +1299,7 @@ export function App() {
   /** Scale to Length or a measuring tool was used on a page with no scale. */
   const [scaleNeeded, setScaleNeeded] = useState<{ pane: Pane; pageIndex: number; tool: Tool } | null>(null);
   const [calibration, setCalibration] = useState<{ pageIndex: number; lengthPoints: number; at: [number, number]; delta: [number, number] } | null>(null);
+  const [elevationCalibration, setElevationCalibration] = useState<{ pageIndex: number; line: [[number, number], [number, number]] } | null>(null);
   /** Scale to Length: the reference points picked, waiting for the length they should be. */
   const [scaleAsk, setScaleAsk] = useState<{ pane: Pane; pageIndex: number; points: [[number, number], [number, number]] } | null>(null);
   /** Subject, label and assembly the Measurements panel gives the next measurement. */
@@ -2105,6 +2107,7 @@ export function App() {
       author: () => authorRef.current,
       onEditText: setEditingText,
       onCalibrate: (pageIndex, lengthPoints, at, delta) => setCalibration({ pageIndex, lengthPoints, at, delta }),
+      onCalibrateElevation: (pageIndex, p0, p1) => setElevationCalibration({ pageIndex, line: [p0, p1] }),
       onScaleToLength: (pageIndex, points) => setScaleAsk({ pane, pageIndex, points }),
       onScaleRequired: (pageIndex, tool) => setScaleNeeded({ pane, pageIndex, tool }),
       measureDefaults: () => {
@@ -9405,7 +9408,7 @@ export function App() {
         : []),
       ...(one && templateable(first) ? [{ label: msg('Save as Template…'), disabled: ro, onClick: () => void saveAsTemplate(first) }] : []),
       SEP,
-      { label: msg('Set as Default'), disabled: !one, onClick: () => c.tools.setDefaultFromMarkup(first) },
+      { label: msg('Set as Default'), disabled: !one, onClick: () => { c.tools.setDefaultFromMarkup(first); if (isMeasureKind(first.type)) setMeasureUnitOverride(null); } },
       {
         label: msg('Apply to Pages…'),
         disabled: ro || allLocked || pageCount < 2,
@@ -13063,9 +13066,11 @@ export function App() {
               };
             }
 
-            const effective = applyMeasureOverride(pageScale, measureUnitOverride) ?? pageScale;
+            const activeDefaultUnit = isMeasureKind(toolsState.tool) ? (toolsState.defaults[toolsState.tool]?.measureUnit ?? null) : null;
+            const activeOverride = measureUnitOverride ?? activeDefaultUnit;
+            const effective = applyMeasureOverride(pageScale, activeOverride) ?? pageScale;
             const unitSystem = systemOf(effective.unit);
-            const unitValue: LengthUnit | 'default' = measureUnitOverride ? quantityUnitOf(effective, quantity) : 'default';
+            const unitValue: LengthUnit | 'default' = activeOverride ? quantityUnitOf(effective, quantity) : 'default';
             const precision = quantityPrecisionValue(effective, quantity);
             const fracOk = quantity === 'length' && (effective.unit === 'ft' || effective.unit === 'in');
             return {
@@ -14769,6 +14774,52 @@ export function App() {
             else setPageScale(scale, allPages);
             setCalibration(null);
             activeTools?.setTool('length');
+          }}
+        />
+      )}
+      {toolsState.tool === 'calibrateElevation' && activeOpen && !elevationCalibration && !scaleNeeded && (
+        <div className="elevation-mode-dialog" role="dialog" aria-label={msg('Set elevation reference line')}>
+          <div className="elevation-mode-header">
+            <strong>{msg('Set Elevation Reference Line')}</strong>
+            <button type="button" className="btn" onClick={() => activeTools?.setTool('select')}>
+              {msg('Cancel')}
+            </button>
+          </div>
+          <div className="elevation-mode-toggle" role="group" aria-label={msg('Reference line mode')}>
+            <button
+              type="button"
+              className={`btn${toolsState.elevationCalibrateMode === 'pick' ? ' primary' : ''}`}
+              aria-pressed={toolsState.elevationCalibrateMode === 'pick'}
+              onClick={() => activeTools?.setElevationCalibrateMode('pick')}
+            >
+              {msg('Select Line')}
+            </button>
+            <button
+              type="button"
+              className={`btn${toolsState.elevationCalibrateMode === 'draw' ? ' primary' : ''}`}
+              aria-pressed={toolsState.elevationCalibrateMode === 'draw'}
+              onClick={() => activeTools?.setElevationCalibrateMode('draw')}
+            >
+              {msg('Draw Line')}
+            </button>
+          </div>
+          <p className="elevation-mode-hint">
+            {toolsState.elevationCalibrateMode === 'pick'
+              ? msg('Click an existing PDF line to use as the reference level.')
+              : msg('Click two points on the drawing to draw the reference line.')}
+          </p>
+        </div>
+      )}
+      {elevationCalibration && activeOpen && (
+        <ElevationDatumDialog
+          line={elevationCalibration.line}
+          scale={activeOpen.store.scaleFor(elevationCalibration.pageIndex)}
+          initialElevation={activeOpen.store.elevationDatum(elevationCalibration.pageIndex)?.elevation}
+          onCancel={() => setElevationCalibration(null)}
+          onApply={(datum) => {
+            activeOpen.store.setElevationDatum(elevationCalibration.pageIndex, datum);
+            setElevationCalibration(null);
+            activeTools?.setTool('elevation');
           }}
         />
       )}

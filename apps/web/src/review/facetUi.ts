@@ -139,6 +139,7 @@ const OTHER_TOOL_FACETS = {
   stitchPolygon: 'stitch',
   stitchMove: 'stitch',
   portalPolygon: 'portals',
+  calibrateElevation: 'takeoff',
 } as const satisfies Record<Exclude<OtherTool, CadTool>, FacetName | null>;
 
 /**
@@ -157,6 +158,7 @@ const MARKUP_TOOL_FACETS: Partial<Record<MarkupType, FacetName>> = {
   angle: 'takeoff',
   area: 'takeoff',
   volume: 'takeoff',
+  elevation: 'takeoff',
   count: 'takeoff',
   manual: 'takeoff',
 };
