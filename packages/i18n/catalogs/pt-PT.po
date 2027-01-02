@@ -11069,6 +11069,10 @@ msgstr "Nota {input}"
 msgid "Subject {input}"
 msgstr "Assunto {input}"
 
+#: apps/web/src/components/MarkupHoverNote.tsx
+msgid "You don’t have permission to edit this markup."
+msgstr ""
+
 #: apps/web/src/components/MarkupList.tsx
 msgid "(not blank)"
 msgstr "(não em branco)"

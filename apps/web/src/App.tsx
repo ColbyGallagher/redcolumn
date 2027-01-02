@@ -366,6 +366,7 @@ const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').t
 const AssembliesDialog = lazyComponent(() => import('./components/AssembliesDialog').then((m) => m.AssembliesDialog));
 const ItemsDialog = lazyComponent(() => import('./components/ItemsDialog').then((m) => m.ItemsDialog));
 const ProductListsDialog = lazyComponent(() => import('./components/ProductListsDialog').then((m) => m.ProductListsDialog));
+const MarkupHoverNote = lazyComponent(() => import('./components/MarkupHoverNote').then((m) => m.MarkupHoverNote));
 const TakeoffReview = lazyComponent(() => import('./components/TakeoffReview').then((m) => m.TakeoffReview));
 const ProfilesDialog = lazyComponent(() => import('./components/ProfilesDialog').then((m) => m.ProfilesDialog));
 const PrintDialog = lazyComponent(() => import('./components/PrintDialog').then((m) => m.PrintDialog));
@@ -12700,6 +12701,7 @@ export function App() {
         }}
       >
         <canvas ref={setCanvasB} />
+        {ctlB && canvasB && openB && !modelB && isReviewDocument(openB.store) && <MarkupHoverNote canvas={canvasB} viewer={ctlB.viewer} tools={ctlB.tools} noteFor={openB.store.hoverNote.bind(openB.store)} />}
         {modelB && <ModelStage view={modelB.view} />}
         {!openB && !modelB && <div className="hint">{msg('Drop a PDF here or File → Open Recent')}</div>}
         {openB?.store.readOnly && <div className="readonly-banner">{readOnlyReason(openB, snapshots)}</div>}
@@ -13106,6 +13108,7 @@ export function App() {
                 }}
               >
                 <canvas ref={canvasRef} />
+                {ctl && canvasRef.current && open && !modelA && isReviewDocument(open.store) && <MarkupHoverNote canvas={canvasRef.current} viewer={ctl.viewer} tools={ctl.tools} noteFor={open.store.hoverNote.bind(open.store)} />}
                 {modelA && <ModelStage view={modelA.view} />}
                 {toolsStateA.sketch && open && ctl && (
                   <SketchBar
