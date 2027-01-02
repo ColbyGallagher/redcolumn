@@ -7,11 +7,9 @@ import { desktop } from '../desktop/host.ts';
 import { storageKeyOf } from '../connect/serverAddress.ts';
 import { serverWorkspace } from './serverWorkspace.ts';
 
-export const ACCOUNT_CHECK_MS = 5000;
-
-/** Rings once, `ms` from each call of `after`, until stopped. */
+/** Rings once, at its next tick, for each call of `next`, until stopped. It ticks every few seconds. */
 export interface Timer {
-  after(ms: number): void;
+  next(): void;
   stop(): void;
 }
 
@@ -42,8 +40,13 @@ export async function desktopAccount(bridge: Pick<DesktopServersBridge, 'list'>,
  */
 function workerTimer(ring: () => void): Timer {
   const worker = new Worker(new URL('./accountWatch.worker.ts', import.meta.url), { type: 'module' });
-  worker.onmessage = ring;
-  return { after: (ms) => worker.postMessage(ms), stop: () => worker.terminate() };
+  let wanted = false;
+  worker.onmessage = () => {
+    if (!wanted) return;
+    wanted = false;
+    ring();
+  };
+  return { next: () => void (wanted = true), stop: () => worker.terminate() };
 }
 
 const appDeps: AccountWatchDeps = {
@@ -83,7 +86,7 @@ export function watchAccount(owner: string, deps: AccountWatchDeps = appDeps): (
     const changed = seen === null ? named && current === owner : seen !== undefined && seen !== owner && seen !== current;
     if (changed && !deps.asking()) deps.heard(seen!);
     // The next one is set only now, so that no two overlap.
-    timer?.after(ACCOUNT_CHECK_MS);
+    timer?.next();
   };
 
   timer = deps.timer(() => void look());

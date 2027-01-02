@@ -25,7 +25,7 @@ function watched(answers: (string | null | undefined | Error)[], window: { userI
       state.userId = null;
     },
     timer: (ring) => ({
-      after: () => (due = ring),
+      next: () => (due = ring),
       stop: () => {
         stopped = true;
         due = null;
@@ -110,7 +110,7 @@ test('a slow answer is waited for: no second question is put meanwhile', async (
     userId: () => 'ada',
     asking: () => false,
     heard: () => assert.fail('nothing changed'),
-    timer: () => ({ after: () => void (rings += 1), stop: () => {} }),
+    timer: () => ({ next: () => void (rings += 1), stop: () => {} }),
   });
   await turn();
   assert.deepEqual([asked, rings], [1, 0]);
