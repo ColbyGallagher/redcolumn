@@ -5380,12 +5380,31 @@ export function App() {
     }
   }, [ctl]);
 
+  /** Pending Windows virtual-file drag IDs per open document, cancelled if the document closes. */
+  const pendingVirtualDragsRef = useRef<Map<string, Set<string>>>(new Map());
+
   /** A thumbnail drag leaving the window: the pages go with it as a PDF (desktop app). */
   const dragPagesOut = (cur: OpenFile, pages: number[], onStarted: () => void) => {
     // Only where Extract Pages is allowed.
     if (!commandsRef.current.get('document.extractPages')?.enabled) return null;
     const host = desktop()!.dragOut!;
     const sorted = [...pages].sort((a, b) => a - b);
+    const fileName = dragOutName(cur.file.name, sorted);
+    const track = (id: string) => {
+      let set = pendingVirtualDragsRef.current.get(cur.file.id);
+      if (!set) {
+        set = new Set();
+        pendingVirtualDragsRef.current.set(cur.file.id, set);
+      }
+      set.add(id);
+    };
+    const untrack = (id: string) => {
+      const set = pendingVirtualDragsRef.current.get(cur.file.id);
+      if (!set) return;
+      set.delete(id);
+      if (set.size === 0) pendingVirtualDragsRef.current.delete(cur.file.id);
+    };
+    const hasVirtual = Boolean(host.startVirtual && host.finishVirtual && host.failVirtual);
     return dragOut(
       {
         build: async () => {
@@ -5396,8 +5415,33 @@ export function App() {
             job.end();
           }
         },
-        prepare: (data) => host.prepare(dragOutName(cur.file.name, sorted), data),
+        prepare: (data) => host.prepare(fileName, data),
         start: (id) => host.start(id),
+        ...(hasVirtual
+          ? {
+              startVirtual: async () => {
+                const id = await host.startVirtual!(fileName);
+                if (id) track(id);
+                return id;
+              },
+              finishVirtual: async (id: string, data: Uint8Array) => {
+                untrack(id);
+                return host.finishVirtual!(id, data);
+              },
+              failVirtual: async (id: string) => {
+                untrack(id);
+                return host.failVirtual!(id);
+              },
+              onVirtualEvent: host.onVirtualEvent
+                ? (id: string, cb: (ev: { type: 'drag-ended' | 'end-operation' | 'finished'; result?: 'dropped' | 'cancelled' | 'error'; asyncStarted?: boolean; droppedOnSelf?: boolean; ok?: boolean }) => void) =>
+                    host.onVirtualEvent!((ev) => {
+                      if (ev.id !== id) return;
+                      if (ev.type === 'finished') untrack(id);
+                      cb(ev);
+                    })
+                : undefined,
+            }
+          : {}),
       },
       onStarted,
       (err) => setError(msg('Extract failed: {value}', { value: err instanceof Error ? err.message : String(err) })),
@@ -5511,6 +5555,11 @@ export function App() {
       const idx = tabs.findIndex((t) => t.file.id === fileId);
       if (idx < 0) return;
       const closing = tabs[idx]!;
+      const pendingDrags = pendingVirtualDragsRef.current.get(fileId);
+      if (pendingDrags) {
+        pendingVirtualDragsRef.current.delete(fileId);
+        for (const id of pendingDrags) void desktop()?.dragOut?.cancelVirtual?.(id);
+      }
       // A model in front counts too, so closing it brings the next tab forward.
       const front = frontTabOf(pane);
       // A server document is opened again from its project.

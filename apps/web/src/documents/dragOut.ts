@@ -22,6 +22,14 @@ export function dragOutName(documentName: string, pages: readonly number[]): str
 /** Where a dragged thumbnail is: over the panel, elsewhere in the window, or outside the window. */
 export type DragZone = 'panel' | 'window' | 'outside';
 
+export interface VirtualDragLifecycleEvent {
+  type: 'drag-ended' | 'end-operation' | 'finished';
+  result?: 'dropped' | 'cancelled' | 'error';
+  asyncStarted?: boolean;
+  droppedOnSelf?: boolean;
+  ok?: boolean;
+}
+
 export interface DragOutSource {
   /** The PDF of the dragged pages. */
   build(): Promise<Uint8Array>;
@@ -29,6 +37,17 @@ export interface DragOutSource {
   prepare(data: Uint8Array): Promise<string | null>;
   /** Starts the system's drag of that file. The mouse button must still be held. */
   start(id: string): void;
+  /**
+   * Optional Windows virtual-file async drag: starts immediately without waiting for `build()`.
+   * Returns an opaque session id, or null to fall back to `prepare` + `start`.
+   */
+  startVirtual?(): Promise<string | null>;
+  /** Supplies the extracted PDF bytes to a pending virtual drag. */
+  finishVirtual?(id: string, data: Uint8Array): Promise<boolean>;
+  /** Signals extraction failure so the drop target aborts without leaving a partial file. */
+  failVirtual?(id: string): Promise<boolean>;
+  /** Subscribes to lifecycle events for one virtual drag id. */
+  onVirtualEvent?(id: string, cb: (ev: VirtualDragLifecycleEvent) => void): () => void;
 }
 
 export interface DragOut {
@@ -39,7 +58,9 @@ export interface DragOut {
 
 /**
  * One thumbnail drag's way out of the window. The PDF is built once the pages leave the panel (they
- * may be heading out), and the system drag starts when they are outside the window and it is ready.
+ * may be heading out). When virtual-file drag is supported (Windows), the system drag starts as soon
+ * as the pointer leaves the window and the bytes are delivered asynchronously when extraction finishes;
+ * otherwise the system drag starts once the PDF is ready.
  */
 export function dragOut(source: DragOutSource, onStarted: () => void, onError: (err: unknown) => void): DragOut {
   let zone: DragZone = 'panel';
@@ -59,7 +80,35 @@ export function dragOut(source: DragOutSource, onStarted: () => void, onError: (
     if (working) return;
     working = true;
     try {
-      const data = await build();
+      const pdfPromise = build();
+      if (source.startVirtual && source.finishVirtual && source.failVirtual) {
+        const vid = await source.startVirtual();
+        if (vid) {
+          if (over || zone !== 'outside') {
+            void source.failVirtual(vid);
+            return;
+          }
+          over = true;
+          let cancelled = false;
+          const off = source.onVirtualEvent?.(vid, (ev) => {
+            if (ev.type === 'drag-ended' && ev.result !== 'dropped') cancelled = true;
+            if (ev.type === 'finished') off?.();
+          });
+          onStarted();
+          void pdfPromise.then(
+            async (data) => {
+              if (!cancelled) await source.finishVirtual!(vid, data);
+            },
+            (err) => {
+              void source.failVirtual!(vid);
+              if (!cancelled) onError(err);
+            },
+          );
+          return;
+        }
+      }
+
+      const data = await pdfPromise;
       if (over || zone !== 'outside') return;
       prepared ??= source.prepare(data);
       const id = await prepared;
