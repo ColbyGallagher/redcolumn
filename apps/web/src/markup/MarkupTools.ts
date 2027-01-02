@@ -83,6 +83,10 @@ import {
   circleBox,
   polarPoint,
   segmentPolar,
+  DIMENSION_FONT_PX,
+  shapeDimensionAt,
+  shapeDimensions,
+  type ShapeDimension,
   type Geometry,
   type Alignment,
   type Axis,
@@ -675,6 +679,8 @@ export interface MarkupToolsOptions {
   onEditLabel?: (id: string) => void;
   /** A length or angle measurement was double-clicked: edit it in place (`segment` is set when a segment label was clicked). */
   onEditMeasure?: (id: string, segment?: number) => void;
+  /** An on-screen dimension of a selected shape was double-clicked: edit it in place. */
+  onEditDimension?: (id: string, key: string) => void;
   /** The user drew the area to cut from the PDF (copied as a picture, then erased). */
   onCutContent?: (pageIndex: number, rect: PageRect, points?: Point[]) => void;
   /** The user drew the area to copy as a picture (the `snapshot` tool). */
@@ -1317,6 +1323,8 @@ export class MarkupTools implements ViewerOverlay {
   }
 
   /** Shows the comment pop-up of markup `id` once the pointer has rested on it; null hides it. */
+  private hoveredDimension: string | null = null;
+
   private hoverPopup(id: string | null) {
     if (this.popup?.id === id) return;
     this.hidePopup();
@@ -3155,6 +3163,7 @@ export class MarkupTools implements ViewerOverlay {
       }
       if (m.type === 'count' && this.state.tool === 'select' && (this.state.selected.has(m.id) || settings.get().showCountNumbers === 'always')) this.drawCountNumbers(ctx, shown, zoom);
     }
+    this.drawShapeDimensions(ctx, pageIndex, zoom);
     const drag = this.gesture;
     if (drag?.kind === 'move' && drag.copy && (drag.dx || drag.dy)) {
       // Ctrl-drag: the copies travel with the pointer while the originals stay put.
@@ -4502,6 +4511,9 @@ export class MarkupTools implements ViewerOverlay {
       }
     }
 
+    // A press on a dimension keeps its shape selected, for the double-click that edits it.
+    if (e.button === 0 && this.dimensionAt(p, pageIndex)) return true;
+
     // Pressing the dashed box of a picked-out member selects its whole group again.
     const parent = e.shiftKey ? null : this.parentGroup();
     if (parent && onGroupOutline(parent.frame, p, tol)) {
@@ -5133,6 +5145,12 @@ export class MarkupTools implements ViewerOverlay {
       this.finish();
       return;
     }
+    const dimension = this.dimensionAt(toPoint(pt), pageIndex);
+    if (dimension) {
+      this.hintDimension(null);
+      this.options.onEditDimension?.(dimension.m.id, dimension.dim.key);
+      return;
+    }
     const onPage = this.state.tool === 'select' ? this.hitAt(toPoint(pt)) : undefined;
     const over = this.state.tool === 'select' && !onPage ? this.overhangMarkupAt(pt, pageIndex) : null;
     const hit = onPage ?? over?.markup;
@@ -5208,6 +5226,7 @@ export class MarkupTools implements ViewerOverlay {
     this.lastPointer = pt ? { pageIndex, at: toPoint(pt) } : null;
     const tool = pt && this.selectsHere(pageIndex, pt) ? 'select' : this.state.tool;
     if (!pt) {
+      this.hintDimension(null);
       this.hidePopup();
       this.snapHit = null;
       this.ghost = null;
@@ -5287,6 +5306,9 @@ export class MarkupTools implements ViewerOverlay {
     if (tool === 'lasso') return 'crosshair';
     if (tool === 'select') {
       const p = toPoint(pt);
+      const over = this.gesture ? null : this.dimensionAt(p, pageIndex);
+      this.hintDimension(over?.dim.key ?? null);
+      if (over) return 'text';
       const hit = this.hitAt(p);
       const widget = hit ? undefined : this.formAt(p);
       if (widget) return widget.readOnly ? 'not-allowed' : 'pointer';
@@ -6529,6 +6551,98 @@ export class MarkupTools implements ViewerOverlay {
     if (!d) return [];
     const copies = offsetCopies(flat, d, Math.min(100, Math.max(1, offsetCount || 1)));
     return stretched ? copies.map((c) => c.map(back)) : copies;
+  }
+
+  /**
+   * The selected shape and its on-screen dimensions: one markup, selected with Select, that may be
+   * changed, on a page (or viewport) with a scale.
+   */
+  private dimensioned(pageIndex: number): { m: Markup; dims: ShapeDimension[] } | null {
+    const store = this.store;
+    if (!store || store.readOnly || this.state.tool !== 'select' || this.state.selected.size !== 1) return null;
+    const own = store.get([...this.state.selected][0]!);
+    if (!own || own.pageIndex !== pageIndex || this.frozen(own)) return null;
+    const m = this.previewOf(own);
+    if (!m.measureScale && !store.isScaledAt(pageIndex, m.points[0]!)) return null;
+    const dims = shapeDimensions(m, store.scaleOf(m), this.viewer.zoomFor(pageIndex));
+    return dims.length ? { m, dims } : null;
+  }
+
+  /** Shows the "double-click to edit" hint over the dimension with this key, or none. */
+  private hintDimension(key: string | null) {
+    if (key === this.hoveredDimension) return;
+    this.hoveredDimension = key;
+    this.viewer.invalidate();
+  }
+
+  private dimensionAt(p: Point, pageIndex: number): { m: Markup; dim: ShapeDimension } | null {
+    const shown = this.dimensioned(pageIndex);
+    const dim = shown && shapeDimensionAt(shown.dims, p, 2 / this.viewer.zoomFor(pageIndex));
+    return shown && dim ? { m: shown.m, dim } : null;
+  }
+
+  private drawShapeDimensions(ctx: CanvasRenderingContext2D, pageIndex: number, zoom: number) {
+    const shown = this.dimensioned(pageIndex);
+    if (!shown) return;
+    const px = 1 / zoom;
+    ctx.save();
+    ctx.font = `${DIMENSION_FONT_PX * px}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = px;
+    // Dark, so the dimensions and the dashed reference line stand apart from the blue selection box.
+    ctx.strokeStyle = '#1f2937';
+    ctx.fillStyle = '#1f2937';
+    const stroke = ([a, b]: [Point, Point]) => {
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+    };
+    for (const d of shown.dims) {
+      d.lines.forEach(stroke);
+      if (d.reference) {
+        ctx.setLineDash([4 * px, 3 * px]);
+        stroke(d.reference);
+        ctx.setLineDash([]);
+      }
+      if (d.arc?.degrees) {
+        ctx.beginPath();
+        ctx.arc(d.arc.centre[0], d.arc.centre[1], d.arc.radius, 0, (-d.arc.degrees * Math.PI) / 180, true);
+        ctx.stroke();
+      }
+      for (const { tip, to } of d.arrows) {
+        const [bx, by] = [tip[0] - to[0] * 8 * px, tip[1] - to[1] * 8 * px];
+        ctx.beginPath();
+        ctx.moveTo(tip[0], tip[1]);
+        ctx.lineTo(bx - to[1] * 3 * px, by + to[0] * 3 * px);
+        ctx.lineTo(bx + to[1] * 3 * px, by - to[0] * 3 * px);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // The text goes over every line, each on a plain patch that breaks its dimension line.
+    for (const d of shown.dims) {
+      ctx.save();
+      ctx.translate(d.at[0], d.at[1]);
+      ctx.rotate(d.rotate);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-d.w / 2, -d.h / 2, d.w, d.h);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillText(d.text, 0, 0);
+      ctx.restore();
+    }
+    const hovered = shown.dims.find((d) => d.key === this.hoveredDimension);
+    if (hovered) {
+      const hint = msg('Double-click to edit');
+      const w = ctx.measureText(hint).width + 12 * px;
+      const [x, y] = [hovered.at[0], hovered.at[1] - (hovered.w * Math.abs(Math.sin(hovered.rotate)) + hovered.h) / 2 - 16 * px];
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(x - w / 2, y - 10 * px, w, 20 * px);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(hint, x, y);
+    }
+    ctx.restore();
   }
 
   /** The markup as drawn and picked: without its measurement labels while View > Show Measurement Labels is off. */
