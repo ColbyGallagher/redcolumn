@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PRINT_MODE, type PrintMode } from './capabilities';
 import { cupsEnv, defaultPrinterCommand, jobSettings, lpArgs, macPrinterSettingsUrl, parseDefaultPrinter, parseLpstatPrinters, printOptions } from './printOptions';
-import { printPdfWindows } from './printWindows';
+import { printPdfFileWindows, printPdfWindows } from './printWindows';
 import { makeTempDir } from './safe';
 
 /** Hidden print windows show only images this process wrote, so scripts are off. */
@@ -231,4 +231,26 @@ export async function printPdfDirect(bytes: Uint8Array, settings: unknown): Prom
   } finally {
     await removeTemp(file);
   }
+}
+
+/**
+ * Prints an existing PDF file directly without opening a window.
+ * Sends to `printer` when given (`--print-to`) or to the system default printer (`--print`).
+ */
+export async function printPdfFile(file: string, printer: string | null): Promise<void> {
+  const resolved = path.resolve(file);
+  if (process.platform === 'win32') {
+    const target = printer || (await defaultPrinter());
+    if (!target) throw new Error('No default printer is set.');
+    await printPdfFileWindows(resolved, target);
+    return;
+  }
+  const args = printer ? ['-d', printer, '--', resolved] : ['--', resolved];
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn('lp', args, { windowsHide: true });
+    let stderr = '';
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => (stderr += d));
+    child.on('error', reject);
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(stderr.trim() || 'The system print command failed'))));
+  });
 }

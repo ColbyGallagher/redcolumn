@@ -375,22 +375,20 @@ try {
 }
 `;
 
-/**
- * Prints `file` as vector graphics to `settings.deviceName` on Windows.
- * `outputFile` is optional (used by tests to print to a file without a Save prompt).
- */
-export async function printPdfWindows(file: string, settings: JobSettings, outputFile = ''): Promise<void> {
+interface WindowsVectorPrintRequest {
+  file: string;
+  printer: string;
+  jobName: string;
+  outputFile: string;
+  ticketXml: string;
+}
+
+async function runWindowsVectorPrint(request: WindowsVectorPrintRequest): Promise<void> {
   const dir = makeTempDir('redcolumn-winprint-');
   const scriptPath = path.join(dir, 'print.ps1');
   try {
     await fs.writeFile(scriptPath, WIN_PRINT_SCRIPT, 'utf8');
-    const payload = JSON.stringify({
-      file,
-      printer: settings.deviceName,
-      jobName: 'redcolumn',
-      outputFile,
-      ticketXml: printTicketXml(settings),
-    });
+    const payload = JSON.stringify(request);
     const out = await new Promise<string>((resolve, reject) => {
       const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], { windowsHide: true });
       let stdout = '';
@@ -418,4 +416,33 @@ export async function printPdfWindows(file: string, settings: JobSettings, outpu
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * Prints `file` as vector graphics to `settings.deviceName` on Windows.
+ * `outputFile` is optional (used by tests to print to a file without a Save prompt).
+ */
+export async function printPdfWindows(file: string, settings: JobSettings, outputFile = ''): Promise<void> {
+  await runWindowsVectorPrint({
+    file,
+    printer: settings.deviceName,
+    jobName: 'redcolumn',
+    outputFile,
+    ticketXml: printTicketXml(settings),
+  });
+}
+
+/**
+ * Prints an existing PDF file as vector graphics to `printer` using the printer's default settings
+ * (each page keeps its own PDF dimensions). Used by Windows Explorer's `print` / `printto` verbs.
+ */
+export async function printPdfFileWindows(file: string, printer: string, outputFile = ''): Promise<void> {
+  const resolved = path.resolve(file);
+  await runWindowsVectorPrint({
+    file: resolved,
+    printer,
+    jobName: path.basename(resolved) || 'redcolumn',
+    outputFile,
+    ticketXml: '',
+  });
 }
