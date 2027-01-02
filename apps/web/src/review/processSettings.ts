@@ -149,6 +149,10 @@ export function issueText(issue: ProcessIssue, nameOf: (id: string | undefined) 
       case 'unknown_group':
       case 'unknown_party':
         return msg('Someone given access is no longer on this project.');
+      case 'widens_existing_shared_items':
+        return msg('Existing shared items will become visible to the added people.');
+      case 'invalid_party_matrix':
+        return msg('Who sees whose comments is not set up consistently.');
     }
   }
   switch (issue.code) {

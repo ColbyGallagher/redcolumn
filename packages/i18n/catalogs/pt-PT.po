@@ -25760,7 +25760,7 @@ msgstr ""
 msgid "Save as a text file…"
 msgstr ""
 
-#: apps/web/src/hosting/BackupFolder.tsx
+#: apps/web/src/hosting/BackupFolder.tsx apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Saved."
 msgstr ""
 
@@ -30347,10 +30347,6 @@ msgid "Save changes"
 msgstr ""
 
 #: apps/web/src/review/ProcessSettingsPanel.tsx
-msgid "Saved. Default draft visibility applies to new work; firm visibility also applies to items already shared."
-msgstr ""
-
-#: apps/web/src/review/ProcessSettingsPanel.tsx
 msgid "Saved. Default draft visibility applies to new work; side membership and firm visibility also apply to items shared within a side."
 msgstr ""
 
@@ -32095,11 +32091,23 @@ msgid "{name} joined your side ({side})"
 msgstr ""
 
 #: apps/web/src/review/accessPreview.ts
+msgid "{name} joins the project"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} joins the project ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
 msgid "{name} joins {side}"
 msgstr ""
 
 #: apps/web/src/review/accessPreview.ts
 msgid "{name} joins {side} ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} loses access to the project"
 msgstr ""
 
 #: apps/web/src/review/accessPreview.ts
@@ -32111,7 +32119,19 @@ msgid "{name} loses {capability}"
 msgstr ""
 
 #: apps/web/src/review/accessPreview.ts
+msgid "{name} sees fewer comments"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
 msgid "{name} sees fewer firms on {side}"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} sees more comments"
+msgstr ""
+
+#: apps/web/src/review/accessPreview.ts
+msgid "{name} sees more comments ({count, plural, one {# existing shared item becomes visible} other {# existing shared items become visible}})"
 msgstr ""
 
 #: apps/web/src/review/accessPreview.ts
@@ -32895,6 +32915,10 @@ msgid "Existing private drafts stay visible only to their author and checkers; n
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
+msgid "Existing shared items will become visible to the added people."
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
 msgid "Firm and client (2 sides)"
 msgstr ""
 
@@ -33048,6 +33072,10 @@ msgstr ""
 
 #: apps/web/src/review/processSettings.ts
 msgid "Unknown side"
+msgstr ""
+
+#: apps/web/src/review/processSettings.ts
+msgid "Who sees whose comments is not set up consistently."
 msgstr ""
 
 #: apps/web/src/review/processSettings.ts
@@ -33300,6 +33328,14 @@ msgstr ""
 
 #: apps/web/src/review/serverText.ts
 msgid "You are not on a side in this project yet. Open Process and add yourself to a side to see its documents and comments."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "You do not have access to this project’s documents yet. Ask a project Admin to give you access in Process."
+msgstr ""
+
+#: apps/web/src/review/serverText.ts
+msgid "You do not have access to this project’s documents yet. Open Process and give yourself access."
 msgstr ""
 
 #: apps/web/src/review/signOutDrafts.ts

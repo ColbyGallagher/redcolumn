@@ -342,3 +342,8 @@ describe('comparing settings', () => {
     assert.equal(sameSettings(a, renameSide(a, 'client', 'Owner')), false);
   });
 });
+
+it('warnings name no side or firm to a project that is shown no sides', () => {
+  const words = (code: string) => issueText({ code, targetId: 'lane-1', message: '' } as Parameters<typeof issueText>[0], () => 'Team', false);
+  for (const code of ['widens_existing_shared_items', 'invalid_party_matrix']) assert.doesNotMatch(words(code), /Team|firm|side/i, code);
+});
