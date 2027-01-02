@@ -15,10 +15,11 @@ interface World {
   selected: string | null;
   token: 'live' | 'ended' | 'unreachable';
   answer: DirectSignInResult;
+  codeAnswer: DirectSignInResult;
 }
 
 function servers(more: Partial<World> = {}) {
-  const world: World = { added: 'added', signedIn: false, selected: null, token: 'live', answer: { user: USER }, ...more };
+  const world: World = { added: 'added', signedIn: false, selected: null, token: 'live', answer: { user: USER }, codeAnswer: { user: USER }, ...more };
   const calls: unknown[][] = [];
   let listed = false;
   const state = () => ({
@@ -51,6 +52,10 @@ function servers(more: Partial<World> = {}) {
       if ('user' in world.answer) world.signedIn = true;
       return world.answer;
     },
+  };
+  made.signInCode = async (name, token, code) => {
+    calls.push(['code', name, token, code]);
+    return world.codeAnswer;
   };
   return { made, calls, world };
 }
@@ -130,4 +135,36 @@ test('given up on while a kept sign-in is looked at, no password is sent', async
   };
   assert.equal(await connect(s, ACCOUNT, limit.signal), 'failed');
   assert.ok(!s.calls.some(([name]) => name === 'sign-in'));
+});
+
+const typed = (s: ReturnType<typeof servers>, own = ownHost(s.made)) => own.connect(HOST, ACCOUNT, new AbortController().signal, true);
+
+test('a typed password is signed in with even where a sign-in is kept, and a wrong one is said', async () => {
+  const s = servers({ signedIn: true, selected: ORIGIN });
+  assert.equal(await typed(s), 'connected');
+  assert.equal(s.calls.at(-1)![0], 'sign-in');
+  assert.equal(await typed(servers({ answer: { error: 'credentials' } })), 'wrong_password');
+  assert.equal(await typed(servers({ answer: { error: 'too-many' } })), 'too_many');
+});
+
+test('a two-factor code is asked for, and finishes the sign-in', async () => {
+  const s = servers({ answer: { mfaRequired: true, challengeToken: 'challenge-1' }, codeAnswer: { error: 'code' } });
+  const own = ownHost(s.made);
+  const signal = new AbortController().signal;
+  assert.equal(await own.code('123456', signal), 'needs_sign_in');
+  assert.equal(await typed(s, own), 'code_needed');
+  assert.equal(await own.code('000000', signal), 'wrong_code');
+  s.world.codeAnswer = { user: USER };
+  assert.equal(await own.code('123456', signal), 'connected');
+  assert.deepEqual(s.calls.at(-1), ['code', `host:${HOST_ID}`, 'challenge-1', '123456']);
+  assert.equal(await own.code('123456', signal), 'needs_sign_in');
+});
+
+test('a sign-in kept for a host is told without asking it', async () => {
+  const s = servers({ signedIn: true });
+  const own = ownHost(s.made);
+  assert.equal(own.signedInTo(HOST_ID), false);
+  await own.connect(HOST, null, new AbortController().signal);
+  assert.equal(own.signedInTo(HOST_ID), true);
+  assert.equal(own.signedInTo('another'), false);
 });

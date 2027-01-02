@@ -23,7 +23,7 @@ Pasted back into redcolumn, a box snapshot keeps the drawing's lines as lines, t
 - Drawing and measuring tools snap to its lines, ends, corners and crossings, just as they snap to the drawing (when **Snap Content** is on in the status bar). Smart Fill sees its lines too.
 - Saved or flattened into a PDF, it is written as vector content, so other PDF readers show it sharp as well.
 
-Markups that were inside the box come along as a picture laid over the lines. Pasted into another program, a snapshot is a picture, as before. If you **Change Colours…** on a snapshot, it becomes a plain picture. Snapshots of a shape (below) are always pictures. To copy pictures only, turn off **Keep Snapshots Vector** in [Preferences](#preferences) › **Tools** › **Markup**.
+Markups that were inside the box come along as a picture laid over the lines. Pasted into another program, a snapshot is a picture, as before. **Change Colours…** and **Adjust Image** change the lines themselves, so the snapshot stays vector. Snapshots of a shape (below) are always pictures. To copy pictures only, turn off **Keep Snapshots Vector** in [Preferences](#preferences) › **Tools** › **Markup**.
 
 ## Snapshot a shape instead of a box
 
@@ -34,6 +34,8 @@ Corners, and the corners of a dragged box, snap to the drawing the way other dra
 ## Change a snapshot's colours
 
 Right-click a snapshot (or any [Image](#tool-image) markup) and choose **Change Colours…**. The window lists the colours the picture mostly uses, with the picture as it is (**Current**) beside how it will look (**Preview**). Pick a new colour for each one you want to change, or tick **See-through** to remove it (handy for a white background), then click **Change**. Soft edges follow the colour they sit next to.
+
+A box snapshot stays vector: its lines and text get the new colours and stay sharp. Some drawings cannot be changed this way (gradients, patterns, spot colours, or a white shape that hides lines and is made see-through). The window then says so, and the snapshot becomes a plain picture.
 
 A snapshot of a drawing has a see-through background. To make it solid, tick **Fill see-through parts**, pick a colour (white to begin with), then click **Change**.
 

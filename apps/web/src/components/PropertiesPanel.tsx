@@ -1,3 +1,5 @@
+import { hasReplyFacet } from '../review/facets';
+import { releaseHoldMessage } from '../review/releaseHold';
 import { msg, msgParts } from '@nb/i18n';
 import { markupName } from '../i18n/names';
 import { keyed } from '../i18n/keyed';
@@ -20,6 +22,7 @@ import {
   measureProps,
   refillStamp,
   styleCapabilities,
+  takesBoxShape,
   TEXT_PADDING,
   type FontFamily,
   type LineEnding,
@@ -50,6 +53,7 @@ import { startLinkPicking } from '../columns/linkPicking';
 import { isMarkupTool, type MarkupTools, type ToolsState } from '../markup/MarkupTools';
 import { cellsFor, customKey, type CellContext } from '../columns/listColumns';
 import { useWorkspace } from '../workspace/profiles';
+import { BoxShapeSelect } from './BoxShapeSelect';
 import { LineStyleSelect } from './LineStyleSelect';
 import { CountSymbolSelect } from './CountSymbolSelect';
 import { ColorField, ColorMenu } from './ColorMenu';
@@ -59,8 +63,8 @@ import { customHatchName, HatchSwatch, LEGACY_HATCH_LABELS } from './HatchSwatch
 import { StampFieldsForm } from './StampsDialog';
 import { FontPicker } from './FontPicker';
 import { canHaveCutout } from '../markup/cutoutTarget';
-import { isTicked, mayChooseStatus, mayTick, raisedBy } from '../review/statusUi';
-import { isCloudPlusSelection } from '../markup/selectionFormat';
+import { editedBy, isTicked, mayChooseStatus, mayTick, raisedBy, statusDisabledReason, tickDisabledReason } from '../review/statusUi';
+import { isCloudPlusSelection, styleMixed } from '../markup/selectionFormat';
 import { SnapshotScaleInput, snapshotsOf } from './SnapshotScaleField';
 import { MarkupPhotos, type PhotoActions } from './MarkupPhotos';
 import { PropsSection, PropsSectionsProvider } from './PropsSection';
@@ -195,8 +199,11 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
     if (Object.keys(own).length) tools?.applyCellStyle(own);
     if (Object.keys(rest).length) tools?.applyStyle(ids, rest);
   };
+  const holds = hasReplyFacet(store) ? chosen.map((c) => store.releaseHold(c.id)) : [];
+  const hold = holds.includes('edit') ? 'edit' : holds.includes('delete') ? 'delete' : null;
   return (
     <div className="props-panel">
+      {hold && <p className="hint-text">{releaseHoldMessage(hold)}</p>}
       {chosen.length > 1 && (
         <p className="empty">
           {types.length > 1
@@ -257,27 +264,39 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
             }}
           />
         </Row>
+        {(() => {
+          const ed = editedBy(store, m.id);
+          if (!ed) return null;
+          const when = new Date(ed.at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+          return <p className="hint-text">{msg('Edited by {name} · {time}', { name: ed.name, time: when })}</p>;
+        })()}
         <Row label={msg('Status')}>
           <select
             value={m.status}
             disabled={statusReadOnly}
+            title={cellContext.statuses.map((s) => statusDisabledReason(store, ids, s.id)).find((r): r is string => !!r)}
             onChange={(e) => {
               store?.checkpoint();
               store?.batch(() => ids.forEach((id) => store.update(id, { status: e.target.value })));
             }}
           >
             {cellContext.statuses.map((s) => (
-              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, ids, s.id)}>
+              <option key={s.id} value={s.id} disabled={!mayChooseStatus(store, ids, s.id)} title={statusDisabledReason(store, ids, s.id) ?? undefined}>
                 {s.id === 'none' ? '—' : s.name}
               </option>
             ))}
           </select>
         </Row>
+        {(() => {
+          const reason = cellContext.statuses.map((s) => statusDisabledReason(store, ids, s.id)).find((r): r is string => !!r);
+          return reason ? <p className="hint-text">{reason}</p> : null;
+        })()}
         <Row label={msg('Checked')} title={msg('A review mark, separate from the status (Bluebeam\'s checkmark)')}>
           <input
             type="checkbox"
             checked={isTicked(store, m)}
-            disabled={statusReadOnly || !mayTick(store)}
+            disabled={statusReadOnly || !mayTick(store, ids)}
+            title={tickDisabledReason(store, ids) ?? undefined}
             onChange={(e) => {
               store?.checkpoint();
               store?.batch(() => ids.forEach((id) => store.update(id, { checked: e.target.checked || undefined })));
@@ -394,6 +413,7 @@ function PropertiesPanelContent({ markups, selected, store, scales, tools, tools
         caps={caps}
         disabled={disabled}
         markups={markups}
+        editing={chosen}
         segments={types.every((t) => t === 'polylength')}
         onChange={changeStyle}
         onPreview={disabled ? undefined : (patch) => tools?.previewStyle(patch, cellSel ? 'table' : undefined)}
@@ -661,11 +681,15 @@ interface EditorProps {
   onPreview?: (patch: Partial<MarkupStyle> | null) => void;
   /** Cloud+ pair (cloud + callout): cloud and text box widths, border, arcs and font edit their own part. */
   cloudPlus?: CloudPlusEditor;
+  /** The selected markups, where the editor edits a selection rather than a tool's defaults. */
+  editing?: readonly Markup[];
 }
 
 const WHOLE_OPACITY_TYPES = new Set<MarkupType>(['highlighter', 'textHighlight', 'image', 'signature', 'stamp']);
 
-function StyleEditor({ style, type, caps, disabled, markups, segments, onChange, onPreview, cloudPlus }: EditorProps) {
+function StyleEditor({ style, type, caps, disabled, markups, segments, onChange, onPreview, cloudPlus, editing }: EditorProps) {
+  // A Cloud+ shapes its text box; any other selection must be text boxes and callouts throughout.
+  const shaped = cloudPlus ? null : takesBoxShape(type) && (editing ?? []).every((m) => takesBoxShape(m.type));
   const [startCap, endCap] = lineEnds({ type, style });
   const set = <K extends keyof MarkupStyle>(key: K, value: MarkupStyle[K] | undefined) => onChange({ [key]: value } as Partial<MarkupStyle>);
   const previewColor = <K extends keyof MarkupStyle>(key: K, clearUndefined = false) =>
@@ -729,6 +753,15 @@ function StyleEditor({ style, type, caps, disabled, markups, segments, onChange,
               </Row>
             )}
           </>
+        )}
+        {(cloudPlus || shaped) && (
+          <Row label={msg('Box shape')}>
+            <BoxShapeSelect
+              value={(cloudPlus?.calloutStyle ?? style).boxShape}
+              mixed={!cloudPlus && !!editing && styleMixed(editing, 'boxShape')}
+              onChange={(boxShape) => (cloudPlus ? cloudPlus.onCalloutChange({ boxShape }) : onChange({ boxShape }))}
+            />
+          </Row>
         )}
         {caps.dash && (
           <Row label={msg('Line style')}>

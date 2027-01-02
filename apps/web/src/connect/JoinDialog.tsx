@@ -1,7 +1,9 @@
-import { msg } from '@nb/i18n';
+import { formattingLocale, msg } from '@nb/i18n';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ATTEMPT_MIN_MS } from './attempt';
 import type { DesktopJoinBridge, DesktopJoinView } from '../desktop/host';
 import { joinProblemText } from './joinWords';
+import { FormField } from './FormField';
 import { MfaCodeField, type MfaCodeMode } from './MfaCodeField';
 import './connect.css';
 
@@ -35,6 +37,7 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
   const [openFailed, setOpenFailed] = useState(false);
   /** Counts the answers, so that the same problem a second time is a new alert, and read out. */
   const [answers, setAnswers] = useState(0);
+  const [answeredAt, setAnsweredAt] = useState(0);
   const dialog = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   /** A request is out. A ref, to be read after waiting for something else. */
@@ -50,8 +53,12 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
     setBusy(true);
     setCommitting(commit);
     inFlight.current = true;
+    // Seen to be working, however fast the answer: a second failure is not taken for no press at all.
+    const seen = new Promise((resolve) => setTimeout(resolve, ATTEMPT_MIN_MS));
     const next = await request().catch(() => null);
+    if (next && next.step !== 'none' && next.step !== 'done' && next.problem) await seen;
     if (!alive.current) return;
+    setAnsweredAt(Date.now());
     inFlight.current = false;
     setBusy(false);
     setCommitting(false);
@@ -144,8 +151,13 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
   const alert = problem && (
     <div key={answers} className="connect-error" role="alert">
       {joinProblemText(problem, computer)}
+      {problem === 'unreachable' && answeredAt > 0 && ` ${msg('Last tried {time}.', { time: new Intl.DateTimeFormat(formattingLocale(), { timeStyle: 'medium' }).format(new Date(answeredAt)) })}`}
     </div>
   );
+
+  // What is wrong with one thing typed is said under its box.
+  const fieldOf = problem === 'credentials' || problem === 'password-short' ? 'password' : problem === 'invalid-email' ? 'email' : problem === 'invalid-name' && !signingIn ? 'name' : null;
+  const under = (field: 'name' | 'email' | 'password') => (fieldOf === field && problem ? joinProblemText(problem, computer) : undefined);
 
   let title = msg('Join a Shared Workspace');
   let body: ReactNode;
@@ -153,10 +165,7 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
   if (view.step === 'none') {
     body = (
       <form className="connect-form" onSubmit={submit(() => bridge.read(link), false)}>
-        <label className="connect-field">
-          <span>{msg('Join link')}</span>
-          <input type="text" required autoComplete="off" spellCheck={false} value={link} onChange={(e) => setLink(e.target.value)} />
-        </label>
+        <FormField label={msg('Join link')} required autoComplete="off" spellCheck={false} value={link} onChange={setLink} />
         <p className="connect-muted">{msg('Paste the link the person hosting the workspace sent you.')}</p>
         <div className="connect-actions">
           <button type="submit" className="btn primary" disabled={busy || !link.trim()}>
@@ -178,6 +187,7 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
         {alert}
         <div className="connect-actions">
           <button type="button" className="btn primary" disabled={busy} onClick={() => void send(() => bridge.connect())}>
+            {busy && <span className="retry-spinner" aria-hidden="true" />}
             {busy ? msg('Connecting…') : problem ? msg('Try again') : msg('Join')}
           </button>
           {cancelButton()}
@@ -227,28 +237,20 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
                   computer: view.computer,
                 })}
           </p>
-          {!signingIn && (
-            <label className="connect-field">
-              <span>{msg('Name')}</span>
-              <input type="text" autoComplete="name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
-            </label>
-          )}
-          <label className="connect-field">
-            <span>{msg('Email')}</span>
-            <input type="email" autoComplete="username" required readOnly={!!invited} value={address} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <label className="connect-field">
-            <span>{msg('Password')}</span>
-            <input
-              type="password"
-              autoComplete={signingIn ? 'current-password' : 'new-password'}
-              required
-              minLength={signingIn ? undefined : 8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          {alert}
+          {!signingIn && <FormField label={msg('Name')} autoComplete="name" required maxLength={200} value={name} onChange={setName} error={under('name')} errorKey={answers} alert />}
+          <FormField label={msg('Email')} type="email" autoComplete="username" required readOnly={!!invited} value={address} onChange={setEmail} error={under('email')} errorKey={answers} alert />
+          <FormField
+            label={msg('Password')}
+            type="password"
+            autoComplete={signingIn ? 'current-password' : 'new-password'}
+            required
+            minLength={signingIn ? undefined : 8}
+            value={password}
+            onChange={setPassword}
+            error={under('password')} errorKey={answers}
+            alert
+          />
+          {!fieldOf && alert}
           <div className="connect-actions">
             <button type="submit" className="btn primary" disabled={busy}>
               {busy ? msg('Joining…') : signingIn ? msg('Sign in and join') : msg('Create account and join')}
@@ -267,15 +269,9 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
       <form className="connect-form" onSubmit={submit(() => bridge.signIn(email, password), false)}>
         <p>{msg('This link has already been used. If you joined with it, sign in.')}</p>
         <p className="connect-muted">{msg('Your password is sent to {computer}. Use the one you chose for this workspace.', { computer: view.computer })}</p>
-        <label className="connect-field">
-          <span>{msg('Email')}</span>
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <label className="connect-field">
-          <span>{msg('Password')}</span>
-          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        {alert}
+        <FormField label={msg('Email')} type="email" autoComplete="username" required value={email} onChange={setEmail} error={under('email')} errorKey={answers} alert />
+        <FormField label={msg('Password')} type="password" autoComplete="current-password" required value={password} onChange={setPassword} error={under('password')} errorKey={answers} alert />
+        {!fieldOf && alert}
         <div className="connect-actions">
           <button type="submit" className="btn primary" disabled={busy}>
             {busy ? msg('Joining…') : msg('Sign in and join')}
@@ -291,6 +287,7 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
         {alert}
         <div className="connect-actions">
           <button type="button" className="btn primary" disabled={busy} onClick={() => void send(() => bridge.save(), true)}>
+            {busy && <span className="retry-spinner" aria-hidden="true" />}
             {busy ? msg('Joining…') : msg('Try again')}
           </button>
           {cancelButton()}
@@ -347,7 +344,7 @@ export function JoinDialog({ bridge, view, onView, onJoined, onClose }: JoinDial
           <>
             {openFailed ? (
               <div className="connect-error" role="alert">
-                {msg('The project could not be opened. Open it from the Projects panel.')}
+                {msg('The project could not be opened. Open it from the Collaborate panel.')}
               </div>
             ) : (
               <p role="status">{msg('Opening the project…')}</p>

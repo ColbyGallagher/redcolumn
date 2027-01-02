@@ -162,6 +162,10 @@ contextBridge.exposeInMainWorld('redcolumn', {
     ? {
         host: {
           state: () => call('host:state'),
+          network: () => call('host:network'),
+          allowNetwork: () => call('host:allow-network'),
+          onlyThisComputer: () => call('host:only-this-computer'),
+          copyItDetails: () => call('host:copy-it-details'),
           onChange(cb: (state: unknown) => void) {
             const listener = (_event: unknown, state: unknown) => cb(state);
             ipcRenderer.on('host:changed', listener);
@@ -169,21 +173,60 @@ contextBridge.exposeInMainWorld('redcolumn', {
           },
           check: () => call('host:check'),
           setUp: (input: unknown) => call('host:set-up', input),
-          start: () => call('host:start'),
+          start: (input: unknown) => call('host:start', input),
+          accountState: () => call('host:account-state'),
+          signIn: (input: unknown) => call('host:sign-in', input),
+          signInCode: (code: unknown) => call('host:sign-in-code', code),
+          accounts: () => call('host:accounts'),
+          resetPassword: (input: unknown) => call('host:reset-password', input),
           stop: () => call('host:stop'),
           retry: () => call('host:retry'),
           openLogs: () => call('host:open-logs'),
           connect: () => call('host:connect'),
+          setProjectCreation: (value: unknown) => call('host:set-project-creation', value),
           settings: () => call('host:settings'),
           setKeepAwake: (on: boolean) => call('host:set-keep-awake', on),
           setStartAtSignIn: (on: boolean) => call('host:set-start-at-sign-in', on),
           takeRequest: () => call('host:take-request'),
+          removalInfo: () => call('host:removal-info'),
+          removeHosting: (input: unknown) => call('host:remove', input),
+          takeUp: (input: unknown) => call('host:take-up', input),
+          // Backups and restores (host/backup-calls.ts). The folders are picked in the main process.
+          backupStatus: () => call('host:backup-status'),
+          onBackupChange(cb: (activity: unknown) => void) {
+            const listener = (_event: unknown, activity: unknown) => cb(activity);
+            ipcRenderer.on('host:backup-changed', listener);
+            return () => unsubscribe('host:backup-changed', listener as (...args: unknown[]) => void);
+          },
+          chooseBackupFolder: () => call('host:backup-choose-folder'),
+          useBackupFolder: (choices?: unknown) => call('host:backup-use-folder', choices),
+          recoveryKey: () => call('host:backup-recovery-key'),
+          confirmRecoveryKey: (lastGroup: string) => call('host:backup-confirm-recovery-key', lastGroup),
+          saveRecoveryKey: () => call('host:backup-save-recovery-key'),
+          decideBackups: (names: string[]) => call('host:backup-decide', names),
+          removeBackup: (name: string) => call('host:backup-remove', name),
+          backUpNow: () => call('host:backup-now'),
+          checkBackups: () => call('host:backup-check'),
+          cancelBackupCheck: () => call('host:backup-cancel-check'),
+          listBackups: () => call('host:backup-list'),
+          acceptLeftOut: (files: unknown) => call('host:backup-accept-left-out', files),
+          chooseRestoreFolder: () => call('host:restore-choose-folder'),
+          restorableBackups: (recoveryKey: string) => call('host:restore-list', recoveryKey),
+          restore: (input: unknown) => call('host:restore', input),
+          cancelRestore: () => call('host:restore-cancel'),
+          finishRestore: () => call('host:restore-finish'),
+          restoreChoices: () => call('host:restore-choices'),
+          chooseRestore: (id: string) => call('host:restore-choose', id),
+          restoreOutcome: () => call('host:restore-outcome'),
+          clearRestoreOutcome: () => call('host:restore-outcome-seen'),
+          setAsideWorkspaces: () => call('host:set-aside'),
+          putBackWorkspace: (id: string) => call('host:set-aside-put-back', id),
+          deleteSetAsideWorkspace: (id: string, loseKey?: boolean) => call('host:set-aside-delete', { id, loseKey }),
           onRequest(cb: () => void) {
             const listener = () => cb();
             ipcRenderer.on('host:request', listener);
             return () => unsubscribe('host:request', listener as (...args: unknown[]) => void);
           },
-          setProjectCreation: (value: unknown) => call('host:set-project-creation', value),
         },
       }
     : {}),

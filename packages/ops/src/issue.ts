@@ -1,6 +1,6 @@
 import type { Actor, Issue, StatusDef } from './entities.ts';
 import type { OperationOf } from './operations.ts';
-import { bumped, created, invalid, own, reject, setDeleted, staleDeletion, staleGroups, withEntry, type ApplyContext, type ApplyResult, type Change, type OpsState } from './state.ts';
+import { bumped, created, invalid, own, reject, shownAs, setDeleted, staleDeletion, staleGroups, withEntry, type ApplyContext, type ApplyResult, type Change, type OpsState } from './state.ts';
 
 type IssueOp = OperationOf<'issue.create' | 'issue.patch' | 'issue.link' | 'issue.unlink' | 'issue.delete' | 'issue.restore' | 'issue.number'>;
 
@@ -71,7 +71,7 @@ export function reduceIssue(state: OpsState, op: IssueOp, ctx: ApplyContext): Ap
       if (current.number !== null) return invalid('The issue already has a number');
       return done({ ...current, number: op.payload.number, ...bumped(current, ['number'], op, ctx.now) });
   }
-  if (current.deleted) return reject({ code: 'deleted', kind: 'issue', id: current.id });
+  if (shownAs(current, ctx).deleted) return reject({ code: 'deleted', kind: 'issue', id: current.id });
 
   if (op.type === 'issue.link' || op.type === 'issue.unlink') {
     const { markupId } = op.payload;

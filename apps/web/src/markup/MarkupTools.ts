@@ -29,6 +29,8 @@ import {
   eraseStroke,
   calloutKneeForSide,
   calloutKneeIndices,
+  boxForTextArea,
+  boxShapeOf,
   calloutLanding,
   calloutLeaders,
   calloutPoints,
@@ -154,9 +156,11 @@ import {
   type ManualRoute,
   type FlowShapeKind,
   type Side,
+  type ToolSequence,
 } from '@nb/markup';
 import { arcPoints, arcSplit, bulgeThrough, bulgeThroughPoint, smoothBulgesAt, dynamicFill, scanFill, gapToPoints, type GrayImage, expandArcs, formatLength, measureLabel, METERS_PER_UNIT, parseLength, pageLengthFor, pathLength, pickVectorCandidates, realLengthAlong, SnapIndex, betterSnap, track, type ManualQuantity, type MeasureKind, type Scale, type Slope, type Snap, type SnapKind, type Tracked, type TrackPathKind, type TrackPoint, type VectorPickCandidate, type VectorPickKind, type VectorPickResult } from '@nb/measure';
 import { vectorPictures } from './vectorPictures';
+import { numberTemplate } from './sequence';
 import { pageGray, scanFillPrefs, scanScale } from './pageGray';
 import type { PdfDocument } from '@nb/pdf-core';
 import { hasReplyFacet } from '../review/facets';
@@ -301,6 +305,13 @@ const TEXT_REACH_PX = 6;
 /** A new callout's box (points) and the on-screen length of its leader's landing. */
 const CALLOUT_BOX = { w: 140, h: 36 };
 const CALLOUT_LANDING_PX = 14;
+
+/** Sizes a new callout's points so its text has `CALLOUT_BOX` of room, whatever the box's shape. */
+function placeCallout(m: Markup, tip: Point, at: Point, landing: number, right?: boolean): Markup {
+  const { w, h } = boxForTextArea(m, CALLOUT_BOX.w, CALLOUT_BOX.h);
+  m.points = calloutPoints(tip, at, w, h, landing, right);
+  return m;
+}
 /** On-screen width of an image placed with a click instead of a drag. */
 const IMAGE_PX = 240;
 /** Drag distance (screen px) that turns a click into a drag. */
@@ -463,8 +474,8 @@ export interface ToolPreset {
    * centred on the pointer instead of drawing a new shape.
    */
   template?: Markup[];
-  /** Template text that numbers on: each copy's number follows the last one in the document. */
-  sequence?: { start: number; increment: number };
+  /** Text that numbers on: each new markup's number follows the last one in the document. */
+  sequence?: ToolSequence;
 }
 
 /** Per-tool metadata saved by "Set as Default" alongside the tool's style. */
@@ -1329,6 +1340,8 @@ export class MarkupTools implements ViewerOverlay {
     if (!store || this.state.selected.size === 0) return [];
     const ms = [...this.state.selected].map((id) => store.get(id)).filter((m): m is Markup => !!m);
     if (ms.length !== this.state.selected.size) return [];
+    // No handles on what this person may not change.
+    if (!ms.every((m) => store.mayEdit(m))) return [];
     if (ms.length === 1) return ms;
     // A Cloud+ (a cloud and its callout) keeps the handles of both; a callout comes first so its arrow
     // tip wins where it sits on a corner of the cloud.
@@ -2408,7 +2421,7 @@ export class MarkupTools implements ViewerOverlay {
    */
   placeTemplate(template: readonly Markup[], pageIndex: number, at: PagePoint, keepTool = false, sequence = this.state.preset?.sequence) {
     if (!this.store || this.store.readOnly || !template.length) return;
-    if (sequence) template = this.numbered(template, sequence);
+    if (sequence) template = numberTemplate(template, sequence, this.store.all());
     const b = boundsOf(template.flatMap((m) => m.points));
     const dx = at[0] - (b.x + b.w / 2);
     const dy = at[1] - (b.y + b.h / 2);
@@ -2439,26 +2452,6 @@ export class MarkupTools implements ViewerOverlay {
     if (keepTool) return;
     this.setTool('select');
     this.select(ids);
-  }
-
-  /**
-   * A numbered template with the next number in the document: one more step than the highest in
-   * groups placed from it before (the same types and subject, with a number for text).
-   */
-  private numbered(template: readonly Markup[], sequence: { start: number; increment: number }): Markup[] {
-    const numberedText = (m: Markup) => isTextType(m.type) && /^\d+$/.test(m.text?.trim() ?? '');
-    if (!this.store || !template.some(numberedText)) return [...template];
-    const shape = (ms: readonly Markup[]) => ms.map((m) => `${m.type}:${m.subject ?? ''}`).sort().join('|');
-    const want = shape(template);
-    const groups = new Map<string, Markup[]>();
-    for (const m of this.store.all()) if (m.groupId) groups.set(m.groupId, [...(groups.get(m.groupId) ?? []), m]);
-    let last: number | null = null;
-    for (const g of groups.values()) {
-      if (shape(g) !== want) continue;
-      for (const m of g) if (numberedText(m)) last = Math.max(last ?? -Infinity, Number(m.text!.trim()));
-    }
-    const next = last === null ? sequence.start : last + sequence.increment;
-    return template.map((m) => (numberedText(m) ? { ...m, text: String(next) } : m));
   }
 
   /** Bring to front / forward / backward / send to back: markups draw in creation order. */
@@ -2503,11 +2496,32 @@ export class MarkupTools implements ViewerOverlay {
     this.store.update(id, { points: m.points.slice(0, m.points.length - 2) });
   }
 
+  /** The selected markups a Delete takes away: none locked, and only what may be removed. */
+  private deletable(): string[] {
+    const store = this.store;
+    if (!store) return [];
+    const open = this.editable().map((m) => m.id);
+    if (open.length || !hasReplyFacet(store)) return open;
+    // Sent to another side and no longer open to change: a position carried here can still be taken off.
+    return [...this.state.selected].filter((id) => !store.get(id)?.locked && store.mayRemove(id));
+  }
+
+  /** Whether Delete does anything to the selection, for the menus to say the same as the key. */
+  canDeleteSelected(): boolean {
+    return this.deletable().length > 0;
+  }
+
   /** Deletes the selected markups, except locked ones (which stay selected). */
   deleteSelected() {
     if (!this.store || !this.state.selected.size) return;
-    const doomed = this.editable().map((m) => m.id);
-    if (!doomed.length) return;
+    const doomed = this.deletable();
+    if (!doomed.length) {
+      // What was sent to another side cannot go; asking the document to says why.
+      const store = this.store;
+      const held = hasReplyFacet(store) ? [...this.state.selected].filter((id) => !store.get(id)?.locked && store.releaseHold(id)) : [];
+      if (held.length) store.remove(held);
+      return;
+    }
     this.store.checkpoint();
     this.store.remove(doomed);
     this.setState({ selected: new Set([...this.state.selected].filter((id) => !doomed.includes(id))) });
@@ -4148,7 +4162,7 @@ export class MarkupTools implements ViewerOverlay {
         const tip = this.resolve(pt, e, null);
         const zoom = this.viewer.zoomFor(pageIndex);
         const land = CALLOUT_LANDING_PX / zoom;
-        const markup = this.newMarkup('callout', pageIndex, calloutPoints(tip, [tip[0] + land, tip[1]], CALLOUT_BOX.w, CALLOUT_BOX.h, land));
+        const markup = placeCallout(this.newMarkup('callout', pageIndex, [tip, tip]), tip, [tip[0] + land, tip[1]], land);
         this.setGesture({ kind: 'calloutPlace', markup, tip, down: tip });
         return true;
       }
@@ -4489,7 +4503,7 @@ export class MarkupTools implements ViewerOverlay {
         m.points = [m.points[0]!, fitAspect(m.points[0]!, toPoint(pt), m.stamp ? stampAspect(m.stamp) : 3)];
       } else if (m.type === 'callout') {
         // The arrow tip stays where the drag began; the box follows the pointer.
-        m.points = calloutPoints(m.points[0]!, toPoint(pt), CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
+        placeCallout(m, m.points[0]!, toPoint(pt), CALLOUT_LANDING_PX / this.viewer.zoomFor(this.page));
       } else if (m.type === 'connector') {
         const p = toPoint(pt);
         const next = this.connectorBetween(m, this.connectStart ?? m.points[0]!, p);
@@ -4605,7 +4619,7 @@ export class MarkupTools implements ViewerOverlay {
         } else {
           const moving = new Set(g.linkedIndices ?? [g.index]);
           const otherKnees = calloutKneeIndices(m.points).filter((k) => !moving.has(k)).map((k) => m.points[k]!);
-          const snap = snapCalloutKnee(raw, contentBox(m), otherKnees, snapPx() / this.viewer.zoomFor(this.page));
+          const snap = snapCalloutKnee(raw, contentBox(m), otherKnees, snapPx() / this.viewer.zoomFor(this.page), boxShapeOf(m));
           g.point = snap.point;
           g.calloutSnap = snap.snappedTo;
         }
@@ -5276,7 +5290,10 @@ export class MarkupTools implements ViewerOverlay {
     };
     if (drawnDefaults?.assemblyId && type !== 'angle' && !drawnDefaults.assemblyInputs && !preset?.assemblyId) delete markup.assemblyInputs;
     if (preset?.assemblyId && !preset.assemblyInputs) delete markup.assemblyInputs;
-    return Object.assign(markup, this.toolFieldsFor(markup, preset));
+    Object.assign(markup, this.toolFieldsFor(markup, preset));
+    // A Cloud+ tool is armed as its cloud; its callout takes the number.
+    const sequence = preset?.sequence ?? (type === 'callout' && this.state.tool === 'cloudPlus' ? this.state.preset?.sequence : undefined);
+    return sequence && this.store ? numberTemplate([markup], sequence, this.store.all())[0]! : markup;
   }
 
   /** The Subject, Label, Layer, slope and depth the active tool gives a markup it places: the active layer, the armed preset's (or saved tool defaults), then the ribbon's edits. */
@@ -5750,7 +5767,7 @@ export class MarkupTools implements ViewerOverlay {
       const box = m.points.length >= 4 ? m.points[2]! : tip;
       // A click (or a drag that barely moved the box) puts the box up and to the right.
       if (m.points.length < 4 || Math.hypot(box[0] - tip[0], box[1] - tip[1]) * zoom < this.dragPx * 4) {
-        m.points = calloutPoints(tip, [tip[0] + 60 / zoom, tip[1] - 50 / zoom], CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom);
+        placeCallout(m, tip, [tip[0] + 60 / zoom, tip[1] - 50 / zoom], CALLOUT_LANDING_PX / zoom);
       }
     } else if (TYPE_INFO[m.type].draw === 'freehand') {
       if (m.points.length < 2) m.points = [a, [a[0] + 0.01, a[1]]];
@@ -5824,7 +5841,7 @@ export class MarkupTools implements ViewerOverlay {
     const right = at[0] >= b.x + b.w / 2;
     const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
     const tip = nearestPointOnCloud(cloud, knee);
-    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing, right));
+    const callout = placeCallout(this.newMarkup('callout', cloud.pageIndex, [tip, at]), tip, at, landing, right);
     // The callout takes the cloud's colour and uses a plain connecting line (no arrowhead).
     callout.style = { ...callout.style, stroke: cloud.style.stroke, startCap: 'none', endCap: 'none' };
     if (cloud.subject) callout.subject = cloud.subject;
@@ -5840,9 +5857,9 @@ export class MarkupTools implements ViewerOverlay {
       const right = at[0] >= b.x + b.w / 2;
       const knee: Point = [at[0] + (right ? -landing : landing), at[1]];
       g.tip = nearestPointOnCloud(g.cloud, knee);
-      g.markup.points = calloutPoints(g.tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing, right);
+      placeCallout(g.markup, g.tip, at, landing, right);
     } else {
-      g.markup.points = calloutPoints(g.tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, landing);
+      placeCallout(g.markup, g.tip, at, landing);
     }
   }
 
@@ -5853,7 +5870,7 @@ export class MarkupTools implements ViewerOverlay {
     const groupId = crypto.randomUUID();
     const at: Point = [b.x + b.w + 40 / zoom, b.y - 40 / zoom];
     const tip = nearestPointOnCloud(cloud, at);
-    const callout = this.newMarkup('callout', cloud.pageIndex, calloutPoints(tip, at, CALLOUT_BOX.w, CALLOUT_BOX.h, CALLOUT_LANDING_PX / zoom));
+    const callout = placeCallout(this.newMarkup('callout', cloud.pageIndex, [tip, at]), tip, at, CALLOUT_LANDING_PX / zoom);
     // The callout takes the cloud's colour and uses a plain connecting line (no arrowhead).
     callout.style = { ...callout.style, stroke: cloud.style.stroke, startCap: 'none', endCap: 'none' };
     if (cloud.subject) callout.subject = cloud.subject;

@@ -3574,6 +3574,29 @@ html.list-dragging * {
   background: #fff;
 }
 
+/* A picture stamp's preview on a checkerboard, so its see-through parts show. */
+.stamp-preview-row.see-through {
+  background: repeating-conic-gradient(#d1d5db 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+}
+
+.stamp-picture-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stamp-white {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stamp-picture-controls .pref-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .stamps-dialog .field-chips {
   display: flex;
   flex-wrap: wrap;

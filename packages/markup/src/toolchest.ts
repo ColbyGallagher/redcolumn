@@ -1,7 +1,8 @@
-import { MARKUP_LABELS, isMeasureKind, type Attachment, type Markup, type MarkupStyle, type MarkupType } from './model';
+import { MARKUP_LABELS, isMeasureKind, type Attachment, type Markup, type MarkupStyle, type MarkupType, type BoxShape } from './model';
 import { COUNT_STYLE_FROM_PDF } from './countSymbol';
 import type { Dropped } from './diagnostics';
 import { toolSnapshot } from './toolSnapshot';
+import { asBoxShape, takesBoxShape } from './boxShape';
 import { mimeOf } from './import';
 import { removePredictor, rgbaToPngDataUrl, samplesToRgba } from './pdfExtras';
 import { importHatch, PATTERN_TILE, patternTileValue } from './bluebeamHatch';
@@ -14,6 +15,16 @@ import { userToPage } from './bluebeam';
 import { importToolParts, partMatrices } from './toolParts';
 import { InflateBudget, InflateLimitError, inflateBounded } from './inflateBounded';
 import { escapeRegExp } from '@nb/sheets';
+
+/** How a tool numbers the copies it places: FW-001, FW-002, … */
+export interface ToolSequence {
+  start: number;
+  increment: number;
+  /** Text around the number, and how many digits it is padded to: kept in redcolumn's own files only. */
+  prefix?: string;
+  suffix?: string;
+  digits?: number;
+}
 
 /**
  * .btx tool sets. A .btx is XML: a <Title> and one <ToolChestItem> per tool, whose
@@ -53,7 +64,7 @@ export interface ToolChestItem {
    */
   mode?: 'copy' | 'style';
   /** Numbers each copy's text on from the last one in the document (Revu's <Sequence>). */
-  sequence?: { start: number; increment: number };
+  sequence?: ToolSequence;
   /** The tool as Revu stored it, so an unchanged tool is written back to a .btx the same. */
   source?: RevuToolSource;
 }
@@ -346,12 +357,17 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
     // placed copy is that tool and not an empty shape of the same type.
     const content =
       type && !grouped && (type === 'stamp' || type === 'image' || type === 'attachment')
-        ? await contentTemplate(type, dict, style, resources, subject || named)
+        ? await contentTemplate(type, dict, style, resources, subject || named, defaults)
         : undefined;
+    // A stamp with no wording to read places its drawing, so the tool is a picture tool.
+    const picture = type === 'stamp' && content?.[0]?.type === 'image' ? content[0] : undefined;
+    const toolAs = picture ? picture.type : type;
+    const toolLook = picture ? picture.style : style;
     // A single shape places what the PDF reader makes of it, which can name it otherwise (Revu's
     // MeasurePerimeter tool is an open polyline's length there, as it is in a group).
     const template = grouped ?? content ?? (filled?.length === 1 && (filled[0]!.type === type || (type === 'perimeter' && filled[0]!.type === 'polylength')) ? filled : undefined);
-    const revuMode = modeTag === 'drawing' ? ('copy' as const) : modeTag === 'properties' ? ('style' as const) : undefined;
+    // Drawing a picture stamp in its look alone would have no picture: it places its drawing.
+    const revuMode = modeTag === 'drawing' || picture ? ('copy' as const) : modeTag === 'properties' ? ('style' as const) : undefined;
     const elements = (re: RegExp) => [...m[1]!.matchAll(re)].map((e) => `    ${e[0]}`).join('\r\n');
     const label = cloudPlus ? 'Cloud+' : template && sequence ? 'Numbered ' + MARKUP_LABELS[type!] : type ? MARKUP_LABELS[type] : '';
     const name = named || (given === 'CopyItem' && subject ? subject : '') || label || subject || str(dict.T) || 'Tool';
@@ -369,8 +385,8 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
       ...(markupLabel ? { markupLabel } : {}),
       ...(comment ? { comment } : {}),
       ...(layer ? { layer } : {}),
-      type,
-      style,
+      type: toolAs,
+      style: toolLook,
       revuType,
       ...(cloudPlus ? { tool: 'cloudPlus' as const } : {}),
       ...(template ? { template } : {}),
@@ -388,8 +404,8 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
               ...(tag(body, 'Mode') ? { mode: tag(body, 'Mode')! } : {}),
               ...(children.length ? { children: elements(/<Child\b[^>]*>[\s\S]*?<\/Child>/gi) } : {}),
               ...(/<Resources\b/i.test(body) ? { resources: elements(/<Resources\b[^>]*>[\s\S]*?<\/Resources>/gi) } : {}),
-              type,
-              style: structuredClone(style),
+              type: toolAs,
+              style: structuredClone(toolLook),
               subject: subject || name,
               ...(markupLabel ? { label: markupLabel } : {}),
               ...(comment ? { comment } : {}),
@@ -400,6 +416,11 @@ export async function parseBtx(xml: string, defaults: Defaults, fallbackTitle = 
   }
   if (!items.length) throw new Error('This tool set has no tools in it.');
   return { id: newId('s'), title, items, importedAt: Date.now() };
+}
+
+/** A text box's or callout's shape, under our own key (`writeBtx`); Revu's own key for it is not known. */
+function boxShapeFromDict(type: MarkupType, d: PdfDict): BoxShape | undefined {
+  return takesBoxShape(type) ? asBoxShape(nm(d.NBBoxShape)) : undefined;
 }
 
 /** Revu's generated ids: 16 capital letters. */
@@ -602,7 +623,7 @@ async function readParts(parts: Part[], resources: Map<string, RawObj>, defaults
     const p = parts[i]!;
     // The importer has the picture, wording or file only from a PDF; a tool stores it in its resources.
     if (p.type && CONTENT.has(p.type) && parts.length > 1) {
-      const placed = await contentTemplate(p.type, p.dict, toolStyle(p.type, p.dict, defaults), resources, str(p.dict.Subj));
+      const placed = await contentTemplate(p.type, p.dict, toolStyle(p.type, p.dict, defaults), resources, str(p.dict.Subj), defaults);
       const r = rectOf(p.dict);
       if (!placed || !r) return null;
       // Its box's top left, in the group's page space.
@@ -619,7 +640,11 @@ async function readParts(parts: Part[], resources: Map<string, RawObj>, defaults
       }));
     }
     if (!found.length) return null;
-    out.push(...found);
+    // The PDF reader knows nothing of a tool's shape.
+    out.push(...found.map((m) => {
+      const boxShape = boxShapeFromDict(m.type, p.dict);
+      return boxShape ? { ...m, style: { ...m.style, boxShape } } : m;
+    }));
   }
   if (parts.length > 1) {
     for (const m of out) {
@@ -780,6 +805,8 @@ export function toolStyle(type: MarkupType, d: PdfDict, defaults: Defaults): Mar
   if (type === 'callout' && !stroke && textColor) style.stroke = textColor;
   // A text box with no border colour or width and no fill is just its text.
   if (type === 'text' && (!stroke || w === 0) && !fill) style.noBox = true;
+  const boxShape = boxShapeFromDict(type, d);
+  if (boxShape) style.boxShape = boxShape;
   const font = `${/\/([^\s/]+)\s+[\d.]+\s+Tf/.exec(da)?.[1] ?? ''} ${cssDeclaration(ds, ['font', 'font-family'])?.slice(0, MAX_FONT_STRING) ?? ''}`.toLowerCase();
   let family: FontFamily | null = /times|tiro|serif(?!-)/.test(font) && !/sans/.test(font) ? 'serif' : /cour|mono/.test(font) ? 'mono' : null;
   if (!family) {
@@ -1254,8 +1281,20 @@ async function attachmentOf(dict: PdfDict, resources: Map<string, RawObj>): Prom
   return { name, mime: mimeOf(name), size: file.bytes.length, data: toBase64(file.bytes) };
 }
 
-/** One markup a tool places: the stamp's wording, the picture, or the embedded file, at the tool's size. */
-async function contentTemplate(type: MarkupType, dict: PdfDict, style: MarkupStyle, resources: Map<string, RawObj>, label: string): Promise<Markup[] | undefined> {
+/** True when the appearance paints anything: a path, a picture, a shading or text. */
+function formPaints(resources: Map<string, RawObj>, id: string | null): boolean {
+  let paints = false;
+  eachForm(resources, id, (obj) => {
+    if (/(^|\s)(?:S|s|f\*?|F|b\*?|B\*?|sh|Do|BI|Tj|TJ)(?=$|\s)/.test(obj.text)) paints = true;
+  });
+  return paints;
+}
+
+/**
+ * One markup a tool places: the stamp's wording, the picture, or the embedded file, at the tool's size.
+ * A stamp with a drawing but no wording to read places that drawing, as an image.
+ */
+async function contentTemplate(type: MarkupType, dict: PdfDict, style: MarkupStyle, resources: Map<string, RawObj>, label: string, defaults: Defaults): Promise<Markup[] | undefined> {
   const box = boxOf(dict);
   const w = box?.w || (type === 'attachment' ? 18 : 80);
   const h = box?.h || (type === 'attachment' ? 20 : 32);
@@ -1280,6 +1319,12 @@ async function contentTemplate(type: MarkupType, dict: PdfDict, style: MarkupSty
   if (type === 'stamp') {
     const ap = ptrId(asDict(dict.AP)?.N);
     const lines = formText(resources, ap);
+    if (!lines.length && formPaints(resources, ap)) {
+      // The drawing is the whole stamp: its annotation colour draws no border round it.
+      const look = { ...toolStyle('image', dict, defaults), width: 0 };
+      const picture = await contentTemplate('image', dict, look, resources, label, defaults);
+      if (picture) return picture;
+    }
     const color = lines.length ? formTextColor(resources, ap) : null;
     if (color) style.stroke = color;
     const frame: StampContent['frame'] = lines.length && !formDrawsShape(resources, ap) ? 'none' : 'rounded';

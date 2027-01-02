@@ -1,6 +1,7 @@
 // Reads back the files the app saves (app.saved()): PDFs through pdf-lib, and the zips Split and
 // Extract write (stored, uncompressed: apps/web/src/documents/zip.ts).
-import { PDFDocument } from 'pdf-lib';
+import { inflateSync } from 'node:zlib';
+import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 
 /** Each page's size in points and its /Rotate, in page order. */
 export async function pdfPages(bytes: Uint8Array) {
@@ -14,6 +15,21 @@ export async function pdfPages(bytes: Uint8Array) {
 export async function pdfInfo(bytes: Uint8Array) {
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   return { title: doc.getTitle(), author: doc.getAuthor(), subject: doc.getSubject(), keywords: doc.getKeywords(), pageCount: doc.getPageCount() };
+}
+
+/** The first page's content streams as text, joined in order. */
+export async function contentText(bytes: Uint8Array) {
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  const contents = doc.getPage(0).node.get(PDFName.of('Contents'));
+  const resolved = doc.context.lookup(contents);
+  const refs = resolved instanceof PDFArray ? resolved.asArray() : [contents!];
+  return refs
+    .map((ref) => {
+      const stream = doc.context.lookup(ref) as PDFRawStream;
+      const raw = stream.getContents();
+      return Buffer.from(stream.dict.has(PDFName.of('Filter')) ? inflateSync(raw, { maxOutputLength: 1 << 22 }) : raw).toString('latin1');
+    })
+    .join('\n');
 }
 
 /** The entries of a zip whose files are stored without compression. */

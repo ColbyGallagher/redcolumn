@@ -6,6 +6,11 @@ import { DEFAULT_STYLES, DYNAMIC_FIELD_NAMES, drawMarkup, fillStampFieldsNow, is
 import { exportStampLibrary, exportStampPdf } from '../stamps/exportStamps';
 import { importStampFiles, STAMP_FILE_ACCEPT } from '../stamps/imageStamps';
 import { stampLibrary, updateWorkspace, useWorkspace } from '../workspace/profiles';
+import { bakePicture } from '../markup/pictureBake';
+import { adjustPixels, NO_ADJUST, recolourPixels } from '../markup/pictureColours';
+import { fitStampPicture, stampFromImage } from '../stamps/pictureStamp';
+import { withPicture } from '../stamps/pictureStampDraft';
+import { PictureColoursDialog } from './PictureColoursDialog';
 
 interface Props {
   author: string;
@@ -15,6 +20,8 @@ interface Props {
   onDownload: (name: string, blob: Blob) => void;
   /** Open straight into the editor for a new stamp. */
   creating?: boolean;
+  /** The new stamp the editor opens with (Make Stamp), instead of a blank one. */
+  initialDraft?: StampDef;
 }
 
 function blankStamp(): StampDef {
@@ -511,12 +518,12 @@ function trimEnding(m: string): string {
   return m.slice(0, end);
 }
 
-export function StampsDialog({ author, onPlace, onClose, onDownload, creating = false }: Props) {
+export function StampsDialog({ author, onPlace, onClose, onDownload, creating = false, initialDraft }: Props) {
   const ws = useWorkspace();
   const library = stampLibrary(ws);
   const [pickedId, setPickedId] = useState<string>(ws.lastStampId ?? library[0]!.id);
   const picked = library.find((s) => s.id === pickedId) ?? library[0]!;
-  const [draft, setDraft] = useState<StampDef | null>(() => (creating ? blankStamp() : null));
+  const [draft, setDraft] = useState<StampDef | null>(() => initialDraft ?? (creating ? blankStamp() : null));
   const linesRef = useRef<HTMLTextAreaElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -524,11 +531,76 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
   /** Which of a picture stamp's texts was typed in last, for inserting fields into it. */
   const [artFocus, setArtFocus] = useState<number | null>(null);
 
+  /** The picture as it was before white was removed from it, and how strongly it is removed now. */
+  const [white, setWhite] = useState<{ base: string; strength: number } | null>(null);
+  /** Whether the Change Colours window is open on the draft's picture. */
+  const [recolouring, setRecolouring] = useState(false);
+  /** Counts picture changes, so only the latest one's result is kept. */
+  const bake = useRef(0);
+  const [baking, setBaking] = useState(false);
+  const pictureRef = useRef<HTMLInputElement>(null);
+  /** Opens or closes the editor, forgetting the last draft's picture changes. */
+  const edit = (def: StampDef | null) => {
+    bake.current++;
+    setBaking(false);
+    setWhite(null);
+    setRecolouring(false);
+    setArtFocus(null);
+    setMessage(null);
+    setDraft(def);
+  };
+  /** Makes the draft's picture, unless a later change has overtaken this one. */
+  const changePicture = (make: () => Promise<(d: StampDef) => StampDef>) => {
+    const at = ++bake.current;
+    setBaking(true);
+    setMessage(null);
+    make().then(
+      (apply) => {
+        if (bake.current !== at) return;
+        setDraft((d) => (d ? apply(d) : d));
+        setBaking(false);
+      },
+      (err) => {
+        if (bake.current !== at) return;
+        setBaking(false);
+        setMessage(msg('The picture could not be used: {reason}', { reason: err instanceof Error ? err.message : String(err) }));
+      },
+    );
+  };
+  const setImage = (image: string) => (d: StampDef) => (d.art ? { ...d, art: { ...d.art, image } } : d);
+  const addPicture = (file: File) => {
+    setWhite(null);
+    changePicture(async () => {
+      const { art } = await stampFromImage(file);
+      return (d) => withPicture(d, art!);
+    });
+  };
+  const removeWhite = (strength: number) => {
+    const base = white?.base ?? draft!.art!.image;
+    setWhite({ base, strength });
+    changePicture(async () => setImage(strength ? await fitStampPicture(await bakePicture(base, (px) => adjustPixels(px, { ...NO_ADJUST, whiteOut: strength }))) : base));
+  };
+
   const save = (raw: StampDef) => {
+    // A picture stamp with no text on it is listed by its name.
+    if (raw.art && !raw.art.texts.length) raw = { ...raw, lines: [raw.name] };
     const def = raw.fields ? { ...raw, fields: raw.fields.map((f) => (f.choices || f.editable ? { ...f, choices: choicesOf(f).length ? choicesOf(f) : undefined, editable: choicesOf(f).length && f.editable ? true : undefined } : f)) } : raw;
-    updateWorkspace((w) => ({ ...w, stamps: w.stamps.some((s) => s.id === def.id) ? w.stamps.map((s) => (s.id === def.id ? def : s)) : [...w.stamps, def] }));
+    let previous: StampDef[] | null = null;
+    const saved = updateWorkspace((w) => {
+      previous = w.stamps;
+      return { ...w, stamps: w.stamps.some((s) => s.id === def.id) ? w.stamps.map((s) => (s.id === def.id ? def : s)) : [...w.stamps, def] };
+    });
+    if (!saved) {
+      // Put the library back as it was, and keep the editor open.
+      if (previous) {
+        const stamps: StampDef[] = previous;
+        updateWorkspace((w) => ({ ...w, stamps }));
+      }
+      setMessage(msg('The stamp was not saved: the browser has no room left for stamps. Delete some stamps and try again.'));
+      return;
+    }
     setPickedId(def.id);
-    setDraft(null);
+    edit(null);
   };
   /** A picture stamp's texts changed: its lines follow (its name when it has none). */
   const setArtTexts = (fn: (texts: StampArtText[]) => StampArtText[]) =>
@@ -589,8 +661,9 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
   };
 
   return (
+    <>
     <div className="modal-backdrop" onMouseDown={onClose}>
-      <div className="modal stamps-dialog" role="dialog" aria-label={msg('Stamps')} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && (draft ? setDraft(null) : onClose())}>
+      <div className="modal stamps-dialog" role="dialog" aria-label={msg('Stamps')} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && (draft ? edit(null) : onClose())}>
         <h3>{msg('Stamps')}</h3>
         {!draft ? (
           <>
@@ -608,7 +681,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
               </p>
             )}
             <div className="actions">
-              <button className="btn" onClick={() => setDraft(blankStamp())}>
+              <button className="btn" onClick={() => edit(blankStamp())}>
                 {msg('New…')}
               </button>
               <button className="btn" title={msg('Import stamps from Bluebeam® Revu® (the PDFs in its Stamps folder), stamp PDFs and library files exported from RedColumn, or pictures (PNG, JPEG, GIF, BMP, WebP)')} onClick={() => importRef.current?.click()}>
@@ -668,7 +741,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
                   </div>
                 )}
               </div>
-              <button className="btn" onClick={() => setDraft(withUsableFieldNames(picked.builtIn ? { ...picked, id: crypto.randomUUID(), name: `${picked.name} (copy)`, builtIn: undefined } : { ...picked }))}>
+              <button className="btn" onClick={() => edit(withUsableFieldNames(picked.builtIn ? { ...picked, id: crypto.randomUUID(), name: `${picked.name} (copy)`, builtIn: undefined } : { ...picked }))}>
                 {picked.builtIn ? msg('Copy and Edit…') : msg('Edit…')}
               </button>
               <button
@@ -696,7 +769,7 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (draft.name.trim() && draft.lines.some((l) => l.trim()) && !draft.fields?.some((f) => fieldNameProblem(draft.fields!, f))) save({ ...draft, name: draft.name.trim() });
+              if (!baking && draft.name.trim() && draft.lines.some((l) => l.trim()) && !draft.fields?.some((f) => fieldNameProblem(draft.fields!, f))) save({ ...draft, name: draft.name.trim() });
             }}
           >
             <div className="form-grid">
@@ -769,13 +842,49 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
                   <StampFieldsBuilder fields={draft.fields ?? []} onChange={setFields} onInsert={insertField} onRename={renameField} onRemoved={removeField} />
                 </>
               )}
+              <label>{msg('Picture')}</label>
+              <div className="stamp-picture-controls">
+                {draft.art ? (
+                  <>
+                    <label className="stamp-white">
+                      <span>{msg('Remove white background')}</span>
+                      <input id="stamp-white" type="range" min={0} max={30} value={white?.strength ?? 0} onChange={(e) => removeWhite(Number(e.target.value))} />
+                      <output>{white?.strength ?? 0}</output>
+                    </label>
+                    <button type="button" className="btn small" disabled={baking} onClick={() => setRecolouring(true)}>
+                      {msg('Change Colours…')}
+                    </button>
+                    <p className="pref-hint">{msg('Only white and near-white are removed. For a background of another colour, use Change Colours and tick See-through.')}</p>
+                  </>
+                ) : (
+                  <button type="button" className="btn small" disabled={baking} onClick={() => pictureRef.current?.click()}>
+                    {msg('Add Picture…')}
+                  </button>
+                )}
+                <input
+                  ref={pictureRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/bmp,image/webp"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) addPicture(file);
+                  }}
+                />
+              </div>
             </div>
+            {message && (
+              <p className="pref-hint" role="alert">
+                {message}
+              </p>
+            )}
             <p className="pref-hint">
               {draft.art
                 ? msg('This stamp is a picture with text on it. Drag each text in the preview to place it. Fields such as \'{\'Date\'}\' are filled in when it is placed; a field shows where a text names it, such as \'{\'Checked by\'}\'. Fields are filled in when you place the stamp, and can be changed later by double-clicking it.')
                 : msg('The first line is the headline. Fields such as \'{\'Date\'}\' are filled in when the stamp is placed. Tick boxes and text fields are filled in when you place the stamp, and can be changed later by double-clicking it.')}
             </p>
-            <div className="stamp-preview-row">
+            <div className={draft.art ? 'stamp-preview-row see-through' : 'stamp-preview-row'}>
               {draft.art ? (
                 <ArtTextPositioner stamp={draft} author={author} width={300} values={sampleValues(draft.fields)} onMove={(i, x, y) => setArtText(i, { x, y })} />
               ) : (
@@ -783,10 +892,10 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
               )}
             </div>
             <div className="actions">
-              <button type="button" className="btn" onClick={() => setDraft(null)}>
+              <button type="button" className="btn" onClick={() => edit(null)}>
                 {msg('Cancel')}
               </button>
-              <button type="submit" className="btn primary" disabled={!draft.name.trim() || !draft.lines.some((l) => l.trim()) || !!draft.fields?.some((f) => fieldNameProblem(draft.fields!, f))}>
+              <button type="submit" className="btn primary" disabled={baking || !draft.name.trim() || !draft.lines.some((l) => l.trim()) || !!draft.fields?.some((f) => fieldNameProblem(draft.fields!, f))}>
                 {msg('Save Stamp')}
               </button>
             </div>
@@ -794,6 +903,21 @@ export function StampsDialog({ author, onPlace, onClose, onDownload, creating = 
         )}
       </div>
     </div>
+    {/* Beside the Stamps window, not in it: a click on its backdrop must not close both. */}
+    {recolouring && draft?.art && (
+      <PictureColoursDialog
+        source={draft.art.image}
+        onCancel={() => setRecolouring(false)}
+        onApply={async (mode) => {
+          const image = await fitStampPicture(await bakePicture(draft.art!.image, (px) => recolourPixels(px, mode)));
+          // The new colours are the picture white is removed from next.
+          setWhite(null);
+          setDraft((d) => d && setImage(image)(d));
+          setRecolouring(false);
+        }}
+      />
+    )}
+    </>
   );
 }
 

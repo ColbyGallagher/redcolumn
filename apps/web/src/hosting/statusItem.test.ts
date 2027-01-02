@@ -20,3 +20,8 @@ test('starting, stopped by a crash and failed each say so in words', () => {
 test('there is nothing to show where this app is not hosting', () => {
   for (const phase of ['not-set-up', 'downloading', 'setting-up', 'stopped', 'stopping'] as const) assert.equal(statusItem({ phase }), null);
 });
+
+test('an update waiting for a backup folder asks for attention, not that hosting failed', () => {
+  assert.deepEqual(statusItem({ phase: 'failed', updateRefused: 'no_folder' }), { text: 'Hosting needs your attention', problem: true });
+  assert.deepEqual(statusItem({ phase: 'failed', updateRefused: 'disk_full' }), { text: 'Hosting failed', problem: true });
+});

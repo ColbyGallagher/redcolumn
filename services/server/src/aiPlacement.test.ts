@@ -412,7 +412,8 @@ describe('asking the AI about a comment (Postgres 17)', { skip: !DATABASE_URL ? 
     // The other side sees nothing of it, so it is answered as a comment that does not exist.
     assert.deepEqual(await answered(carl, unplaced), [404, 'comment_not_found']);
     assert.deepEqual(await answered(carl, randomUUID()), [404, 'comment_not_found']);
-    // Ben and Vic can read Ada's comment but may not place it.
+    // Ben and Vic can read Ada's comment but may not place it, once reviewers are kept to their own.
+    await dbHandle.db.updateTable('scopes').set({ reviewers_may_edit_any: false }).where('id', '=', fixture.scopeId).execute();
     assert.deepEqual(await answered(ben, unplaced), [403, 'forbidden']);
     assert.deepEqual(await answered(vic, unplaced), [403, 'forbidden']);
     for (const id of [found, refused, untried]) assert.deepEqual(await answered(ada, id), [409, 'not_awaiting_ai']);

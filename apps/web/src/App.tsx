@@ -190,11 +190,13 @@ import { ChangeColoursDialog } from './components/ChangeColoursDialog';
 import { PictureColoursDialog } from './components/PictureColoursDialog';
 import { AdjustImageDialog } from './components/AdjustImageDialog';
 import { bakePicture } from './markup/pictureBake';
+import { recolourSnapshot } from './markup/recolourSnapshot';
 import { MENU_ICONS } from './components/menuIcons';
 import { parsePageRange } from './sheets/regions';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { FillStampDialog, StampsDialog } from './components/StampsDialog';
+import { stampFromMarkups } from './stamps/stampFromMarkups';
 import { exportStampLibrary } from './stamps/exportStamps';
 import { LineStylesDialog, MANAGE_LINE_STYLES_EVENT } from './components/LineStylesDialog';
 import { CountSymbolsDialog, MANAGE_COUNT_SYMBOLS_EVENT } from './components/CountSymbolsDialog';
@@ -277,9 +279,15 @@ import { QuickAccessBar } from './components/QuickAccessBar';
 import { quickAccessOf, removeCommand as removeQuickCommand, ribbonOf, type RibbonLayout } from './workspace/toolbarLayout';
 import { ProjectsPanel, type UploadProgress } from './components/ProjectsPanel';
 import { ProjectsTab } from './review/ProjectsTab';
-import { hostBridge, OPEN_HOSTING_EVENT, openHosting } from './hosting/bridge';
+import { olderSharingHere } from './studio/olderSharingHere';
+import { ServerChooser } from './connect/ServerChooser';
+import { onAnnounced } from './review/announce';
+import { serverDirectory } from './review/serverDirectory';
+import { hostBridge, OPEN_HOSTING_EVENT, openHosting, restoreWaiting } from './hosting/bridge';
+import { watchAccount } from './review/accountWatch';
 import { heldDocuments } from './review/heldDocuments';
 import { serverWorkspace } from './review/serverWorkspace';
+import { useReopenServerDrawings } from './review/useReopenServerDrawings';
 import { ServerViewArea } from './review/ServerViewArea';
 import { DerivedDraftBar } from './review/DerivedDraftBar';
 import { isDerivedDraftId, onDraftDeleted } from './review/derivedDrafts';
@@ -329,12 +337,14 @@ import { confirmAssistant } from './desktop/assistantConfirm';
 import { installAssistant } from './desktop/installAssistant';
 import { AssistantConfirmDialog } from './components/AssistantConfirmDialog';
 import { UnsavedChangesDialog, askSaveChanges } from './components/UnsavedChangesDialog';
+import { holdsUnsaved, mayLeave, unlessUnsaved, watchUnsaved } from './review/unsavedProcess';
 import { setAssistantOn } from './desktop/assistantFlag';
+import { releaseHoldMessage } from './review/releaseHold';
 import { hasFacet, hasReplyFacet, hasYjs, isSynced, requireFileSteps, type AppDocument } from './review/facets';
-import { isTicked, mayChooseStatus, mayTick } from './review/statusUi';
+import { isTicked, mayChooseStatus, mayTick, statusDisabledReason, tickDisabledReason } from './review/statusUi';
 import { exportableMarkups, openCommentsLeftOut } from './review/exportableMarkups';
 import { applyFacetPolicy, facetOfCommand, facetOfTool, hiddenRibbonTabs, panelUnavailable, toolsFor } from './review/facetUi';
-import { serverFileId, type RevisionTarget } from './review/documentsApi';
+import { type NamedRevision, serverFileId, type RevisionTarget } from './review/documentsApi';
 import type { ReviewDocument } from './review/ReviewDocument';
 import { SyncStatusBar } from './review/SyncStatusBar';
 import { useLiveCursors } from './review/cursorLayer';
@@ -360,6 +370,7 @@ const ColumnsDialog = lazyComponent(() => import('./components/ColumnsDialog').t
 const AssembliesDialog = lazyComponent(() => import('./components/AssembliesDialog').then((m) => m.AssembliesDialog));
 const ItemsDialog = lazyComponent(() => import('./components/ItemsDialog').then((m) => m.ItemsDialog));
 const ProductListsDialog = lazyComponent(() => import('./components/ProductListsDialog').then((m) => m.ProductListsDialog));
+const MarkupHoverNote = lazyComponent(() => import('./components/MarkupHoverNote').then((m) => m.MarkupHoverNote));
 const TakeoffReview = lazyComponent(() => import('./components/TakeoffReview').then((m) => m.TakeoffReview));
 const ProfilesDialog = lazyComponent(() => import('./components/ProfilesDialog').then((m) => m.ProfilesDialog));
 const PrintDialog = lazyComponent(() => import('./components/PrintDialog').then((m) => m.PrintDialog));
@@ -1177,11 +1188,13 @@ export function App() {
         const listed = servers.find((s) => s.origin === origin);
         const server = serverAddress(origin, listed?.hostId, desktopServers);
         serverWorkspace.configureDesktopServer(desktopServerConnection(server, desktopServers));
+        if (listed?.name) serverDirectory()?.know(server.storageKey, listed.name);
         // A slow server's answer must not undo a later choice of another.
         const cfg = await unlessServerChanged(serverWorkspace, () => loadDesktopServerConfig(server));
         if (!cfg) return;
         // Offline, a hosted server is still called what it was last called.
         if (live) setAppConfig(cfg.name || !listed?.name ? cfg : { ...cfg, name: listed.name });
+        if (cfg.name) serverDirectory()?.know(server.storageKey, cfg.name);
         void serverWorkspace.check();
         // Only the main process stores anything about it, from what it reads itself.
         if (listed?.hostId && cfg.version) void desktopServers.identify(server.storageKey).catch(() => undefined);
@@ -1719,6 +1732,8 @@ export function App() {
   }, []);
   /** Manage Stamps opened on the new-stamp editor (the toolbar menu's New Stamp). */
   const [stampsCreating, setStampsCreating] = useState(false);
+  /** Right-click › Make Stamp: the new stamp the Stamps window opens on. */
+  const [stampDraft, setStampDraft] = useState<StampDef | undefined>(undefined);
   /** The current commands by id, for the keyboard handler (rebuilt every render). */
   const commandsRef = useRef<ReadonlyMap<string, Command>>(new Map());
   /** The current Tool Library tool runner and whether it may run, for the Quick Tools keys. */
@@ -1761,9 +1776,15 @@ export function App() {
     return () => window.removeEventListener('nb-assistant-open', open);
   }, []);
   const [hostOpen, setHostOpen] = useState(false);
+  useEffect(() => onAnnounced((text) => setNotice(text)), []);
+  /** The hosting window was opened to reset a password. */
+  const [hostReset, setHostReset] = useState(false);
   const hosting = hostBridge();
   useEffect(() => {
-    const open = () => setHostOpen(true);
+    const open = (e: Event) => {
+      setHostReset(e instanceof CustomEvent && e.detail === 'reset');
+      setHostOpen(true);
+    };
     window.addEventListener(OPEN_HOSTING_EVENT, open);
     return () => window.removeEventListener(OPEN_HOSTING_EVENT, open);
   }, []);
@@ -1792,6 +1813,11 @@ export function App() {
     };
     answer();
     return bridge.onRequest(answer);
+  }, []);
+  // A restore that runs, or one that ended while its window was closed, is told when the app is opened.
+  useEffect(() => {
+    const bridge = hostBridge();
+    if (bridge) void restoreWaiting(bridge).then((waiting) => waiting && setHostOpen(true), () => {});
   }, []);
   // Started hosting again: a page on this computer's own server need not wait to find it.
   useEffect(() => {
@@ -1840,14 +1866,14 @@ export function App() {
   /** Symbol Search: the symbol box the user drew, and in which pane. */
   const [visualSearchBox, setVisualSearchBox] = useState<{ pane: Pane; pageIndex: number; rect: { x: number; y: number; w: number; h: number } } | null>(null);
   const followHyperlinkRef = useRef<(m: Markup) => void>(() => {});
-  const eraseRef = useRef<(pageIndex: number, rect: { x: number; y: number; w: number; h: number }, polygon?: Point[]) => void>(() => {});
+  const eraseRef = useRef<(pageIndex: number, rect: { x: number; y: number; w: number; h: number }, polygon?: Point[], cut?: boolean) => void>(() => {});
   const editTextRef = useRef<(pageIndex: number, at: [number, number]) => void>(() => {});
   const formFieldRef = useRef<(pane: Pane, w: FormWidgetHit) => void>(() => {});
   const editLabelRef = useRef<(pane: Pane, id: string) => void>(() => {});
   const editMeasureRef = useRef<(pane: Pane, id: string, segment?: number) => void>(() => {});
   /** The last Snapshot taken: its picture's pixel size and the image markup it pastes as. */
   const lastSnapshot = useRef<{ width: number; height: number; markup: Markup } | null>(null);
-  const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<void>>(async () => {});
+  const snapshotRef = useRef<(pane: Pane, pageIndex: number, rect: { x: number; y: number; w: number; h: number }, withMarkups?: boolean, polygon?: Point[]) => Promise<boolean>>(async () => false);
   const pasteImageRef = useRef<(file: Blob, at?: { pane: Pane; x: number; y: number }) => void>(() => {});
   const pasteTextRef = useRef<(text: string) => void>(() => {});
   /** Images dropped on an open document, at a point on screen (Preferences › Images › Image Drag/Drop Behaviour). */
@@ -1927,8 +1953,7 @@ export function App() {
     stopHostNext.current();
     updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
     showPanel('projects');
-    // To sign in, the panel is where to be. A project needs someone signed in there first.
-    if (next === 'sign-in') return;
+    // A project needs someone signed in there first.
     let off = () => {};
     const look = () => {
       if (serverWorkspace.storageKey !== server || !serverWorkspace.userId) return;
@@ -2143,8 +2168,13 @@ export function App() {
       onPrintWindow: (pageIndex, rect) => setPrintWindow({ pane, pageIndex, rect }),
       onSnapshotPolygon: (pageIndex, points) => snapshotRef.current(pane, pageIndex, polygonBox(points), true, points),
       onCutContent: (pageIndex, rect, points) => {
-        // The copy is made before the content is erased.
-        void snapshotRef.current(pane, pageIndex, rect, false, points).then(() => eraseRef.current(pageIndex, rect, points));
+        // The copy is made before the content is erased, and nothing is erased without it. The erase is
+        // taken now, so it changes the document the area was drawn on.
+        const erase = eraseRef.current;
+        void snapshotRef.current(pane, pageIndex, rect, false, points).then((copied) => {
+          if (copied) erase(pageIndex, rect, points, true);
+          else setError(msg('Cut Content: the area could not be copied, so nothing was removed.'));
+        });
       },
     });
   };
@@ -2278,6 +2308,7 @@ export function App() {
       // A mirrored right pane's view is not what the left pane saved for the same document.
       const mirrored = pane === 'b' && mirrorRef.current;
       if ((cur ?? curModel) === tab) return;
+      if (pane === 'a' && tab && holdsUnsaved()) return unlessUnsaved(() => showInPane(pane, tab, follow));
       if (pane === 'a' && tab) {
         // A document takes the place of a server view.
         lastFrontA.current = tab.file.id;
@@ -2371,8 +2402,9 @@ export function App() {
    * pane. `openStore` opens the markups when they are not in a file on this device.
    */
   const openStored = useCallback(
-    async (file: StoredFile, bytes: ArrayBuffer, target: Pane = 'a', openStore?: () => Promise<AppDocument>) => {
+    async (file: StoredFile, bytes: ArrayBuffer, target: Pane = 'a', openStore?: () => Promise<AppDocument>, behind = false) => {
       if (!ctl) return;
+      if (behind && [...tabsARef.current, ...tabsBRef.current].some((t) => t.file.id === file.id)) return;
       const inA = tabsARef.current.find((t) => t.file.id === file.id);
       if (inA) {
         activateTab('a', inA);
@@ -2385,13 +2417,13 @@ export function App() {
       }
       const pane: Pane = target === 'b' && ctlB ? 'b' : 'a';
       setError(null);
-      // The new tab goes just after the one in front.
+      // The new tab goes just after the one in front, or `behind` them all without coming forward.
       const insert = (tab: OpenTab) => {
         const tabs = pane === 'b' ? tabsBRef.current : tabsARef.current;
         const front = frontTabOf(pane);
-        const at = front ? tabs.indexOf(front) + 1 : tabs.length;
+        const at = front && !behind ? tabs.indexOf(front) + 1 : tabs.length;
         setTabs(pane, [...tabs.slice(0, at), tab, ...tabs.slice(at)]);
-        activateTab(pane, tab);
+        if (!behind) activateTab(pane, tab);
       };
       // A 3D model (Experimental) opens in the 3D viewer, which loads only now.
       if (isModelFile(file)) return insert({ kind: 'model', file, view: openModelView(file, bytes) });
@@ -2438,7 +2470,7 @@ export function App() {
         return;
       }
       insert({ file, doc, store });
-      if (pane === 'a' && settings.get().showThumbnailsOnOpen) {
+      if (pane === 'a' && !behind && settings.get().showThumbnailsOnOpen) {
         // Off (the default), the side panel stays as the user left it. On: stay on Sessions, Sets or Search
         // when opening from them (or joining from an invite link). On narrow screens the panel covers the
         // drawing, so it opens only when asked.
@@ -2448,13 +2480,18 @@ export function App() {
     [ctl, ctlB, activateTab, setTabs],
   );
 
-  /** Opens a server document's revision in a tab: its markups sync with the server (review/openRevision.ts). */
+  /**
+   * Opens a server document's revision in a tab: its markups sync with the server (review/openRevision.ts).
+   * Says why it could not, as is said on screen, or null. `behind` opens it in a tab without
+   * bringing it forward, and puts no error on screen.
+   */
   const openServerRevision = useCallback(
-    async (target: RevisionTarget) => {
+    async (target: RevisionTarget, behind = false): Promise<string | null> => {
       const asker = serverWorkspace.userId;
       if (asker === null) {
-        setError(msg('Your session has expired. Please sign in again.'));
-        return;
+        const why = msg('Your session has expired. Please sign in again.');
+        if (!behind) setError(why);
+        return why;
       }
       // Another person's tab is never handed over: it closes, and the revision is fetched afresh.
       closeOthersTabsRef.current(asker);
@@ -2469,27 +2506,61 @@ export function App() {
         (isB ? ctlB?.viewer : ctl?.viewer)?.goToPage(target.pageIndex);
       };
       const tabbed = pdfTabs([...tabsARef.current, ...tabsBRef.current]).find((t) => t.file.id === fileId);
+      if (tabbed && behind) return null;
       if (tabbed) {
         // One that found the session ended carries on if the server confirms whose it is.
         if (isReviewDocument(tabbed.store) && tabbed.store.sessionEnded) void serverWorkspace.check();
         await openStored(tabbed.file, new ArrayBuffer(0));
         focusTarget();
-        return;
+        return null;
       }
       const { describeOpenError, openRevision } = await import('./review/openRevision');
       try {
         const opened = await openRevision(target, asker, { onAdded: (store: ReviewDocument, markup) => editorContext.onAdded?.(store, markup) });
-        await openStored(opened.file, opened.bytes, 'a', opened.createStore);
+        await openStored(opened.file, opened.bytes, 'a', opened.createStore, behind);
         focusTarget();
       } catch (err) {
         // How another person's request failed is not for whoever is signed in now.
         const { unreachableNow } = await import('./review/useUnreachableText');
         const unreachable = await unreachableNow(serverWorkspace, target.projectId);
-        if (!serverWorkspace.isSomeoneElse(asker)) setError(describeOpenError(err, unreachable));
+        if (serverWorkspace.isSomeoneElse(asker)) return null;
+        const why = describeOpenError(err, unreachable);
+        if (!behind) setError(why);
+        return why;
       }
+      return null;
     },
     [openStored, ctl, ctlB],
   );
+
+  /** The library's tabs have been reopened: project drawings come back after them. */
+  const [tabsRestored, setTabsRestored] = useState(false);
+  /** The app was opened with something, which stays in front of what is reopened. */
+  const launchedRef = useRef(false);
+  const openDrawings = useMemo(
+    () =>
+      pdfTabs([...tabsA, ...tabsB]).flatMap((t) =>
+        isReviewDocument(t.store)
+          ? [{ projectId: t.store.info.projectId, documentId: t.store.info.documentId, fileId: t.file.id, userId: t.store.info.userId }]
+          : [],
+      ),
+    [tabsA, tabsB],
+  );
+  useReopenServerDrawings({
+    enabled: prefs.reopenServerDrawings,
+    ready: tabsRestored,
+    drawings: openDrawings,
+    front: (activePane === 'b' ? openB : open)?.file.id ?? null,
+    launched: () => launchedRef.current,
+    open: (target) => openServerRevision(target, true),
+    bringToFront: (documentId) => {
+      const drawings = pdfTabs([...tabsARef.current, ...tabsBRef.current]).filter((t) => isReviewDocument(t.store));
+      const nothingShown = !openRef.current && !serverWorkspace.getSnapshot().views.front;
+      const tab = drawings.find((t) => isReviewDocument(t.store) && t.store.info.documentId === documentId) ?? (nothingShown ? drawings.at(-1) : undefined);
+      if (tab) activateTab(tabsBRef.current.includes(tab) ? 'b' : 'a', tab);
+    },
+    notify: setNotice,
+  });
 
   /** Opens a working copy of a server revision, a local document a new revision is issued from. */
   const openDerivedDraft = useCallback(
@@ -3099,7 +3170,7 @@ export function App() {
     if (restoredTabs.current || !ctl || !libraryReady) return;
     restoredTabs.current = true;
     // A document opened by the launch (a file, a share, a link) is all that opens.
-    if (openRef.current) return;
+    if (openRef.current) return setTabsRestored(true);
     let saved: { a?: string[]; b?: string[] } = {};
     // A refresh of the page always brings back what was open, so nothing seems to vanish; a fresh
     // start reopens it only when Preferences says to.
@@ -3113,6 +3184,7 @@ export function App() {
     const find = (id: string) => library.find((f) => f.id === id);
     // Preferences › Options › Open PDF on Startup opens in front of the reopened tabs.
     const startup = find(settings.get().startupFile);
+    if (startup) launchedRef.current = true;
     // Read before reopening, which records each tab as it comes to the front.
     const active = savedTabs().active;
     void (async () => {
@@ -3134,7 +3206,7 @@ export function App() {
         const names = [...reopened, ...(startup ? [startup] : [])].filter((f, i, all) => recovered.has(f.id) && all.indexOf(f) === i).map((f) => f.name);
         if (names.length) setNotice(msg('Recovered changes not yet saved to {names}.', { names: names.join(', ') }));
       }
-    })();
+    })().finally(() => setTabsRestored(true));
   }, [ctl, libraryReady, library, openFromLibrary]);
 
   useEffect(() => {
@@ -3902,6 +3974,7 @@ export function App() {
       areas: { pageIndex: number; rect: { x: number; y: number; w: number; h: number }; polygon?: Point[] }[],
       options?: RedactOptions,
       erase?: Pick<EraseRegionsSpec, 'textOnly' | 'cover' | 'removeMarkups'>,
+      cut?: boolean,
     ) => {
       if (!ctl || !areas.length) return;
       const regions = [...new Set(areas.map((a) => a.pageIndex))].map((pageIndex) => {
@@ -3923,6 +3996,9 @@ export function App() {
           imageFill: covering ? fill : [1, 1, 1],
           ...(redacting && options?.text ? { overlayText: options.text, overlayTextColor: contrastOn(hex) } : {}),
           ...(erase?.textOnly ? { textOnly: true } : {}),
+          // Erase Content and Cut (no `erase` settings) also hide what reaches into the area and could
+          // not be removed. Never Redaction: hiding leaves the data in the file.
+          ...(!redacting && !erase ? { findCrossing: true } : {}),
         },
         { signal, onProgress: (done, total) => progress(done, total, `Page ${regions[done]!.pageIndex + 1} (${done + 1} of ${total})`) },
       );
@@ -3932,6 +4008,10 @@ export function App() {
       if (redacting && options?.stripMetadata) {
         const { stripMetadata } = await import('./documents/process');
         bytes = (await stripMetadata(bytes)).slice().buffer;
+      }
+      if (report.hide.length) {
+        const { hideAreas } = await import('./documents/hideAreas');
+        bytes = await hideAreas(bytes, report.hide);
       }
       const overlaps = (m: Markup) => {
         const b = boundsOf(m.points);
@@ -3965,20 +4045,23 @@ export function App() {
       const markupNote = gone.filter((m) => m.type !== 'redaction').length ? msg(', and {count} markup(s) over them', { count: gone.filter((m) => m.type !== 'redaction').length }) : '';
       const onPages = erase ? ` on ${regions.length} page${regions.length === 1 ? '' : 's'}` : '';
       if (left || report.skipped) setError(msg('{value} removed {what}{markupNote}{onPages}, but {value2}{value3}. Check the file before sharing it.', { value: redacting ? msg('Redaction') : msg('Erase'), what, markupNote, onPages, value2: left ? msg('{left} word(s) can still be read inside the areas', { left }) : msg('{skipped} item(s) inside embedded forms could not be removed', { skipped: report.skipped }), value3: covering ? ' ' + msg('(they are covered by the box)') : '' }));
-      else setNotice(msg('{value}: removed {what}{markupNote}{onPages}. Checked: no text is left in the {value2} areas.', { value: redacting || erase ? msg('Redacted') : msg('Erased'), what, markupNote, onPages, value2: redacting || erase ? msg('redacted') : msg('erased') }));
+      const hiddenNote = report.crossing ? ' ' + msg('{count, plural, one {# shape reaching outside the area is hidden inside it; its data stays in the file.} other {# shapes reaching outside the area are hidden inside it; their data stays in the file.}}', { count: report.crossing }) : '';
+      // A cut says how to get the copy back, beside any warning about what stayed.
+      if (cut) setNotice(msg('Cut: removed {what}. {paste} pastes it at the pointer; {inPlace} pastes it back in place.', { what, paste: shortcutLabel('edit.paste'), inPlace: shortcutLabel('edit.pasteInPlace') }) + hiddenNote);
+      else if (!left && !report.skipped) setNotice(msg('{value}: removed {what}{markupNote}{onPages}. Checked: no text is left in the {value2} areas.', { value: redacting || erase ? msg('Redacted') : msg('Erased'), what, markupNote, onPages, value2: redacting || erase ? msg('redacted') : msg('erased') }) + hiddenNote);
     },
     [ctl, ctlB, swapDocument],
   );
 
   /** `redactPages` as a job, so a large document shows its progress and can be cancelled before it is changed. */
   const runRedact = useCallback(
-    async (cur: OpenFile, intoB: boolean, mode: 'redact' | 'erase', areas: Parameters<typeof redactPages>[4], options?: RedactOptions, erase?: Parameters<typeof redactPages>[6]) => {
+    async (cur: OpenFile, intoB: boolean, mode: 'redact' | 'erase', areas: Parameters<typeof redactPages>[4], options?: RedactOptions, erase?: Parameters<typeof redactPages>[6], cut?: boolean) => {
       if (!ctl || !areas.length) return;
       if (studioDocOf(cur.file.id)) throw new Error(msg('A Live Session document is shared with others, so its content cannot be changed here.'));
       if (!(await rewriteSigned(cur.doc, mode === 'redact' ? 'Redaction' : 'Erase Content'))) return;
       const pages = new Set(areas.map((a) => a.pageIndex)).size;
       try {
-        await runJob(`${mode === 'redact' ? 'Redact' : 'Bulk Redact'} · ${cur.file.name}`, (ctx) => redactPages(ctx, cur, intoB, mode, areas, options, erase), { ...PAGES_JOB, cancellable: true, shown: pages > 1 });
+        await runJob(`${mode === 'redact' ? 'Redact' : 'Bulk Redact'} · ${cur.file.name}`, (ctx) => redactPages(ctx, cur, intoB, mode, areas, options, erase, cut), { ...PAGES_JOB, cancellable: true, shown: pages > 1 });
       } catch (err) {
         if (!isAbort(err)) throw err;
         setNotice(msg('{value} cancelled; the document was not changed.', { value: mode === 'redact' ? msg('Redaction') : msg('Erase') }));
@@ -4013,9 +4096,9 @@ export function App() {
       if (!keptFont) setNotice(msg('The text\'s own font does not have all the new characters, so it is set in Helvetica.'));
     })().catch((err) => setError(msg('Edit text failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
   };
-  eraseRef.current = (pageIndex, rect, polygon) => {
+  eraseRef.current = (pageIndex, rect, polygon, cut) => {
     const cur = activeOpen;
-    if (cur && hasFacet(cur.store, 'fileSteps')) void runRedact(cur, paneB, 'erase', [{ pageIndex, rect, ...(polygon ? { polygon } : {}) }]).catch((err) => setError(msg('Erase failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
+    if (cur && hasFacet(cur.store, 'fileSteps')) void runRedact(cur, paneB, 'erase', [{ pageIndex, rect, ...(polygon ? { polygon } : {}) }], undefined, undefined, cut).catch((err) => setError(msg('Erase failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
   };
 
   /** Flatten, Unflatten, Repair, Reduce File Size and Colour Processing (Document menu). */
@@ -5521,6 +5604,10 @@ export function App() {
     [closeOthersTabs],
   );
 
+  // While a server drawing is open, a change of account that no window announced is looked for.
+  const drawingOwner = pdfTabs([...tabsA, ...tabsB]).map((t) => (isReviewDocument(t.store) ? t.store.info.userId : null)).find(Boolean) ?? null;
+  useEffect(() => (drawingOwner ? watchAccount(drawingOwner) : undefined), [drawingOwner]);
+
   /** Pops the most recently closed file- or library-backed tab and reopens it, restoring its last page. */
   const reopenClosedTab = useCallback(async () => {
     const stack = closedTabsRef.current;
@@ -5646,9 +5733,22 @@ export function App() {
    * changes, showing it first, then saves Live Sessions on this device. False when the person
    * cancels or a session could not be saved, and the app keeps running.
    */
+  /** The person has said yes to leaving though files are still being added or exported. */
+  const leavingFiles = useRef(false);
   const settleBeforeLeaving = useCallback(
-    () =>
+    async () =>
+      (await mayLeave()) &&
       settleLeaving({
+        settleFiles: async () => {
+          leavingFiles.current = false;
+          if (!serverWorkspace.filesUnderWay()) return true;
+          leavingFiles.current = await askConfirm(
+            msg('Files still going'),
+            msg('Files are still being added or exported, and closing stops that. Close anyway?'),
+            msg('Close anyway'),
+          );
+          return leavingFiles.current;
+        },
         unsaved: () =>
           (['a', 'b'] as const).flatMap((pane) =>
             (pane === 'b' ? tabsBRef.current : tabsARef.current)
@@ -5687,14 +5787,20 @@ export function App() {
     const stores = pdfTabs([...tabsA, ...tabsB]);
     let last: boolean | null = null;
     const report = () => {
-      const on = stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) || sessions.some((s) => {
+      const on = holdsUnsaved() || serverWorkspace.filesUnderWay() || stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) || sessions.some((s) => {
         const state = s.getSnapshot().localSave;
         return state === 'saving' || state === 'error';
       });
       if (on !== last) host.setUnsavedChanges!((last = on));
     };
     report();
-    const offs = [...stores.map((t) => t.store.subscribe(report)), ...sessions.map((s) => s.subscribe(report))];
+    const offs = [
+      ...stores.map((t) => t.store.subscribe(report)),
+      ...sessions.map((s) => s.subscribe(report)),
+      serverWorkspace.subscribe(report),
+      serverWorkspace.subscribeWork(report),
+      watchUnsaved(report),
+    ];
     return () => offs.forEach((off) => off());
   }, [tabsA, tabsB, savedTick, sessions]);
   // The desktop app can also load the window again, which would lose changes held only in it.
@@ -5712,7 +5818,8 @@ export function App() {
     const warn = (e: BeforeUnloadEvent) => {
       // Nor may whoever finds a signed-out server document reload away the only copy of its owner's changes.
       const onlyHere = stores.some((t) => isReviewDocument(t.store) && t.store.sessionEnded && t.store.holdsOnlyCopy);
-      if (!onlyHere && !stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) && !sessions.some((s) => ['saving', 'error'].includes(s.getSnapshot().localSave ?? ''))) return;
+      const files = serverWorkspace.filesUnderWay() && !leavingFiles.current;
+      if (!holdsUnsaved() && !files && !onlyHere && !stores.some((t) => !studioDocOf(t.file.id) && hasUnsavedChanges(t)) && !sessions.some((s) => ['saving', 'error'].includes(s.getSnapshot().localSave ?? ''))) return;
       e.preventDefault();
       // Older browsers show the prompt only when returnValue is set.
       e.returnValue = '';
@@ -5798,6 +5905,15 @@ export function App() {
   // A view that comes back after a reload does not cover a document opened since the page loaded.
   useEffect(() => serverWorkspace.setDocumentInFront(() => openRef.current !== null), []);
 
+  // In the desktop app, tabs that come back with none in front were behind a document. Where it has not
+  // been opened again, one of them is shown, so that a tab is selected. A document opened later takes its place.
+  const hadViewTabs = useRef(false);
+  useEffect(() => {
+    const came = !hadViewTabs.current && serverViews.tabs.length > 0;
+    hadViewTabs.current = serverViews.tabs.length > 0;
+    if (came && desktop() && serverViews.front === null && !tabsARef.current.length && !tabsBRef.current.length) serverWorkspace.showRecentView();
+  }, [serverViews]);
+
   // A view can go without a tab being chosen, as when someone signs out: the pane's documents come back.
   const hadView = useRef(false);
   useEffect(() => {
@@ -5827,8 +5943,13 @@ export function App() {
     (key: string) => {
       const views = serverWorkspace.getSnapshot().views;
       const next = views.front === key ? tabAfterClosing(views, tabsARef.current.map((t) => t.file.id), key) : null;
-      serverWorkspace.closeView(key);
-      if (next) showPaneTab(next);
+      const close = () => {
+        serverWorkspace.closeView(key);
+        if (next) showPaneTab(next);
+      };
+      // Closing a view behind another takes nothing off the screen.
+      if (views.front === key) unlessUnsaved(close);
+      else close();
     },
     [showPaneTab],
   );
@@ -6513,7 +6634,7 @@ export function App() {
       if (link) setLink(c.libraryId, { ...link, rev: rev.n });
     });
     if (r.sent.length) setNotice(msg('Sent {count} Project {count2, plural, one {change} other {changes}} made offline.', { count: r.sent.length, count2: r.sent.length }));
-    if (r.failed.length) setError(msg('Not sent: {list}. Retry or discard them in the Projects panel.', { list: r.failed.map((c) => `${c.fileName} (${c.error})`).join('; ') }));
+    if (r.failed.length) setError(msg('Not sent: {list}. Retry or discard them in the Collaborate panel.', { list: r.failed.map((c) => `${c.fileName} (${c.error})`).join('; ') }));
   }, []);
   const sendQueuedRef = useRef(sendQueuedProjectChanges);
   sendQueuedRef.current = sendQueuedProjectChanges;
@@ -6609,7 +6730,10 @@ export function App() {
     let launched: Promise<unknown> = Promise.resolve();
     consumeLaunchFiles(
       // One launch after another: a drawing's or a PDF's question would cancel the one still open. One that failed holds up none.
-      (files) => void (launched = launched.catch(() => undefined).then(() => openNewFileRef.current(files, 'a'))),
+      (files) => {
+        launchedRef.current = true;
+        launched = launched.catch(() => undefined).then(() => openNewFileRef.current(files, 'a'));
+      },
       // Added to what is already shown: files picked together can arrive one at a time.
       (sentences) => setUnreadLaunches((shown) => [...shown, ...sentences.filter((s) => !shown.includes(s))]),
     );
@@ -7159,11 +7283,12 @@ export function App() {
   // With a `polygon` the picture is the outline's box with everything outside the outline see-through.
   snapshotRef.current = (pane, pageIndex, rect, withMarkups = true, polygon) => {
     const { o } = paneParts(pane);
-    if (!o) return Promise.resolve();
+    if (!o) return Promise.resolve(false);
+    // Resolves to whether the area was copied: Cut Content erases only when it was.
     return (async () => {
       // The resolution set in Preferences › Snapshot, within 4096 px on the longest side.
       const region = await renderRegion(o, pageIndex, rect, (w, h) => Math.min(settings.get().snapshotDpi / 72, 4096 / Math.max(w, h)), withMarkups);
-      if (!region) return;
+      if (!region) return false;
       const { x0, y0, w, h } = region;
       let canvas = region.canvas;
       if (polygon) {
@@ -7180,7 +7305,7 @@ export function App() {
         canvas = clipped;
       }
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
-      if (!blob) return;
+      if (!blob) return false;
       // A rectangle also keeps the area as vector content (Preferences › Snapshot), as Revu does:
       // sharp at any zoom and snapped to like the drawing. The picture stays for everything else.
       const vector = !polygon && settings.get().snapshotVector ? await vectorSnapshot(o, pageIndex, region, withMarkups) : null;
@@ -7215,7 +7340,11 @@ export function App() {
       } catch {
         setNotice(msg('Snapshot copied. Ctrl+V pastes it as an image here.'));
       }
-    })().catch((err) => setError(msg('Snapshot failed: {value}', { value: err instanceof Error ? err.message : String(err) })));
+      return true;
+    })().catch((err) => {
+      setError(msg('Snapshot failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
+      return false;
+    });
   };
   // An image pasted from another app becomes an image markup at the pointer (or the view's centre).
   pasteImageRef.current = (file, dropped) => {
@@ -7957,6 +8086,7 @@ export function App() {
       ...(carried?.image ? { image: carried.image, ...(aspect ? { aspect } : {}) } : {}),
       ...(stamp ? { stamp } : {}),
       ...(carried?.attachment ? { attachment: carried.attachment } : {}),
+      ...(item.sequence ? { sequence: item.sequence } : {}),
     });
   };
   useToolItemRef.current = (item) => {
@@ -8872,8 +9002,7 @@ export function App() {
     const first = ms[0];
     if (!first) return [];
     const ro = store.readOnly;
-    // Replies are not written to a server yet.
-    const noReplies = ro || isSynced(store);
+    const noReplies = ro || (hasReplyFacet(store) && !store.mayReply());
     const one = ms.length === 1;
     const unitCount = arrangeUnits(ms).length;
     // Selecting one list row selects its whole group (a Cloud+ is a cloud and a callout). That is still one comment.
@@ -8912,6 +9041,9 @@ export function App() {
       store.batch(() => ms.forEach((m) => store.update(m.id, patch(m))));
     };
     const anyLocked = ms.some((m) => m.locked);
+    // Sent to another side: the menu says why it cannot be deleted, or changed.
+    const holds = hasReplyFacet(store) ? ms.map((m) => store.releaseHold(m.id)) : [];
+    const hold = holds.includes('edit') ? 'edit' : holds.includes('delete') ? 'delete' : null;
     // Someone else's markups, in a Live Session where this person may edit only their own: like
     // locked ones, they keep only their status and replies open.
     const theirs = ms.some((m) => !store.mayEdit(m));
@@ -8955,7 +9087,7 @@ export function App() {
       { label: msg('Paste'), icon: MENU_ICONS.paste, shortcut: shortcutLabel('edit.paste'), disabled: ro || !clipboard.current.length, onClick: () => c.tools.paste(clipboard.current, first.pageIndex, null) },
       { label: msg('Multiply…'), icon: MENU_ICONS.multiply, shortcut: shortcutLabel('edit.multiply'), disabled: ro || allLocked, onClick: () => setMultiplyFor(pane) },
       { label: msg('Format Painter'), icon: MENU_ICONS.painter, shortcut: shortcutLabel('edit.formatPainter'), disabled: ro || !one, onClick: () => c.tools.setTool('painter') },
-      { label: msg('Delete'), icon: MENU_ICONS.delete, shortcut: 'Del', disabled: ro || allLocked, onClick: () => c.tools.deleteSelected() },
+      { label: msg('Delete'), icon: MENU_ICONS.delete, shortcut: 'Del', disabled: ro || !c.tools.canDeleteSelected(), title: hold && !c.tools.canDeleteSelected() ? releaseHoldMessage(hold) : undefined, onClick: () => c.tools.deleteSelected() },
       // Directly under Delete: take the picked items (or the one under the pointer) out of a selected count.
       ...(one && first.type === 'count' && c.tools.getState().tool === 'select'
         ? (() => {
@@ -8988,6 +9120,27 @@ export function App() {
       // A picture's own colours are swapped, not the line and fill colours the other markups have.
       { label: msg('Change Colours…'), disabled: ro || allLocked, onClick: () => (one && first.type === 'image' && first.image ? setPictureColoursFor({ pane, id: first.id }) : setChangeColoursFor({ pane, ids })) },
       { label: msg('Auto-size Text Box'), shortcut: shortcutLabel('edit.autoSize'), disabled: ro || allLocked || !ms.some(canAutoSize), onClick: () => autoSizeTextBoxes(store, ms) },
+      // A picture or signature, or a whole group, as a picture stamp in the library.
+      ...((one && isImageType(first.type) && first.image) || (!one && oneGroup)
+        ? [
+            {
+              label: msg('Make Stamp…'),
+              onClick: () => {
+                const legends = { all: () => exportableMarkups(store, store.all()), scaleFor: (p: number) => store.scaleFor(p), scaleOf: (m: Markup) => store.scaleOf(m) };
+                // In the order they are drawn on the page.
+                const picked = store.forPage(first.pageIndex).filter((m) => ids.includes(m.id));
+                stampFromMarkups(picked, first.subject || msg('New Stamp'), (m) => store.scaleOf(m), legends).then(
+                  (stamp) => {
+                    setStampDraft(stamp);
+                    setStampsCreating(false);
+                    setStampsOpen(true);
+                  },
+                  (err) => setNotice(msg('The stamp could not be made: {reason}', { reason: err instanceof Error ? err.message : String(err) })),
+                );
+              },
+            } as MenuEntry,
+          ]
+        : []),
       // What only some kinds of markup have.
       // Right-click on a measurement's segment: curve it, or straighten it.
       ...(() => {
@@ -9190,17 +9343,22 @@ export function App() {
       {
         label: msg('Set Status'),
         disabled: ro,
-        items: store.columnSet().statuses.map((s) => ({
-          label: s.id === 'none' ? msg('None') : s.name,
-          checked: status === s.id,
-          disabled: !mayChooseStatus(store, ids, s.id),
-          onClick: () => setStatus(s.id),
-        })),
+        items: store.columnSet().statuses.map((s) => {
+          const reason = statusDisabledReason(store, ids, s.id);
+          return {
+            label: s.id === 'none' ? msg('None') : s.name,
+            checked: status === s.id,
+            disabled: !mayChooseStatus(store, ids, s.id),
+            ...(reason ? { title: reason } : {}),
+            onClick: () => setStatus(s.id),
+          };
+        }),
       },
       {
         label: msg('Check'),
         checked: ms.every((m) => isTicked(store, m)),
-        disabled: ro || !mayTick(store),
+        disabled: ro || !mayTick(store, ids),
+        title: tickDisabledReason(store, ids) ?? undefined,
         onClick: () => {
           const check = !ms.every((m) => isTicked(store, m));
           setAll(() => ({ checked: check || undefined }));
@@ -9452,6 +9610,53 @@ export function App() {
   };
   sideBySideRef.current = showSideBySide;
 
+  /**
+   * Opens two server revisions in the split view, the first on the left and the second on the right.
+   * One already in a tab is moved with its tab, so nothing of it is read again or lost.
+   */
+  const openServerPair = async (left: NamedRevision, right: NamedRevision) => {
+    // What each step set has to be drawn before the next reads which document is in front.
+    const drawn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const failed: string[] = [];
+    for (const { target, name } of [left, right]) {
+      await serverWorkspace.openOnce(serverFileId(target), async () => {
+        const why = await openServerRevision(target);
+        if (why !== null) failed.push(msg('{name} was not opened: {reason}', { name, reason: why }));
+      });
+      await drawn();
+    }
+    // The one that did open stays as it is.
+    if (failed.length) {
+      // Errors are shown while the first pane is in use, and the other document may be in the second.
+      setActivePane('a');
+      return setError(failed.join(' '));
+    }
+    const find = ({ target }: NamedRevision): { pane: Pane; tab: OpenTab } | null => {
+      const id = serverFileId(target);
+      for (const pane of ['a', 'b'] as const) {
+        const tab = (pane === 'b' ? tabsBRef : tabsARef).current.find((t) => t.file.id === id);
+        if (tab) return { pane, tab };
+      }
+      return null;
+    };
+    if (!find(left) || !find(right)) return;
+    setSplitHorizontal(false);
+    setSplitWindow(false);
+    if (mirrorRef.current) showInPane('b', null);
+    await drawn();
+    // The right one first: a pane emptied by the left one leaving it would close the split.
+    const second = find(right)!;
+    if (second.pane === 'a') moveTabRef.current('a', second.tab);
+    else activateTab('b', second.tab);
+    await drawn();
+    const first = find(left)!;
+    if (first.pane === 'b') moveTabRef.current('b', first.tab);
+    else activateTab('a', first.tab);
+    setActivePane('a');
+  };
+  const openServerPairRef = useRef(openServerPair);
+  openServerPairRef.current = openServerPair;
+
   /** Shows one difference in both revisions. */
   const goToDifference = ({ page, diff }: CompareStop) => {
     if (!compareResults) return;
@@ -9597,7 +9802,7 @@ export function App() {
         onClick: () => void readFile(t.file.hash).then((bytes) => download(t.file.name, new Blob([bytes], { type: 'application/pdf' }))),
       },
       SEP,
-      sessionDoc
+      ...(olderSharingHere().sessions === 'hidden' ? [] : [sessionDoc
         ? { label: msg('Show in Session'), onClick: () => { showPanel('sessions'); setFocusedSession(sessionDoc.sessionId); } }
         : !desktop()
         ? { label: msg('Add to Session (desktop app only)'), disabled: true, onClick: () => {} }
@@ -9609,9 +9814,9 @@ export function App() {
                 onClick: () => void runStudio(() => addToStudio(s.id, [{ kind: 'file', fileId: t.file.id, name: t.file.name }])),
               })),
               ...(addable.length ? [SEP] : []),
-              { label: msg('Start New Session…'), onClick: () => { showPanel('sessions'); setStartSession({ token: Date.now(), fileIds: [t.file.id] }); } },
+              ...(olderSharingHere().sessions === 'older' ? [] : [{ label: msg('Start New Session…'), onClick: () => { showPanel('sessions'); setStartSession({ token: Date.now(), fileIds: [t.file.id] }); } }]),
             ],
-          },
+          }]),
       sessionDoc
         ? snap?.backend === 'folder'
           ? { label: msg('Show Session Folder'), onClick: () => void desktop()?.folder.show(sessionDoc.sessionId) }
@@ -9728,7 +9933,7 @@ export function App() {
   const orderedRail = RAIL().filter(({ id, scope }) => (id !== 'markups' || ws.markupsDocked) && inMode(scope, isModelActive))
     .sort((a, b) => dockOrder.indexOf(a.id) - dockOrder.indexOf(b.id))
     // A server's projects are not experimental, as Projects in shared folders still are.
-    .map((item) => (item.id === 'projects' && projectsTabSections({ serverMode: appConfig.mode === 'server', desktop: !!desktop() }).server ? { ...item, experimental: false } : item));
+    .map((item) => (item.id === 'projects' && (olderSharingHere().projects === 'hidden' || projectsTabSections({ serverMode: appConfig.mode === 'server', desktop: !!desktop() }).server) ? { ...item, experimental: false } : item));
 
   const visibleRail = orderedRail.filter(({ id }) => !ws.hiddenPanels.includes(id) && !panelUnavailable(id, activeOpen?.store));
   const leftRail = visibleRail.filter(({ id }) => onSide(id, 'left'));
@@ -10110,13 +10315,13 @@ export function App() {
           setSplit(true);
         } else await openStored(f, bytes, 'b');
       }) },
-    {
+    ...(olderSharingHere().sessions === 'hidden' ? [] : [{
       label: msg('Add to Session'),
       disabled: !desktop() || !sessions.some((s) => s.canAddDocuments),
       items: sessions
         .filter((s) => s.canAddDocuments)
         .map((s) => ({ label: s.meta.name, onClick: () => void runStudio(() => addToStudio(s.id, [{ kind: 'file', fileId: f.id, name: f.name }])) })),
-    },
+    }]),
     SEP,
     { label: msg('Save a Copy…'), onClick: () => void readFile(f.hash).then((bytes) => download(f.name, new Blob([bytes], { type: 'application/pdf' }))) },
     { label: msg('Use as Template'), checked: !!f.template, onClick: () => void setTemplate(f.id, !f.template).then(refreshLibrary) },
@@ -10828,6 +11033,8 @@ export function App() {
     security: () => setSecurityOpen(true),
     showPanel: (tab) => showPanel(tab),
     focusPanel: (id) => {
+      // The panel may have been hidden from the rail; asking for it by name brings it back.
+      if (id === 'projects') updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((p) => p !== 'projects') }));
       if (id === 'links') showBottomPanel(id);
       else showPanel(id);
     },
@@ -11439,7 +11646,7 @@ export function App() {
     cutoutHint: cutoutBlocker(selectedMarkups, mayEditMarkup) ?? undefined,
   });
   // Leaves out what the document in front cannot do (a server document has fewer facets).
-  const commands = applyFacetPolicy(everyCommand, activeOpen?.store);
+  const commands = applyFacetPolicy(everyCommand, activeOpen?.store).filter((c) => c.id !== 'window.sessions' || olderSharingHere().sessions !== 'hidden');
   const commandMap = new Map(commands.map((c) => [c.id, c]));
 
   /** Window › Customize Toolbars, with the ribbon's tabs and groups when the ribbon is shown (it draws the dialog then). */
@@ -12023,8 +12230,10 @@ export function App() {
             config={appConfig}
             desktop={!!desktop()}
             unsentChanges={unsentServerChanges}
-            projects={
+            hosting={hostOpen}
+            projects={olderSharingHere().projects === 'hidden' ? null :
               <ProjectsPanel
+                older={olderSharingHere().projects === 'older'}
                 me={author}
                 oneDriveAvailable={oneDriveSharingEnabled}
                 invite={projectInvite}
@@ -12069,6 +12278,7 @@ export function App() {
             onDismissInvite={() => setStudioInvite(null)}
             onStart={startStudio}
             startRequest={startSession}
+            older={olderSharingHere().sessions === 'older'}
             onJoin={(ref) => joinStudio(ref)}
             onLeave={leaveStudio}
             onAddCurrent={(id) => void addOpenToStudio(id)}
@@ -12575,6 +12785,7 @@ export function App() {
         }}
       >
         <canvas ref={setCanvasB} />
+        {ctlB && canvasB && openB && !modelB && isReviewDocument(openB.store) && <MarkupHoverNote canvas={canvasB} viewer={ctlB.viewer} tools={ctlB.tools} noteFor={openB.store.hoverNote.bind(openB.store)} />}
         {modelB && <ModelStage view={modelB.view} />}
         {!openB && !modelB && <div className="hint">{msg('Drop a PDF here or File → Open Recent')}</div>}
         {openB?.store.readOnly && <div className="readonly-banner">{readOnlyReason(openB, snapshots)}</div>}
@@ -12981,6 +13192,7 @@ export function App() {
                 }}
               >
                 <canvas ref={canvasRef} />
+                {ctl && canvasRef.current && open && !modelA && isReviewDocument(open.store) && <MarkupHoverNote canvas={canvasRef.current} viewer={ctl.viewer} tools={ctl.tools} noteFor={open.store.hoverNote.bind(open.store)} />}
                 {modelA && <ModelStage view={modelA.view} />}
                 {toolsStateA.sketch && open && ctl && (
                   <SketchBar
@@ -13027,7 +13239,18 @@ export function App() {
                             ]),
                         ).values(),
                       )}
-                      onOpenRevision={openServerRevision}
+                      onOpenRevision={async (target) => void (await openServerRevision(target))}
+                      onOpenSideBySide={(left, right) => openServerPairRef.current(left, right)}
+                      getOpenReviewDocument={(documentId) => {
+                        const tab = pdfTabs([...tabsA, ...tabsB]).find(
+                          (t) =>
+                            isReviewDocument(t.store) &&
+                            t.store.info.documentId === documentId &&
+                            !t.store.closing &&
+                            !t.store.sessionEnded,
+                        );
+                        return tab && isReviewDocument(tab.store) ? tab.store : null;
+                      }}
                       onMakeDerivedRevision={openDerivedDraft}
                       registerTemplates={registerTemplates}
                     />
@@ -13621,19 +13844,21 @@ export function App() {
               } : undefined}
               onApply={async (adjust) => {
                 // Bake every picture first, so a failure leaves them all as they were; then one undo step.
-                const baked: { id: string; from: string; image: string }[] = [];
+                const baked: { id: string; from: string; image: string; was?: VectorPicture; vector?: VectorPicture }[] = [];
                 // Re-resolved now, not when the dialog opened: a picture may have gone or been locked since.
                 const now = adjustImageFor.ids.map((id) => store.get(id)).filter((m): m is Markup => !!m && !!m.image && !m.locked && store.mayEdit(m));
-                for (const m of now) baked.push({ id: m.id, from: m.image!, image: await bakePicture(m.image!, (d) => adjustPixels(d, adjust)) });
+                const change = (d: Uint8ClampedArray) => adjustPixels(d, adjust);
+                // A vector Snapshot is drawn from its PDF, so that changes too, or it is dropped.
+                for (const m of now) baked.push({ id: m.id, from: m.image!, image: await bakePicture(m.image!, change), was: m.vector, vector: m.vector && ((await recolourSnapshot(m.vector, change, MAX_VECTOR_SNAPSHOT_BYTES)) ?? undefined) });
                 // Pictures deleted, locked or given another image under the dialog meanwhile are skipped, so
                 // a collaborator's change is not overwritten.
                 const live = baked.filter((b) => {
                   const m = store.get(b.id);
-                  return !!m?.image && !m.locked && store.mayEdit(m) && m.image === b.from;
+                  return !!m?.image && !m.locked && store.mayEdit(m) && m.image === b.from && m.vector === b.was;
                 });
                 if (live.length) {
                   store.checkpoint();
-                  store.batch(() => live.forEach((b) => store.update(b.id, { image: b.image })));
+                  store.batch(() => live.forEach((b) => store.update(b.id, { image: b.image, ...(b.was ? { vector: b.vector } : {}) })));
                 }
                 setAdjustImageFor(null);
               }}
@@ -13668,17 +13893,26 @@ export function App() {
           const m = store?.get(pictureColoursFor.id);
           if (!store || !m?.image || m.locked || !store.mayEdit(m)) return null;
           const source = m.image;
+          const { vector } = m;
+          const recolour = (mode: PictureColours) => recolourSnapshot(vector!, (d) => recolourPixels(d, { swaps: mode.swaps }), MAX_VECTOR_SNAPSHOT_BYTES, mode.background);
           return (
             <PictureColoursDialog
               source={source}
+              keepsVector={vector && (async (mode) => !!(await recolour(mode)))}
               onCancel={() => setPictureColoursFor(null)}
               onApply={async (mode) => {
-                const image = await bakePicture(source, (d) => recolourPixels(d, mode));
+                // A vector Snapshot is recoloured where its colours are written; one that cannot be becomes a plain picture.
+                const next = vector ? await recolour(mode) : null;
+                const image = await bakePicture(source, (d) => {
+                  if (!next) return recolourPixels(d, mode);
+                  // As the vector is: see-through colours show the background rather than holes in it.
+                  recolourPixels(d, { swaps: mode.swaps });
+                  recolourPixels(d, { swaps: mode.swaps.map((w) => ({ from: w.from, to: w.from })), background: mode.background });
+                });
                 const now = store.get(m.id);
-                if (!now?.image || now.locked || !store.mayEdit(now) || now.image !== source) return setPictureColoursFor(null);
+                if (!now?.image || now.locked || !store.mayEdit(now) || now.image !== source || now.vector !== vector) return setPictureColoursFor(null);
                 store.checkpoint();
-                // New colours are in the picture only, so a vector Snapshot becomes a plain picture.
-                store.batch(() => store.update(m.id, { image, vector: undefined }));
+                store.batch(() => store.update(m.id, { image, ...(vector ? { vector: next ?? undefined } : {}) }));
                 setPictureColoursFor(null);
               }}
             />
@@ -14443,13 +14677,16 @@ export function App() {
         <StampsDialog
           key={stampsCreating ? 'new' : 'library'}
           creating={stampsCreating}
+          initialDraft={stampDraft}
           author={author}
           onClose={() => {
             setStampsOpen(false);
             setStampsCreating(false);
+            setStampDraft(undefined);
           }}
           onDownload={download}
           onPlace={(s) => {
+            setStampDraft(undefined);
             setStampsOpen(false);
             setStampsCreating(false);
             placeStamp(s);
@@ -14957,7 +15194,11 @@ export function App() {
       {hostOpen && hosting && (
         <HostDialog
           bridge={hosting}
-          onClose={() => setHostOpen(false)}
+          reset={hostReset}
+          onClose={() => {
+            setHostOpen(false);
+            setHostReset(false);
+          }}
           onGo={
             desktop()?.servers &&
             (async (server, next) => {
@@ -14968,6 +15209,14 @@ export function App() {
               return outcome;
             })
           }
+        />
+      )}
+      {desktop()?.servers && (
+        <ServerChooser
+          onChosen={() => {
+            updateWorkspace((w) => ({ ...w, hiddenPanels: w.hiddenPanels.filter((id) => id !== 'projects') }));
+            showPanel('projects');
+          }}
         />
       )}
       {joinView && desktop()?.join && (
@@ -15040,7 +15289,7 @@ export function App() {
   );
 }
 
-const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimental?: boolean; scope?: 'pdf' | '3d' | 'shared' }[] => [
+const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimental?: boolean; scope?: 'pdf' | '3d' | 'shared' }[] => ([
   {
     id: 'model3d',
     title: msg('Model Tree'),
@@ -15293,11 +15542,11 @@ const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimenta
   },
   {
     id: 'projects',
-    title: msg('Projects'),
+    title: msg('Collaborate'),
     experimental: true,
     icon: (
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-        <path fill="none" stroke="currentColor" strokeWidth="1.3" d="M2 4.5h4l1.2 1.5H14v6.5H2z" />
+        <path fill="currentColor" d="M8 2.5a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6zM4.5 13.5c0-2.5 1.6-4.5 3.5-4.5s3.5 2 3.5 4.5zM2.8 4.6a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM13.2 4.6a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM.5 12.5c0-1.9 1-3.4 2.4-3.4.5 0 .9.2 1.3.5-.7.8-1.1 1.8-1.2 2.9zM15.5 12.5c0-1.9-1-3.4-2.4-3.4-.5 0-.9.2-1.3.5.7.8 1.1 1.8 1.2 2.9z" />
       </svg>
     ),
   },
@@ -15311,5 +15560,5 @@ const RAIL = lazy((): { id: LeftTab; title: string; icon: ReactNode; experimenta
       </svg>
     ),
   },
-]);
+] satisfies { id: LeftTab; title: string; icon: ReactNode; experimental?: boolean; scope?: 'pdf' | '3d' | 'shared' }[]).filter((item) => item.id !== 'sessions' || olderSharingHere().sessions !== 'hidden'));
 

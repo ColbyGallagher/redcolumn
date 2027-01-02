@@ -3,8 +3,9 @@ import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import type { ServerModeConfig } from '../connect/config';
 import '../connect/connect.css';
 import type { RegisterTemplate } from '../sheetsync/register';
-import type { RevisionTarget } from './documentsApi';
+import type { NamedRevision, RevisionTarget } from './documentsApi';
 import type { OpenLocalDocument } from './localImport';
+import type { ReviewDocument } from './ReviewDocument';
 import { OfflineNotice } from './OfflineNotice';
 import { ProjectHome } from './ProjectHome';
 import { ProjectsOverview } from './ProjectsOverview';
@@ -13,8 +14,10 @@ import type { ServerView } from './serverViews';
 import { serverWorkspace, type ServerWorkspace } from './serverWorkspace';
 import { SignInPrompt } from './SignInPrompt';
 import { useServerWorkspace } from './useServerWorkspace';
-import { useUnreachableText } from './useUnreachableText';
+import { useServerName, useUnreachableText } from './useUnreachableText';
 import './review.css';
+import { Retry } from '../connect/Retry';
+import { tryServer } from './tryServer';
 
 export interface ServerViewAreaProps {
   config: ServerModeConfig;
@@ -23,6 +26,8 @@ export interface ServerViewAreaProps {
   tabbedFileIds: readonly string[];
   openLocalDocuments?: readonly OpenLocalDocument[];
   onOpenRevision: (target: RevisionTarget) => Promise<void> | void;
+  onOpenSideBySide?: (left: NamedRevision, right: NamedRevision) => Promise<void>;
+  getOpenReviewDocument?: (documentId: string) => ReviewDocument | null;
   onMakeDerivedRevision?: (target: RevisionTarget) => Promise<void>;
   registerTemplates?: readonly RegisterTemplate[];
   workspace?: ServerWorkspace;
@@ -39,9 +44,10 @@ const keepPageKeys = (e: KeyboardEvent) => {
  * The overview or a project's view, where documents are otherwise shown. It takes the focus as it
  * appears, so the keyboard carries on from here.
  */
-export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onMakeDerivedRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
+export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments = [], onOpenRevision, onOpenSideBySide, getOpenReviewDocument, onMakeDerivedRevision, registerTemplates = [], workspace = serverWorkspace }: ServerViewAreaProps) {
   const { phase, user, list } = useServerWorkspace(workspace);
   const unreachable = useUnreachableText(workspace);
+  const serverName = useServerName(workspace);
   const headingId = useId();
   const area = useRef<HTMLElement>(null);
 
@@ -76,6 +82,8 @@ export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments
               tabbedFileIds={tabbedFileIds}
               openLocalDocuments={openLocalDocuments}
               onOpenRevision={onOpenRevision}
+              onOpenSideBySide={onOpenSideBySide}
+              getOpenReviewDocument={getOpenReviewDocument}
               onMakeDerivedRevision={onMakeDerivedRevision}
               registerTemplates={registerTemplates}
               headingId={headingId}
@@ -88,13 +96,8 @@ export function ServerViewArea({ config, view, tabbedFileIds, openLocalDocuments
             </header>
             {phase === 'unreachable' ? (
               <>
-                <div className="connect-error" role="alert">
-                  {unreachable}
-                </div>
                 <div className="server-view-actions">
-                  <button type="button" className="btn" onClick={() => void workspace.refreshAll()}>
-                    {msg('Try again')}
-                  </button>
+                  <Retry attemptKey={workspace.storageKey} server={serverName} label={msg('Try again')} standing={unreachable} work={() => tryServer(workspace, 'refresh')} />
                 </div>
               </>
             ) : phase === 'signed-out' ? (

@@ -1,5 +1,5 @@
 import { msg } from '@nb/i18n';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { ServerClientError, type CreateProjectResponse, type ServerClient } from '../connect/client';
 import './review.css';
 
@@ -9,6 +9,9 @@ export interface CreateProjectFormProps {
   onCancel?: () => void;
   /** The server no longer lets this person create projects, so what it offers is out of date. */
   onRefused?: () => void;
+  /** Said under the heading, such as which server it is made on. */
+  where?: ReactNode;
+  disabled?: boolean;
 }
 
 function describeCreateError(err: unknown): string {
@@ -27,7 +30,7 @@ function describeCreateError(err: unknown): string {
   return msg('Could not reach the server. Check your connection and try again.');
 }
 
-export function CreateProjectForm({ client, onCreated, onCancel, onRefused }: CreateProjectFormProps) {
+export function CreateProjectForm({ client, onCreated, onCancel, onRefused, where, disabled = false }: CreateProjectFormProps) {
   const [name, setName] = useState('');
   const [number, setNumber] = useState('');
   const [description, setDescription] = useState('');
@@ -36,6 +39,7 @@ export function CreateProjectForm({ client, onCreated, onCancel, onRefused }: Cr
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (disabled) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError(msg('Please enter a valid project name.'));
@@ -66,6 +70,8 @@ export function CreateProjectForm({ client, onCreated, onCancel, onRefused }: Cr
       <div className="review-panel-header">
         <h3>{msg('New project')}</h3>
       </div>
+
+      {where}
 
       <label className="connect-field">
         <span>{msg('Project name')}</span>
@@ -109,7 +115,7 @@ export function CreateProjectForm({ client, onCreated, onCancel, onRefused }: Cr
       )}
 
       <div className="connect-actions">
-        <button type="submit" className="btn primary" disabled={submitting}>
+        <button type="submit" className="btn primary" disabled={submitting || disabled}>
           {submitting ? msg('Creating…') : msg('Create project')}
         </button>
         {onCancel && (

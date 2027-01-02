@@ -1,14 +1,16 @@
 # Projects
 
+> **Note:** Where the desktop app offers hosting on this computer, this is the older way of sharing and will be removed. It is shown only if you already have a Project, and no new one can be started. See [Host on this computer](#hosting).
+
 A **Project** is a shared folder of PDFs in OneDrive. Everyone on the Project opens the files from redcolumn, checks them out to work on them, and checks them back in. Every check-in keeps a revision, and a **Project Record** logs who did what.
 
 > **Note:** Projects are **experimental**, and need a Microsoft account (personal, work or school) and a site set up for OneDrive.
 
-![The Projects panel](img/projects-panel.png)
+![The Collaborate panel](img/projects-panel.png)
 
 ## Make a Project
 
-1. Click **Projects** on the panel rail.
+1. Click **Collaborate** on the panel rail, or choose {{Window > Panels > Collaborate}}.
 2. Click **+ New**, type a **Project name**, and click **Create**. Sign in to Microsoft if asked.
 3. Click **Add PDFs…** to add files, or **Add open document**. Make folders to organise them.
 
@@ -20,7 +22,7 @@ A **Project** is a shared folder of PDFs in OneDrive. Everyone on the Project op
 
 ## Open a Project someone shared
 
-Click their invite link, then **Open Project**. Or click **Open…** in the Projects panel and paste the Project link (or its OneDrive folder link).
+Click their invite link, then **Open Project**. Or click **Open…** in the Collaborate panel and paste the Project link (or its OneDrive folder link).
 
 ## Work on a file
 

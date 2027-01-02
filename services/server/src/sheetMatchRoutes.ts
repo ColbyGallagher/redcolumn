@@ -3,7 +3,17 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { extractSessionToken, lookupSession, type SessionInfo } from './auth.ts';
 import type { ServerConfig } from './config.ts';
+import {
+  dispatchNotificationChannels,
+  insertUserNotificationsInTx,
+  loadActiveProjectRecipients,
+  runNotificationInSavepoint,
+  type NotificationDispatchDeps,
+  type NotificationRecipient,
+  type RecordNotificationInput,
+} from './notificationStore.ts';
 import { MAX_SHEET_SUGGESTIONS } from './pdfJob.ts';
+import { buildSheetMatchConfirmedNotification } from './projectNotifications.ts';
 import type { Database, ProjectRole, RevisionSheetMatchState } from './schema.ts';
 import {
   MAX_SHEET_NUMBER_LENGTH,
@@ -26,6 +36,7 @@ import {
 export interface SheetMatchRoutesOptions {
   config: ServerConfig;
   db: Kysely<Database>;
+  notifications?: NotificationDispatchDeps;
 }
 
 /** The project roles that may confirm which sheets a new revision's pages continue. */
@@ -234,7 +245,7 @@ class ConfirmRefused extends Error {
 const isUniqueViolation = (err: unknown) => !!err && typeof err === 'object' && (err as { code?: unknown }).code === '23505';
 
 export function registerSheetMatchRoutes(app: FastifyInstance, options: SheetMatchRoutesOptions): void {
-  const { config, db } = options;
+  const { config, db, notifications } = options;
   const path = '/api/projects/:projectId/documents/:documentId/revisions/:revisionId/sheet-match';
 
   app.get<{ Params: Params }>(path, async (request, reply) => {
@@ -257,19 +268,28 @@ export function registerSheetMatchRoutes(app: FastifyInstance, options: SheetMat
     if (!(await mayConfirm(db, viewer.session, params.projectId))) return reply.code(403).send({ error: 'forbidden' });
     const raw = request.body && typeof request.body === 'object' ? (request.body as { rows?: unknown }).rows : undefined;
 
+    const now = new Date();
+    let pendingNotif: { recipients: NotificationRecipient[]; input: RecordNotificationInput } | null = null;
+
     try {
       await db.transaction().execute(async (trx) => {
+        pendingNotif = null;
         // The project may have been archived since the request came in. Held so it stays as it is.
         const project = await trx
           .selectFrom('projects')
-          .select('id')
+          .select(['id', 'name'])
           .where('id', '=', params.projectId)
           .where('archived_at', 'is', null)
           .forShare()
           .executeTakeFirst();
         if (!project) throw new ConfirmRefused(404, 'project_not_found');
         // One confirmation of a document at a time, by someone still allowed to.
-        await trx.selectFrom('documents').select('id').where('id', '=', params.documentId).forUpdate().executeTakeFirst();
+        const docRow = await trx
+          .selectFrom('documents')
+          .select(['id', 'number', 'title'])
+          .where('id', '=', params.documentId)
+          .forUpdate()
+          .executeTakeFirst();
         if (!(await mayConfirm(trx, viewer.session, params.projectId, true))) throw new ConfirmRefused(403, 'forbidden');
         const match = await findMatch(trx, params, true);
         if (!match) throw new ConfirmRefused(404, 'sheet_match_not_found');
@@ -309,11 +329,43 @@ export function registerSheetMatchRoutes(app: FastifyInstance, options: SheetMat
           .set({ state: 'confirmed', confirmed_by: viewer.session.user.id, confirmed_at: sql<Date>`clock_timestamp()` })
           .where('revision_id', '=', params.revisionId)
           .execute();
+
+        pendingNotif = await runNotificationInSavepoint(trx, notifications?.logger, async () => {
+          if (!docRow) return null;
+          const recipients = await loadActiveProjectRecipients(trx, params.projectId, {
+            excludeUserIds: [viewer.session.user.id],
+            documentId: params.documentId,
+          });
+          if (recipients.length === 0) return null;
+          const revRow = await trx
+            .selectFrom('revisions')
+            .select('label')
+            .where('id', '=', params.revisionId)
+            .executeTakeFirst();
+          const input = buildSheetMatchConfirmedNotification({
+            projectId: params.projectId,
+            projectName: project.name,
+            actorUserId: viewer.session.user.id,
+            actorName: viewer.session.user.name,
+            documentId: params.documentId,
+            documentNumber: docRow.number,
+            documentTitle: docRow.title,
+            revisionId: params.revisionId,
+            revisionLabel: revRow?.label ?? '',
+          });
+          const written = await insertUserNotificationsInTx(trx, recipients, input, now);
+          return written.length > 0 ? { recipients: written, input } : null;
+        });
       });
     } catch (err) {
       if (err instanceof ConfirmRefused) return reply.code(err.status).send({ error: err.code });
       if (isUniqueViolation(err)) return reply.code(409).send({ error: 'sheet_number_exists' });
       throw err;
+    }
+
+    if (pendingNotif) {
+      const { recipients, input } = pendingNotif as { recipients: NotificationRecipient[]; input: RecordNotificationInput };
+      await dispatchNotificationChannels(recipients, input, notifications, now);
     }
 
     const view = await readView(db, params, viewer);

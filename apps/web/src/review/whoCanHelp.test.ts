@@ -16,9 +16,9 @@ const about = (storageKey: string, more: Partial<Parameters<typeof unreachableTe
 test('a hosted server is named with the person hosting it, or without when that is not known', () => {
   assert.equal(
     about(HOSTED),
-    'Studio PC cannot be reached. It is hosted by Alex Example (alex@example.test). Ask them whether that computer is on, awake and hosting, and that you are on the same network.',
+    'Studio PC cannot be reached. It is hosted by Alex Example (alex@example.test). It may be that the computer is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask them to check.',
   );
-  const without = 'Studio PC cannot be reached. Ask the person hosting it whether that computer is on, awake and hosting, and that you are on the same network.';
+  const without = 'Studio PC cannot be reached. It may be that the computer is off or not hosting; that it has not been allowed on its network, which is done there with Hosting on this computer > Allow on this network; or that the two computers are on different networks. Ask the person hosting it to check.';
   assert.equal(about(HOSTED, { list: list() }), without);
   // Signed out, or joined before this: nothing is kept about anyone.
   assert.equal(about(HOSTED, { list: null }), without);

@@ -154,7 +154,7 @@ export function effectiveGrantsForMember(
     ...(process?.roles ?? []).flatMap(expandRoleAssignment),
   ];
 
-  return allGrants.filter((g) => {
+  const applying = allGrants.filter((g) => {
     if (!matchesSubject(member, g.subject, memberLaneIds)) return false;
     if (g.level === 'project') return true;
     if (!process) return false;
@@ -162,6 +162,8 @@ export function effectiveGrantsForMember(
     if (g.level === 'session') return appliesAtSessionLevel(g.scopeId, process);
     return false;
   });
+  if (!process?.onlyAuthorMayEdit) return applying;
+  return applying.map((g) => (g.action === 'comment.edit' || g.action === 'comment.delete' ? { ...g, scope: 'own' } : g));
 }
 
 /** Whether a review-level grant or role with `scopeId` applies in `process`. A missing scope id applies nowhere. */

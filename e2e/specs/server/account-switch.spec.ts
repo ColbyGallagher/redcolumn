@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContext, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { documentRows } from '../../support/documents';
 
 const SERVER = process.env.E2E_SERVER_URL?.replace(/\/$/, '');
 const EMAIL = process.env.E2E_SERVER_EMAIL ?? '';
@@ -50,7 +51,7 @@ const projectRow = (page: Page, project: string) => panel(page).locator('.server
 /** The overview or a project's view, in the main area. */
 const view = (page: Page) => page.locator('.server-view');
 const documents = (page: Page, project: string) => view(page).getByRole('region', { name: `Documents in ${project}` });
-const documentItem = (page: Page, project: string, number: string) => documents(page, project).locator('li.server-document', { hasText: number });
+const documentItem = (page: Page, project: string, number: string) => documentRows(documents(page, project), number);
 const docTab = (page: Page, name: string) => page.locator('.doc-tab:not(.view-tab)', { hasText: name });
 const viewTabs = (page: Page) => page.locator('.doc-tab.view-tab');
 const synced = (page: Page) => page.locator('.sync-status[data-sync-state="synced"]');
@@ -457,6 +458,42 @@ for (const told of [true, false]) {
     await context.close();
   });
 }
+
+test('a window not told, and not brought back to, closes the drawings of whoever was signed in before', async ({ browser }) => {
+  test.skip(!SERVER, 'E2E_SERVER_URL is not set');
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  const { project, ben, context, page: setUpPage, sockets } = await setUp(browser, errors);
+  await forgetViews(setUpPage);
+  await setUpPage.close();
+
+  const first = await newWindow(context, errors, 'window left in the background');
+  // No word from the other window, and neither focus nor visibility to prompt a look.
+  await first.addInitScript(() => {
+    Object.defineProperty(window, 'BroadcastChannel', { value: undefined });
+    for (const target of [window, document]) {
+      const add = target.addEventListener.bind(target);
+      target.addEventListener = ((type: string, ...rest: [EventListener]) => {
+        if (type !== 'focus' && type !== 'visibilitychange') add(type, ...rest);
+      }) as typeof target.addEventListener;
+    }
+  });
+  await first.goto(`${SERVER}/`);
+  await first.getByRole('button', { name: 'Show projects' }).click();
+  await openDrawing(first, project);
+
+  const second = await newWindow(context, errors, 'window that switches');
+  await second.goto(`${SERVER}/`);
+  await second.locator('.connect-card').getByRole('button', { name: 'Sign out' }).click();
+  await signInOnStart(second, ben);
+  sockets.sent.length = 0;
+
+  await expect(docTab(first, 'A-101')).toHaveCount(0, { timeout: 20_000 });
+  await expect(first.locator('.sync-status')).toHaveCount(0);
+  expect(sockets.sent.filter((frame) => frame.type === 'send')).toHaveLength(0);
+  expect(errors, errors.join('\n')).toEqual([]);
+  await context.close();
+});
 
 test("view tabs come back after a reload for the person who had them, and are not shown to someone else", async ({ browser }) => {
   test.skip(!SERVER, 'E2E_SERVER_URL is not set');

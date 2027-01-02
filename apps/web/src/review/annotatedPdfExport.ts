@@ -174,10 +174,18 @@ export async function exportProjectedPdf(
 
 /** Safe filename for an exported annotated PDF of a server document revision. */
 export function annotatedPdfExportFileName(documentNumber: string, documentTitle: string, revisionLabel: string): string {
-  const clean = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '_').replace(/\.pdf$/i, '').trim();
+  // Windows also refuses control characters, and drops dots and spaces at the end of a name.
+  const clean = (s: string) =>
+    s
+      .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, '_')
+      .replace(/\.pdf$/i, '')
+      .replace(/[. ]+$/, '')
+      .trim();
   const base = clean(documentNumber) || clean(documentTitle) || 'Document';
   const rev = clean(revisionLabel);
-  return `${base}${rev ? ` Rev ${rev}` : ''}.pdf`;
+  const name = `${base}${rev ? ` Rev ${rev}` : ''}.pdf`;
+  // A device's name is refused as a file's, with any extension.
+  return /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *\./i.test(name) ? `_${name}` : name;
 }
 
 /**

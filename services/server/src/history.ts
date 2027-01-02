@@ -2,7 +2,8 @@ import type { AnyOperation } from '@nb/ops';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from './db.ts';
 import { resolveDocumentAccess } from './documentAccess.ts';
-import { ISSUE_OF_EVENT, issuesOfDocument, readAsUser, type CursorSealer } from './syncFeed.ts';
+import { findReceived, lastReleased, sharedTicks } from './received.ts';
+import { issueOfEvent, issuesOfDocument, readAsUser, type CursorSealer } from './syncFeed.ts';
 
 /*
  * What happened to a document and its issues, as the people who did it, for the history panel. It
@@ -44,6 +45,7 @@ interface Row {
   actorId: string;
   receivedAt: Date;
   clientTime: Date | null;
+  versionRev: number | null;
   op: AnyOperation;
 }
 
@@ -52,12 +54,29 @@ interface Row {
  * a reply said is left out, not just hidden, when the reply is now deleted: a person deletes a
  * reply to take it back, and its wording (and every earlier wording) must not stay readable.
  */
-function detailOf(op: AnyOperation, replyDeleted: boolean): Record<string, unknown> {
+function wordingOfContent(content: { comment?: unknown; text?: unknown } | undefined): string | null {
+  if (!content) return null;
+  const c = typeof content.comment === 'string' && content.comment.trim() ? content.comment.trim() : null;
+  const t = typeof content.text === 'string' && content.text.trim() ? content.text.trim() : null;
+  return c ?? t;
+}
+
+function detailOf(
+  op: AnyOperation,
+  replyDeleted: boolean,
+  wording?: { before?: string | null; after?: string | null },
+): Record<string, unknown> {
   switch (op.type) {
     case 'markup.create':
       return { markupType: op.payload.type };
     case 'markup.patch':
-      return { changed: [...Object.keys(op.payload.set ?? {}), ...(op.payload.fields ? ['fields'] : [])] };
+      return {
+        changed: [...Object.keys(op.payload.set ?? {}), ...(op.payload.fields ? ['fields'] : [])],
+        ...(wording?.before ? { before: wording.before } : {}),
+        ...(wording?.after ? { after: wording.after } : {}),
+      };
+    case 'markup.delete':
+      return wording?.before ? { before: wording.before } : {};
     case 'placement.patch':
       return { changed: [...Object.keys(op.payload.geometry ?? {}), ...(op.payload.placed ? ['placed'] : [])] };
     case 'issue.create':
@@ -117,6 +136,29 @@ export async function readHistory(
         bounds = { document: Number(found[1]), project: Number(found[2]) };
         if (!Number.isSafeInteger(bounds.document) || !Number.isSafeInteger(bounds.project)) return null;
       }
+      const received = await findReceived(trx, projectId, access.laneId, [documentId]);
+      // A receiving side's tick is part of the history of every side the issue is sent to, also where it
+      // was made on a version they cannot read. Read before the reader's role is taken on; only the
+      // operation is taken, which holds the tick and nothing of that version.
+      const sentIssues = received.issue.map((ref) => ref.id);
+      const linked =
+        markupId === null
+          ? sentIssues
+          : (await trx.selectFrom('issue_links').select('issue_id').where('markup_id', '=', markupId).where(sql<boolean>`issue_id = ANY(${sentIssues}::text[])`).execute()).map(
+              (row) => row.issue_id,
+            );
+      const tickOps = [...(await sharedTicks(trx, linked)).values()].flat().map((tick) => tick.op);
+      const tickRows = tickOps.length
+        ? await trx
+            .selectFrom('events')
+            .select(['seq', 'actor_id', 'payload_json', 'received_at', 'client_time', 'version_rev'])
+            .where('stream_id', '=', projectId)
+            .where('seq', '<', String(bounds.project))
+            .where(sql<boolean>`op_id = ANY(${tickOps}::text[])`)
+            .orderBy('seq', 'desc')
+            .limit(HISTORY_PAGE + 1)
+            .execute()
+        : [];
       await readAsUser(trx, userId);
       // A markup of another document, or one this reader's lane hides, is not found here, as one that does not exist is not.
       if (markupId !== null) {
@@ -127,18 +169,21 @@ export async function readHistory(
           .where('stream_id', '=', documentId)
           .limit(1)
           .executeTakeFirst();
-        if (!placed) return null;
+        if (!placed && !received.placement.some((ref) => ref.markupId === markupId)) return null;
       }
 
-      const columns = ['seq', 'actor_id', 'payload_json', 'received_at', 'client_time'] as const;
+      const columns = ['seq', 'actor_id', 'payload_json', 'received_at', 'client_time', 'version_rev'] as const;
       let ofDocument = trx.selectFrom('events').select(columns).where('stream_id', '=', documentId).where('seq', '<', String(bounds.document));
       if (markupId !== null) {
         const placements = trx.selectFrom('placements').select('id').where('markup_id', '=', markupId);
-        ofDocument = ofDocument.where((eb) => eb.or([eb('entity_id', '=', markupId), eb('entity_id', 'in', placements)]));
+        const sent = received.placement.filter((ref) => ref.markupId === markupId).map((ref) => ref.id);
+        ofDocument = ofDocument.where((eb) =>
+          eb.or([eb('entity_id', '=', markupId), eb('entity_id', 'in', placements), sql<boolean>`entity_id = ANY(${sent}::text[])`]),
+        );
       }
       const issues =
         markupId === null
-          ? issuesOfDocument(trx, documentId)
+          ? issuesOfDocument(trx, documentId, received)
           : trx.selectFrom('issue_links').select('issue_id').where('markup_id', '=', markupId);
       const documentRows = (await ofDocument.orderBy('seq', 'desc').limit(HISTORY_PAGE + 1).execute()).map(toRow);
       const projectRows = await trx
@@ -146,14 +191,18 @@ export async function readHistory(
         .select(columns)
         .where('stream_id', '=', projectId)
         .where('seq', '<', String(bounds.project))
-        .where(sql<boolean>`${ISSUE_OF_EVENT} = ANY (ARRAY${issues})`)
+        .where(sql<boolean>`${issueOfEvent(received)} = ANY (ARRAY${issues})`)
         .orderBy('seq', 'desc')
         .limit(HISTORY_PAGE + 1)
         .execute();
       // Each stream is in its own order, and nothing relates their numbers, so the clock merges them:
       // a merge of the two lists, so that what a page takes from each stream is always its newest run.
       const fromDocument = documentRows;
-      const fromProject = projectRows.map(toRow);
+      const read = new Set(projectRows.map((row) => row.seq));
+      const fromProject = [...projectRows, ...tickRows.filter((row) => !read.has(row.seq))]
+        .map(toRow)
+        .sort((a, b) => b.seq - a.seq)
+        .slice(0, HISTORY_PAGE + 1);
       const kept: Row[] = [];
       let d = 0;
       let q = 0;
@@ -184,6 +233,7 @@ export async function readHistory(
       if (placementIds.length) {
         const found = await trx.selectFrom('placements').select(['id', 'markup_id']).where('id', 'in', [...new Set(placementIds)]).execute();
         for (const p of found) markupOfPlacement.set(p.id, p.markup_id);
+        for (const ref of received.placement) if (ref.markupId) markupOfPlacement.set(ref.id, ref.markupId);
       }
       const issueOfResponse = new Map<string, string>();
       if (responseIds.length) {
@@ -192,8 +242,57 @@ export async function readHistory(
           if (r.issue_id) issueOfResponse.set(r.id, r.issue_id);
           if (!r.deleted) liveResponses.add(r.id);
         }
+        for (const ref of received.response) if (ref.issueId) issueOfResponse.set(ref.id, ref.issueId);
+        // A reply amended since it was released is still there as it was, unless what was released is its removal.
+        const asked = new Set(responseIds);
+        const sent = await lastReleased(trx, 'response', received.response.filter((ref) => asked.has(ref.id)), found);
+        for (const { id, record } of sent) if (!(record as { deleted?: boolean }).deleted) liveResponses.add(id);
       }
-      return { kept, next, markupOfPlacement, issueOfResponse, liveResponses };
+      const wordingByOp = new Map<string, { before?: string | null; after?: string | null }>();
+      const wordingMarkupIds = [
+        ...new Set(kept.filter((r) => r.op.type === 'markup.patch' || r.op.type === 'markup.delete').map((r) => r.op.entityId)),
+      ];
+      if (wordingMarkupIds.length) {
+        // Read item_versions under the reader's RLS session: only versions the reader actually
+        // has access to are returned, so wording from hidden drafts, other sides, separated firms,
+        // or hidden checker edits can never leak into `before` or `after`.
+        const visibleVersions = await trx
+          .selectFrom('item_versions')
+          .select(['item_id', 'version_rev', 'record_json'])
+          .where('project_id', '=', projectId)
+          .where('item_kind', '=', 'markup')
+          .where('item_id', 'in', wordingMarkupIds)
+          .execute();
+        const byMarkupRev = new Map<string, Map<number, { comment?: unknown; text?: unknown }>>();
+        for (const v of visibleVersions) {
+          let revs = byMarkupRev.get(v.item_id);
+          if (!revs) {
+            revs = new Map();
+            byMarkupRev.set(v.item_id, revs);
+          }
+          const rec = v.record_json as { content?: { comment?: unknown; text?: unknown } } | null;
+          revs.set(v.version_rev, rec?.content ?? {});
+        }
+        for (const row of kept) {
+          if (row.versionRev === null) continue;
+          const revs = byMarkupRev.get(row.op.entityId);
+          if (!revs) continue;
+          if (row.op.type === 'markup.patch') {
+            const prevContent = revs.get(row.versionRev - 1);
+            const nextContent = revs.get(row.versionRev);
+            if (!prevContent || !nextContent) continue;
+            const before = wordingOfContent(prevContent);
+            const after = wordingOfContent(nextContent);
+            if (before !== after) wordingByOp.set(row.op.opId, { before, after });
+          } else if (row.op.type === 'markup.delete') {
+            const prevContent = revs.get(row.versionRev - 1);
+            if (!prevContent) continue;
+            const before = wordingOfContent(prevContent);
+            if (before) wordingByOp.set(row.op.opId, { before });
+          }
+        }
+      }
+      return { kept, next, markupOfPlacement, issueOfResponse, liveResponses, wordingByOp };
     });
   if (!read) return { kind: 'denied' };
 
@@ -240,12 +339,26 @@ export async function readHistory(
       type: op.type,
       markupId: markup,
       issueId: issue,
-      detail: detailOf(op, op.type.startsWith('response.') && !read.liveResponses.has(op.entityId)),
+      detail: detailOf(op, op.type.startsWith('response.') && !read.liveResponses.has(op.entityId), read.wordingByOp.get(op.opId)),
     };
   });
   return { kind: 'history', entries, next: read.next };
 }
 
-function toRow(r: { seq: string; actor_id: string; payload_json: unknown; received_at: Date; client_time: Date | null }): Omit<Row, 'stream'> {
-  return { seq: Number(r.seq), actorId: r.actor_id, receivedAt: r.received_at, clientTime: r.client_time, op: r.payload_json as AnyOperation };
+function toRow(r: {
+  seq: string;
+  actor_id: string;
+  payload_json: unknown;
+  received_at: Date;
+  client_time: Date | null;
+  version_rev: number | null;
+}): Omit<Row, 'stream'> {
+  return {
+    seq: Number(r.seq),
+    actorId: r.actor_id,
+    receivedAt: r.received_at,
+    clientTime: r.client_time,
+    versionRev: r.version_rev,
+    op: r.payload_json as AnyOperation,
+  };
 }

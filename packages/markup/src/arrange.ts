@@ -1,5 +1,6 @@
 import { arcPoints } from './arc';
 import { transformMarkup } from './cad';
+import { takesBoxShape } from './boxShape';
 import { flatten, markupShape } from './geometry';
 import { TYPE_INFO } from './types';
 import { boundsOf, contentBox, isTextType, labelShiftsMapped, mapGeometry, markerSize, rotatePoint, rotationCentre, type Geometry, type Markup, type Point, type Rect } from './model';
@@ -334,6 +335,11 @@ export function paintedStyle(source: Markup, target: Markup): Markup['style'] {
     const v = source.style[k];
     if (v === undefined) delete style[k];
     else style[k] = v;
+  }
+  // A shape is a text box's or callout's alone: painting from anything else leaves the target's.
+  if (takesBoxShape(source.type) && takesBoxShape(target.type)) {
+    if (source.style.boxShape) style.boxShape = source.style.boxShape;
+    else delete style.boxShape;
   }
   return style as unknown as Markup['style'];
 }

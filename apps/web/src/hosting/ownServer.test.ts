@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onDesktopServerChanged } from '../connect/desktopServer.ts';
-import { answerTrayInvite, openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type OwnServerApp, type OwnWorkspace } from './ownServer.ts';
+import { answerTrayInvite, openOwnServer, reconnectWhenOwnServerIsBack, takeHostNext, type OwnServerApp, type OwnWorkspace, forgetServer } from './ownServer.ts';
 
 const SERVER = `host:${'h'.repeat(43)}`;
 
@@ -91,7 +91,7 @@ test('a page on its own server, without it, asks again once this app is signed i
 
 test('a server removed from the list is not chosen', async () => {
   const w = world(false);
-  assert.equal(await openOwnServer(w.app, `host:${'x'.repeat(43)}`, 'sign-in', w.storage), 'gone');
+  assert.equal(await openOwnServer(w.app, `host:${'x'.repeat(43)}`, 'invite', w.storage), 'gone');
   assert.deepEqual(w.calls, []);
 });
 
@@ -122,4 +122,34 @@ test('Invite people from the notification area goes to the server, or says in th
     });
     assert.deepEqual(seen, [...expected]);
   }
+});
+
+test('removing hosting takes its own server off the list, signing out and dropping what was kept of it', async () => {
+  const calls: string[] = [];
+  const entry = { hostId: 'h1', origin: 'https://127.0.0.1:47321', user: { id: 'u1' } };
+  const servers = {
+    list: async () => ({ servers: [entry] }) as never,
+    remove: async (server: string) => (calls.push(`remove ${server}`), { servers: [], selectedOrigin: null }) as never,
+  };
+  const workspace = {
+    remoteServer: null,
+    signOut: async () => void calls.push('signOut'),
+    tellSignedOut: (server: string) => void calls.push(`tell ${server}`),
+  };
+  const cache = { whoWasSignedIn: async () => null, forget: async (id: string) => void calls.push(`forget ${id}`) };
+  await forgetServer('host:h1', servers, workspace, () => cache as never);
+  // Dropped before and after, as for any removal.
+  assert.deepEqual(calls, ['forget u1', 'remove host:h1', 'tell host:h1', 'forget u1']);
+  calls.length = 0;
+  await forgetServer('host:other', servers, workspace, () => cache as never);
+  assert.deepEqual(calls, []);
+});
+
+test('where the person will not leave the server shown, its own is not chosen', async () => {
+  const w = world(false);
+  const asked: string[] = [];
+  const app = { ...w.app, mayLeave: (key: string) => (asked.push(key), false) };
+  assert.equal(await openOwnServer(app, SERVER, 'invite', w.storage), 'kept');
+  assert.deepEqual(asked, [SERVER]);
+  assert.deepEqual(w.calls, []);
 });

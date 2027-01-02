@@ -15,6 +15,7 @@ import {
   formatCandidateOption,
   shouldRefreshOnAssignAdminError,
 } from './assignProjectAdmin';
+import { sidesOffered } from './sides';
 import './review.css';
 
 export interface AssignProjectAdminDialogProps {
@@ -143,7 +144,7 @@ export function AssignProjectAdminDialog({
                 ))}
               </select>
             </label>
-            <p className="connect-muted">{assignAdminConfirmText(project.name, chosen?.name ?? null)}</p>
+            <p className="connect-muted">{assignAdminConfirmText(project.name, chosen?.name ?? null, sidesOffered())}</p>
           </>
         ) : !error ? (
           <p className="connect-muted">{msg('No active accounts are available to assign.')}</p>
